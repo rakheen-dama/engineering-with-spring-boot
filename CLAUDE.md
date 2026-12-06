@@ -104,6 +104,11 @@ Docker must be running for tests (Testcontainers) and `bootRun` (compose).
   four classes (DenormalizedStale, StaleCache, StampedeNaive, HotKeyNaive).
   Strategies: naive → indexed → denormalized (stale/live) → cache (stale/versioned)
   → stampede (naive/coalesced) → hot-key (naive/fanout).
+- **`blob-storage`** (episodes 1–6): build green. `knownBroken` fails in exactly
+  one class (`DirectNaiveUploadStrategyTest`). Strategies: proxy → direct-naive
+  (broken) → direct → reconciliation → multipart → signed downloads.
+  ⚠️ `minio/minio` can no longer be pulled (Docker Hub or quay.io); tests pass only
+  where the image is cached. Needs a replacement S3-compatible image.
 - Never "fix" a failing contract test by weakening it. Fix the strategy, or document
   a real trade-off in the module README.
 - Next: fill README results tables from k6 runs; move to `scaling-writes` or

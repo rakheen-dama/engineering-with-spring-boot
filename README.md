@@ -21,7 +21,7 @@ Every module follows the same arc:
 | Engineering patterns | Change data capture | ⚪ planned |
 | Engineering patterns | Long-running tasks | ⚪ planned |
 | Engineering patterns | Multi-step processes | ⚪ planned |
-| Engineering patterns | Blob storage | ⚪ planned |
+| Engineering patterns | [Blob storage](engineering-patterns/blob-storage) | 🧪 6 episodes, build green |
 | Core concepts | Caching, sharding, partitioning, consistent hashing, API design | ⚪ planned |
 | Key technologies | PostgreSQL, Redis, Kafka, DynamoDB, Elasticsearch, ZooKeeper | ⚪ planned |
 

@@ -1,0 +1,110 @@
+package com.engineeringwithspringboot.blobstorage;
+
+import com.engineeringwithspringboot.blobstorage.storage.StorageClient;
+import java.io.InputStream;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import org.springframework.stereotype.Service;
+
+@Service
+public class FileService {
+
+    private final Map<String, FileUploadStrategy> strategies;
+    private final FileRecordRepository repository;
+    private final StorageClient storage;
+
+    public FileService(Map<String, FileUploadStrategy> strategies,
+                       FileRecordRepository repository,
+                       StorageClient storage) {
+        this.strategies = Map.copyOf(strategies);
+        this.repository = repository;
+        this.storage = storage;
+    }
+
+    public UploadInstruction initiateUpload(String strategy, String userId,
+                                            String fileName, String contentType,
+                                            long sizeBytes) {
+        return resolve(strategy).initiateUpload(userId, fileName, contentType, sizeBytes);
+    }
+
+    public void uploadBytes(UUID fileId, InputStream content, long size) {
+        var record = getFile(fileId);
+        storage.upload(record.getStorageKey(), content, record.getContentType(), size);
+    }
+
+    public void completeMultipartUpload(UUID fileId, String uploadId, List<CompletedPart> parts) {
+        var record = getFile(fileId);
+        if (record.getStatus() != FileStatus.PENDING) {
+            throw new IllegalStateException("File " + fileId + " is " + record.getStatus());
+        }
+        var awsParts = parts.stream()
+                .map(p -> software.amazon.awssdk.services.s3.model.CompletedPart.builder()
+                        .partNumber(p.partNumber())
+                        .eTag(p.etag())
+                        .build())
+                .toList();
+        storage.completeMultipartUpload(record.getStorageKey(), uploadId, awsParts);
+    }
+
+    // Called by the client after it uploads, and by the reconciliation sweep for
+    // clients that never call back. Storage is the source of truth; the database
+    // only moves out of PENDING through a conditional UPDATE, so concurrent callers
+    // cannot overwrite each other's result.
+    public UploadResult completeUpload(UUID fileId) {
+        var record = getFile(fileId);
+        return switch (record.getStatus()) {
+            case COMPLETED -> new UploadResult.AlreadyCompleted(record);
+            case FAILED -> new UploadResult.Failed(fileId, "upload was abandoned or rejected");
+            case PENDING -> settle(record);
+        };
+    }
+
+    private UploadResult settle(FileRecord record) {
+        var fileId = record.getId();
+        var key = record.getStorageKey();
+        if (!storage.exists(key)) {
+            return new UploadResult.NotYetUploaded(fileId);
+        }
+        long actualSize = storage.objectSize(key);
+        if (actualSize != record.getSizeBytes()) {
+            if (repository.markFailed(fileId) == 0) {
+                return completeUpload(fileId); // someone else settled it first
+            }
+            storage.delete(key);
+            return new UploadResult.Failed(fileId,
+                    "declared " + record.getSizeBytes() + " bytes, received " + actualSize);
+        }
+        if (repository.markCompleted(fileId, actualSize) == 0) {
+            return completeUpload(fileId);
+        }
+        return new UploadResult.Completed(getFile(fileId));
+    }
+
+    public FileRecord getFile(UUID fileId) {
+        return repository.findById(fileId)
+                .orElseThrow(() -> new FileNotFoundException(fileId));
+    }
+
+    public String downloadUrl(UUID fileId, Duration ttl) {
+        var record = getFile(fileId);
+        if (record.getStatus() != FileStatus.COMPLETED) {
+            throw new IllegalStateException("File " + fileId + " is " + record.getStatus());
+        }
+        return storage.presignedDownloadUrl(record.getStorageKey(), ttl);
+    }
+
+    public Set<String> availableStrategies() {
+        return strategies.keySet();
+    }
+
+    private FileUploadStrategy resolve(String name) {
+        var strategy = strategies.get(name);
+        if (strategy == null) {
+            throw new UnknownStrategyException(name, strategies.keySet());
+        }
+        return strategy;
+    }
+}

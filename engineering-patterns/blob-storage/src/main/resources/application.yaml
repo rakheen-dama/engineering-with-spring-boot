@@ -1,0 +1,36 @@
+spring:
+  application:
+    name: blob-storage
+  threads:
+    virtual:
+      enabled: true
+  docker:
+    compose:
+      file: ../../compose.yaml
+      lifecycle-management: start-only
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  servlet:
+    multipart:
+      max-file-size: 500MB
+      max-request-size: 500MB
+
+storage:
+  endpoint: http://localhost:9000
+  region: us-east-1
+  bucket: files
+  access-key: minioadmin
+  secret-key: minioadmin
+
+reconciliation:
+  enabled: true
+  interval: PT5M
+  stale-after: PT1H   # must exceed the 15-minute upload URL lifetime
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics
