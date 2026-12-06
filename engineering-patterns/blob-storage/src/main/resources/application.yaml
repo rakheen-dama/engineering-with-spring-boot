@@ -18,11 +18,17 @@ spring:
       max-request-size: 500MB
 
 storage:
-  endpoint: http://localhost:9000
+  endpoint: http://localhost:9000   # RustFS from the root compose.yaml
   region: us-east-1
   bucket: files
-  access-key: minioadmin
-  secret-key: minioadmin
+  access-key: rustfsadmin
+  secret-key: rustfsadmin
+  events:
+    # RustFS sends "Authorization: Bearer <token>" with every event; compose.yaml sets
+    # the same value. Local development only: use a real secret anywhere else.
+    token: local-dev-webhook-token
+    # The webhook target compose.yaml defines (RUSTFS_NOTIFY_WEBHOOK_*_APP). Blank: don't subscribe.
+    target-arn: arn:rustfs:sqs:us-east-1:app:webhook
 
 reconciliation:
   enabled: true

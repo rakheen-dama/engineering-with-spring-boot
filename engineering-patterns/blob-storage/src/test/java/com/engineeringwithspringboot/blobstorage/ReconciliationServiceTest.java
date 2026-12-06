@@ -22,7 +22,7 @@ class ReconciliationServiceTest {
     @Test
     void completesFilesWhoseClientUploadedButNeverCalledBack() throws Exception {
         var direct = (UploadInstruction.DirectUpload) fileService.initiateUpload(
-                "direct", "user1", "orphan.txt", "text/plain", 100);
+                "direct-naive", "user1", "orphan.txt", "text/plain", 100);
         BlobTestSupport.put(direct.presignedUrl(), direct.contentType(), new byte[100]);
         BlobTestSupport.backdate(jdbc, direct.fileId(), STALE_AFTER.plusMinutes(1));
 
@@ -36,7 +36,7 @@ class ReconciliationServiceTest {
     @Test
     void failsFilesThatWereNeverUploaded() {
         var instruction = fileService.initiateUpload(
-                "direct", "user1", "abandoned.txt", "text/plain", 100);
+                "direct-naive", "user1", "abandoned.txt", "text/plain", 100);
         BlobTestSupport.backdate(jdbc, instruction.fileId(), STALE_AFTER.plusMinutes(1));
 
         var result = reconciliation.reconcile(STALE_AFTER);
@@ -49,7 +49,7 @@ class ReconciliationServiceTest {
     @Test
     void leavesRecentPendingFilesAlone() {
         var instruction = fileService.initiateUpload(
-                "direct", "user1", "in-flight.txt", "text/plain", 100);
+                "direct-naive", "user1", "in-flight.txt", "text/plain", 100);
 
         reconciliation.reconcile(STALE_AFTER);
 

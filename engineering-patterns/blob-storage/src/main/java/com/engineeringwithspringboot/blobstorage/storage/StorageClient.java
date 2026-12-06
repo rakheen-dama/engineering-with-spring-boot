@@ -7,6 +7,8 @@ import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.CompletedMultipartUpload;
 import software.amazon.awssdk.services.s3.model.CompletedPart;
+import software.amazon.awssdk.services.s3.model.Event;
+import software.amazon.awssdk.services.s3.model.FilterRuleName;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.MultipartUpload;
 import software.amazon.awssdk.services.s3.model.NoSuchBucketException;
@@ -33,6 +35,21 @@ public class StorageClient {
         } catch (NoSuchBucketException e) {
             s3.createBucket(b -> b.bucket(bucket));
         }
+    }
+
+    // Asks storage to POST an s3:ObjectCreated:* event (single PUT, completed multipart
+    // upload, copy) to the target for every object created under keyPrefix.
+    // This replaces the bucket's whole notification configuration: the app owns the bucket.
+    public void notifyOnObjectCreated(String keyPrefix, String targetArn) {
+        s3.putBucketNotificationConfiguration(b -> b
+                .bucket(bucket)
+                .notificationConfiguration(n -> n.queueConfigurations(q -> q
+                        .id("object-created")
+                        .queueArn(targetArn)
+                        .events(Event.S3_OBJECT_CREATED)
+                        .filter(f -> f.key(k -> k.filterRules(r -> r
+                                .name(FilterRuleName.PREFIX)
+                                .value(keyPrefix)))))));
     }
 
     public void upload(String key, InputStream content, String contentType, long size) {

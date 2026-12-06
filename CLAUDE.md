@@ -105,10 +105,14 @@ Docker must be running for tests (Testcontainers) and `bootRun` (compose).
   Strategies: naive → indexed → denormalized (stale/live) → cache (stale/versioned)
   → stampede (naive/coalesced) → hot-key (naive/fanout).
 - **`blob-storage`** (episodes 1–6): build green. `knownBroken` fails in exactly
-  one class (`DirectNaiveUploadStrategyTest`). Strategies: proxy → direct-naive
-  (broken) → direct → reconciliation → multipart → signed downloads.
-  ⚠️ `minio/minio` can no longer be pulled (Docker Hub or quay.io); tests pass only
-  where the image is cached. Needs a replacement S3-compatible image.
+  one class (`DirectNaiveServerLearnsOfUploadTest`, both tests: the record stays
+  PENDING). `UploadContractTest` checks database state and accepts `Completed` or
+  `AlreadyCompleted` from the callback, so `direct-evented` runs it with events on.
+  Smoke-tested with `bootRun`. Strategies: proxy → direct-naive (relies on the client callback)
+  → direct-evented (RustFS bucket event → `POST /storage-events`) → reconciliation
+  → multipart → signed downloads. Storage is RustFS (`rustfs/rustfs:1.0.7`) in
+  Testcontainers and `compose.yaml`; event tests tunnel RustFS to the app's random
+  port via `host.testcontainers.internal:18080`.
 - Never "fix" a failing contract test by weakening it. Fix the strategy, or document
   a real trade-off in the module README.
 - Next: fill README results tables from k6 runs; move to `scaling-writes` or

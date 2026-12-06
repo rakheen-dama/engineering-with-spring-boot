@@ -1,9 +1,11 @@
 package com.engineeringwithspringboot.blobstorage.strategy;
 
+import com.engineeringwithspringboot.blobstorage.BlobStorageIntegrationTest;
 import com.engineeringwithspringboot.blobstorage.UploadContractTest;
 import com.engineeringwithspringboot.blobstorage.UploadInstruction;
 import java.io.ByteArrayInputStream;
 
+@BlobStorageIntegrationTest
 class ProxyUploadStrategyTest extends UploadContractTest {
 
     @Override

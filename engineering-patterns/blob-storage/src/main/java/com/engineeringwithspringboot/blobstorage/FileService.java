@@ -5,6 +5,7 @@ import java.io.InputStream;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -49,8 +50,9 @@ public class FileService {
         storage.completeMultipartUpload(record.getStorageKey(), uploadId, awsParts);
     }
 
-    // Called by the client after it uploads, and by the reconciliation sweep for
-    // clients that never call back. Storage is the source of truth; the database
+    // Called by the client after it uploads, by storage events (completeUploadForKey),
+    // and by the reconciliation sweep for clients that never call back.
+    // Storage is the source of truth; the database
     // only moves out of PENDING through a conditional UPDATE, so concurrent callers
     // cannot overwrite each other's result.
     public UploadResult completeUpload(UUID fileId) {
@@ -60,6 +62,13 @@ public class FileService {
             case FAILED -> new UploadResult.Failed(fileId, "upload was abandoned or rejected");
             case PENDING -> settle(record);
         };
+    }
+
+    // Storage reported that an object was created. Settle the record that owns the key
+    // through completeUpload, like every other caller. A key with no record is ignored.
+    public Optional<UploadResult> completeUploadForKey(String storageKey) {
+        return repository.findByStorageKey(storageKey)
+                .map(record -> completeUpload(record.getId()));
     }
 
     private UploadResult settle(FileRecord record) {

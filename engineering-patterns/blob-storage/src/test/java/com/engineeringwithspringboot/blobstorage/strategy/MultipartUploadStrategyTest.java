@@ -2,6 +2,7 @@ package com.engineeringwithspringboot.blobstorage.strategy;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.engineeringwithspringboot.blobstorage.BlobStorageIntegrationTest;
 import com.engineeringwithspringboot.blobstorage.BlobTestSupport;
 import com.engineeringwithspringboot.blobstorage.CompletedPart;
 import com.engineeringwithspringboot.blobstorage.FileStatus;
@@ -13,6 +14,7 @@ import java.util.Arrays;
 import java.util.Random;
 import org.junit.jupiter.api.Test;
 
+@BlobStorageIntegrationTest
 class MultipartUploadStrategyTest extends UploadContractTest {
 
     @Override

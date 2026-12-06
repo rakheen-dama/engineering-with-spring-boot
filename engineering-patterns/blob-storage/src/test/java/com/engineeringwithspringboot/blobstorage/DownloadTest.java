@@ -33,7 +33,7 @@ class DownloadTest {
     @Test
     void presignedDownloadUrlServesCorrectContentForDirectUpload() throws Exception {
         byte[] content = randomBytes(2048, 77);
-        var direct = (UploadInstruction.DirectUpload) fileService.initiateUpload("direct",
+        var direct = (UploadInstruction.DirectUpload) fileService.initiateUpload("direct-naive",
                 "dl-user", "direct-download.bin", "application/octet-stream", content.length);
         BlobTestSupport.put(direct.presignedUrl(), direct.contentType(), content);
         fileService.completeUpload(direct.fileId());
@@ -47,7 +47,7 @@ class DownloadTest {
 
     @Test
     void noDownloadUrlForAFileThatIsNotUploadedYet() {
-        var instruction = fileService.initiateUpload("direct", "dl-user",
+        var instruction = fileService.initiateUpload("direct-naive", "dl-user",
                 "not-yet.bin", "application/octet-stream", 10);
 
         assertThatThrownBy(() -> fileService.downloadUrl(instruction.fileId(), Duration.ofMinutes(5)))

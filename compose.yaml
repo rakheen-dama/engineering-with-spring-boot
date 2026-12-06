@@ -26,15 +26,30 @@ services:
     ports:
       - "6379:6379"
 
-  minio:
-    image: minio/minio:latest
-    command: server /data --console-address ":9001"
+  # S3-compatible object storage (blob-storage module). S3 API on 9000, console on 9001.
+  rustfs:
+    image: rustfs/rustfs:1.0.7
     environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
+      RUSTFS_ACCESS_KEY: rustfsadmin
+      RUSTFS_SECRET_KEY: rustfsadmin
+      # Bucket events -> the app's webhook (blob-storage episode 3, direct-evented).
+      # The app subscribes its bucket to this target (arn:rustfs:sqs:us-east-1:app:webhook).
+      RUSTFS_NOTIFY_ENABLE: "true"
+      RUSTFS_NOTIFY_WEBHOOK_ENABLE_APP: "on"
+      RUSTFS_NOTIFY_WEBHOOK_ENDPOINT_APP: http://host.docker.internal:8080/storage-events
+      RUSTFS_NOTIFY_WEBHOOK_AUTH_TOKEN_APP: local-dev-webhook-token   # = storage.events.token
+      # RustFS only calls private addresses whose exact origin is allowed.
+      RUSTFS_OUTBOUND_ALLOW_ORIGINS: http://host.docker.internal:8080
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # Docker Desktop has it already; Linux needs this
     ports:
       - "9000:9000"
       - "9001:9001"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:9000/health/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
 
   kafka:
     image: apache/kafka:4.1.0
