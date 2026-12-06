@@ -20,3 +20,6 @@ bin/
 
 # Load-test output
 load-tests/**/results/
+.claude/
+.serena/
+
