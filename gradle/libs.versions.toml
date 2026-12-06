@@ -2,7 +2,20 @@
 # Single place to bump versions. Dependabot opens PRs against this file.
 spring-boot = "4.1.2"
 aws-sdk = "2.29.45"
+temporal = "1.41.1"
+dbos = "1.4.0"
+debezium = "3.7.1.Final"
+# Spring Boot 4.1.2's kafka.version. Debezium would pull Kafka 4.3.x; the multi-step module pins it back.
+boot-kafka = "4.2.2"
 
 [libraries]
 spring-boot-gradle-plugin = { module = "org.springframework.boot:spring-boot-gradle-plugin", version.ref = "spring-boot" }
 aws-bom = { module = "software.amazon.awssdk:bom", version.ref = "aws-sdk" }
+temporal-sdk = { module = "io.temporal:temporal-sdk", version.ref = "temporal" }
+temporal-testing = { module = "io.temporal:temporal-testing", version.ref = "temporal" }
+dbos-transact = { module = "dev.dbos:transact", version.ref = "dbos" }
+debezium-api = { module = "io.debezium:debezium-api", version.ref = "debezium" }
+debezium-embedded = { module = "io.debezium:debezium-embedded", version.ref = "debezium" }
+debezium-connector-postgres = { module = "io.debezium:debezium-connector-postgres", version.ref = "debezium" }
+debezium-storage-jdbc = { module = "io.debezium:debezium-storage-jdbc", version.ref = "debezium" }
+debezium-storage-common = { module = "io.debezium:debezium-storage-common", version.ref = "debezium" }

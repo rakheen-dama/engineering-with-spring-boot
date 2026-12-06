@@ -1,0 +1,21 @@
+# Short timings so recovery, deadlines and the outbox happen within a test.
+multistep:
+  lease: 2s
+  recovery-interval: 200ms
+  pick-deadline: 4s
+  outbox-interval: 100ms
+  dbos:
+    executor-id: instance-a
+  cdc:
+    heartbeat: 1s      # so every CDC test also runs heartbeats through the outbox router
+spring:
+  kafka:
+    consumer:
+      properties:
+        # Notice new consumers in the group quickly.
+        max.poll.interval.ms: 30000
+logging:
+  level:
+    org.apache.kafka: warn
+    io.temporal: warn
+    io.grpc: warn

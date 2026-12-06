@@ -1,0 +1,303 @@
+# multi-step-processes: follow-ups plan
+
+Status: **approved as recommended** (loyalty scenario, embedded Debezium episode, one k6 pass at the end).
+Spikes S1–S3 are done (see below). Episodes 9, 10 and 11 are built and the k6 pass is done. Remaining: the change-data-capture module (separate `/pattern-module` run).
+
+The order is deliberate:
+1. Three cheap spikes first, to retire the risky unknowns.
+2. Then episodes 9–11, built one at a time, because they all touch the same module's
+   build file, migrations, test config and README.
+3. Then a single k6 measurement pass covering every strategy.
+
+---
+
+## 0. Spikes (throwaway, scratch dir; can run in parallel as subagents)
+
+Each answers yes/no and records versions. No repo changes.
+
+- [x] **S1 Temporal limits.** Does `temporalio/temporal:1.10.1 server start-dev
+      --dynamic-config-value limit.historyCount.error=300` (plus `.warn`,
+      `.suggestContinueAsNew`) take effect? Check that a looping workflow is
+      `TERMINATED` with "history count exceeds limit", and that
+      `Workflow.getInfo().isContinueAsNewSuggested()` turns true at about 100 events.
+- [x] **S2 DBOS.** Does `dev.dbos:transact:1.4.0` run on Boot 4.1.2 + Java 25 +
+      Postgres 18 with programmatic wiring (`DBOSConfig` → `new DBOS(config)` →
+      `registerProxy` → `launch`)? Also check:
+      - two `DBOS` instances in one JVM;
+      - `shutdown()` then a fresh instance with the same executor id resumes a workflow
+        blocked in `recv`;
+      - `recoverWorkflows(List.of("dead-executor"))` from a second instance;
+      - an unpatched code change: is the workflow stuck (app-version hash) or does it
+        throw `DBOSUnexpectedStepException`?
+- [x] **S3 Debezium embedded.** Does `debezium-embedded` +
+      `debezium-connector-postgres` 3.7.1.Final run on Java 25 when Boot 4.1 pins
+      Kafka/connect-runtime to 4.2.2? Test against Postgres 18 with `wal_level=logical`,
+      `plugin.name=pgoutput`, the Outbox Event Router SMT and `JdbcOffsetBackingStore`.
+      Measure engine startup time.
+
+### Spike results (2026-12-06; throwaway projects under the session scratchpad, no repo changes)
+
+**S1 Temporal: GO.**
+- These flags work on `temporalio/temporal:1.10.1`: `server start-dev --ip 0.0.0.0 --headless --dynamic-config-value limit.historyCount.error=300 --dynamic-config-value limit.historyCount.warn=150 --dynamic-config-value limit.historyCount.suggestContinueAsNew=100`.
+- A workflow that loops forever is `TERMINATED` between 297 and 348 events. The reason is `Workflow history count exceeds limit.`, and later signals are rejected with `INVALID_ARGUMENT`. So assert the TERMINATED status and the reason, not an exact event count.
+- `isContinueAsNewSuggested()` turns true at 100–107 events.
+- **Handlers must only queue signals; the main loop calls the activity.** Then each run waits until every handler has finished and continues as new with the queue in its state. Result: 100 of 100 signals counted, sum exact, 8 runs, at most 109 events per run.
+- If the handlers call the activity themselves, a burst of signals still gets the workflow terminated (about 300 events, 39 signals rejected). That is worth one line in the README.
+- Use `@WorkflowInit` so handlers see the carried state before `run()`.
+- Timing: container start 2.5 s; each test takes 1–8 s.
+
+**S2 DBOS 1.4.0: GO with caveats.** All 12 spike tests pass on Boot 4.1.2 BOM, Java 25 and Postgres 18 with programmatic wiring.
+- Confirmed API: `DBOSConfig.defaults(..).withDataSource/withExecutorId/withAppVersion/withEnablePatching`, `new DBOS(cfg)`, `registerProxy`, `launch`/`shutdown`, `startWorkflow(.., new StartWorkflowOptions(id))`, and `send`/`recv(topic, Duration)`/`sleep`/`patch` as instance methods. `@WorkflowClassName` keeps the class name stable across versions.
+- **There is no public `recoverWorkflows`.** Use `dbos.resumeWorkflow(id)`. `send` from instance B to a workflow running on A works (31 ms).
+- **Restart:** a new instance with the same executor id resumes the workflow with no duplicate steps. The `recv` deadline survives the restart: it times out from the original start.
+- **Versioning:**
+  - With the default version (a bytecode hash), a code change leaves in-flight workflows stuck PENDING, silently.
+  - With a pinned version and no patch, the workflow fails with `DBOSUnexpectedStepException` and ends in ERROR status. This one is clearer on camera.
+  - With patching on, old workflows take the old path and new ones the new path.
+- **Retries:** steps default to `maxAttempts=1`, and the backoff has no ceiling. Use `StepOptions.withMaxAttempts(...)` with `withBackoffRate(1.0)`, or a retry loop using `dbos.sleep`.
+- **Shared pool:** pass Spring's pool with `withDataSource`; DBOS leaves it open on shutdown. Waiting in `recv` uses a virtual thread, plus a few platform threads per instance.
+- **Version bumps across the whole module:** Jackson 3 goes 3.1.7→3.2.3, Hikari 7.0.2→7.1.0, kotlin-stdlib 2.3→2.4. Run the full module test suite after adding it.
+
+**S3 Debezium 3.7.1 embedded: GO with caveats.**
+- Runs on Java 25.
+- **Kafka version:** `platform()` lets Debezium raise every Kafka jar to 4.3.1, and forcing 4.2.2 also passes. **Plan: force `org.apache.kafka:*` to 4.2.2**, so Spring Kafka stays on Boot's tested version.
+- **Dependencies:** `debezium-api`, `-embedded`, `-connector-postgres` and `-storage-jdbc`, plus **`debezium-storage-common` declared explicitly** (otherwise `NoClassDefFoundError`).
+- **Record format:** use `DebeziumEngine.create(KeyValueHeaderChangeEventFormat.of(SimpleString.class, Json.class, SimpleString.class))` to get a raw key and the headers (`id`, `eventType`). A plain `Json.class` gives a quoted key and no headers.
+- **Working properties:** `plugin.name=pgoutput`, `publication.autocreate.mode=filtered`, `table.include.list=public.cdc_outbox`, `snapshot.mode=no_data`, `tombstones.on.delete=false`, `transforms.outbox.route.topic.replacement=order-events` (a literal topic name works), `table.fields.additional.placement=type:header:eventType`, `table.expand.json.payload=true`, and `JdbcOffsetBackingStore` (offset table auto-created).
+- **Results:**
+  - First record about 0.9 s after the engine starts. Insert to Kafka about 430 ms warm.
+  - 100 delete-after-insert transactions: all 100 delivered, in order per key; deletes ignored.
+  - A clean restart mid-stream: 0 lost, 0 duplicates with the JDBC store (1 duplicate with the in-memory store).
+- **Watch out for:**
+  - An inactive slot holds WAL (about 1.7 MB per 2,000 transactions). Add `heartbeat.action.query`, set `max_slot_wal_keep_size` in compose, and drop the slot on teardown.
+  - **Only one engine per `topic.prefix` per JVM.** A second one hits a JMX name clash and stalls for 60 s. The engine must close with the Spring context.
+
+If a spike fails, fall back as follows and come back with options before building
+that episode:
+- S2: DBOS via its Spring Boot starter.
+- S3: Kafka Connect container (`quay.io/debezium/connect:3.7.1.Final`).
+
+---
+
+## 1. Episode 9: workflow history size and Continue-As-New (Temporal) ✅ done 2026-12-06
+
+**Gap it closes:** a workflow that lives for months collects an unbounded history.
+The server warns, then terminates it.
+
+**Scenario (recommended):** a per-customer `LoyaltyWorkflow` (`loyalty-{customerId}`):
+- Every completed order sends it `orderCompleted(orderId, amountCents)`.
+- It awards points through an idempotent activity.
+- It upgrades tiers.
+- Points expire on a durable timer.
+
+The alternative, a per-warehouse pick-wave workflow, is listed under the questions.
+
+- [x] V2 migration: add `orders.customer_id` (default `'guest'`) and a
+      `loyalty_accounts` table (balance, tier, written by the activity, for assertions).
+- [x] `loyalty-unbounded` ❌: an endless `while (true)` loop handling signals.
+- [x] `loyalty`: handlers only queue signals. When `isContinueAsNewSuggested()`,
+      it does `Workflow.await(Workflow::isEveryHandlerFinished)`, then
+      `Workflow.continueAsNew(new LoyaltyState(balance, tier, pending))`.
+- [x] The order workflow ends by calling an activity that does `signalWithStart` on
+      the customer's loyalty workflow.
+- [x] Test infra: a **second, dedicated** Temporal dev-server container with lowered
+      limits (error 300 / warn 150 / suggest 100), so the order tests are untouched.
+- [x] `LoyaltyContractTest`:
+  - 100 concurrent `orderCompleted` signals;
+  - balance in `loyalty_accounts` = sum of all orders;
+  - no signal lost or double-counted;
+  - the workflow is still running;
+  - more than one run id;
+  - every run's history under the limit.
+
+  The known-broken subclass ends `TERMINATED`.
+- [x] A time-skipping test using `TestWorkflowEnvironment`: points expire after
+      365 days. (The in-process server never terminates on history size, so the limit
+      test needs the container.)
+
+## 2. Episode 10: durable execution on Postgres only (DBOS) ✅ done 2026-12-06
+
+**Gap it closes:** Temporal is another distributed system to operate. DBOS stores
+the same checkpoints in the Postgres we already run.
+
+- [x] `dbos` strategy: `@Workflow` with `@Step` (or `runStep`), reusing episode 3's
+      idempotent steps.
+  - Start with `startWorkflow(…, new StartWorkflowOptions("order-" + id))`.
+  - The pick is `recv("picked", deadline)`; the controller calls
+    `send(workflowId, …, "picked")`.
+  - Compensation is a hand-written undo list (no Saga helper).
+  - Retries need an explicit `maxAttempts` (the default is 1).
+- [x] Wiring: programmatic `DBOS` bean plus `SmartLifecycle`, like `TemporalWorkers`.
+      Not the starter, if S2 passes. DBOS keeps its own `dbos` schema, out of Flyway's.
+- [x] The existing Crash, ExactlyOnce, Compensation and ExternalEvent contracts run
+      unchanged on `dbos`. Instance B in the external-event test needs
+      `recoverWorkflows` or the same executor id; decide this from S2's result.
+- [x] `DbosRestartTest`: shut DBOS down mid-`recv`, launch a new instance, and the
+      pick still completes the order with one charge.
+- [x] Versioning, mirroring episode 8:
+  - `dbos-unpatched` ❌: the fraud check is inserted unconditionally, so an
+    in-flight order is stuck or throws `DBOSUnexpectedStepException`.
+  - `dbos`: `dbos.patch("fraud-check")` with `enable-patching` on from day one.
+- [x] README comparison table, `saga` vs `temporal` vs `dbos`:
+  - infrastructure;
+  - recovery model (history replay vs checkpointed step outputs);
+  - who resumes a dead instance's work;
+  - cost of waiting (DBOS holds a virtual thread per waiting workflow; Temporal
+    holds nothing);
+  - versioning;
+  - testing (no time skipping in DBOS).
+
+## 3. Episode 11: the outbox without a poller (Debezium, embedded) ✅ done 2026-12-06
+
+**Gap it closes:** `OutboxRelay` polls every 100 ms, writes `published_at` for every
+event, and adds up to one poll interval of latency per hop. CDC reads the WAL instead.
+
+- [x] Postgres `wal_level=logical`:
+  - in `compose.yaml` (`command: ["postgres","-c","wal_level=logical"]`), which
+    affects all modules but is harmless;
+  - in this module's Testcontainers (`withCommand("postgres","-c","fsync=off","-c","wal_level=logical")`).
+- [x] V3 migration: a separate `cdc_outbox` table (`id` uuid, `aggregatetype`,
+      `aggregateid`, `type`, `payload` jsonb), so the polling relay and CDC never
+      publish the same rows. Rows are deleted after insert in the same transaction;
+      the SMT still sees the INSERT.
+- [x] `choreography-cdc` strategy: same workers, and a publisher that writes to
+      `cdc_outbox`. An embedded `DebeziumEngine` runs the Outbox Event Router and
+      writes to `order-events` through `OrderEvents`, with offsets in Postgres.
+- [x] The Crash, ExactlyOnce and Compensation contracts run on `choreography-cdc`.
+      One more test: restart the engine mid-stream; duplicates are absorbed by the
+      inbox and no event is lost.
+- [x] README: replication slot and WAL retention (an abandoned slot keeps WAL on
+      disk), and at-least-once delivery after a restart.
+- [ ] The full **change-data-capture module** (Kafka Connect container, snapshots,
+      slot growth, connector restarts) stays a separate `/pattern-module` run. This
+      episode is its teaser.
+
+## 4. Measurements (k6), after episodes 9–11 ✅ done 2026-12-07
+
+Setup: Apple M1 Pro (10 cores, 32 GB), Docker Desktop with 10 CPUs and 8 GB, k6 v2.4.0,
+`bootRun` against compose.
+
+- [x] Small fix: `place-orders.js` counts any final status other than COMPLETED
+      separately (FAILED / COMPENSATED), not as "unfinished".
+- [x] For each of `naive`, `idempotent`, `saga`, `choreography`, `choreography-cdc`,
+      `temporal` and `dbos`: run 1,000 orders at 50 VUs, three runs each, and record
+      the median of:
+  - place p99;
+  - completion p50/p99;
+  - completed orders per second.
+- [x] Chaos run per strategy:
+  - 5,000 orders;
+  - `kill -9` the app JVM about halfway through (not Ctrl-C, which shuts down cleanly);
+  - restart `bootRun`;
+  - let k6 finish;
+  - record `GET /audit`: double charges, charged but unfulfilled, duplicate emails,
+    unfinished.
+
+  Expect `naive` to show unfinished, charged orders and the others to show zeros.
+  Verify that rather than assume it.
+- [x] Fill the README results table, noting hardware, versions and the date, and
+      update `CLAUDE.md` "Current state".
+
+---
+
+## Verification (each episode)
+
+- [ ] `./gradlew :engineering-patterns:multi-step-processes:test` is green.
+- [ ] `knownBroken` lists exactly the planned classes. That is 6 today, +1 after ep 9
+      (`LoyaltyUnboundedTest`) and +1 after ep 10 (`DbosUnpatched…`).
+- [ ] `./gradlew build` for the whole repo, plus a code-review subagent pass.
+- [ ] A `bootRun` smoke test per new strategy.
+
+## Questions before building
+
+1. Episode 9 scenario: **loyalty account** (recommended; needs `customer_id` on
+   orders) or a **warehouse pick wave**? The pick wave needs no schema change and
+   would send `picked()` to the order workflows itself.
+2. Episode 11: an embedded-Debezium episode here (recommended), or skip it and go
+   straight to the change-data-capture module with Kafka Connect?
+3. k6: one pass at the end (recommended), or a baseline for today's strategies now?
+
+## Review
+
+### Episode 9 (2026-12-06)
+- **Tests:** `./gradlew build` is green for the whole repo. Multi-step-processes `knownBroken` fails in exactly
+  7 classes (`UnboundedLoyaltyWorkflowTest` is new); the other modules are unchanged.
+- **Unbounded workflow:** terminated after about 300 events with about 1,250 of 5,050 points credited. Every
+  signal was accepted, then lost when the server terminated the run.
+- **Continue-As-New version:** 100 of 100 orders credited, several runs, every run under the limit.
+- **Order workflow:** `creditLoyalty` is behind `getVersion("loyalty")`. A replay of a *completed* episode-7
+  history was added to the replay contract; it covers that change point.
+- **Code review:** found no high-confidence defects. Acted on four lower-confidence notes:
+  - a race in `TemporalLoyaltyTest`;
+  - guest orders no longer credit loyalty;
+  - `customerId` is validated (1–64 characters from `[A-Za-z0-9_-]`);
+  - the visibility lag and failure-message robustness in `LoyaltyContractTest`.
+- **Bug found by the smoke test, from episode 1:** Jackson 3 rejects a missing primitive `boolean`
+  (`FAIL_ON_NULL_FOR_PRIMITIVES`), so `pickRequired` was silently mandatory. It is now a `Boolean` that
+  defaults to false, covered by `OrderRequestJsonTest`.
+- **`bootRun` smoke test:** temporal orders for "ada" (€600 + €500) gave 1,100 points and SILVER. A bad
+  `customerId` returns 400. `/audit` is clean.
+
+### Episode 10 (2026-12-06)
+- **Tests:** the four shared contracts (Crash, ExactlyOnce, Compensation, ExternalEvent) and `DbosRestartTest`
+  passed on `dbos` on the first run.
+- **Versioning:** `DbosVersioningContractTest` uses plain DBOS instances on their own Postgres, no Spring.
+  - The patched version finishes an in-flight order on the old path, running only `sendConfirmation` and `finish`.
+  - The unpatched version fails with `DBOSUnexpectedStepException` ("step 1, function screenForFraud was
+    attempted but reserve was executed").
+- **Builds:** `./gradlew build` is green. `knownBroken` fails in exactly 8 multi-step classes; the other modules
+  are unchanged. All Jackson 3 modules move to 3.2.3 together (via `jackson-bom`).
+- **Code review:** found nothing at 80% confidence or above. Acted on:
+  - `DbosRuntime` phase: it now starts before the web server and stops after it;
+  - the versioning test waits for DBOS to *save* the step, not just run it;
+  - `DbosCrashTest`'s javadoc;
+  - the comment on the executor id in `application.yaml`.
+
+  Accepted as is: the 4 s pick deadline in the restart tests (they finish well inside it), and catching
+  `RuntimeException` broadly while undoing.
+- **`bootRun` smoke test:** a plain `dbos` order completed. A pick-required order survived `kill -9` and a
+  restart; the pick then completed it with 1 charge, reservation, label and email.
+- **For the k6 chaos run:** after a `kill -9`, the restarted app's Kafka consumers wait for the dead members'
+  session timeout, so a graceful stop soon afterwards hangs about 30 s (the Spring lifecycle timeout). A
+  clean start and stop takes 2 s. This is expected, not a bug.
+
+### Episode 11 (2026-12-06)
+- **Contracts:** `choreography-cdc` passed the Crash, ExactlyOnce and Compensation contracts on the first run.
+  `CdcRelayRestartTest` restarts the relay 3 times while 30 orders arrive: all fulfilled once, and the relay
+  is still streaming. Tests use a 1 s heartbeat, and there were no Debezium warnings.
+- **Builds:** `./gradlew build` is green. `knownBroken` is unchanged at 8 multi-step classes (this episode adds
+  no known-broken class: the gap it closes is polling cost and latency, which k6 will measure). Every Kafka jar
+  resolves to 4.2.2.
+- **Code review, important findings (both fixed test-first with `CdcRelayStartupTest`):**
+  - a relay that couldn't stream hung startup for 60 s with a generic message, and could die later unnoticed;
+  - a failed start left half-set state.
+
+  Now:
+  - startup fails within seconds with Postgres's reason;
+  - a relay that dies after starting logs an ERROR and reports not running;
+  - `stop()` waits for the engine thread;
+  - payloads are parsed outside the retry loop.
+- **Restart test strengthened** to 3 restarts with orders trickling in. A check that passed trivially
+  (`cdc_outbox` empty) was removed.
+- **Smoke test** (`bootTestRun`, not compose): a cdc order completed, an out-of-stock cdc order was compensated,
+  `/audit` was clean.
+- **Your compose Postgres:** it is still running with `wal_level=replica`. `bootRun` needs it recreated:
+  `docker compose up -d --force-recreate postgres`. It has no volume, so this wipes its data. Left for you to do.
+
+### k6 pass (2026-12-06/07)
+- **Harness:** `place-orders.js` (rewritten), `measure.sh`, `summarise.py` and `chaos.sh` are in
+  `load-tests/multi-step-processes/`; raw JSON goes to `results/`, which the root `.gitignore` excludes (`load-tests/**/results/`). `/audit?sku=` reports
+  one run, and a new `unfinishedButCharged` column counts orders charged but never finished.
+- **Script bug caught in a dry run:** a SKU made in k6's init code differs per VU, so most orders went out
+  of stock. It is now made in `setup()`.
+- **Kafka broker:** the first `choreography` runs stalled because the compose broker (`apache/kafka:4.1.0`)
+  hit KAFKA-19888 (group coordinator wedged after a clock step). Compose and Testcontainers moved to
+  `apache/kafka:4.2.2`; the module suite is green on it (119 tests).
+- **Debezium tuning:** `poll.interval.ms` defaults to 500 ms, which made CDC slower than polling
+  (2.6 s against 1.1 s one at a time). With 50 ms it came out ahead (0.36 s; 23 against 16 orders/s under
+  load). The 500 ms runs are kept.
+- **Chaos (kill -9 halfway):** only `naive` lost orders: 41 unfinished, 35 of them charged. Every other
+  strategy finished every saved order, with no double charges or duplicate emails.
+- **Not rerun:** the whole-repo `./gradlew build` after the 50 ms change. The CDC tests were rerun
+  (green); other modules are untouched.
+

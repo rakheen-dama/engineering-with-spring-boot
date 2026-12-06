@@ -1,0 +1,57 @@
+spring:
+  application:
+    name: multi-step-processes
+  threads:
+    virtual:
+      enabled: true
+  docker:
+    compose:
+      file: ../../compose.yaml
+      lifecycle-management: start-only
+      profiles:
+        active: kafka,temporal
+  datasource:
+    hikari:
+      maximum-pool-size: 30
+  kafka:
+    bootstrap-servers: localhost:9092
+    consumer:
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+    listener:
+      concurrency: 3
+
+multistep:
+  # How long a running order "belongs" to whoever is driving it. If the driver dies,
+  # the recovery poller picks the order up once the lease runs out.
+  lease: 30s
+  recovery-interval: 1s
+  # Episode 5: how long we wait for the warehouse to pick an item before cancelling.
+  pick-deadline: 48h
+  # Episode 6: how often the outbox relay publishes pending events.
+  outbox-interval: 200ms
+  # Episodes 7-8.
+  temporal:
+    target: localhost:7233
+    task-queue: orders
+    worker-enabled: true
+  # Episode 10. Keep it stable across restarts of the same instance and unique per instance:
+  # on launch, DBOS resumes every unfinished workflow recorded under this id. Two replicas
+  # sharing "local" would both resume each other's work.
+  dbos:
+    executor-id: local
+  # Episode 11: the embedded Debezium relay. Run it on ONE instance: it owns the replication slot.
+  cdc:
+    enabled: true
+    heartbeat: 10s     # keeps the slot's confirmed position moving when the outbox is quiet
+
+logging:
+  level:
+    dev.dbos: warn      # DBOS logs every migration and launch step at INFO
+    io.debezium: warn
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics

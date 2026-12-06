@@ -113,6 +113,22 @@ Docker must be running for tests (Testcontainers) and `bootRun` (compose).
   → multipart → signed downloads. Storage is RustFS (`rustfs/rustfs:1.0.7`) in
   Testcontainers and `compose.yaml`; event tests tunnel RustFS to the app's random
   port via `host.testcontainers.internal:18080`.
+- **`multi-step-processes`** (episodes 1–11): build green. `knownBroken` fails in exactly
+  eight classes (NaiveCrash, NaiveCompensation, CheckpointedExactlyOnce, InMemoryWaitExternalEvent,
+  ChoreographyDualWriteCrash, UnversionedWorkflowReplay, UnboundedLoyaltyWorkflow, UnpatchedDbosVersioning). Strategies: naive → checkpointed
+  (+ lease/`SKIP LOCKED` recovery poller) → idempotent → saga (+ pick wait) → choreography
+  on Kafka (dual-write vs outbox) → temporal (+ `Workflow.getVersion`) → loyalty workflow
+  (Continue-As-New; its test runs a second Temporal container with lowered history limits)
+  → dbos (DBOS 1.4.0 wired by hand on Spring's DataSource, patching on, executor id per instance;
+  it raises Jackson 3 to 3.2.3 for the module) → choreography-cdc (embedded Debezium 3.7.1 reads
+  `cdc_outbox` from the WAL; one relay instance per slot, `multistep.cdc.enabled`; the module pins
+  all `org.apache.kafka` jars to Boot's 4.2.2). Postgres needs `wal_level=logical` (compose.yaml and
+  this module's Testcontainers set it; an older compose Postgres must be recreated). k6 results are
+  in its README (`load-tests/multi-step-processes/measure.sh` and `chaos.sh`); only `naive` lost
+  orders under kill -9. Compose and tests use `apache/kafka:4.2.2` (4.1.0 hit KAFKA-19888).
+  Follow-ups planned in `tasks/todo.md` (DBOS, embedded Debezium, k6). Tests run Postgres,
+  Kafka and a `temporalio/temporal` dev server in Testcontainers; the external-event contract
+  boots a second app context ("instance B"). Temporal is wired by hand, not via its starter.
 - Never "fix" a failing contract test by weakening it. Fix the strategy, or document
   a real trade-off in the module README.
 - Next: fill README results tables from k6 runs; move to `scaling-writes` or

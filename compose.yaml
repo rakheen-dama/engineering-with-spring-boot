@@ -1,6 +1,7 @@
 # Shared local infrastructure for all modules.
 #   docker compose up -d            -> Postgres + Redis
 #   docker compose --profile kafka up -d   -> also Kafka (KRaft, no ZooKeeper)
+#   docker compose --profile temporal up -d -> also a Temporal dev server (UI on :8233)
 #
 # Modules started with `./gradlew bootRun` start this file automatically
 # via spring-boot-docker-compose, so you rarely need to run it by hand.
@@ -9,6 +10,9 @@
 services:
   postgres:
     image: postgres:18-alpine
+    # Logical decoding for change data capture (multi-step-processes episode 11, Debezium).
+    # The cap stops an abandoned replication slot from filling the disk with WAL.
+    command: ["postgres", "-c", "wal_level=logical", "-c", "max_slot_wal_keep_size=1GB"]
     environment:
       POSTGRES_DB: ewsb
       POSTGRES_USER: ewsb
@@ -52,7 +56,8 @@ services:
       retries: 20
 
   kafka:
-    image: apache/kafka:4.1.0
+    # 4.2.2, not 4.1.0: 4.1.0 has KAFKA-19888 (the group coordinator wedges after the clock steps back, e.g. laptop sleep)
+    image: apache/kafka:4.2.2
     profiles: ["kafka"]
     ports:
       - "9092:9092"
@@ -64,3 +69,13 @@ services:
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
       KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+
+  # Durable execution engine (multi-step-processes episodes 7-8). The dev server keeps
+  # workflow history in memory: restarting the container forgets running workflows.
+  temporal:
+    image: temporalio/temporal:1.10.1
+    profiles: ["temporal"]
+    command: ["server", "start-dev", "--ip", "0.0.0.0"]
+    ports:
+      - "7233:7233"   # gRPC frontend (what the app talks to)
+      - "8233:8233"   # web UI: browse workflows and their event histories

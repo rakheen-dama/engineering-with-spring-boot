@@ -24,3 +24,4 @@ rootProject.name = "engineering-with-spring-boot"
 include(":engineering-patterns:contention")
 include(":engineering-patterns:scaling-reads")
 include(":engineering-patterns:blob-storage")
+include(":engineering-patterns:multi-step-processes")
