@@ -1,0 +1,30 @@
+spring:
+  application:
+    name: contention
+  threads:
+    virtual:
+      enabled: true
+  docker:
+    compose:
+      file: ../../compose.yaml
+      lifecycle-management: start-only
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  datasource:
+    hikari:
+      # Deliberately modest: contention behaviour depends on how many
+      # transactions can be in flight at once. Change it and re-measure.
+      maximum-pool-size: 20
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics
+
+contention:
+  unit-pool:
+    # Episode 9: max reservable unit rows per item; refilled from the ledger when low.
+    cap: 1000

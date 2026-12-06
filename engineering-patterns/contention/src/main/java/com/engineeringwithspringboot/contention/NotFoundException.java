@@ -1,0 +1,9 @@
+package com.engineeringwithspringboot.contention;
+
+/** Base for "the thing you asked about does not exist" - mapped to HTTP 404. */
+public class NotFoundException extends RuntimeException {
+
+    public NotFoundException(String message) {
+        super(message);
+    }
+}

@@ -1,1 +1,46 @@
-# engineering-with-spring-boot
+# Engineering with Spring Boot
+
+Runnable, tested implementations of system-design patterns, built with
+**Spring Boot 4** and **Java 25**.
+
+Every module follows the same arc:
+
+1. Describe a real problem.
+2. Build the naive version that looks correct.
+3. **Prove it breaks** with a concurrency test and a load test.
+4. Fix it several ways, and measure each one.
+
+## Modules
+
+| Area | Module | Status |
+|---|---|---|
+| Engineering patterns | [Contention: ticket booking](engineering-patterns/contention) | 🧪 9 episodes written, not yet run |
+| Engineering patterns | Scaling reads | ⚪ planned |
+| Engineering patterns | Scaling writes | ⚪ planned |
+| Engineering patterns | Real-time updates | ⚪ planned |
+| Engineering patterns | Change data capture | ⚪ planned |
+| Engineering patterns | Long-running tasks | ⚪ planned |
+| Engineering patterns | Multi-step processes | ⚪ planned |
+| Engineering patterns | Blob storage | ⚪ planned |
+| Core concepts | Caching, sharding, partitioning, consistent hashing, API design | ⚪ planned |
+| Key technologies | PostgreSQL, Redis, Kafka, DynamoDB, Elasticsearch, ZooKeeper | ⚪ planned |
+
+## Prerequisites
+
+- Docker (for Testcontainers and local infrastructure)
+- JDK 17+ to launch Gradle (Java 25 recommended). The build compiles with a **Java 25 toolchain**
+  and downloads one automatically if it is missing.
+- Optional: [k6](https://k6.io) for load tests
+
+## Quick start
+
+```bash
+./gradlew build                                         # all passing tests
+./gradlew :engineering-patterns:contention:knownBroken  # watch the naive version oversell
+./gradlew :engineering-patterns:contention:bootRun      # run the app (starts Postgres via compose)
+```
+
+## Stack
+
+Spring Boot 4 · Spring Framework 7 · Java 25 (virtual threads) · PostgreSQL 18 ·
+Redis 8 · Kafka 4 · Flyway · Testcontainers · Gradle Kotlin DSL · k6
