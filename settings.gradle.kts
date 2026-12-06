@@ -22,6 +22,7 @@ rootProject.name = "engineering-with-spring-boot"
 
 // ── Engineering patterns ─────────────────────────────────────────────
 include(":engineering-patterns:contention")
+include(":engineering-patterns:scaling-reads")
 
 // Add new modules here as they get code, e.g.
 // include(":engineering-patterns:scaling-reads")

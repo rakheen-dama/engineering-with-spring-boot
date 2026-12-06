@@ -1,0 +1,80 @@
+# Scaling Reads: from naive queries to cached, sharded reads
+
+> Status: all 8 episodes have code and tests. Build green; known-broken
+> strategies fail as expected.
+
+## The problem
+
+A product catalogue page fetches one product's details, its category name,
+and review statistics. Under load — thousands of reads per second for
+popular products — the naive approach falls apart in predictable stages:
+N+1 queries, stale data, cache stampedes, and hot keys on a single Redis
+node.
+
+## The naive version
+
+[`NaiveReadStrategy`](src/main/java/com/engineeringwithspringboot/scalingreads/read/NaiveReadStrategy.java)
+fires three separate queries: product, category by id, review aggregate.
+It works at low volume but wastes round-trips.
+
+## See it fail
+
+```bash
+# Every test tagged known-broken: the naive/stale versions, all expected to fail.
+./gradlew :engineering-patterns:scaling-reads:knownBroken
+
+# Everything else: the fixes, all expected to pass.
+./gradlew :engineering-patterns:scaling-reads:test
+```
+
+## Episode roadmap
+
+Each episode closes a gap the previous one left.
+
+| # | Episode | Strategy key | What it proves | Known-broken? |
+|---|---------|-------------|----------------|:---:|
+| 1 | Naive (N+1 queries) | `naive` | Baseline — works but wasteful | |
+| 2 | Indexed (single JOIN) | `indexed` | One round-trip; fresh on every read | |
+| 3 | Denormalized (stale) | `denormalized-stale` | Pre-computed summary is fast but goes stale on update | ❌ |
+| 4 | Denormalized (live) | `denormalized` | UPSERT on write keeps summary fresh | |
+| 5 | Cache (stale) | `stale-cache` | Cache-aside with Redis; no invalidation → stale | ❌ |
+| 6 | Cache (versioned) | `versioned-cache` | Evict on update → fresh reads from cache | |
+| 7a | Stampede (naive) | `stampede-naive` | Cold-cache thundering herd: N readers → N DB hits | ❌ |
+| 7b | Stampede (coalesced) | `coalesced` | In-flight request coalescing: N readers → 1 DB hit | |
+| 8a | Hot key (naive) | `hotkey-naive` | All reads hit one Redis key | ❌ |
+| 8b | Hot key (fanout) | `fanout` | Reads spread across 8 replica keys | |
+
+## Contracts
+
+| Contract | Asserts |
+|----------|---------|
+| `ProductReadContractTest` | Correct `ProductView` fields; `ProductNotFoundException` for unknown id |
+| `FreshnessContractTest` | After price update + `onProductUpdated`, reader sees new price; after new review, count and average update |
+| `StampedeContractTest` | 20 concurrent cold-cache reads hit the DB at most `maxDbReadsOnStampede()` times |
+| `HotKeyContractTest` | 100 reads for one product use at least `minDistinctKeys()` distinct cache keys |
+
+## Results
+
+| Strategy | Avg latency | p99 latency | Throughput (rps) | Notes |
+|----------|------------|-------------|-----------------|-------|
+| `naive` | — | — | — | |
+| `indexed` | — | — | — | |
+| `versioned-cache` | — | — | — | |
+| `coalesced` | — | — | — | |
+| `fanout` | — | — | — | |
+
+*Fill after k6 runs.*
+
+## API
+
+```
+GET  /products/{id}?strategy=naive|indexed|denormalized|versioned-cache|coalesced|fanout
+PUT  /products/{id}/price?strategy=...&price=49.99
+```
+
+## Further reading
+
+- [Scaling Reads — Hello Interview](https://www.hellointerview.com/learn/system-design/patterns/scaling-reads)
+  (paid lesson; this module was designed around the same progression)
+- [PostgreSQL: Indexes](https://www.postgresql.org/docs/current/indexes.html)
+- [Redis: Cache-aside pattern](https://redis.io/docs/latest/develop/use/client-side-caching/)

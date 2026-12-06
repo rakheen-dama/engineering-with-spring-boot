@@ -15,7 +15,7 @@ Every module follows the same arc:
 | Area | Module | Status |
 |---|---|---|
 | Engineering patterns | [Contention: ticket booking](engineering-patterns/contention) | 🧪 9 episodes written, not yet run |
-| Engineering patterns | Scaling reads | ⚪ planned |
+| Engineering patterns | [Scaling reads](engineering-patterns/scaling-reads) | 🧪 8 episodes, build green |
 | Engineering patterns | Scaling writes | ⚪ planned |
 | Engineering patterns | Real-time updates | ⚪ planned |
 | Engineering patterns | Change data capture | ⚪ planned |

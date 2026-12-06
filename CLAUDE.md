@@ -96,24 +96,17 @@ Docker must be running for tests (Testcontainers) and `bootRun` (compose).
 - Every claim about performance must come from a measurement in this repo,
   with the hardware/setup noted.
 
-## Current state (handoff from a claude.ai chat, 2026-12-06)
+## Current state
 
-- Root build, CI, compose and the `contention` module (episodes 1–9) were written
-  **without being compiled** (no Maven access in that environment). Only a `javac`
-  syntax pass was done.
-- First job in any new session: run `./gradlew build` and `./gradlew knownBroken`,
-  then fix what fails. Expected: `build` green; `knownBroken` fails in exactly the five
-  `@Tag("known-broken")` classes (Naive, SeatCounterOnly, BlockNoLock, LimitNaive,
-  RedisLeaseCrash).
-- Most likely trouble spots:
-  - Testcontainers 2 `PostgreSQLContainer` generics.
-  - `ConcurrencyErrors.isRetryable` missing a wrapped 40001/40P01.
-  - Timing in the hold-expiry tests (300 ms TTL, 700 ms sleep).
-  - The exact-300 assertion in `InventoryContractTest`.
+- **`contention`** (episodes 1–9): build green. `knownBroken` fails in exactly
+  five classes (Naive, SeatCounterOnly, BlockNoLock, LimitNaive, RedisLeaseCrash).
+- **`scaling-reads`** (episodes 1–8): build green. `knownBroken` fails in exactly
+  four classes (DenormalizedStale, StaleCache, StampedeNaive, HotKeyNaive).
+  Strategies: naive → indexed → denormalized (stale/live) → cache (stale/versioned)
+  → stampede (naive/coalesced) → hot-key (naive/fanout).
 - Never "fix" a failing contract test by weakening it. Fix the strategy, or document
   a real trade-off in the module README.
-- After the build is green: fill the README results table from k6 runs, then move
-  to the next pattern module (`engineering-patterns/scaling-reads` etc.) using the
-  same six-step shape and strategy + contract-test pattern.
-- Follow-ups noted: Kafka-partitioned `queue` (ep 8), MySQL comparison for the
-  capstone (ep 9).
+- Next: fill README results tables from k6 runs; move to `scaling-writes` or
+  another pattern module.
+- Follow-ups noted: Kafka-partitioned `queue` (contention ep 8), MySQL comparison
+  for the contention capstone (ep 9).

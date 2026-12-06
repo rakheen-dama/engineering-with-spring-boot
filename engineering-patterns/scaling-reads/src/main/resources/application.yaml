@@ -1,0 +1,23 @@
+spring:
+  application:
+    name: scaling-reads
+  threads:
+    virtual:
+      enabled: true
+  docker:
+    compose:
+      file: ../../compose.yaml
+      lifecycle-management: start-only
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  datasource:
+    hikari:
+      maximum-pool-size: 20
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics
