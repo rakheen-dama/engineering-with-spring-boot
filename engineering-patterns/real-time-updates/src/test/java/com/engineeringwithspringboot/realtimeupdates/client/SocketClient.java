@@ -45,6 +45,7 @@ public final class SocketClient extends RoomClient {
 
             @Override
             public void onOpen(WebSocket webSocket) {
+                socket = webSocket; // before connected(): buildAsync() may not have returned yet, and send() needs it
                 connected();
                 webSocket.request(1);
             }
