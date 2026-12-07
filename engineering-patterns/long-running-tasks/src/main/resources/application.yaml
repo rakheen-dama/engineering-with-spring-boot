@@ -1,0 +1,81 @@
+spring:
+  application:
+    name: long-running-tasks
+  threads:
+    virtual:
+      enabled: true
+  docker:
+    compose:
+      file: ../../compose.yaml
+      lifecycle-management: start-only
+      profiles:
+        active: kafka
+  datasource:
+    hikari:
+      maximum-pool-size: 20
+      # The compose Postgres is shared by every module; this one keeps its tables (and its
+      # Flyway history) in its own schema.
+      schema: long_running_tasks
+  flyway:
+    schemas: long_running_tasks
+  data:
+    redis:
+      host: localhost
+      port: 6379
+  kafka:
+    bootstrap-servers: localhost:9092
+    producer:
+      acks: all
+    consumer:
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+    listener:
+      # Episode 8: the relay commits a record's offset only after that record is in Redis.
+      ack-mode: record
+
+longtasks:
+  render:
+    # The stand-in for heavy work: each page keeps a CPU core busy hashing for this long.
+    page-millis: 100
+  workers:
+    # false = a web-only instance: it accepts jobs but runs no workers, reaper, sweeper or relay.
+    # Run one instance each way to scale the two tiers apart (episode 2).
+    enabled: true
+    # Worker threads per queue, for every queued strategy.
+    per-queue: 3
+    # How long an idle worker waits before looking at its queue again.
+    poll-interval: 50ms
+  # Episode 3: the visibility timeout. A job whose worker has not checked in for this long is
+  # handed to another worker.
+  lease: 10s
+  # Episode 3: how often a working `heartbeat` worker pushes its lease forward.
+  heartbeat-interval: 3s
+  reaper-interval: 1s
+  sweeper:
+    # Episode 2: committed jobs that never reached the queue are pushed again after `age`.
+    interval: 2s
+    age: 10s
+  # Episode 4: attempts before a job goes to the dead-letter queue.
+  max-attempts: 3
+  bounded:
+    # Episode 6: refuse new jobs (503) once this many are waiting.
+    max-pending: 1000
+    retry-after: 30s
+  split:
+    # Episode 7: jobs above this many pages go to the slow queue.
+    fast-max-pages: 20
+    fast-workers: 2
+    slow-workers: 1
+    # A "fast" job still running after this long is stopped and moved to the slow queue.
+    fast-max-run: 5s
+  buffered:
+    # Episode 8: Kafka in front of Redis. The relay keeps at most `window` jobs waiting in Redis.
+    topic: long-running-tasks.export-jobs
+    partitions: 4
+    window: 200
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics

@@ -144,6 +144,17 @@ Docker must be running for tests (Testcontainers) and `bootRun` (compose).
   `scaling_writes` (the compose DB's `public` Flyway history belongs to multi-step-processes).
   k6 results are in its README (`load-tests/scaling-writes/measure.sh` + burst/overload/hot-post scripts).
   Offsets in Postgres carry the Kafka topic id; offsets from a recreated topic are forgotten on assignment.
+- **`long-running-tasks`** (episodes 1–8): build green. `knownBroken` fails in exactly eight classes
+  (SyncAcceptance, QueuedNoSweeperHandoff, QueuedLiveness, FixedLeaseLiveness, HeartbeatPoison, DlqDuplicate,
+  IdempotentBackpressure, BoundedMixedWorkload). Jobs live in Postgres (schema `long_running_tasks`); Redis carries
+  only ids: a `pending` list and an `inflight` sorted set scored by lease deadline (Lua scripts with `#!lua`, so Redis
+  refuses them whole when out of memory). Strategies: sync → queued (+ sweeper; the job row is the outbox) → fixed-lease
+  / heartbeat → dlq (attempts counted at claim) → idempotent (`Idempotency-Key`) → bounded (503 above `max-pending`)
+  → split-queues (fast/slow, overrun moves a job) → buffered (Kafka in front of Redis, relay keeps ≤ `window`, after
+  Slack). Overload tests cap Redis at used + 32 KB; the test Redis runs `--latency-tracking no` (per-command histograms
+  would eat the headroom). Workers are platform threads; `longtasks.workers.enabled=false` makes a web-only instance.
+  k6 results are in its README (`load-tests/long-running-tasks/measure.sh`); in k6 the workers never stall, so the
+  unbounded burst limps (OOM refusals, slower drain) rather than locking up; the lockup is shown by the contract test.
 - Never "fix" a failing contract test by weakening it. Fix the strategy, or document
   a real trade-off in the module README.
 - Next: fill README results tables from k6 runs; move to another pattern module.
