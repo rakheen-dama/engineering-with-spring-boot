@@ -55,12 +55,19 @@ class RoomController {
         return ResponseEntity.status(HttpStatus.CREATED).body(deliveries.get(strategy).post(roomId, message));
     }
 
-    /** Polling answers now; long polling answers with a {@code DeferredResult} that completes later. */
+    /**
+     * Polling answers now; long polling answers with a {@code DeferredResult} that completes later.
+     * A long poll waits for a push, and in episode 7 only the room's owner gets pushes, so it is
+     * redirected there like a stream. A plain poll reads Postgres and works on any instance.
+     */
     @GetMapping("/messages")
-    Object read(@PathVariable long roomId, @RequestParam String strategy, @RequestParam(defaultValue = "0") long after) {
+    Object read(@PathVariable long roomId, @RequestParam String strategy, @RequestParam(defaultValue = "0") long after,
+                HttpServletRequest request) {
         return switch (deliveries.get(strategy)) {
             case Polling polling -> polling.fetch(roomId, after);
-            case LongPolling longPolling -> longPolling.await(roomId, after);
+            case LongPolling longPolling -> fanout.ownerElsewhere(roomId)
+                    .<Object>map(owner -> redirect(owner, request))
+                    .orElseGet(() -> longPolling.await(roomId, after));
             default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, strategy + " is not a polling strategy");
         };
     }

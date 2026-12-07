@@ -92,7 +92,7 @@ POST /messages ──► Postgres: rooms.last_seq++ and INSERT (one tx)
 | 4 | Server-Sent Events + resume | `sse-naive` ❌, `sse` | One long response, one `id:`/`data:` event per message. Streams end all the time; the browser reconnects with `Last-Event-ID`. `sse-naive` ignores it and loses the 5 messages posted while the client was away; `sse` replays after that id. | ✅ |
 | 5 | WebSockets + heartbeats | `websocket-naive` ❌, `websocket` | Both directions on one connection (post over the socket, get an ack with the seq). A client that goes silent without closing (a phone in a tunnel) stays registered forever on `websocket-naive`; `websocket` pings every interval and drops a connection that hasn't answered within the timeout. | ✅ |
 | 6 | Hop 2: pub/sub across instances | fan-out `in-process` ❌, `pubsub` | Two instances. With the in-process fan-out, clients on B never see a message posted on A. Redis Pub/Sub (channel per room) reaches every instance with a client in the room. Then B is shut down mid-stream: its clients resume on A without losing anything. | ✅ |
-| 7 | Hop 2: one owner per room (consistent hashing) | fan-out `pubsub` ❌, `modulo` ❌, `ring` | Per-room state (presence) is only whole if all of a room's connections are on one instance. With `pubsub` each instance knows 1 of 3 users. `modulo` gives each room one owner, but 3 → 4 instances moves 142 of 200 rooms. A hash ring with 100 points per instance moves 32–52 of 200 (10 runs) and loses no messages. | ✅ |
+| 7 | Hop 2: one owner per room (consistent hashing) | fan-out `pubsub` ❌, `modulo` ❌, `ring` | Per-room state (presence) is only whole if all of a room's connections are on one instance. With `pubsub` each instance knows 1 of 3 users. `modulo` gives each room one owner, but 3 → 4 instances moves 142 of 200 rooms. A hash ring with 100 points per instance moves 32–52 of 200 (10 runs) and loses no messages. A stream or long poll on the wrong instance gets a `307` to the owner; a WebSocket can't follow one during the handshake, so it is closed with code `4307` and the owner's address as the reason. | ✅ |
 
 Not built: WebRTC (peer-to-peer media between browsers; there is nothing a JVM test can show
 about it), and the L4 vs L7 load balancer discussion. Celebrity fan-out (one update to millions)
@@ -108,6 +108,7 @@ is [scaling-writes episode 9](../scaling-writes/README.md) (`live-hierarchical`)
 | `ZombieContractTest` | A client that completes the handshake then never reads or answers a ping again: the server stops counting it within 5 s; the healthy client is never dropped and still receives | websocket-naive ❌, websocket |
 | `MultiInstanceContractTest` | Two instances, two SSE clients on each. 10 posts to A reach all four within 5 s; B shuts down, its clients reconnect to A while 10 more are posted: all four have all 20, in order | in-process ❌, pubsub |
 | `OwnershipContractTest` | (a) 3 instances, 30 rooms, 3 users per room each on a different instance: any instance reports all 3 as present. (b) 200 rooms, messages flowing, a 4th instance starts: ≤ 35% of rooms have their connection moved, and every client ends with every message | pubsub ❌, modulo ❌, ring |
+| `RingRedirectTest` | Under `ring`, 10 rooms, every client starting on one instance (which owns only some rooms): long polls and WebSockets end up on each room's owner (each socket held by the owner, none elsewhere) and get their messages within 2 s, well under the 25 s long-poll timeout | long-poll, websocket |
 | `WebSocketTwoWayTest` | A message sent over the socket is stored, acked with its seq, and reaches the other client | websocket |
 
 ## Results
@@ -158,9 +159,9 @@ What it shows:
 |---|---|
 | `POST /rooms/{id}/messages?strategy=…` | Post `{"author", "body"}`. `201` with the stored message (`seq` = the cursor value) |
 | `GET /rooms/{id}/messages?strategy=poll\|poll-naive&after=n` | Messages after cursor `n`, now |
-| `GET /rooms/{id}/messages?strategy=long-poll&after=n` | The same, held until there is one (or `[]` after `realtime.long-poll-timeout`) |
+| `GET /rooms/{id}/messages?strategy=long-poll&after=n` | The same, held until there is one (or `[]` after `realtime.long-poll-timeout`). `307` to the owner (episode 7) |
 | `GET /rooms/{id}/stream?strategy=sse\|sse-naive&user=…` | SSE. Header `Last-Event-ID: n` resumes after seq `n`. `307` to the owner (episode 7), `503` while shutting down |
-| `ws://…/rooms/{id}/socket?strategy=websocket\|websocket-naive&after=n` | WebSocket. Send `{"author", "body"}`, receive `{"type":"ack","seq",…}` and `{"type":"message","message":{…}}` |
+| `ws://…/rooms/{id}/socket?strategy=websocket\|websocket-naive&after=n` | WebSocket. Send `{"author", "body"}`, receive `{"type":"ack","seq",…}` and `{"type":"message","message":{…}}`. Closed with `4307` and the owner's address when another instance owns the room (episode 7) |
 | `GET /rooms/{id}/subscribers` | Push connections this instance holds for the room |
 | `GET /rooms/{id}/presence` | Who is connected to the room (as this instance sees it; `307` to the owner in episode 7) |
 | `POST /internal/rooms/{id}/deliver`, `GET /internal/members` | Episode 7, instance to instance: forward a message to the owner; the membership view |
@@ -187,8 +188,14 @@ membership down to 250 ms/1 s and 200 ms/1 s.
   on one machine.
 - **Presence stands in for heavier per-room state** (a document being edited, a game). Presence
   alone could live in Redis; the episode is about state that is expensive to share.
-- **Polling isn't routed to owners.** Under `modulo`/`ring`, only `/stream` and `/presence`
-  redirect; a long poll on a non-owner instance wakes only at its timeout. Episode 7 uses SSE.
+- **A failed push leaves the client connected but silent.** If a gap fill's read from Postgres
+  fails, the fan-out drops that listener, but the stream or socket stays open: the client hears
+  nothing until its connection ends (SSE's timeout) or it reconnects. Closing the connection on
+  failure would let it resume at once. A server-side cousin of episode 5's zombie.
+- **A Redis subscription that is never confirmed leaks.** If Redis doesn't confirm a new
+  channel subscription within 5 s, the request fails but its listener stays registered.
+- **The `4307` reason carries an instance's own address**, which only works on one machine. A
+  real deployment would put a public route there (or route sockets at the load balancer).
 - **SSE connections are not heartbeated.** A dead SSE client is found on the next write. A
   comment line every interval (`: ping`) would do for SSE what episode 5 does for WebSockets.
 

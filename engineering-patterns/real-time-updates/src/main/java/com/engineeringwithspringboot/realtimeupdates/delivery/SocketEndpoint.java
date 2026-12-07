@@ -1,5 +1,6 @@
 package com.engineeringwithspringboot.realtimeupdates.delivery;
 
+import com.engineeringwithspringboot.realtimeupdates.fanout.Fanout;
 import com.engineeringwithspringboot.realtimeupdates.fanout.LocalSubscribers;
 import java.io.IOException;
 import org.springframework.context.annotation.Configuration;
@@ -18,18 +19,29 @@ import org.springframework.web.util.UriComponentsBuilder;
 /**
  * {@code ws://host/rooms/{id}/socket?strategy=websocket&after=n}: hands each WebSocket event to the
  * strategy named in the URL. Plain WebSocket frames, no STOMP: the connection handling is the lesson.
+ *
+ * <p>Episode 7: a socket opened on an instance that doesn't own the room can't be redirected the
+ * way a stream is. RFC 6455 lets a client ignore a 3xx during the handshake, and browsers fail the
+ * connection on anything but 101. So the socket is accepted and closed at once with
+ * {@link #MOVED} and the owner's address as the reason; the client reconnects there. (A real
+ * deployment would put a public route in the reason, not an instance's own address.)
  */
 @Component
 class SocketEndpoint extends AbstractWebSocketHandler {
 
     private static final String DELIVERY = "delivery";
 
+    /** Close code for "this room lives on another instance": 4000-4999 is for applications (RFC 6455 §7.4.2). */
+    public static final int MOVED = 4307;
+
     private final Deliveries deliveries;
     private final LocalSubscribers local;
+    private final Fanout fanout;
 
-    SocketEndpoint(Deliveries deliveries, LocalSubscribers local) {
+    SocketEndpoint(Deliveries deliveries, LocalSubscribers local, Fanout fanout) {
         this.deliveries = deliveries;
         this.local = local;
+        this.fanout = fanout;
     }
 
     @Override
@@ -42,6 +54,11 @@ class SocketEndpoint extends AbstractWebSocketHandler {
         MultiValueMap<String, String> query = uri.getQueryParams();
         long roomId = Long.parseLong(uri.getPathSegments().get(1));
         long after = Long.parseLong(query.getOrDefault("after", java.util.List.of("0")).getFirst());
+        var owner = fanout.ownerElsewhere(roomId);
+        if (owner.isPresent()) {
+            session.close(new CloseStatus(MOVED, owner.get().toString()));
+            return;
+        }
         var socket = deliveries.get(query.getFirst("strategy"), Socket.class);
         session.getAttributes().put(DELIVERY, socket);
         socket.opened(session, roomId, after);

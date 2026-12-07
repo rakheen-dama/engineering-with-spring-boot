@@ -12,14 +12,20 @@ import java.util.function.Supplier;
 import tools.jackson.databind.JsonNode;
 
 /**
- * A browser {@code WebSocket} with the usual reconnect loop. It resumes with {@code ?after=cursor}.
+ * A browser {@code WebSocket} with the usual reconnect loop. It resumes with {@code ?after=cursor},
+ * and follows a {@code 4307} close to the instance named in its reason (episode 7).
  * The JDK client answers the server's pings with pongs by itself, as browsers do.
  */
 public final class SocketClient extends RoomClient {
 
+    /** SocketEndpoint.MOVED: "this room lives elsewhere", with the owner's address as the reason. */
+    static final int MOVED = 4307;
+
     private final ConcurrentMap<String, CompletableFuture<Long>> acks = new ConcurrentHashMap<>();
     private volatile WebSocket socket;
     private volatile CompletableFuture<Void> closed = new CompletableFuture<>();
+    private volatile URI movedTo;
+    private volatile boolean lastCloseWasMove;
 
     public SocketClient(Supplier<URI> base, String strategy, long roomId) {
         super(base, strategy, roomId);
@@ -27,7 +33,9 @@ public final class SocketClient extends RoomClient {
 
     @Override
     protected void connectOnce() {
-        var http = base.get();
+        var target = movedTo;
+        movedTo = null;
+        var http = target != null ? target : base.get(); // after a MOVED close: go where we were sent, once
         var uri = URI.create("ws://%s:%d/rooms/%d/socket?strategy=%s&after=%d"
                 .formatted(http.getHost(), http.getPort(), roomId, strategy, cursor.get()));
         var closed = new CompletableFuture<Void>();
@@ -54,6 +62,8 @@ public final class SocketClient extends RoomClient {
 
             @Override
             public CompletionStage<?> onClose(WebSocket webSocket, int statusCode, String reason) {
+                lastCloseWasMove = statusCode == MOVED;
+                if (lastCloseWasMove) movedTo = URI.create(reason);
                 closed.complete(null);
                 return null;
             }
@@ -64,7 +74,7 @@ public final class SocketClient extends RoomClient {
             }
         }).join();
         closed.join();
-        serverEndedConnection();
+        if (!lastCloseWasMove) serverEndedConnection(); // a redirect isn't a dropped connection
     }
 
     private void handle(JsonNode frame) {
