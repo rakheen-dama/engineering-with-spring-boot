@@ -170,10 +170,11 @@ correct-size object replaces the oversized one just before the delete. The sweep
 settles each stale record on its own: one whose delete keeps failing stays PENDING
 for the next sweep and does not hold up the others (`ReconciliationIsolationTest`).
 
-The guarantee is about the moment the record is marked: a FAILED record has no
-oversized object then, which is what `DirectEventedServerLearnsOfUploadTest` checks
-for a single upload. A client that still holds an unexpired upload URL (15 minutes)
-can PUT to the key again afterwards, and nothing deletes that object.
+What this guarantees is an order, not an absence: the measured object is deleted
+(conditionally) before the record is marked FAILED. A client that still holds an
+unexpired upload URL (15 minutes) can PUT to the key again, either between the
+delete and the status update or after it, and nothing deletes that object.
+`DirectEventedServerLearnsOfUploadTest` checks the single-upload case.
 
 Other tests:
 
