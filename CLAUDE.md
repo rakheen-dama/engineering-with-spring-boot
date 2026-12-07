@@ -122,7 +122,7 @@ Docker must be running for tests (Testcontainers) and `bootRun` (compose).
   → dbos (DBOS 1.4.0 wired by hand on Spring's DataSource, patching on, executor id per instance;
   it raises Jackson 3 to 3.2.3 for the module) → choreography-cdc (embedded Debezium 3.7.1 reads
   `cdc_outbox` from the WAL; one relay instance per slot, `multistep.cdc.enabled`; the module pins
-  all `org.apache.kafka` jars to Boot's 4.2.2). Postgres needs `wal_level=logical` (compose.yaml and
+  all `org.apache.kafka` jars to Boot's Kafka version, 4.4.0 with Boot 4.2.0). Postgres needs `wal_level=logical` (compose.yaml and
   this module's Testcontainers set it; an older compose Postgres must be recreated). k6 results are
   in its README (`load-tests/multi-step-processes/measure.sh` and `chaos.sh`); only `naive` lost
   orders under kill -9. Compose and tests use `apache/kafka:4.2.2` (4.1.0 hit KAFKA-19888).

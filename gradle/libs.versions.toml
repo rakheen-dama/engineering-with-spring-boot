@@ -5,8 +5,8 @@ aws-sdk = "2.29.45"
 temporal = "1.41.1"
 dbos = "1.4.0"
 debezium = "3.7.1.Final"
-# Spring Boot 4.1.2's kafka.version. Debezium would pull Kafka 4.3.x; the multi-step module pins it back.
-boot-kafka = "4.2.2"
+# Spring Boot 4.2.0's kafka.version. Debezium 3.7.1 would pull Kafka 4.3.x; the multi-step module aligns it with Boot's.
+boot-kafka = "4.4.0"
 
 [libraries]
 spring-boot-gradle-plugin = { module = "org.springframework.boot:spring-boot-gradle-plugin", version.ref = "spring-boot" }

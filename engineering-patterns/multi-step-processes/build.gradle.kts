@@ -34,13 +34,13 @@ dependencies {
 
 // Debezium is built against a newer Kafka than Spring Boot manages. Keep every Kafka jar
 // (clients, Connect) on Boot's version so Spring Kafka runs on what Boot tested.
-// Debezium 3.7.1 was checked against this pin in a spike.
+// Debezium 3.7.1 was checked against Kafka 4.2.2 in a spike, and runs on 4.4.0 in the module's CDC tests.
 val kafkaForBoot = libs.versions.boot.kafka.get()
 configurations.configureEach {
     resolutionStrategy.eachDependency {
         if (requested.group == "org.apache.kafka") {
             useVersion(kafkaForBoot)
-            because("Spring Boot 4.1 manages Kafka $kafkaForBoot")
+            because("Spring Boot manages Kafka $kafkaForBoot")
         }
     }
 }
