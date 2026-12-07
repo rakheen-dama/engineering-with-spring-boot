@@ -206,8 +206,8 @@ small differences as noise.
 k6 measures the strategies each episode compares: `sync` and `queued` (requests), `idempotent`,
 `bounded` and `buffered` (bursts), `bounded` and `split-queues` (mixed jobs). The other queued
 strategies (`queued-no-sweeper`, `fixed-lease`, `heartbeat`, `dlq`) answer requests on the same
-path as `queued`: save a row, push an id. They differ only in what happens after a crash or a
-failure, which the contract tests measure, so they have no separate k6 run.
+path as `queued`: save a row, push an id. They differ in how they handle slow jobs, crashes
+and failures, which the contract tests measure, so they have no separate k6 run.
 
 ### From the contract tests
 
