@@ -79,10 +79,14 @@ public class FileService {
         }
         long actualSize = storage.objectSize(key);
         if (actualSize != record.getSizeBytes()) {
+            // Delete first, then fail the record. If we die (or the delete fails) in
+            // between, the record is still PENDING: the sweep either retries the delete
+            // or, finding no object, fails the record. The other order could leave a
+            // FAILED record whose object nobody ever deletes.
+            storage.delete(key);
             if (repository.markFailed(fileId) == 0) {
                 return completeUpload(fileId); // someone else settled it first
             }
-            storage.delete(key);
             return new UploadResult.Failed(fileId,
                     "declared " + record.getSizeBytes() + " bytes, received " + actualSize);
         }

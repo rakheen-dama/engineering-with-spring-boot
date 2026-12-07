@@ -153,10 +153,14 @@ bytes never arrive stays PENDING for the sweep (events never settle what isn't
 there). The second rule is not in the shared contract because `direct-naive`
 passes it trivially, and every test in the known-broken class should fail.
 
-The record is marked FAILED (a conditional UPDATE that commits on its own) before
-the oversized object is deleted, so on the event path there is a brief window where
-the record is FAILED and the object still exists. The test waits for both, each
-within the same 15 s bound, rather than checking storage the moment the status flips.
+An oversized object is deleted *before* its record is marked FAILED. If the app
+dies, or the delete fails, between the two steps, the record is still PENDING: the
+next sweep either retries the delete (the object is still too big) or, finding no
+object, fails the record. The other order could leave a FAILED record whose object
+nobody would ever delete; `OversizedDeleteFailureTest` makes the first delete fail
+and checks that the sweep still leaves no object behind. Because of this order, a
+record that reads FAILED never has its oversized object in storage, which is what
+`DirectEventedServerLearnsOfUploadTest` checks.
 
 Other tests:
 
