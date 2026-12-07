@@ -105,7 +105,7 @@ strategies run in one app: storage only reports keys under `evented/`.
 | 1 | Proxy upload | `proxy` | Correct, but every byte crosses the server | ✅ |
 | 2 | Direct naive | `direct-naive` | PENDING record + presigned URL + client callback. Correct when the client calls back; when it doesn't, the record stays PENDING | ❌ known-broken |
 | 3 | Direct, evented | `direct-evented` | Same initiate step; RustFS sends an `s3:ObjectCreated` event and the server settles the record itself. Size is still checked against storage, and the URL only accepts the declared Content-Type | ✅ |
-| 4 | Reconciliation | — | A scheduled sweep settles uploads nobody reported (lost events, naive clients), and aborts the parts of abandoned multipart uploads. Status changes are conditional `UPDATE … WHERE status = 'PENDING'`, so the sweep, events and late clients cannot overwrite each other | ✅ |
+| 4 | Reconciliation | — | A scheduled sweep settles uploads nobody reported (lost events, naive clients), then runs an orphan scan: objects and open multipart uploads whose record is FAILED or missing are deleted. Status changes are conditional `UPDATE … WHERE status = 'PENDING'`, so the sweep, events and late clients cannot overwrite each other | ✅ |
 | 5 | Multipart upload | `multipart` | Large files are split into 5 MB parts, each with its own presigned URL, and reassembled in order | ✅ |
 | 6 | Signed downloads | — | Presigned GET URLs, so downloads skip the server too | ✅ |
 
@@ -153,10 +153,59 @@ bytes never arrive stays PENDING for the sweep (events never settle what isn't
 there). The second rule is not in the shared contract because `direct-naive`
 passes it trivially, and every test in the known-broken class should fail.
 
-The record is marked FAILED (a conditional UPDATE that commits on its own) before
-the oversized object is deleted, so on the event path there is a brief window where
-the record is FAILED and the object still exists. The test waits for both, each
-within the same 15 s bound, rather than checking storage the moment the status flips.
+Rejecting an oversized upload takes two steps, in this order:
+
+1. **Mark the record FAILED.** The update is conditional (`WHERE status =
+   'PENDING'`), so exactly one caller wins it. A caller that loses re-reads the
+   record instead of acting on its own measurement, and nobody can complete the
+   record afterwards. A COMPLETED record therefore always has its object.
+2. **Delete the object.** If the delete fails, or the app dies before it, the
+   caller is still told the upload failed; the object is left for the sweep.
+
+Deleting first would leave a gap the other way round: another caller could
+complete the record between the delete and the status update, leaving a
+COMPLETED record with no object.
+
+A FAILED record can still end up with an object under its key: a delete that
+failed, a crash between failing the record and deleting, or an upload that lands
+later (a presigned PUT admitted just before its URL expired can keep streaming).
+Rather than track per record whether its key is clean, which goes stale the
+moment such a write lands, the sweep asks storage. Its second pass is an
+**orphan scan**: it lists every object and open multipart upload under the upload
+prefixes (`uploads/`, `evented/`) and deletes or aborts each one whose record is
+FAILED or missing. FAILED is final and keys are unique per record, so that
+decision cannot be overtaken; objects of PENDING and COMPLETED records are kept.
+Whatever leaves an object behind, the next sweep finds it, so there is no upload
+duration to assume and no flag to race.
+
+Two guards:
+
+- **Minimum age.** The scan never touches anything younger than
+  `reconciliation.orphan-min-age` (1 h), whatever its record says. It is a safety
+  margin, not something correctness depends on.
+- **Per-item isolation.** Each record in the first pass, and each object or upload
+  in the scan, is handled on its own: one that throws is left for the next sweep
+  and does not hold up the others.
+
+The cost is a listing of the upload prefixes on every sweep. That is fine at this
+module's scale; a large bucket would read a daily S3 Inventory report instead of
+listing live.
+
+Writes that go through the server are checked as well. Presigned URLs expire,
+but proxy uploads don't, so `uploadBytes` enforces the same window (the record
+must be PENDING and younger than the URL lifetime). A proxy upload or a multipart
+completion that passed its check but lands after the sweep failed the record
+re-reads the record after writing, tells the caller, and deletes what it wrote.
+If that delete fails, the orphan scan removes the object on the next sweep.
+
+| Test | Breaks |
+|------|--------|
+| `OversizedRejectionTest` | the delete fails; another caller completes the record just after the delete; the client uploads again after the record failed |
+| `ReconciliationIsolationTest` | an object that will not delete; a record that cannot be marked failed |
+| `OrphanScanTest` | an object that appears after a sweep already cleaned the key; an object with no record; objects of PENDING and COMPLETED records (kept); an orphan younger than the minimum age (kept) |
+| `LateServerWriteTest` | a multipart completion that commits after the sweep failed the record; a late proxy upload whose own delete fails |
+| `ProxyUploadWindowTest` | a proxy upload still in flight while the sweep fails the record; a proxy upload to a FAILED record; a proxy upload after the window |
+| `DirectEventedServerLearnsOfUploadTest` | the single-upload case on the event path (it waits for the delete, which follows the status update) |
 
 Other tests:
 
@@ -167,7 +216,7 @@ Other tests:
 | `DirectNaiveUploadStrategyTest` | An upload larger than declared is rejected and deleted; a PUT with a different Content-Type is refused by storage |
 | `DirectEventedServerLearnsOfUploadTest` | An oversized upload is rejected through the event path too, with no client callback |
 | `ReconciliationRaceTest` | A file the client completes while the sweep is checking it stays COMPLETED (the sweep's write updates 0 rows) |
-| `ReconciliationServiceTest` | Orphaned uploads are completed, never-uploaded ones failed, recent ones left alone, abandoned multipart parts aborted |
+| `ReconciliationServiceTest` | Orphaned uploads are completed, never-uploaded ones failed, recent ones left alone, abandoned multipart parts aborted (in the cleanup pass) |
 | `MultipartUploadStrategyTest` | An 11 MB file goes up as 3 parts and comes back byte for byte |
 | `DownloadTest` | Presigned GET URLs serve the uploaded bytes; no URL for a file that is not uploaded |
 

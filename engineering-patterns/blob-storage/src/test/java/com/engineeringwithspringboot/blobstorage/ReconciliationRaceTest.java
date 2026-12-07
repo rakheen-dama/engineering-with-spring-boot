@@ -16,6 +16,9 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 // The sweep checks storage, sees nothing, and decides to fail the record.
 // Before it writes, the client finishes uploading and completes the file.
 // The sweep's write must not overwrite COMPLETED with FAILED.
+// (The record is two hours old, so the bytes come from a slow upload that started
+// inside the upload window and only lands now: a direct write to storage, as a
+// presigned PUT would make. A new proxy upload this late would be refused.)
 @BlobStorageIntegrationTest
 class ReconciliationRaceTest {
 
@@ -37,7 +40,7 @@ class ReconciliationRaceTest {
         var raced = new AtomicBoolean();
         doAnswer(invocation -> {
             if (key.equals(invocation.getArgument(0)) && raced.compareAndSet(false, true)) {
-                fileService.uploadBytes(fileId, new ByteArrayInputStream(content), content.length);
+                storage.upload(key, new ByteArrayInputStream(content), "text/plain", content.length);
                 fileService.completeUpload(fileId);
                 return false; // the answer the sweep got just before the client finished
             }

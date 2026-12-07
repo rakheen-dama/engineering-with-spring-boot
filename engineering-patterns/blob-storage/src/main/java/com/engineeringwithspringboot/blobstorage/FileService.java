@@ -3,15 +3,20 @@ package com.engineeringwithspringboot.blobstorage;
 import com.engineeringwithspringboot.blobstorage.storage.StorageClient;
 import java.io.InputStream;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 @Service
 public class FileService {
+
+    private static final Logger log = LoggerFactory.getLogger(FileService.class);
 
     private final Map<String, FileUploadStrategy> strategies;
     private final FileRecordRepository repository;
@@ -31,9 +36,19 @@ public class FileService {
         return resolve(strategy).initiateUpload(userId, fileName, contentType, sizeBytes);
     }
 
+    // A proxy upload gets the same write window as a presigned URL: the record must be
+    // PENDING and younger than the URL lifetime. The sweep's cleanup of FAILED records
+    // relies on nothing writing a key after that window.
     public void uploadBytes(UUID fileId, InputStream content, long size) {
         var record = getFile(fileId);
+        if (record.getStatus() != FileStatus.PENDING) {
+            throw new IllegalStateException("File " + fileId + " is " + record.getStatus());
+        }
+        if (Instant.now().isAfter(record.getCreatedAt().plus(FileUploadStrategy.UPLOAD_URL_TTL))) {
+            throw new IllegalStateException("The upload window for file " + fileId + " has closed");
+        }
         storage.upload(record.getStorageKey(), content, record.getContentType(), size);
+        reclaimIfFailedMeanwhile(fileId, record.getStorageKey());
     }
 
     public void completeMultipartUpload(UUID fileId, String uploadId, List<CompletedPart> parts) {
@@ -48,6 +63,23 @@ public class FileService {
                         .build())
                 .toList();
         storage.completeMultipartUpload(record.getStorageKey(), uploadId, awsParts);
+        reclaimIfFailedMeanwhile(fileId, record.getStorageKey());
+    }
+
+    // A write through the server (proxy upload, multipart completion) was checked before it
+    // started, but can land after the sweep failed the record. Then tell the caller, and delete
+    // the object now rather than wait for the sweep's orphan scan (which would also find it,
+    // so a delete that fails here costs nothing).
+    private void reclaimIfFailedMeanwhile(UUID fileId, String key) {
+        if (getFile(fileId).getStatus() != FileStatus.FAILED) {
+            return;
+        }
+        try {
+            storage.delete(key);
+        } catch (RuntimeException e) {
+            log.warn("Could not delete the late object of {} ({}); the sweep will", fileId, e.toString());
+        }
+        throw new IllegalStateException("File " + fileId + " failed while its bytes were being written");
     }
 
     // Called by the client after it uploads, by storage events (completeUploadForKey),
@@ -79,10 +111,18 @@ public class FileService {
         }
         long actualSize = storage.objectSize(key);
         if (actualSize != record.getSizeBytes()) {
+            // Fail the record first: the conditional PENDING -> FAILED update makes this caller
+            // the only one who decides, so no other caller can complete it afterwards. Then
+            // delete the object. If that delete fails (or we die before it), the record is
+            // FAILED with an object still under its key; the sweep's orphan scan deletes it.
             if (repository.markFailed(fileId) == 0) {
                 return completeUpload(fileId); // someone else settled it first
             }
-            storage.delete(key);
+            try {
+                storage.delete(key);
+            } catch (RuntimeException e) {
+                log.warn("Could not delete the oversized object of {} ({}); the sweep will", fileId, e.toString());
+            }
             return new UploadResult.Failed(fileId,
                     "declared " + record.getSizeBytes() + " bytes, received " + actualSize);
         }

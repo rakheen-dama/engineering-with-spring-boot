@@ -2,6 +2,7 @@ package com.engineeringwithspringboot.blobstorage.storage;
 
 import java.io.InputStream;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
@@ -129,6 +130,30 @@ public class StorageClient {
     }
 
     // Parts of an unfinished multipart upload are stored (and billed) until aborted.
+    /** An object under a prefix, and when it was written. */
+    public record ListedObject(String key, Instant lastModified) {
+    }
+
+    /** A multipart upload that was started and neither completed nor aborted. */
+    public record OpenMultipartUpload(String key, String uploadId, Instant initiated) {
+    }
+
+    public List<ListedObject> listObjects(String prefix) {
+        return s3.listObjectsV2Paginator(b -> b.bucket(bucket).prefix(prefix)).contents().stream()
+                .map(o -> new ListedObject(o.key(), o.lastModified()))
+                .toList();
+    }
+
+    public List<OpenMultipartUpload> listMultipartUploads(String prefix) {
+        return s3.listMultipartUploadsPaginator(b -> b.bucket(bucket).prefix(prefix)).uploads().stream()
+                .map(u -> new OpenMultipartUpload(u.key(), u.uploadId(), u.initiated()))
+                .toList();
+    }
+
+    public void abortMultipartUpload(String key, String uploadId) {
+        s3.abortMultipartUpload(b -> b.bucket(bucket).key(key).uploadId(uploadId));
+    }
+
     public void abortMultipartUploads(String key) {
         for (var uploadId : multipartUploadsInProgress(key)) {
             s3.abortMultipartUpload(b -> b.bucket(bucket).key(key).uploadId(uploadId));
