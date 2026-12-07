@@ -167,6 +167,29 @@ that bookkeeping would eat the overload tests' 32 KB headroom.
 holds the demo knobs: crash after commit, crash while rendering page N, stall the workers,
 crash the relay after its push. They are all keyed by account, so a test breaks only its own jobs.
 
+## Known limits
+
+These are real gaps that no episode is about. Each is left as it is on purpose, so the code
+on screen stays about the lesson.
+
+- **A one-page export can't be moved to the slow queue** (episode 7). The time limit is
+  checked between pages, so a single slow page holds a fast worker for as long as it takes.
+  Real work would check the deadline inside the page, or be split into smaller steps.
+- **The sweeper ignores `bounded`'s limit** (episodes 2, 6). It re-queues jobs that were
+  already accepted, and it doesn't check how many are waiting. After an outage, the queue can
+  grow past `max-pending` by the number of jobs that never reached it. The bound is for
+  admission, not recovery.
+- **`bounded` can overshoot** by about the number of requests arriving at the same moment,
+  because checking the depth and pushing the id are separate steps (episode 6).
+- **No fencing token** (episode 3). A worker that lost its lease can still complete the job,
+  or acknowledge and renew the lease of the worker that took it over.
+- **A relay kept waiting for more than 10 minutes is removed from its consumer group**
+  (episode 8). The record is delivered again, which only causes a duplicate push.
+- **Requests have no upper limit on `pages` or `pageMillis`.** One request can keep a worker
+  busy for as long as it asks. Like every module here, this is a local demo with no
+  authentication, and `pageMillis` exists so tests can submit a job that lies about its size.
+  A real API would cap both, and the total work they imply.
+
 ## Results
 
 Hardware for every number below: Apple M1 Pro (10 cores, 32 GB), Docker Desktop with 10 CPUs
