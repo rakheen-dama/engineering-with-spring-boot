@@ -30,8 +30,11 @@ class DirectEventedServerLearnsOfUploadTest extends ServerLearnsOfUploadContract
         await().atMost(SERVER_FINDS_OUT_WITHIN).untilAsserted(() ->
                 assertThat(files.findById(upload.fileId()).orElseThrow().getStatus())
                         .isEqualTo(FileStatus.FAILED));
+        // settle() marks the record FAILED (its own commit) before it deletes the object,
+        // and that runs on the storage-event thread, so wait for the delete too.
         var key = files.findById(upload.fileId()).orElseThrow().getStorageKey();
-        assertThat(storage.exists(key)).as("oversized object deleted").isFalse();
+        await().atMost(SERVER_FINDS_OUT_WITHIN).untilAsserted(() ->
+                assertThat(storage.exists(key)).as("oversized object deleted").isFalse());
     }
 
     // Events must not settle what isn't there. No bytes means no object, so storage
