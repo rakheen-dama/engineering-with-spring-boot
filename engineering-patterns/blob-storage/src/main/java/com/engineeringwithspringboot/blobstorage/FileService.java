@@ -3,6 +3,7 @@ package com.engineeringwithspringboot.blobstorage;
 import com.engineeringwithspringboot.blobstorage.storage.StorageClient;
 import java.io.InputStream;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -35,9 +36,25 @@ public class FileService {
         return resolve(strategy).initiateUpload(userId, fileName, contentType, sizeBytes);
     }
 
+    // A proxy upload gets the same write window as a presigned URL: the record must be
+    // PENDING and younger than the URL lifetime. The sweep's cleanup of FAILED records
+    // relies on nothing writing a key after that window.
     public void uploadBytes(UUID fileId, InputStream content, long size) {
         var record = getFile(fileId);
+        if (record.getStatus() != FileStatus.PENDING) {
+            throw new IllegalStateException("File " + fileId + " is " + record.getStatus());
+        }
+        if (Instant.now().isAfter(record.getCreatedAt().plus(FileUploadStrategy.UPLOAD_URL_TTL))) {
+            throw new IllegalStateException("The upload window for file " + fileId + " has closed");
+        }
         storage.upload(record.getStorageKey(), content, record.getContentType(), size);
+        // The upload can outlast the window: the sweep may have failed the record and cleaned
+        // its key meanwhile, and will not look at it again. Then remove what we just wrote.
+        // (Either the sweep's delete runs after our write, or this check sees FAILED.)
+        if (getFile(fileId).getStatus() == FileStatus.FAILED) {
+            storage.delete(record.getStorageKey());
+            throw new IllegalStateException("File " + fileId + " failed while its bytes were uploading");
+        }
     }
 
     public void completeMultipartUpload(UUID fileId, String uploadId, List<CompletedPart> parts) {

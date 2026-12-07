@@ -174,10 +174,18 @@ whatever is under the key, aborts any multipart upload, and sets
 `storage_cleaned_at`. Each record is handled on its own: one that throws is left
 as it was for the next sweep and does not hold up the others.
 
+That cleanup is only final if nothing writes the key after the window. Presigned
+URLs expire; proxy uploads go through the server, so `uploadBytes` enforces the
+same window (the record must be PENDING and younger than the URL lifetime). A
+proxy upload that started in time but finishes after the sweep failed the record
+re-reads it after writing and deletes what it wrote: either the sweep's delete
+runs after the write, or that check sees FAILED.
+
 | Test | Breaks |
 |------|--------|
 | `OversizedRejectionTest` | the delete fails; another caller completes the record just after the delete; the client uploads again after the record failed |
 | `ReconciliationIsolationTest` | an object that will not delete; a record that cannot be marked failed |
+| `ProxyUploadWindowTest` | a proxy upload still in flight while the sweep fails and cleans the record; a proxy upload to a FAILED record; a proxy upload after the window |
 | `DirectEventedServerLearnsOfUploadTest` | the single-upload case on the event path (it waits for the delete, which follows the status update) |
 
 Other tests:
