@@ -77,13 +77,18 @@ public class FileService {
         if (!storage.exists(key)) {
             return new UploadResult.NotYetUploaded(fileId);
         }
-        long actualSize = storage.objectSize(key);
+        var measured = storage.describe(key);
+        long actualSize = measured.size();
         if (actualSize != record.getSizeBytes()) {
             // Delete first, then fail the record. If we die (or the delete fails) in
             // between, the record is still PENDING: the sweep either retries the delete
             // or, finding no object, fails the record. The other order could leave a
             // FAILED record whose object nobody ever deletes.
-            storage.delete(key);
+            // Delete only the version we measured (If-Match on its ETag): if the client
+            // replaced it since, look again at what is there now.
+            if (!storage.deleteIfUnchanged(key, measured.etag())) {
+                return completeUpload(fileId);
+            }
             if (repository.markFailed(fileId) == 0) {
                 return completeUpload(fileId); // someone else settled it first
             }

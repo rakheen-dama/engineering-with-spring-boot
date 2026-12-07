@@ -14,6 +14,7 @@ import software.amazon.awssdk.services.s3.model.MultipartUpload;
 import software.amazon.awssdk.services.s3.model.NoSuchBucketException;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+import software.amazon.awssdk.services.s3.model.S3Exception;
 import software.amazon.awssdk.services.s3.model.UploadPartRequest;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 
@@ -82,6 +83,27 @@ public class StorageClient {
 
     public void delete(String key) {
         s3.deleteObject(b -> b.bucket(bucket).key(key));
+    }
+
+    /** What is stored under a key right now: its size, and the ETag that identifies this version. */
+    public record StoredObject(long size, String etag) {
+    }
+
+    public StoredObject describe(String key) {
+        var head = s3.headObject(b -> b.bucket(bucket).key(key));
+        return new StoredObject(head.contentLength(), head.eTag());
+    }
+
+    // Deletes the object only if it is still the version with this ETag (If-Match).
+    // Returns false, and deletes nothing, if a newer object has replaced it since.
+    public boolean deleteIfUnchanged(String key, String etag) {
+        try {
+            s3.deleteObject(b -> b.bucket(bucket).key(key).ifMatch(etag));
+            return true;
+        } catch (S3Exception e) {
+            if (e.statusCode() == 412) return false;   // Precondition Failed: someone replaced it
+            throw e;
+        }
     }
 
     // Content-Type is part of the signature: the client must send exactly this

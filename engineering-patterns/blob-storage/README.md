@@ -153,14 +153,27 @@ bytes never arrive stays PENDING for the sweep (events never settle what isn't
 there). The second rule is not in the shared contract because `direct-naive`
 passes it trivially, and every test in the known-broken class should fail.
 
-An oversized object is deleted *before* its record is marked FAILED. If the app
-dies, or the delete fails, between the two steps, the record is still PENDING: the
-next sweep either retries the delete (the object is still too big) or, finding no
-object, fails the record. The other order could leave a FAILED record whose object
-nobody would ever delete; `OversizedDeleteFailureTest` makes the first delete fail
-and checks that the sweep still leaves no object behind. Because of this order, a
-record that reads FAILED never has its oversized object in storage, which is what
-`DirectEventedServerLearnsOfUploadTest` checks.
+Rejecting an oversized upload takes two steps, in this order:
+
+1. **Delete the object, but only the version that was measured.** The delete carries
+   `If-Match` with the object's ETag. If the client has replaced it with a
+   correct-size upload since the size check, storage refuses the delete and the
+   server looks again at what is there now. `StorageConditionalDeleteTest` proves
+   RustFS honours the header.
+2. **Mark the record FAILED.** If the app dies, or the delete fails, before this
+   step, the record is still PENDING: the next sweep either retries the delete or,
+   finding no object, fails the record. The other order could leave a FAILED record
+   whose object nobody would ever delete.
+
+`OversizedRejectionTest` breaks each step: the first delete fails, and a
+correct-size object replaces the oversized one just before the delete. The sweep
+settles each stale record on its own: one whose delete keeps failing stays PENDING
+for the next sweep and does not hold up the others (`ReconciliationIsolationTest`).
+
+The guarantee is about the moment the record is marked: a FAILED record has no
+oversized object then, which is what `DirectEventedServerLearnsOfUploadTest` checks
+for a single upload. A client that still holds an unexpired upload URL (15 minutes)
+can PUT to the key again afterwards, and nothing deletes that object.
 
 Other tests:
 
