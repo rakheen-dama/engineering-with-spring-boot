@@ -301,3 +301,34 @@ Setup: Apple M1 Pro (10 cores, 32 GB), Docker Desktop with 10 CPUs and 8 GB, k6 
 - **Not rerun:** the whole-repo `./gradlew build` after the 50 ms change. The CDC tests were rerun
   (green); other modules are untouched.
 
+
+---
+
+# scaling-writes (2026-12-07)
+
+Status: **approved as recommended** (shards = databases on one server, resharding kept here,
+Postgres only). Built episode by episode; known-broken failures checked by reading each assertion.
+
+- [x] Skeleton: module, Testcontainers (fsync ON, autovacuum off, checkpoint_timeout=1h), Kafka
+- [x] Ep 1-2 write cost: naive ❌ 450 B/event, 0% HOT; split 178 B, 100% HOT
+- [x] Ep 3 burst: split ❌ 1,957/2,000 rejected (4-conn pool); queued 0
+- [x] Ep 4 batching: queued ❌ 1,000 row writes; batch-memory 20 but ❌ crash loses 500/500; batch-log 36, survives crash before and after commit (after-commit test proven to bite: 650/500 with dedupe removed)
+- [x] Ep 5 overload: batch-log ❌ backlog 4,225; shed 645
+- [x] Ep 6 placement: by-country ❌ 1.62x; by-post ❌ 200 shard reads/50; by-user passes
+- [x] Ep 7 reshard: modulo ❌ 2,768 missed reads; slot-migration 0
+- [x] Ep 8 hot key: batch-log ❌ 91.8% on one partition; hot-split 13.8% (deviation: plan said `shed` ❌; `batch-log` isolates the hot-key problem from admission control)
+- [x] Ep 9 live: live-flat ❌ 20,000 root messages; live-hierarchical 3
+- [x] k6 scripts + measure.sh (not run yet)
+- [x] Verify: full `./gradlew build` green; `./gradlew knownBroken` fails in exactly 28 classes repo-wide
+      (18 existing + 10 new); bootRun smoke test of every endpoint family; short k6 + measure.sh run
+- [x] Code review fixes: likes on unknown posts parked in `unknown_post_events` (was: acknowledged then
+      dropped); RootMerger republishes current totals on redelivery; throttle clock init; write-cost
+      sanity check on stats arrival; module moved to schema `scaling_writes` for bootRun next to other modules
+- [x] Ep 4b async-commit (side session): split keeps all, async-commit ❌ keeps 1 of 1,001 acknowledged likes after SIGKILL; 0 vs ~320 WAL fsyncs per 1,000 likes. Re-verified here: test green, knownBroken = 11 classes
+- [x] k6 results (2026-12-07): steady/burst/overload/hot-post in the module README. The first overload run exposed
+      a DrainThrottle bug (booked sleeps survived `off()`, stalling the next run); fixed, rerun clean
+- [x] Ep 9b live-exactly-once: Kafka transactions; hierarchical ❌ double-counts the redelivered window (382/200)
+- [x] Stale offsets after a recreated topic: `RecreatedTopicTest` failed first (203 of 250 counted), fixed by storing
+      the topic id with each offset row (V7) and forgetting other incarnations on assignment; existing rows adopt the id
+      (checked on the compose DB: no replay)
+- [ ] Follow-ups: late viewers get current totals on join; Cassandra/Scylla comparison in key-technologies/

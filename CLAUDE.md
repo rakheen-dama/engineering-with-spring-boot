@@ -129,9 +129,23 @@ Docker must be running for tests (Testcontainers) and `bootRun` (compose).
   Follow-ups planned in `tasks/todo.md` (DBOS, embedded Debezium, k6). Tests run Postgres,
   Kafka and a `temporalio/temporal` dev server in Testcontainers; the external-event contract
   boots a second app context ("instance B"). Temporal is wired by hand, not via its starter.
+- **`scaling-writes`** (episodes 1–9 + 4b, 9b): build green. `knownBroken` fails in exactly twelve classes
+  (NaiveWriteCost, SplitBurst, QueuedBatching, BatchMemoryCrash, AsyncCommitDurability, BatchLogOverload,
+  ByCountryPlacement, ByPostPlacement, ModuloReshard, BatchLogHotKey, FlatLiveAggregation, HierarchicalLiveCrash).
+  Episode 9b (`live-exactly-once`): write processors in Kafka transactions (producer/template/tx manager are
+  deliberately not beans), root reads `read_committed`; compose Kafka sets the transaction-log replication to 1. Episode 4b
+  (`async-commit`, `SET LOCAL synchronous_commit = off`) is proven lossy by SIGKILLing a test-only Postgres
+  container (`KillablePostgres`). Contracts assert costs Postgres and
+  Kafka report (WAL bytes, HOT ratio, row writes, scans, end offsets, lag), not timings; `PgStats` evicts
+  the pool so backends publish their stats. Its test Postgres keeps fsync ON (autovacuum off,
+  checkpoint_timeout=1h). Strategies: naive → split → queued → async-commit → batch-memory/batch-log (offsets in PG, same tx)
+  → shed → placement by-country/by-post/by-user (shard DBs on one server) → modulo/slot-migration reshard
+  → hot-split → live-flat/live-hierarchical. The burst contract runs in its own context (4-connection pool). Tables live in schema
+  `scaling_writes` (the compose DB's `public` Flyway history belongs to multi-step-processes).
+  k6 results are in its README (`load-tests/scaling-writes/measure.sh` + burst/overload/hot-post scripts).
+  Offsets in Postgres carry the Kafka topic id; offsets from a recreated topic are forgotten on assignment.
 - Never "fix" a failing contract test by weakening it. Fix the strategy, or document
   a real trade-off in the module README.
-- Next: fill README results tables from k6 runs; move to `scaling-writes` or
-  another pattern module.
+- Next: fill README results tables from k6 runs; move to another pattern module.
 - Follow-ups noted: Kafka-partitioned `queue` (contention ep 8), MySQL comparison
   for the contention capstone (ep 9).
