@@ -1,0 +1,54 @@
+spring:
+  application:
+    name: scaling-writes
+  threads:
+    virtual:
+      enabled: true
+  docker:
+    compose:
+      file: ../../compose.yaml
+      lifecycle-management: start-only
+      profiles:
+        active: kafka
+  datasource:
+    hikari:
+      maximum-pool-size: 20
+      # The compose Postgres is shared by every module; this one keeps its tables (and its Flyway
+      # history) in its own schema. The shard databases (episodes 6-7) are separate databases.
+      schema: scaling_writes
+  flyway:
+    schemas: scaling_writes
+  kafka:
+    bootstrap-servers: localhost:9092
+    consumer:
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+
+scalingwrites:
+  # Every engagement topic gets this many partitions (episodes 3-5, 8-9).
+  partitions: 8
+  batch:
+    # Episode 4: how often the in-memory batcher flushes its buffer to Postgres.
+    memory-flush-interval-ms: 100
+  shed:
+    # Episode 5: consumer lag (records) above which views are dropped, and above which likes get a 429.
+    soft-lag: 200
+    hard-lag: 600
+  hot-key:
+    # Episode 8: likes per second (seen by this instance) that make a post "hot", and how many
+    # partitions/slots a hot post's likes are spread over.
+    threshold-per-second: 100
+    slots: 8
+  sharding:
+    # Episodes 6-7: shards start at `count` and can be resharded up to `max` (one database each).
+    count: 4
+    max: 8
+  live:
+    # Episode 9: broadcast nodes that fan snapshots out to viewers.
+    broadcast-nodes: 4
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics

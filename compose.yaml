@@ -69,6 +69,9 @@ services:
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
       KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      # Kafka transactions (scaling-writes episode 9b) need these on a single broker (defaults: 3 and 2).
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
 
   # Durable execution engine (multi-step-processes episodes 7-8). The dev server keeps
   # workflow history in memory: restarting the container forgets running workflows.
