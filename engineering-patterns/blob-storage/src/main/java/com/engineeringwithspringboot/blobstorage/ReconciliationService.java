@@ -28,9 +28,14 @@ public class ReconciliationService {
         this.fileService = fileService;
     }
 
+    /** For tests that don't exercise the cleanup timing: cleans up as soon as records are stale. */
     public ReconciliationResult reconcile(Duration staleAfter) {
-        // staleAfter exceeds the upload URL lifetime (ReconciliationScheduler checks), so
-        // nothing can still be written under the key of a record older than this.
+        return reconcile(staleAfter, staleAfter);
+    }
+
+    public ReconciliationResult reconcile(Duration staleAfter, Duration cleanupAfter) {
+        // staleAfter exceeds the upload URL lifetime (ReconciliationScheduler checks), so no
+        // new upload can start for a record older than this.
         var cutoff = Instant.now().minus(staleAfter);
         var stale = repository.findByStatusAndCreatedAtBefore(FileStatus.PENDING, cutoff);
 
@@ -54,8 +59,10 @@ public class ReconciliationService {
 
         // A FAILED record can still have something under its key: the app died (or the delete
         // failed) right after failing it, an upload arrived after it failed, or a multipart
-        // upload left parts behind. Its URL has expired, so this cleanup is final.
-        for (var record : repository.findFailedNotCleanedBefore(cutoff)) {
+        // upload left parts behind. This cleanup runs once, so it waits for cleanupAfter
+        // (> URL lifetime + MAX_UPLOAD_DURATION): by then any upload admitted before the
+        // URL expired has committed or given up.
+        for (var record : repository.findFailedNotCleanedBefore(Instant.now().minus(cleanupAfter))) {
             try {
                 storage.delete(record.getStorageKey());
                 storage.abortMultipartUploads(record.getStorageKey());

@@ -168,11 +168,17 @@ COMPLETED record with no object.
 
 A FAILED record can still have an object under its key: a delete that failed, or
 a client that uploaded again with a URL that had not expired yet. So the sweep has
-a second pass. For FAILED records older than `stale-after` (longer than the
-15-minute URL lifetime, so nothing can write to the key any more) it deletes
+a second pass. For FAILED records older than `cleanup-after` it deletes
 whatever is under the key, aborts any multipart upload, and sets
 `storage_cleaned_at`. Each record is handled on its own: one that throws is left
 as it was for the next sweep and does not hold up the others.
+
+That cleanup runs once per record, so it waits longer than `stale-after`: a
+presigned PUT admitted just before its URL expired can keep streaming and only
+commits at the end. `reconciliation.cleanup-after` (2 h) must exceed the URL
+lifetime plus `MAX_UPLOAD_DURATION` (1 h), the longest an admitted upload is
+assumed to take; the app refuses to start otherwise. Storage does not enforce
+that limit, so an upload streaming for longer could still leave an object behind.
 
 That cleanup is only final if nothing writes the key after the window. Presigned
 URLs expire; proxy uploads go through the server, so `uploadBytes` enforces the
@@ -185,6 +191,7 @@ runs after the write, or that check sees FAILED.
 |------|--------|
 | `OversizedRejectionTest` | the delete fails; another caller completes the record just after the delete; the client uploads again after the record failed |
 | `ReconciliationIsolationTest` | an object that will not delete; a record that cannot be marked failed |
+| `SlowUploadCleanupTest` | an upload that commits after the record went stale but before cleanup-after |
 | `ProxyUploadWindowTest` | a proxy upload still in flight while the sweep fails and cleans the record; a proxy upload to a FAILED record; a proxy upload after the window |
 | `DirectEventedServerLearnsOfUploadTest` | the single-upload case on the event path (it waits for the delete, which follows the status update) |
 
