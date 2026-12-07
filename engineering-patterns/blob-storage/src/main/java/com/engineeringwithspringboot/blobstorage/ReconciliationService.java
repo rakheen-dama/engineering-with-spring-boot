@@ -7,9 +7,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
-// Settles uploads whose client never called back. No transaction spans the loop:
-// each record is checked against storage, then moved out of PENDING by its own
-// conditional UPDATE, so a client finishing mid-sweep wins cleanly.
+// Settles uploads whose client never called back, then cleans up after failed ones.
+// No transaction spans the loops: each record is checked against storage, then moved out
+// of PENDING by its own conditional UPDATE, so a client finishing mid-sweep wins cleanly.
+// Each record is handled on its own: one that throws is left for the next sweep and does
+// not stop the others.
 @Service
 public class ReconciliationService {
 
@@ -27,41 +29,51 @@ public class ReconciliationService {
     }
 
     public ReconciliationResult reconcile(Duration staleAfter) {
-        var stale = repository.findByStatusAndCreatedAtBefore(
-                FileStatus.PENDING, Instant.now().minus(staleAfter));
+        // staleAfter exceeds the upload URL lifetime (ReconciliationScheduler checks), so
+        // nothing can still be written under the key of a record older than this.
+        var cutoff = Instant.now().minus(staleAfter);
+        var stale = repository.findByStatusAndCreatedAtBefore(FileStatus.PENDING, cutoff);
 
-        int completed = 0, failed = 0, skipped = 0, retryLater = 0;
+        int completed = 0, failed = 0, skipped = 0, retryLater = 0, cleaned = 0;
         for (var record : stale) {
-            UploadResult result;
             try {
-                result = fileService.completeUpload(record.getId());
-            } catch (RuntimeException e) {
-                // One record storage won't settle (say, a delete that keeps failing) must not
-                // stop the sweep for the others. It stays PENDING; the next sweep tries again.
-                log.warn("Could not settle {} ({}); leaving it for the next sweep", record.getId(), e.toString());
-                retryLater++;
-                continue;
-            }
-            switch (result) {
-                case UploadResult.Completed c -> completed++;
-                case UploadResult.Failed f -> failed++;
-                case UploadResult.AlreadyCompleted a -> skipped++;
-                case UploadResult.NotYetUploaded n -> {
-                    if (repository.markFailed(record.getId()) == 1) {
-                        storage.abortMultipartUploads(record.getStorageKey());
-                        failed++;
-                    } else {
-                        skipped++;
+                switch (fileService.completeUpload(record.getId())) {
+                    case UploadResult.Completed c -> completed++;
+                    case UploadResult.Failed f -> failed++;
+                    case UploadResult.AlreadyCompleted a -> skipped++;
+                    case UploadResult.NotYetUploaded n -> {
+                        if (repository.markFailed(record.getId()) == 1) failed++;
+                        else skipped++;
                     }
                 }
+            } catch (RuntimeException e) {
+                log.warn("Could not settle {} ({}); leaving it for the next sweep", record.getId(), e.toString());
+                retryLater++;
             }
         }
-        return new ReconciliationResult(stale.size(), completed, failed, skipped, retryLater);
+
+        // A FAILED record can still have something under its key: the app died (or the delete
+        // failed) right after failing it, an upload arrived after it failed, or a multipart
+        // upload left parts behind. Its URL has expired, so this cleanup is final.
+        for (var record : repository.findFailedNotCleanedBefore(cutoff)) {
+            try {
+                storage.delete(record.getStorageKey());
+                storage.abortMultipartUploads(record.getStorageKey());
+                repository.markCleaned(record.getId());
+                cleaned++;
+            } catch (RuntimeException e) {
+                log.warn("Could not clean up {} ({}); leaving it for the next sweep", record.getId(), e.toString());
+                retryLater++;
+            }
+        }
+        return new ReconciliationResult(stale.size(), completed, failed, skipped, retryLater, cleaned);
     }
 
     /**
      * {@code skipped}: the client settled the record while the sweep was looking at it.
-     * {@code retryLater}: settling the record threw; it stays PENDING for the next sweep.
+     * {@code retryLater}: a record threw; it is left as it was for the next sweep.
+     * {@code cleaned}: FAILED records whose storage key was emptied.
      */
-    public record ReconciliationResult(int inspected, int completed, int failed, int skipped, int retryLater) {}
+    public record ReconciliationResult(int inspected, int completed, int failed, int skipped,
+                                       int retryLater, int cleaned) {}
 }

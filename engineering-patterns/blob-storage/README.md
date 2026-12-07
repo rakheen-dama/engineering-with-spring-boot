@@ -155,26 +155,30 @@ passes it trivially, and every test in the known-broken class should fail.
 
 Rejecting an oversized upload takes two steps, in this order:
 
-1. **Delete the object, but only the version that was measured.** The delete carries
-   `If-Match` with the object's ETag. If the client has replaced it with a
-   correct-size upload since the size check, storage refuses the delete and the
-   server looks again at what is there now. `StorageConditionalDeleteTest` proves
-   RustFS honours the header.
-2. **Mark the record FAILED.** If the app dies, or the delete fails, before this
-   step, the record is still PENDING: the next sweep either retries the delete or,
-   finding no object, fails the record. The other order could leave a FAILED record
-   whose object nobody would ever delete.
+1. **Mark the record FAILED.** The update is conditional (`WHERE status =
+   'PENDING'`), so exactly one caller wins it. A caller that loses re-reads the
+   record instead of acting on its own measurement, and nobody can complete the
+   record afterwards. A COMPLETED record therefore always has its object.
+2. **Delete the object.** If the delete fails, or the app dies before it, the
+   caller is still told the upload failed; the object is left for the sweep.
 
-`OversizedRejectionTest` breaks each step: the first delete fails, and a
-correct-size object replaces the oversized one just before the delete. The sweep
-settles each stale record on its own: one whose delete keeps failing stays PENDING
-for the next sweep and does not hold up the others (`ReconciliationIsolationTest`).
+Deleting first would leave a gap the other way round: another caller could
+complete the record between the delete and the status update, leaving a
+COMPLETED record with no object.
 
-What this guarantees is an order, not an absence: the measured object is deleted
-(conditionally) before the record is marked FAILED. A client that still holds an
-unexpired upload URL (15 minutes) can PUT to the key again, either between the
-delete and the status update or after it, and nothing deletes that object.
-`DirectEventedServerLearnsOfUploadTest` checks the single-upload case.
+A FAILED record can still have an object under its key: a delete that failed, or
+a client that uploaded again with a URL that had not expired yet. So the sweep has
+a second pass. For FAILED records older than `stale-after` (longer than the
+15-minute URL lifetime, so nothing can write to the key any more) it deletes
+whatever is under the key, aborts any multipart upload, and sets
+`storage_cleaned_at`. Each record is handled on its own: one that throws is left
+as it was for the next sweep and does not hold up the others.
+
+| Test | Breaks |
+|------|--------|
+| `OversizedRejectionTest` | the delete fails; another caller completes the record just after the delete; the client uploads again after the record failed |
+| `ReconciliationIsolationTest` | an object that will not delete; a record that cannot be marked failed |
+| `DirectEventedServerLearnsOfUploadTest` | the single-upload case on the event path (it waits for the delete, which follows the status update) |
 
 Other tests:
 
@@ -185,7 +189,7 @@ Other tests:
 | `DirectNaiveUploadStrategyTest` | An upload larger than declared is rejected and deleted; a PUT with a different Content-Type is refused by storage |
 | `DirectEventedServerLearnsOfUploadTest` | An oversized upload is rejected through the event path too, with no client callback |
 | `ReconciliationRaceTest` | A file the client completes while the sweep is checking it stays COMPLETED (the sweep's write updates 0 rows) |
-| `ReconciliationServiceTest` | Orphaned uploads are completed, never-uploaded ones failed, recent ones left alone, abandoned multipart parts aborted |
+| `ReconciliationServiceTest` | Orphaned uploads are completed, never-uploaded ones failed, recent ones left alone, abandoned multipart parts aborted (in the cleanup pass) |
 | `MultipartUploadStrategyTest` | An 11 MB file goes up as 3 parts and comes back byte for byte |
 | `DownloadTest` | Presigned GET URLs serve the uploaded bytes; no URL for a file that is not uploaded |
 

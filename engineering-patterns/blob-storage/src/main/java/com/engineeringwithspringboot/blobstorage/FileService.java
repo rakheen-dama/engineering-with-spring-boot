@@ -8,10 +8,14 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 @Service
 public class FileService {
+
+    private static final Logger log = LoggerFactory.getLogger(FileService.class);
 
     private final Map<String, FileUploadStrategy> strategies;
     private final FileRecordRepository repository;
@@ -77,20 +81,20 @@ public class FileService {
         if (!storage.exists(key)) {
             return new UploadResult.NotYetUploaded(fileId);
         }
-        var measured = storage.describe(key);
-        long actualSize = measured.size();
+        long actualSize = storage.objectSize(key);
         if (actualSize != record.getSizeBytes()) {
-            // Delete first, then fail the record. If we die (or the delete fails) in
-            // between, the record is still PENDING: the sweep either retries the delete
-            // or, finding no object, fails the record. The other order could leave a
-            // FAILED record whose object nobody ever deletes.
-            // Delete only the version we measured (If-Match on its ETag): if the client
-            // replaced it since, look again at what is there now.
-            if (!storage.deleteIfUnchanged(key, measured.etag())) {
-                return completeUpload(fileId);
-            }
+            // Fail the record first: the conditional PENDING -> FAILED update makes this caller
+            // the only one who decides, so no other caller can complete it afterwards. Then
+            // delete the object. If that delete fails (or we die before it), the record is
+            // FAILED with an object still under its key; the reconciliation sweep deletes it
+            // once the upload URL has expired.
             if (repository.markFailed(fileId) == 0) {
                 return completeUpload(fileId); // someone else settled it first
+            }
+            try {
+                storage.delete(key);
+            } catch (RuntimeException e) {
+                log.warn("Could not delete the oversized object of {} ({}); the sweep will", fileId, e.toString());
             }
             return new UploadResult.Failed(fileId,
                     "declared " + record.getSizeBytes() + " bytes, received " + actualSize);
