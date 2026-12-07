@@ -105,7 +105,7 @@ strategies run in one app: storage only reports keys under `evented/`.
 | 1 | Proxy upload | `proxy` | Correct, but every byte crosses the server | ✅ |
 | 2 | Direct naive | `direct-naive` | PENDING record + presigned URL + client callback. Correct when the client calls back; when it doesn't, the record stays PENDING | ❌ known-broken |
 | 3 | Direct, evented | `direct-evented` | Same initiate step; RustFS sends an `s3:ObjectCreated` event and the server settles the record itself. Size is still checked against storage, and the URL only accepts the declared Content-Type | ✅ |
-| 4 | Reconciliation | — | A scheduled sweep settles uploads nobody reported (lost events, naive clients), and aborts the parts of abandoned multipart uploads. Status changes are conditional `UPDATE … WHERE status = 'PENDING'`, so the sweep, events and late clients cannot overwrite each other | ✅ |
+| 4 | Reconciliation | — | A scheduled sweep settles uploads nobody reported (lost events, naive clients), then runs an orphan scan: objects and open multipart uploads whose record is FAILED or missing are deleted. Status changes are conditional `UPDATE … WHERE status = 'PENDING'`, so the sweep, events and late clients cannot overwrite each other | ✅ |
 | 5 | Multipart upload | `multipart` | Large files are split into 5 MB parts, each with its own presigned URL, and reassembled in order | ✅ |
 | 6 | Signed downloads | — | Presigned GET URLs, so downloads skip the server too | ✅ |
 
@@ -166,37 +166,45 @@ Deleting first would leave a gap the other way round: another caller could
 complete the record between the delete and the status update, leaving a
 COMPLETED record with no object.
 
-A FAILED record can still have an object under its key: a delete that failed, or
-a client that uploaded again with a URL that had not expired yet. So the sweep has
-a second pass. For FAILED records older than `cleanup-after` it deletes
-whatever is under the key, aborts any multipart upload, and sets
-`storage_cleaned_at`. Each record is handled on its own: one that throws is left
-as it was for the next sweep and does not hold up the others.
+A FAILED record can still end up with an object under its key: a delete that
+failed, a crash between failing the record and deleting, or an upload that lands
+later (a presigned PUT admitted just before its URL expired can keep streaming).
+Rather than track per record whether its key is clean, which goes stale the
+moment such a write lands, the sweep asks storage. Its second pass is an
+**orphan scan**: it lists every object and open multipart upload under the upload
+prefixes (`uploads/`, `evented/`) and deletes or aborts each one whose record is
+FAILED or missing. FAILED is final and keys are unique per record, so that
+decision cannot be overtaken; objects of PENDING and COMPLETED records are kept.
+Whatever leaves an object behind, the next sweep finds it, so there is no upload
+duration to assume and no flag to race.
 
-That cleanup waits for `reconciliation.cleanup-after` (2 h), which the app
-requires to exceed the URL lifetime plus `MAX_UPLOAD_DURATION` (1 h): a presigned
-PUT admitted just before its URL expired can keep streaming and only commits at
-the end. `MAX_UPLOAD_DURATION` is an assumption storage does not enforce, so a
-presigned upload streaming for longer than that could still leave an object
-behind after the cleanup.
+Two guards:
+
+- **Minimum age.** The scan never touches anything younger than
+  `reconciliation.orphan-min-age` (1 h), whatever its record says. It is a safety
+  margin, not something correctness depends on.
+- **Per-item isolation.** Each record in the first pass, and each object or upload
+  in the scan, is handled on its own: one that throws is left for the next sweep
+  and does not hold up the others.
+
+The cost is a listing of the upload prefixes on every sweep. That is fine at this
+module's scale; a large bucket would read a daily S3 Inventory report instead of
+listing live.
 
 Writes that go through the server are checked as well. Presigned URLs expire,
 but proxy uploads don't, so `uploadBytes` enforces the same window (the record
 must be PENDING and younger than the URL lifetime). A proxy upload or a multipart
 completion that passed its check but lands after the sweep failed the record
-re-reads the record after writing. If it is FAILED, it clears
-`storage_cleaned_at` first and only then deletes, so a delete that fails (or a
-crash) leaves the key on the sweep's list. The guarantee therefore rests on that
-status read and the `storage_cleaned_at` update succeeding; if the database is
-unreachable at that moment the write fails loudly but its object may stay.
+re-reads the record after writing, tells the caller, and deletes what it wrote.
+If that delete fails, the orphan scan removes the object on the next sweep.
 
 | Test | Breaks |
 |------|--------|
 | `OversizedRejectionTest` | the delete fails; another caller completes the record just after the delete; the client uploads again after the record failed |
 | `ReconciliationIsolationTest` | an object that will not delete; a record that cannot be marked failed |
-| `SlowUploadCleanupTest` | an upload that commits after the record went stale but before cleanup-after |
-| `LateServerWriteTest` | a multipart completion that commits after cleanup; a late proxy upload whose own delete fails |
-| `ProxyUploadWindowTest` | a proxy upload still in flight while the sweep fails and cleans the record; a proxy upload to a FAILED record; a proxy upload after the window |
+| `OrphanScanTest` | an object that appears after a sweep already cleaned the key; an object with no record; objects of PENDING and COMPLETED records (kept); an orphan younger than the minimum age (kept) |
+| `LateServerWriteTest` | a multipart completion that commits after the sweep failed the record; a late proxy upload whose own delete fails |
+| `ProxyUploadWindowTest` | a proxy upload still in flight while the sweep fails the record; a proxy upload to a FAILED record; a proxy upload after the window |
 | `DirectEventedServerLearnsOfUploadTest` | the single-upload case on the event path (it waits for the delete, which follows the status update) |
 
 Other tests:

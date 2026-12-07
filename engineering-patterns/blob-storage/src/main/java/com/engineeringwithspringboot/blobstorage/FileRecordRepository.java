@@ -33,22 +33,4 @@ public interface FileRecordRepository extends JpaRepository<FileRecord, UUID> {
             WHERE id = :id AND status = 'PENDING'
             """, nativeQuery = true)
     int markFailed(UUID id);
-
-    // FAILED records whose storage key may still hold an object (see V2 migration).
-    @Query(value = """
-            SELECT * FROM files
-            WHERE status = 'FAILED' AND storage_cleaned_at IS NULL AND created_at < :before
-            """, nativeQuery = true)
-    List<FileRecord> findFailedNotCleanedBefore(Instant before);
-
-    @Transactional
-    @Modifying
-    @Query(value = "UPDATE files SET storage_cleaned_at = now() WHERE id = :id", nativeQuery = true)
-    int markCleaned(UUID id);
-
-    // A late write landed on a cleaned key: the sweep must look at it again.
-    @Transactional
-    @Modifying
-    @Query(value = "UPDATE files SET storage_cleaned_at = NULL WHERE id = :id", nativeQuery = true)
-    int markNotCleaned(UUID id);
 }

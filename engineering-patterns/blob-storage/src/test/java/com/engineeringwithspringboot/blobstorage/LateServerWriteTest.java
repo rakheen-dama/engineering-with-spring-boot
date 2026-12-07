@@ -14,7 +14,7 @@ import com.engineeringwithspringboot.blobstorage.storage.StorageClient;
 import java.io.ByteArrayInputStream;
 import java.time.Duration;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -53,10 +53,10 @@ class LateServerWriteTest {
                 .headers().firstValue("ETag").orElseThrow();
 
         // The completion is already committing in storage, so the sweep's abort finds nothing to abort.
-        doNothing().when(storage).abortMultipartUploads(eq(key));
+        doNothing().when(storage).abortMultipartUpload(eq(key), anyString());
         doAnswer(call -> {
             BlobTestSupport.backdate(jdbc, multipart.fileId(), STALE_AFTER.plusMinutes(1));
-            reconciliation.reconcile(STALE_AFTER);        // fails the record and cleans its key
+            reconciliation.reconcile(STALE_AFTER);        // fails the record (its scan finds no object yet)
             return call.callRealMethod();                 // then the completion lands
         }).when(storage).completeMultipartUpload(eq(key), anyString(), any());
 
@@ -71,15 +71,21 @@ class LateServerWriteTest {
     void aLateProxyUploadWhoseDeleteFails_isReclaimedByTheNextSweep() {
         var upload = (UploadInstruction.ProxyUpload) fileService.initiateUpload(
                 "proxy", "user1", "late-proxy.bin", "application/octet-stream", 100);
+        var landed = new AtomicBoolean();
         doAnswer(call -> {
             BlobTestSupport.backdate(jdbc, upload.fileId(), STALE_AFTER.plusMinutes(1));
-            reconciliation.reconcile(STALE_AFTER);        // fails the record and cleans its key
-            return call.callRealMethod();                 // then the upload lands
+            reconciliation.reconcile(STALE_AFTER);        // fails the record
+            var result = call.callRealMethod();           // then the upload lands
+            landed.set(true);
+            return result;
         }).when(storage).upload(eq(upload.storageKey()), any(), anyString(), anyLong());
-        var deletes = new AtomicInteger();
+        var failedOnce = new AtomicBoolean();
         doAnswer(call -> {
-            if (deletes.incrementAndGet() == 2) throw SdkClientException.create("storage unavailable");
-            return call.callRealMethod();                 // 1st: the sweep's; 2nd: the late writer's
+            // The late writer's own delete of the object it just wrote fails.
+            if (landed.get() && failedOnce.compareAndSet(false, true)) {
+                throw SdkClientException.create("storage unavailable");
+            }
+            return call.callRealMethod();
         }).when(storage).delete(eq(upload.storageKey()));
 
         catchThrowable(() -> fileService.uploadBytes(upload.fileId(), new ByteArrayInputStream(new byte[100]), 100));

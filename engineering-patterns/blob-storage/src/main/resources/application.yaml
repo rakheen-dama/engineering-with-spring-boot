@@ -34,7 +34,7 @@ reconciliation:
   enabled: true
   interval: PT5M
   stale-after: PT1H   # must exceed the 15-minute upload URL lifetime
-  cleanup-after: PT2H # must exceed URL lifetime + the longest upload (FileUploadStrategy.MAX_UPLOAD_DURATION)
+  orphan-min-age: PT1H # the orphan scan never deletes an object younger than this, whatever its record says
 
 management:
   endpoints:

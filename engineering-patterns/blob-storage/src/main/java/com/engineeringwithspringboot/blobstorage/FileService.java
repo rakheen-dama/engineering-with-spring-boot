@@ -67,15 +67,13 @@ public class FileService {
     }
 
     // A write through the server (proxy upload, multipart completion) was checked before it
-    // started, but can land after the sweep failed the record and cleaned its key. Either the
-    // sweep's delete ran after our write, or this check sees FAILED. Then put the key back on
-    // the sweep's list first, and only then delete: if the delete fails, or we die, the next
-    // sweep reclaims the object.
+    // started, but can land after the sweep failed the record. Then tell the caller, and delete
+    // the object now rather than wait for the sweep's orphan scan (which would also find it,
+    // so a delete that fails here costs nothing).
     private void reclaimIfFailedMeanwhile(UUID fileId, String key) {
         if (getFile(fileId).getStatus() != FileStatus.FAILED) {
             return;
         }
-        repository.markNotCleaned(fileId);
         try {
             storage.delete(key);
         } catch (RuntimeException e) {
@@ -116,8 +114,7 @@ public class FileService {
             // Fail the record first: the conditional PENDING -> FAILED update makes this caller
             // the only one who decides, so no other caller can complete it afterwards. Then
             // delete the object. If that delete fails (or we die before it), the record is
-            // FAILED with an object still under its key; the reconciliation sweep deletes it
-            // once the upload URL has expired.
+            // FAILED with an object still under its key; the sweep's orphan scan deletes it.
             if (repository.markFailed(fileId) == 0) {
                 return completeUpload(fileId); // someone else settled it first
             }

@@ -1,21 +1,33 @@
 package com.engineeringwithspringboot.blobstorage;
 
 import com.engineeringwithspringboot.blobstorage.storage.StorageClient;
+import com.engineeringwithspringboot.blobstorage.strategy.DirectEventedUploadStrategy;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
-// Settles uploads whose client never called back, then cleans up after failed ones.
-// No transaction spans the loops: each record is checked against storage, then moved out
-// of PENDING by its own conditional UPDATE, so a client finishing mid-sweep wins cleanly.
-// Each record is handled on its own: one that throws is left for the next sweep and does
-// not stop the others.
+// Two passes.
+// 1. Settle uploads whose client never called back. No transaction spans the loop: each
+//    record is checked against storage, then moved out of PENDING by its own conditional
+//    UPDATE, so a client finishing mid-sweep wins cleanly.
+// 2. Orphan scan: list what storage holds under the upload prefixes and delete every object
+//    (and abort every open multipart upload) whose record is FAILED or missing. Storage, not a
+//    flag in the database, says what is left, so an object that appears at any time (a late
+//    upload, a delete that failed, a crash between failing a record and deleting its object)
+//    is found by the next sweep.
+// Each record and each object is handled on its own: one that throws is left for the next
+// sweep and does not stop the others.
 @Service
 public class ReconciliationService {
 
     private static final Logger log = LoggerFactory.getLogger(ReconciliationService.class);
+
+    /** Where upload objects live. Anything else in the bucket is not the scan's business. */
+    static final List<String> UPLOAD_PREFIXES =
+            List.of(FileRecord.DEFAULT_KEY_PREFIX, DirectEventedUploadStrategy.KEY_PREFIX);
 
     private final FileRecordRepository repository;
     private final StorageClient storage;
@@ -28,18 +40,16 @@ public class ReconciliationService {
         this.fileService = fileService;
     }
 
-    /** For tests that don't exercise the cleanup timing: cleans up as soon as records are stale. */
+    /** For tests: the orphan scan deletes orphans of any age. */
     public ReconciliationResult reconcile(Duration staleAfter) {
-        return reconcile(staleAfter, staleAfter);
+        return reconcile(staleAfter, Duration.ZERO);
     }
 
-    public ReconciliationResult reconcile(Duration staleAfter, Duration cleanupAfter) {
-        // staleAfter exceeds the upload URL lifetime (ReconciliationScheduler checks), so no
-        // new upload can start for a record older than this.
-        var cutoff = Instant.now().minus(staleAfter);
-        var stale = repository.findByStatusAndCreatedAtBefore(FileStatus.PENDING, cutoff);
+    public ReconciliationResult reconcile(Duration staleAfter, Duration orphanMinAge) {
+        var stale = repository.findByStatusAndCreatedAtBefore(
+                FileStatus.PENDING, Instant.now().minus(staleAfter));
 
-        int completed = 0, failed = 0, skipped = 0, retryLater = 0, cleaned = 0;
+        int completed = 0, failed = 0, skipped = 0, retryLater = 0, orphans = 0;
         for (var record : stale) {
             try {
                 switch (fileService.completeUpload(record.getId())) {
@@ -57,30 +67,50 @@ public class ReconciliationService {
             }
         }
 
-        // A FAILED record can still have something under its key: the app died (or the delete
-        // failed) right after failing it, an upload arrived after it failed, or a multipart
-        // upload left parts behind. This cleanup runs once, so it waits for cleanupAfter
-        // (> URL lifetime + MAX_UPLOAD_DURATION): by then any upload admitted before the
-        // URL expired has committed or given up.
-        for (var record : repository.findFailedNotCleanedBefore(Instant.now().minus(cleanupAfter))) {
-            try {
-                storage.delete(record.getStorageKey());
-                storage.abortMultipartUploads(record.getStorageKey());
-                repository.markCleaned(record.getId());
-                cleaned++;
-            } catch (RuntimeException e) {
-                log.warn("Could not clean up {} ({}); leaving it for the next sweep", record.getId(), e.toString());
-                retryLater++;
+        var oldEnough = Instant.now().minus(orphanMinAge);
+        for (var prefix : UPLOAD_PREFIXES) {
+            for (var object : storage.listObjects(prefix)) {
+                if (object.lastModified().isAfter(oldEnough)) continue;
+                try {
+                    if (isOrphan(object.key())) {
+                        storage.delete(object.key());
+                        orphans++;
+                    }
+                } catch (RuntimeException e) {
+                    log.warn("Could not delete orphan {} ({}); leaving it for the next sweep", object.key(), e.toString());
+                    retryLater++;
+                }
+            }
+            for (var upload : storage.listMultipartUploads(prefix)) {
+                if (upload.initiated().isAfter(oldEnough)) continue;
+                try {
+                    if (isOrphan(upload.key())) {
+                        storage.abortMultipartUpload(upload.key(), upload.uploadId());
+                        orphans++;
+                    }
+                } catch (RuntimeException e) {
+                    log.warn("Could not abort orphan upload {} ({}); leaving it for the next sweep", upload.key(), e.toString());
+                    retryLater++;
+                }
             }
         }
-        return new ReconciliationResult(stale.size(), completed, failed, skipped, retryLater, cleaned);
+        return new ReconciliationResult(stale.size(), completed, failed, skipped, retryLater, orphans);
+    }
+
+    // FAILED is final and keys are unique per record, so neither answer can change later.
+    // PENDING (still being settled) and COMPLETED keep their objects.
+    private boolean isOrphan(String key) {
+        return repository.findByStorageKey(key)
+                .map(record -> record.getStatus() == FileStatus.FAILED)
+                .orElse(true);
     }
 
     /**
      * {@code skipped}: the client settled the record while the sweep was looking at it.
-     * {@code retryLater}: a record threw; it is left as it was for the next sweep.
-     * {@code cleaned}: FAILED records whose storage key was emptied.
+     * {@code retryLater}: a record or object threw; it is left as it was for the next sweep.
+     * {@code orphans}: objects deleted and multipart uploads aborted because their record is
+     * FAILED or missing.
      */
     public record ReconciliationResult(int inspected, int completed, int failed, int skipped,
-                                       int retryLater, int cleaned) {}
+                                       int retryLater, int orphans) {}
 }

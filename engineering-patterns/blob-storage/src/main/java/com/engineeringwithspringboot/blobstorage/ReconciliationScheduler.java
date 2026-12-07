@@ -19,30 +19,28 @@ class ReconciliationScheduler {
 
     private final ReconciliationService reconciliation;
     private final Duration staleAfter;
-    private final Duration cleanupAfter;
+    private final Duration orphanMinAge;
 
     ReconciliationScheduler(ReconciliationService reconciliation,
                             @Value("${reconciliation.stale-after}") Duration staleAfter,
-                            @Value("${reconciliation.cleanup-after}") Duration cleanupAfter) {
+                            @Value("${reconciliation.orphan-min-age}") Duration orphanMinAge) {
         if (staleAfter.compareTo(FileUploadStrategy.UPLOAD_URL_TTL) <= 0) {
             throw new IllegalStateException("reconciliation.stale-after (" + staleAfter
                     + ") must be longer than the upload URL TTL ("
                     + FileUploadStrategy.UPLOAD_URL_TTL + ")");
         }
-        var lastCommit = FileUploadStrategy.UPLOAD_URL_TTL.plus(FileUploadStrategy.MAX_UPLOAD_DURATION);
-        if (cleanupAfter.compareTo(lastCommit) <= 0) {
-            throw new IllegalStateException("reconciliation.cleanup-after (" + cleanupAfter
-                    + ") must be longer than the upload URL TTL plus the longest upload (" + lastCommit + ")");
+        if (orphanMinAge.isNegative()) {
+            throw new IllegalStateException("reconciliation.orphan-min-age must not be negative");
         }
         this.reconciliation = reconciliation;
         this.staleAfter = staleAfter;
-        this.cleanupAfter = cleanupAfter;
+        this.orphanMinAge = orphanMinAge;
     }
 
     @Scheduled(fixedDelayString = "${reconciliation.interval}",
                initialDelayString = "${reconciliation.interval}")
     void sweep() {
-        var result = reconciliation.reconcile(staleAfter, cleanupAfter);
+        var result = reconciliation.reconcile(staleAfter, orphanMinAge);
         if (result.inspected() > 0) {
             log.info("Reconciliation: {}", result);
         }
