@@ -17,7 +17,7 @@ Every module follows the same arc:
 | Engineering patterns | [Contention: ticket booking](engineering-patterns/contention) | 🧪 9 episodes written, not yet run |
 | Engineering patterns | [Scaling reads](engineering-patterns/scaling-reads) | 🧪 10 episodes, build green |
 | Engineering patterns | [Scaling writes](engineering-patterns/scaling-writes) | 🧪 11 episodes, build green, k6 measured |
-| Engineering patterns | Real-time updates | ⚪ planned |
+| Engineering patterns | [Real-time updates](engineering-patterns/real-time-updates) | 🧪 7 episodes, build green, measured |
 | Engineering patterns | Change data capture | ⚪ planned |
 | Engineering patterns | [Long-running tasks](engineering-patterns/long-running-tasks) | 🧪 8 episodes, build green, k6 measured |
 | Engineering patterns | [Multi-step processes](engineering-patterns/multi-step-processes) | 🧪 11 episodes, build green |

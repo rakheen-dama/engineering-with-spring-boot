@@ -155,6 +155,14 @@ Docker must be running for tests (Testcontainers) and `bootRun` (compose).
   would eat the headroom). Workers are platform threads; `longtasks.workers.enabled=false` makes a web-only instance.
   k6 results are in its README (`load-tests/long-running-tasks/measure.sh`); in k6 the workers never stall, so the
   unbounded burst limps (OOM refusals, slower drain) rather than locking up; the lockup is shown by the contract test.
+- **`real-time-updates`** (episodes 1–7): build green. `knownBroken` fails in exactly seven classes
+  (NaivePollDelivery, PollLatency, NaiveSseResume, PlainSocketZombie, InProcessMultiInstance, PubSubOwnership,
+  ModuloOwnership). Two interfaces for the two hops: `Delivery` (hop 1, `?strategy=`: poll-naive → poll → long-poll
+  → sse-naive/sse → websocket-naive/websocket) and `Fanout` (hop 2, `realtime.fanout`: in-process → pubsub → modulo/ring).
+  Postgres is the log; each room's `seq` is bumped under its row lock, and `SeqCursor` (subscribe first, then replay
+  after the cursor) makes reordered or lost pushes harmless. Episodes 6–7 start extra app contexts (`AppInstance`,
+  pool size 5); clients must close before instances. Ring membership is a Redis sorted set (stand-in for ZooKeeper).
+  Measured with a Java driver (`measure` task, `load-tests/real-time-updates/measure.sh`), not k6: k6 can't read SSE.
 - Never "fix" a failing contract test by weakening it. Fix the strategy, or document
   a real trade-off in the module README.
 - Next: fill README results tables from k6 runs; move to another pattern module.
