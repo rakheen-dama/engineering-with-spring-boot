@@ -18,6 +18,7 @@ public class FailureInjector {
     private final Set<Long> crashAfterCommit = ConcurrentHashMap.newKeySet();
     private final Map<Long, CrashWhileRendering> crashWhileRendering = new ConcurrentHashMap<>();
     private final AtomicInteger relayCrashes = new AtomicInteger();
+    private final Map<Long, Integer> relayPushes = new ConcurrentHashMap<>();
     private volatile boolean workersStalled;
 
     private record CrashWhileRendering(int page, AtomicInteger remaining) {}
@@ -71,11 +72,13 @@ public class FailureInjector {
         relayCrashes.set(times);
     }
 
-    public int relayCrashesLeft() {
-        return relayCrashes.get();
+    /** How often the relay pushed this job's id to Redis: 2 means a redelivered record was pushed again. */
+    public int relayPushes(long jobId) {
+        return relayPushes.getOrDefault(jobId, 0);
     }
 
-    public void afterRelayPush() {
+    public void afterRelayPush(long jobId) {
+        relayPushes.merge(jobId, 1, Integer::sum);
         if (relayCrashes.getAndUpdate(n -> Math.max(0, n - 1)) > 0) {
             throw new IllegalStateException("simulated relay crash: pushed to Redis, offset not committed");
         }
@@ -85,6 +88,7 @@ public class FailureInjector {
         crashAfterCommit.clear();
         crashWhileRendering.clear();
         relayCrashes.set(0);
+        relayPushes.clear();
         releaseWorkers();
     }
 }

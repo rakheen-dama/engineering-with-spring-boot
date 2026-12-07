@@ -1,6 +1,7 @@
 package com.engineeringwithspringboot.longrunningtasks.overload;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import com.engineeringwithspringboot.longrunningtasks.export.ExportRequest;
 import com.engineeringwithspringboot.longrunningtasks.export.Job;
@@ -43,12 +44,15 @@ public abstract class BurstContractTest extends OverloadSupport {
 
         long job = submit(ExportRequest.of(account, 4));
 
-        awaitStatus(job, Job.Status.COMPLETED, Duration.ofSeconds(15));
-        assertThat(failures.relayCrashesLeft()).as("relay crashes still to happen (the crash must have fired)").isZero();
+        // The record is delivered again after the crash, so the id reaches Redis a second time.
+        await().atMost(Duration.ofSeconds(15)).untilAsserted(() ->
+                assertThat(failures.relayPushes(job)).as("times the relay pushed the job's id").isEqualTo(2));
+        // The second copy is taken and dropped: nothing waits or is held any more.
+        await().atMost(Duration.ofSeconds(5)).untilAsserted(() ->
+                assertThat(queue.depth(strategyKey(), Pipeline.DEFAULT_QUEUE) + queue.inflight(strategyKey(), Pipeline.DEFAULT_QUEUE))
+                        .as("ids left in Redis").isZero());
+        awaitStatus(job, Job.Status.COMPLETED, Duration.ofSeconds(5));
         assertThat(attempts(job)).as("renders started").isEqualTo(1);
         assertThat(notifications(account)).as("'export ready' notifications").isEqualTo(1);
-        assertThat(queue.depth(strategyKey(), Pipeline.DEFAULT_QUEUE) + queue.inflight(strategyKey(), Pipeline.DEFAULT_QUEUE))
-                .as("ids left in Redis once the duplicate has been taken and dropped")
-                .isZero();
     }
 }

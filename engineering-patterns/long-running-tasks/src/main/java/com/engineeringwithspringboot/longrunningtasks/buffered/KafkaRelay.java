@@ -42,7 +42,8 @@ class KafkaRelay {
         while (queue.depth("buffered", Pipeline.DEFAULT_QUEUE) >= properties.buffered().window()) {
             Thread.sleep(properties.workers().pollInterval()); // the workers are behind: leave it in Kafka
         }
-        queue.push("buffered", Pipeline.DEFAULT_QUEUE, Long.parseLong(jobId));
-        failures.afterRelayPush(); // demo knob: die before the offset is committed
+        long id = Long.parseLong(jobId);
+        queue.push("buffered", Pipeline.DEFAULT_QUEUE, id);
+        failures.afterRelayPush(id); // demo knob: die before the offset is committed
     }
 }

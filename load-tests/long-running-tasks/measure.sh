@@ -29,11 +29,13 @@ unfinished() { psql "SELECT count(*) FROM long_running_tasks.export_jobs
 
 # Wait until the account has no unfinished jobs. Gives up after $2 seconds, or once the count
 # has not moved for 30 s (a stuck queue). Prints the seconds it waited and the jobs left.
+# Fails if the jobs cannot be counted (Postgres unreachable).
 drain() {
   local account=$1 limit=$2 start last same=0 left
   start=$(date +%s); last=-1
   while :; do
-    left=$(unfinished "$account")
+    left=$(unfinished "$account") || return 1
+    [[ "$left" =~ ^[0-9]+$ ]] || return 1
     [ "$left" = 0 ] && break
     if [ "$left" = "$last" ]; then same=$((same + 1)); else same=0; last=$left; fi
     [ "$same" -ge 30 ] && break
@@ -43,7 +45,13 @@ drain() {
   echo "$(( $(date +%s) - start - (left == 0 ? 0 : same) )) $left"
 }
 
-trap 'redis config set maxmemory 0 >/dev/null' EXIT
+sampler=""
+incomplete=()
+cleanup() {
+  if [ -n "$sampler" ]; then kill "$sampler" 2>/dev/null || true; wait "$sampler" 2>/dev/null || true; fi
+  redis config set maxmemory 0 >/dev/null
+}
+trap cleanup EXIT
 
 for strategy in "$@"; do
   account=$(( $(date +%s) % 100000000 ))
@@ -61,26 +69,43 @@ for strategy in "$@"; do
       sampler=$!
       k6 run -q -e STRATEGY="$strategy" -e ACCOUNT="$account" ${DURATION:+-e DURATION="$DURATION"} \
         --summary-export "$OUT/burst-$strategy.json" burst.js
-      read -r drained left <<<"$(drain "$account" 900)"
-      kill $sampler
-      echo "{\"seconds_to_drain_after_k6\": $drained, \"jobs_left\": $left, \"redis_peak_bytes\": $(sort -n "$OUT/burst-$strategy.memory" | tail -1), \"redis_baseline_bytes\": $(head -1 "$OUT/burst-$strategy.memory"), \"oom_errors\": $(( $(oom_errors) - oom0 ))}" \
+      drain_out=$(drain "$account" 900)   # a failed count ends the script here (set -e)
+      read -r drained left <<<"$drain_out"
+      kill "$sampler"; wait "$sampler" 2>/dev/null || true; sampler=""
+      [ "$left" = 0 ] || incomplete+=("burst/$strategy: $left jobs never finished")
+      echo "{\"complete\": $([ "$left" = 0 ] && echo true || echo false), \"seconds_to_drain_after_k6\": $drained, \"jobs_left\": $left, \"redis_peak_bytes\": $(sort -n "$OUT/burst-$strategy.memory" | tail -1), \"redis_baseline_bytes\": $(head -1 "$OUT/burst-$strategy.memory"), \"oom_errors\": $(( $(oom_errors) - oom0 ))}" \
         | tee "$OUT/burst-$strategy.redis.json"
       redis config set maxmemory 0 >/dev/null
       ;;
     mixed)
       k6 run -q -e STRATEGY="$strategy" -e ACCOUNT="$account" ${DURATION:+-e DURATION="$DURATION"} mixed.js
-      drain "$account" 900 >/dev/null
-      psql "SELECT 'short-export wait p50/p99/max ms: ' ||
-                   round(percentile_cont(0.5) WITHIN GROUP (ORDER BY ms)) || ' / ' ||
-                   round(percentile_cont(0.99) WITHIN GROUP (ORDER BY ms)) || ' / ' || round(max(ms))
-              FROM (SELECT extract(epoch FROM completed_at - created_at) * 1000 AS ms
-                      FROM long_running_tasks.export_jobs
-                     WHERE account_id = $account AND pages = 1 AND status = 'COMPLETED') t" \
-        | tee "$OUT/mixed-$strategy.txt"
+      drain_out=$(drain "$account" 900)
+      read -r _ left <<<"$drain_out"
+      if [ "$left" != 0 ]; then
+        incomplete+=("mixed/$strategy: $left jobs never finished")
+        echo "INCOMPLETE: $left jobs never finished; not publishing waits" | tee "$OUT/mixed-$strategy.txt"
+      else
+        psql "SELECT 'short-export wait p50/p99/max ms: ' ||
+                     round(percentile_cont(0.5) WITHIN GROUP (ORDER BY ms)) || ' / ' ||
+                     round(percentile_cont(0.99) WITHIN GROUP (ORDER BY ms)) || ' / ' || round(max(ms))
+                FROM (SELECT extract(epoch FROM completed_at - created_at) * 1000 AS ms
+                        FROM long_running_tasks.export_jobs
+                       WHERE account_id = $account AND pages = 1 AND status = 'COMPLETED') t" \
+          | tee "$OUT/mixed-$strategy.txt"
+      fi
       ;;
     *) echo "unknown scenario $scenario"; exit 1 ;;
   esac
   # Unmeasured: let this run's leftovers finish so the next run starts on an idle machine.
-  read -r _ left <<<"$(drain "$account" 1200)"
-  [ "$left" = 0 ] || echo "warning: $left jobs of account $account still unfinished"
+  drain_out=$(drain "$account" 1200)
+  read -r _ left <<<"$drain_out"
+  if [ "$left" != 0 ]; then
+    incomplete+=("$scenario/$strategy: $left jobs still unfinished, later runs would share the machine")
+    break
+  fi
 done
+
+if [ ${#incomplete[@]} -gt 0 ]; then
+  printf 'MEASUREMENT INCOMPLETE: %s\n' "${incomplete[@]}" >&2
+  exit 1
+fi

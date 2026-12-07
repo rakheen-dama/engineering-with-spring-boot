@@ -16,6 +16,10 @@ const DURATION = __ENV.DURATION || '60s';
 
 const answered = new Counter('exports_answered');
 const timedOut = new Counter('exports_timed_out');
+const failed = new Counter('exports_failed');      // any other answer: a refusal (503) or an error
+
+// k6's error code for "the request timed out" (https://grafana.com/docs/k6/latest/javascript-api/error-codes/).
+const REQUEST_TIMEOUT = 1050;
 
 export const options = {
   scenarios: {
@@ -40,6 +44,10 @@ export function exportOnce() {
     const res = submitExport(40, { timeout: '2s' });
     if (res.status === 200 || res.status === 202) {
       answered.add(1);
+      return;
+    }
+    if (res.error_code !== REQUEST_TIMEOUT) {
+      failed.add(1);                                  // an answer, just not a good one: no retry
       return;
     }
     timedOut.add(1);

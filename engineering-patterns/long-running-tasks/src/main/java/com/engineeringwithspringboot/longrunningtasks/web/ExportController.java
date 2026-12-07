@@ -51,9 +51,13 @@ class ExportController {
         return switch (strategy(strategy).submit(request, idempotencyKey)) {
             case Submission.Completed done ->
                     ResponseEntity.ok(new SubmitResponse(done.jobId(), Job.Status.COMPLETED, done.result()));
+            // A repeated Idempotency-Key gets the existing job, which may have finished long ago:
+            // report it as it is now.
             case Submission.Accepted accepted -> ResponseEntity.accepted()
                     .location(URI.create("/jobs/" + accepted.jobId()))
-                    .body(new SubmitResponse(accepted.jobId(), Job.Status.PENDING, null));
+                    .body(jobs.find(accepted.jobId())
+                            .map(job -> new SubmitResponse(job.id(), job.status(), job.result()))
+                            .orElse(new SubmitResponse(accepted.jobId(), Job.Status.PENDING, null)));
             case Submission.Rejected rejected -> ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                     .header("Retry-After", Long.toString(rejected.retryAfter().toSeconds()))
                     .body(Map.of("error", "too many exports waiting, try again later"));
