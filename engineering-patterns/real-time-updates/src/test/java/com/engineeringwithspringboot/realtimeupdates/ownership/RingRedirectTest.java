@@ -90,11 +90,17 @@ class RingRedirectTest extends RoomContractSupport {
         assertMessagesArriveQuickly(clients);
     }
 
-    /** One client per room, all pointed at {@code instance}; checks that it doesn't own every room. */
+    /**
+     * One client per room, all pointed at {@code instance}. The first room is drawn until another
+     * instance owns it, so the test always has at least one client on the wrong instance.
+     */
     private List<RoomClient> connectEveryRoomTo(AppInstance instance) throws InterruptedException {
         var clients = new ArrayList<RoomClient>();
         URI on = instance.base();
-        for (int r = 0; r < ROOMS; r++) clients.add(track(Transports.open(strategy, newRoom(), () -> on)));
+        long misplacedRoom = newRoom();
+        while (ownerOf(misplacedRoom).equals(on)) misplacedRoom = newRoom();
+        clients.add(track(Transports.open(strategy, misplacedRoom, () -> on)));
+        for (int r = 1; r < ROOMS; r++) clients.add(track(Transports.open(strategy, newRoom(), () -> on)));
         for (var client : clients) client.awaitConnected();
         long misplaced = clients.stream().filter(c -> !ownerOf(c.roomId()).equals(on)).count();
         assertThat(misplaced).as("rooms whose client started on an instance that doesn't own them").isPositive();
@@ -105,12 +111,13 @@ class RingRedirectTest extends RoomContractSupport {
         for (var client : clients) {
             for (int i = 0; i < 3; i++) Http.post(instances.get(1).base(), strategy, client.roomId(), "alice", "m%d-%d".formatted(client.roomId(), i));
         }
-        eventually(Duration.ofSeconds(2), () -> clients.stream().allMatch(c -> c.received().size() >= 3));
-        settle();
+        boolean inTime = eventually(Duration.ofSeconds(2), () -> clients.stream().allMatch(c -> c.received().size() >= 3));
+        assertThat(inTime).as("every client had its 3 messages within 2 s").isTrue();
+        settle(); // then look again: a late duplicate or a reorder would show below
         var softly = new SoftAssertions();
         for (var client : clients) {
             softly.assertThat(client.receivedIds())
-                    .as("room %d (owner %s): received within 2 s vs committed", client.roomId(), ownerOf(client.roomId()))
+                    .as("room %d (owner %s): received vs committed", client.roomId(), ownerOf(client.roomId()))
                     .isEqualTo(committedIds(client.roomId()));
         }
         softly.assertAll();

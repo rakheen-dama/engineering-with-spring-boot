@@ -21,9 +21,10 @@ import org.springframework.web.util.UriComponentsBuilder;
  * strategy named in the URL. Plain WebSocket frames, no STOMP: the connection handling is the lesson.
  *
  * <p>Episode 7: a socket opened on an instance that doesn't own the room can't be redirected the
- * way a stream is. RFC 6455 lets a client ignore a 3xx during the handshake, and browsers fail the
- * connection on anything but 101. So the socket is accepted and closed at once with
- * {@link #MOVED} and the owner's address as the reason; the client reconnects there. (A real
+ * way a stream is. RFC 6455 allows a client to follow a 3xx during the handshake but doesn't require
+ * it, and browsers fail the connection on anything but 101. So the socket is accepted and closed at once with
+ * {@link #MOVED} and the owner's address (an HTTP origin) as the reason; the client builds
+ * {@code ws://<owner>/rooms/{id}/socket?strategy=…&after=<cursor>} from it and reconnects there. (A real
  * deployment would put a public route in the reason, not an instance's own address.)
  */
 @Component
