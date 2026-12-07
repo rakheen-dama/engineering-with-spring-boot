@@ -173,25 +173,29 @@ whatever is under the key, aborts any multipart upload, and sets
 `storage_cleaned_at`. Each record is handled on its own: one that throws is left
 as it was for the next sweep and does not hold up the others.
 
-That cleanup runs once per record, so it waits longer than `stale-after`: a
-presigned PUT admitted just before its URL expired can keep streaming and only
-commits at the end. `reconciliation.cleanup-after` (2 h) must exceed the URL
-lifetime plus `MAX_UPLOAD_DURATION` (1 h), the longest an admitted upload is
-assumed to take; the app refuses to start otherwise. Storage does not enforce
-that limit, so an upload streaming for longer could still leave an object behind.
+That cleanup waits for `reconciliation.cleanup-after` (2 h), which the app
+requires to exceed the URL lifetime plus `MAX_UPLOAD_DURATION` (1 h): a presigned
+PUT admitted just before its URL expired can keep streaming and only commits at
+the end. `MAX_UPLOAD_DURATION` is an assumption storage does not enforce, so a
+presigned upload streaming for longer than that could still leave an object
+behind after the cleanup.
 
-That cleanup is only final if nothing writes the key after the window. Presigned
-URLs expire; proxy uploads go through the server, so `uploadBytes` enforces the
-same window (the record must be PENDING and younger than the URL lifetime). A
-proxy upload that started in time but finishes after the sweep failed the record
-re-reads it after writing and deletes what it wrote: either the sweep's delete
-runs after the write, or that check sees FAILED.
+Writes that go through the server are checked as well. Presigned URLs expire,
+but proxy uploads don't, so `uploadBytes` enforces the same window (the record
+must be PENDING and younger than the URL lifetime). A proxy upload or a multipart
+completion that passed its check but lands after the sweep failed the record
+re-reads the record after writing. If it is FAILED, it clears
+`storage_cleaned_at` first and only then deletes, so a delete that fails (or a
+crash) leaves the key on the sweep's list. The guarantee therefore rests on that
+status read and the `storage_cleaned_at` update succeeding; if the database is
+unreachable at that moment the write fails loudly but its object may stay.
 
 | Test | Breaks |
 |------|--------|
 | `OversizedRejectionTest` | the delete fails; another caller completes the record just after the delete; the client uploads again after the record failed |
 | `ReconciliationIsolationTest` | an object that will not delete; a record that cannot be marked failed |
 | `SlowUploadCleanupTest` | an upload that commits after the record went stale but before cleanup-after |
+| `LateServerWriteTest` | a multipart completion that commits after cleanup; a late proxy upload whose own delete fails |
 | `ProxyUploadWindowTest` | a proxy upload still in flight while the sweep fails and cleans the record; a proxy upload to a FAILED record; a proxy upload after the window |
 | `DirectEventedServerLearnsOfUploadTest` | the single-upload case on the event path (it waits for the delete, which follows the status update) |
 

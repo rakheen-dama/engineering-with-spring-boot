@@ -45,4 +45,10 @@ public interface FileRecordRepository extends JpaRepository<FileRecord, UUID> {
     @Modifying
     @Query(value = "UPDATE files SET storage_cleaned_at = now() WHERE id = :id", nativeQuery = true)
     int markCleaned(UUID id);
+
+    // A late write landed on a cleaned key: the sweep must look at it again.
+    @Transactional
+    @Modifying
+    @Query(value = "UPDATE files SET storage_cleaned_at = NULL WHERE id = :id", nativeQuery = true)
+    int markNotCleaned(UUID id);
 }

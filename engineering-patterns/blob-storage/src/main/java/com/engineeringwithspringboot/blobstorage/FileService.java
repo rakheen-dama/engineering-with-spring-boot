@@ -48,13 +48,7 @@ public class FileService {
             throw new IllegalStateException("The upload window for file " + fileId + " has closed");
         }
         storage.upload(record.getStorageKey(), content, record.getContentType(), size);
-        // The upload can outlast the window: the sweep may have failed the record and cleaned
-        // its key meanwhile, and will not look at it again. Then remove what we just wrote.
-        // (Either the sweep's delete runs after our write, or this check sees FAILED.)
-        if (getFile(fileId).getStatus() == FileStatus.FAILED) {
-            storage.delete(record.getStorageKey());
-            throw new IllegalStateException("File " + fileId + " failed while its bytes were uploading");
-        }
+        reclaimIfFailedMeanwhile(fileId, record.getStorageKey());
     }
 
     public void completeMultipartUpload(UUID fileId, String uploadId, List<CompletedPart> parts) {
@@ -69,6 +63,25 @@ public class FileService {
                         .build())
                 .toList();
         storage.completeMultipartUpload(record.getStorageKey(), uploadId, awsParts);
+        reclaimIfFailedMeanwhile(fileId, record.getStorageKey());
+    }
+
+    // A write through the server (proxy upload, multipart completion) was checked before it
+    // started, but can land after the sweep failed the record and cleaned its key. Either the
+    // sweep's delete ran after our write, or this check sees FAILED. Then put the key back on
+    // the sweep's list first, and only then delete: if the delete fails, or we die, the next
+    // sweep reclaims the object.
+    private void reclaimIfFailedMeanwhile(UUID fileId, String key) {
+        if (getFile(fileId).getStatus() != FileStatus.FAILED) {
+            return;
+        }
+        repository.markNotCleaned(fileId);
+        try {
+            storage.delete(key);
+        } catch (RuntimeException e) {
+            log.warn("Could not delete the late object of {} ({}); the sweep will", fileId, e.toString());
+        }
+        throw new IllegalStateException("File " + fileId + " failed while its bytes were being written");
     }
 
     // Called by the client after it uploads, by storage events (completeUploadForKey),
