@@ -25,7 +25,11 @@ public class BufferedStrategy extends QueuedExportStrategy {
         this.kafka = kafka;
     }
 
-    /** Returns once Kafka has the id ({@code acks=all}), so a 202 means the job is on disk twice. */
+    /**
+     * Returns once Kafka has the id ({@code acks=all}). If Kafka refuses it, this throws, and
+     * {@code handOff} leaves the job to the sweeper. So a 202 always means the job is saved in
+     * Postgres; Kafka has the id either already or once the sweeper sends it again.
+     */
     @Override
     protected void dispatch(String queue, long jobId) {
         String id = Long.toString(jobId);

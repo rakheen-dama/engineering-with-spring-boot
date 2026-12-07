@@ -21,6 +21,8 @@ public abstract class BackpressureContractTest extends OverloadSupport {
         var soft = new SoftAssertions();
         soft.assertThat(result.errors()).as("submissions that failed with an error instead of a 202 or a 503").isEmpty();
         soft.assertThat(result.oomErrors()).as("commands Redis refused because it was out of memory").isZero();
+        soft.assertThat(result.drained())
+                .as("every accepted job completed before the 30 s deadline").isTrue();
         soft.assertThat(completed(result.account()))
                 .as("accepted jobs completed within 30 s of the workers recovering (accepted: %d)", result.accepted().size())
                 .isEqualTo(result.accepted().size());

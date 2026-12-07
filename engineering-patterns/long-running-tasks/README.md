@@ -185,10 +185,15 @@ on screen stays about the lesson.
   or acknowledge and renew the lease of the worker that took it over.
 - **A relay kept waiting for more than 10 minutes is removed from its consumer group**
   (episode 8). The record is delivered again, which only causes a duplicate push.
-- **Requests have no upper limit on `pages` or `pageMillis`.** One request can keep a worker
-  busy for as long as it asks. Like every module here, this is a local demo with no
-  authentication, and `pageMillis` exists so tests can submit a job that lies about its size.
-  A real API would cap both, and the total work they imply.
+- **A stalled web request can hide a moved job from the sweeper** (episodes 2, 7). The
+  request pushes the id and stalls before marking the job enqueued. Meanwhile a worker moves
+  the job to the slow queue (clearing the mark) and crashes before pushing it there. When the
+  request resumes, its mark makes the sweeper skip a job that is on no queue. It takes a stall
+  and a crash at the same moment. The fix is to mark only while the row still names the queue
+  that received the id.
+- **Requests are capped, not policed.** `pages` and `pageMillis` are at most 10,000 each, so one
+  export can still keep a worker busy for about 28 hours. `pageMillis` is a demo knob that lets
+  tests submit a job that lies about its size; a real API would not take it from clients.
 
 ## Results
 
@@ -197,6 +202,12 @@ and 8 GB. The app ran with `bootRun` against `compose.yaml` (Postgres 18, Redis 
 4.2.2), as **one process**: web tier and workers shared the same 10 cores. Default settings:
 3 workers per queue, 100 ms per page, 10 s lease. One run each, on 2026-12-07, so treat
 small differences as noise.
+
+k6 measures the strategies each episode compares: `sync` and `queued` (requests), `idempotent`,
+`bounded` and `buffered` (bursts), `bounded` and `split-queues` (mixed jobs). The other queued
+strategies (`queued-no-sweeper`, `fixed-lease`, `heartbeat`, `dlq`) answer requests on the same
+path as `queued`: save a row, push an id. They differ only in what happens after a crash or a
+failure, which the contract tests measure, so they have no separate k6 run.
 
 ### From the contract tests
 

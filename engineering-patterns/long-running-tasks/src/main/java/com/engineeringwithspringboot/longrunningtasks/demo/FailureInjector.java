@@ -19,6 +19,7 @@ public class FailureInjector {
     private final Map<Long, CrashWhileRendering> crashWhileRendering = new ConcurrentHashMap<>();
     private final AtomicInteger relayCrashes = new AtomicInteger();
     private final Map<Long, Integer> relayPushes = new ConcurrentHashMap<>();
+    private volatile boolean countingRelayPushes;
     private volatile boolean workersStalled;
 
     private record CrashWhileRendering(int page, AtomicInteger remaining) {}
@@ -68,17 +69,24 @@ public class FailureInjector {
 
     // ── Episode 8: the relay dies after pushing to Redis, before committing the Kafka offset.
 
+    /** Also starts counting relay pushes per job, until {@link #reset()}, so a test can see the redelivery. */
     public void crashRelayAfterPush(int times) {
+        countingRelayPushes = true;
         relayCrashes.set(times);
     }
 
-    /** How often the relay pushed this job's id to Redis: 2 means a redelivered record was pushed again. */
+    /**
+     * How often the relay pushed this job's id to Redis since {@link #crashRelayAfterPush} armed
+     * the counter: 2 means a redelivered record was pushed again.
+     */
     public int relayPushes(long jobId) {
         return relayPushes.getOrDefault(jobId, 0);
     }
 
     public void afterRelayPush(long jobId) {
-        relayPushes.merge(jobId, 1, Integer::sum);
+        if (countingRelayPushes) {
+            relayPushes.merge(jobId, 1, Integer::sum); // only while a test is watching: no growth in normal runs
+        }
         if (relayCrashes.getAndUpdate(n -> Math.max(0, n - 1)) > 0) {
             throw new IllegalStateException("simulated relay crash: pushed to Redis, offset not committed");
         }
@@ -88,6 +96,7 @@ public class FailureInjector {
         crashAfterCommit.clear();
         crashWhileRendering.clear();
         relayCrashes.set(0);
+        countingRelayPushes = false;
         relayPushes.clear();
         releaseWorkers();
     }

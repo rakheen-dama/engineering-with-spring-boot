@@ -9,12 +9,16 @@ package com.engineeringwithspringboot.longrunningtasks.export;
  */
 public record ExportRequest(long accountId, int pages, Integer pageMillis) {
 
+    /** Caps, so one request cannot occupy a worker for days. The worst case is ~28 hours. */
+    public static final int MAX_PAGES = 10_000;
+    public static final int MAX_PAGE_MILLIS = 10_000;
+
     public ExportRequest {
-        if (pages < 1) {
-            throw new IllegalArgumentException("pages must be at least 1");
+        if (pages < 1 || pages > MAX_PAGES) {
+            throw new IllegalArgumentException("pages must be between 1 and " + MAX_PAGES);
         }
-        if (pageMillis != null && pageMillis < 0) {
-            throw new IllegalArgumentException("pageMillis must not be negative");
+        if (pageMillis != null && (pageMillis < 0 || pageMillis > MAX_PAGE_MILLIS)) {
+            throw new IllegalArgumentException("pageMillis must be between 0 and " + MAX_PAGE_MILLIS);
         }
     }
 
