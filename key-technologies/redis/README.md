@@ -142,7 +142,7 @@ redis-cli -p 6382 info replication                                              
 | `GET /persistence` | 4 (the kill -9 itself is in the test) |
 | `POST /replicated-locks/{name}?strategy=`, `GET /replicated-locks/replication` | 5 |
 | `GET /limited?strategy=&client=` | 6 |
-| `POST /leaderboard/{player}?strategy=&points=`, `GET /leaderboard?strategy=&k=` (k ≥ 1), `PUT /places/{name}?lon=&lat=`, `GET /places?lon=&lat=&km=` (lon ±180, lat ±85.05) | 7 |
+| `POST /leaderboard/{player}?strategy=&points=`, `GET /leaderboard?strategy=&k=` (k ≥ 1), `PUT /places/{name}?lon=&lat=`, `GET /places?lon=&lat=&km=` (lon ±180, lat ±85.05112878, km ≥ 0) | 7 |
 | `POST /jobs/{id}?strategy=`, `POST /jobs/work?strategy=&consumer=`, `GET /jobs/pending` | 8 |
 | `POST /feed/{channel}?strategy=` (watch with `redis-cli -p 6381 SUBSCRIBE orders`) | 9 |
 | `POST /cluster/queue/{job}?strategy=`, `POST /cluster/queue/claim?strategy=`, `GET /cluster/keyslot?key=`, `PUT`/`GET /cluster/products/{id}?strategy=`, `GET /cluster/gets`, `DELETE /cluster/stats` | 10 |

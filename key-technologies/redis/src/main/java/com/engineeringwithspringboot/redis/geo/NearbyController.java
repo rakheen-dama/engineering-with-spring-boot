@@ -24,6 +24,7 @@ class NearbyController {
     @GetMapping
     Set<String> within(@RequestParam double lon, @RequestParam double lat, @RequestParam(defaultValue = "5") double km) {
         requireCoordinates(lon, lat);
+        if (!Double.isFinite(km) || km < 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "km must be a finite number, zero or more");
         return places.within(lon, lat, km);
     }
 

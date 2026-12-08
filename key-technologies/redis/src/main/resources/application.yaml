@@ -1,3 +1,6 @@
+server:
+  address: 127.0.0.1            # loopback only: these endpoints reconfigure Redis (CONFIG SET) with no auth
+
 spring:
   application:
     name: redis
