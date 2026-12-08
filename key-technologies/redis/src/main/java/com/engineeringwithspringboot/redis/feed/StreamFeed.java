@@ -41,8 +41,8 @@ class StreamFeed implements Feed {
 
     @Override
     public Listener listen(String channel, String lastSeen, Consumer<Message> onMessage) {
-        return new StreamListener(client.connect(), key(channel),
-                lastSeen != null ? lastSeen : newestId(channel), onMessage);
+        var from = lastSeen != null ? lastSeen : newestId(channel); // before connecting: a failure here leaks nothing
+        return new StreamListener(client.connect(), key(channel), from, onMessage);
     }
 
     /** "From now on": the id of the newest entry, or 0-0 for an empty stream. */
@@ -92,10 +92,14 @@ class StreamFeed implements Feed {
             return last;
         }
 
-        /** Stops reading; returns once the reader has finished its current XREAD (at most {@link #BLOCK}). */
+        /**
+         * Stops reading; returns once the reader has finished its current XREAD (at most {@link #BLOCK}). Called
+         * from {@code onMessage}, it returns at once: the reader stops when the callback returns.
+         */
         @Override
         public void close() {
             open = false;
+            if (Thread.currentThread() == reader) return;
             try {
                 reader.join();
             } catch (InterruptedException e) {

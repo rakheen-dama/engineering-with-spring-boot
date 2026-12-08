@@ -29,12 +29,13 @@ public abstract class ReplicatedLockContractTest {
 
     @BeforeEach
     void startPair() {
-        pair = new ReplicatedPair().start();
+        pair = new ReplicatedPair(); // assigned first: stopPair() can clean up even if start() fails
+        pair.start();
     }
 
     @AfterEach
     void stopPair() {
-        pair.close();
+        if (pair != null) pair.close();
     }
 
     @Test

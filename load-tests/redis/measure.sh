@@ -12,7 +12,10 @@ cd "$(dirname "$0")"
 
 DURATION=${DURATION:-30s}
 OUT=${OUT:-results}
-rm -rf "$OUT" && mkdir -p "$OUT"   # never summarise an earlier run's files
+# k6 durations: 30s, 2m, 1h, 1m30s... Checked up front so a typo fails now, not after every run.
+[[ "$DURATION" =~ ^([0-9]+(ms|s|m|h))+$ ]] || { echo "DURATION must look like 30s, 2m, 1h or 1m30s, not '$DURATION'" >&2; exit 1; }
+mkdir -p "$OUT"
+rm -f "$OUT"/*.json "$OUT"/*.log   # never summarise an earlier run's files; leave anything else in OUT alone
 
 run() { # script strategy
   echo "== $1 / $2"
@@ -29,7 +32,8 @@ for s in hot-single hot-copies; do run hot-key.js "$s"; done
 python3 - "$OUT" "$DURATION" <<'PY'
 import json, pathlib, re, sys
 out = pathlib.Path(sys.argv[1])
-seconds = int(sys.argv[2][:-1]) * (60 if sys.argv[2].endswith('m') else 1)   # DURATION: 30s, 2m
+unit = {'ms': 0.001, 's': 1, 'm': 60, 'h': 3600}
+seconds = sum(int(n) * unit[u] for n, u in re.findall(r'(\d+)(ms|s|m|h)', sys.argv[2]))   # DURATION: 30s, 2m, 1m30s
 print(f"{'run':28} {'req/s':>8} {'p50 ms':>8} {'p99 ms':>8}  extra")
 for f in sorted(out.glob('*.json')):
     m = json.loads(f.read_text())['metrics']

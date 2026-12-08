@@ -24,8 +24,9 @@ class CacheController {
     /** Sets {@code maxmemory} (e.g. 2mb) and the eviction policy on the running server. */
     @PostMapping("/policy")
     Map<String, String> policy(@RequestParam String strategy, @RequestParam(defaultValue = "0") String maxmemory) {
+        var policy = pick(policies, strategy); // an unknown strategy changes nothing
         redis.configSet("maxmemory", maxmemory);
-        pick(policies, strategy).applyTo(redis);
+        policy.applyTo(redis);
         return redis.configGet("maxmemory", "maxmemory-policy");
     }
 

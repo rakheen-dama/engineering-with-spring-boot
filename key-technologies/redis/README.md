@@ -52,6 +52,7 @@ Each episode below takes one property of Redis, shows the natural way to get it 
 | `NearbyPlacesTest` | Only the places within 5 km; `TYPE places` is `zset` | — |
 | `StreamWorkerContractTest` | With 10 entries held by a stalled worker, another worker brings `XPENDING` to 0 within 5 s; after the stalled one finishes too, 10 jobs done, job-0 ran twice | no-claim ❌, autoclaim |
 | `FeedContractTest` | A subscriber offline for messages 2 and 3 ends up with 1, 2, 3, 4 | pubsub ❌, stream |
+| `StreamListenerCloseTest` | A stream listener can close itself from inside its own callback | — |
 | `JobQueueContractTest` | `CLUSTER KEYSLOT` of the two queue keys is equal; claiming moves the job to in-flight | untagged ❌, hash-tag |
 | `CrossSlotTest` | Only the hash tag is hashed; an `LMOVE` across slots is refused with `CROSSSLOT` | — |
 | `HotKeyContractTest` | Of 3,000 reads of one product, no node serves more than 60% (`INFO commandstats` on each primary) | hot-single ❌, hot-copies |
@@ -87,6 +88,11 @@ as it does anywhere. What differs is the setup around it, and what managed servi
   one, so processing must be idempotent; episode 8 shows the job running twice and counting once.
 - `PUBLISH` returns how many subscribers got the message. A 0 means it is gone.
 - Hash tags trade spread for atomicity: everything tagged `{queue}` lives on one node.
+- A hash tag can come from your data. An id like `{42}` turns `product:{42}:copy:0` ... `:copy:11` into one slot,
+  and the copies stop spreading. Keep user input out of key positions where braces count, or refuse `{` and `}` in ids.
+- `WAIT` blocks the connection it runs on. Here that is the app's one shared Lettuce connection, so while
+  `wait-ack` waits (up to 200 ms when no replica answers), every other request on it waits too. A real lock
+  would run `SET` and `WAIT` on a connection of its own: `WAIT` counts that connection's writes.
 
 ## Run it
 
@@ -136,7 +142,7 @@ redis-cli -p 6382 info replication                                              
 | `GET /persistence` | 4 (the kill -9 itself is in the test) |
 | `POST /replicated-locks/{name}?strategy=`, `GET /replicated-locks/replication` | 5 |
 | `GET /limited?strategy=&client=` | 6 |
-| `POST /leaderboard/{player}?strategy=&points=`, `GET /leaderboard?strategy=&k=`, `PUT /places/{name}?lon=&lat=`, `GET /places?lon=&lat=&km=` | 7 |
+| `POST /leaderboard/{player}?strategy=&points=`, `GET /leaderboard?strategy=&k=` (k ≥ 1), `PUT /places/{name}?lon=&lat=`, `GET /places?lon=&lat=&km=` (lon ±180, lat ±85.05) | 7 |
 | `POST /jobs/{id}?strategy=`, `POST /jobs/work?strategy=&consumer=`, `GET /jobs/pending` | 8 |
 | `POST /feed/{channel}?strategy=` (watch with `redis-cli -p 6381 SUBSCRIBE orders`) | 9 |
 | `POST /cluster/queue/{job}?strategy=`, `POST /cluster/queue/claim?strategy=`, `GET /cluster/keyslot?key=`, `PUT`/`GET /cluster/products/{id}?strategy=`, `GET /cluster/gets`, `DELETE /cluster/stats` | 10 |
@@ -189,7 +195,9 @@ Read with care:
 
 - No Sentinel and no cluster replicas: failover is done by hand in episode 5, and episode 10 has primaries only.
 - `wait-ack` trades availability for safety: with no replica in reach, no client gets the lock. It is still not
-  consensus (see fidelity).
+  consensus (see fidelity). It also does not check the lease is still alive after `WAIT`: with a lease shorter than
+  the wait (`ttlMs=20`) it can report a lock that has already expired. That is the lease-vs-pause problem again (any
+  holder can lose its lease right after acquiring), which is why the fencing token belongs at the data layer.
 - Episode 4 kills the Redis process, not the machine. Redis writes each command to the AOF before replying and the
   OS keeps those writes, so the test separates AOF from RDB-only but not `appendfsync always` from `everysec`. The
   difference (`everysec` can lose about the last second) shows only when the host itself fails, which a container
@@ -197,7 +205,9 @@ Read with care:
 - `fixed` allows up to 2N across a window boundary (N at the end of one window, N at the start of the next);
   documented, not asserted. `sliding` does not.
 - The stream feed grows without bound; a real one would cap it (`XADD ... MAXLEN ~`).
-- `hot-copies` writes N copies one by one: between the first and the last, readers can see different versions.
+- `hot-copies` writes N copies one by one. While it does, readers can see different versions; and two writers
+  saving the same product at once can interleave and leave the copies disagreeing until the next save. A real
+  system would version the value or give each product one writer.
 - The episode 6 contract tests use a 1 s window and wait for Redis to expire keys, so they take a few seconds.
 
 ## Further reading

@@ -15,7 +15,8 @@ export const options = {
                duration: DURATION, preAllocatedVUs: 200, maxVUs: 2000 },
   },
   summaryTrendStats: SUMMARY,
-  thresholds: { 'http_req_duration{name:view}': ['max>=0'] },
+  // max>=0 only keeps the tagged series in the summary; checks rate==1 fails the run if any request failed.
+  thresholds: { 'http_req_duration{name:view}': ['max>=0'], checks: ['rate==1'] },
 };
 
 export function setup() {
