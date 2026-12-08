@@ -1,0 +1,10 @@
+# Test profile, for the shared test context and for the extra instances episodes 6 and 7 start.
+# Heartbeats and membership are scaled down so a zombie or a new instance is noticed in about a
+# second instead of 15.
+realtime:
+  heartbeat:
+    interval: 250ms
+    timeout: 1s
+  membership:
+    interval: 200ms
+    ttl: 1s

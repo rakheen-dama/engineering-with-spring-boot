@@ -1,0 +1,50 @@
+spring:
+  application:
+    name: real-time-updates
+  threads:
+    virtual:
+      enabled: true
+  docker:
+    compose:
+      file: ../../compose.yaml
+      lifecycle-management: start-only
+  datasource:
+    hikari:
+      maximum-pool-size: 20
+      # The compose Postgres is shared by every module; this one keeps its tables (and its
+      # Flyway history) in its own schema.
+      schema: real_time_updates
+  flyway:
+    schemas: real_time_updates
+  data:
+    redis:
+      host: localhost
+      port: 6379
+
+realtime:
+  # Hop 2: how a committed message reaches the server holding a client's connection.
+  #   in-process  only this instance's clients hear about it (episodes 3-5)
+  #   pubsub      Redis pub/sub, one channel per room (episode 6)
+  #   modulo/ring one instance owns each room; others redirect to it (episode 7)
+  fanout: in-process
+  # Episode 3: a long poll with nothing to say answers [] after this long.
+  long-poll-timeout: 25s
+  # Episode 4: an SSE stream ends after this long; the client reconnects with Last-Event-ID.
+  sse-timeout: 60s
+  heartbeat:
+    # Episode 5: the `websocket` strategy pings every `interval`, and closes a connection
+    # that has not answered for `timeout`.
+    interval: 5s
+    timeout: 15s
+  membership:
+    # Episode 7: each instance re-registers in Redis every `interval`; one silent for `ttl` is gone.
+    interval: 1s
+    ttl: 3s
+  # Episode 7: points per instance on the hash ring.
+  ring-vnodes: 100
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics
