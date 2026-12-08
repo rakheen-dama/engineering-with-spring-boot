@@ -1,0 +1,46 @@
+# Local infrastructure for the elasticsearch module only.
+#   docker compose -f key-technologies/elasticsearch/compose.yaml up -d
+#   docker compose -f key-technologies/elasticsearch/compose.yaml down -v
+# `./gradlew :key-technologies:elasticsearch:bootRun` starts it automatically.
+# Tests do NOT use this file - they use Testcontainers with the same image tags.
+name: ewsb-elasticsearch
+
+services:
+  elasticsearch:
+    # Same version as the elasticsearch-java client Spring Boot 4.2.0 manages.
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.5.6
+    environment:
+      - discovery.type=single-node      # one node: master, data, ingest and coordinating roles at once
+      - xpack.security.enabled=false    # plain HTTP, no password; security is ON by default in 8+
+      - cluster.routing.allocation.disk.threshold_enabled=false  # a nearly full Docker disk must not stop shard allocation locally
+      - ES_JAVA_OPTS=-Xms512m -Xmx512m
+    ports:
+      - "127.0.0.1:9200:9200"   # REST API (what the app and curl talk to); loopback only: security is off
+    volumes:
+      - es-data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:9200/_cluster/health?wait_for_status=green&timeout=5s || exit 1"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+
+  postgres:
+    # Episode 9: the source of truth that Elasticsearch is kept in sync with.
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: bookstore
+      POSTGRES_USER: bookstore
+      POSTGRES_PASSWORD: bookstore
+    ports:
+      - "127.0.0.1:5442:5432"   # 5432 is the root compose.yaml's; 5433 is a common pick for a second Postgres
+    volumes:
+      - pg-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bookstore -d bookstore"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  es-data:
+  pg-data:

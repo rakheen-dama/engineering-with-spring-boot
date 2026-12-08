@@ -28,3 +28,6 @@ include(":engineering-patterns:multi-step-processes")
 include(":engineering-patterns:scaling-writes")
 include(":engineering-patterns:long-running-tasks")
 include(":engineering-patterns:real-time-updates")
+
+// ── Key technologies ─────────────────────────────────────────────────
+include(":key-technologies:elasticsearch")

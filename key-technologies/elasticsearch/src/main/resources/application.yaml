@@ -1,0 +1,19 @@
+spring:
+  application:
+    name: elasticsearch
+  threads:
+    virtual:
+      enabled: true
+  docker:
+    compose:
+      file: compose.yaml        # this module's own compose project (ewsb-elasticsearch)
+      lifecycle-management: start-only
+
+bookstore:
+  elasticsearch:
+    max-connections: 200        # client pool; the default (10 per node) throttles refresh=wait_for writes
+  likes:
+    flush-interval: 1s          # episode 6: how often buffered likes are written with one _bulk
+  sync:
+    relay-enabled: true         # episode 9: the outbox relay polls Postgres in the background
+    relay-interval: 500ms
