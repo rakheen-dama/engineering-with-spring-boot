@@ -187,6 +187,18 @@ Docker must be running for tests (Testcontainers) and `bootRun` (compose).
   after the cursor) makes reordered or lost pushes harmless. Episodes 6–7 start extra app contexts (`AppInstance`,
   pool size 5); clients must close before instances. Ring membership is a Redis sorted set (stand-in for ZooKeeper).
   Measured with a Java driver (`measure` task, `load-tests/real-time-updates/measure.sh`), not k6: k6 can't read SSE.
+- **`key-technologies/elasticsearch`** (episodes 1–9): build green. `knownBroken` fails in exactly ten classes
+  (DynamicMapping, ObjectReviews, SearchAfterWrite, RefreshEveryWrite, BlindPut, PerEventUpdate, FromSize,
+  SearchAfter, LatLonBox, DualWrite). Compose project `ewsb-elasticsearch`: Elasticsearch 9.5.6 on 9200
+  (single node, security off, replicas 0) and Postgres 18 on 5442 (episode 9 only). Plain `ElasticsearchClient`
+  (elasticsearch-java 9.5.6, Boot-managed), no Spring Data. Strategies: mapping dynamic/explicit → object/nested
+  → refresh (search-after-write, refresh-every-write, wait-for, get-by-id) → OCC (blind-put, seq-no, partial-update)
+  → likes (per-event-update, buffered-bulk) → pagination (from-size, search-after, pit) → geo (lat-lon-box, geo-point)
+  → Postgres sync (dual-write, outbox-external with `version_type=external`). Contracts read `_mapping`, `_stats`,
+  `_version` and `_nodes/stats`. Episode 4's index sets `refresh_interval` explicitly (search-idle shards hide the
+  stale read), and `ClientPool` raises the Rest5Client pool (default 10 per node throttles `wait_for` writes).
+  Episode 9's crash/pause seam is `IndexingHook`, implemented only by the test bean `Faults`. k6 results are in its README
+  (`load-tests/elasticsearch/measure.sh`).
 - Never "fix" a failing contract test by weakening it. Fix the strategy, or document
   a real trade-off in the module README.
 - Next: key-technologies modules, one per session, with the `tech-module` skill
