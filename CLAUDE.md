@@ -199,6 +199,19 @@ Docker must be running for tests (Testcontainers) and `bootRun` (compose).
   stale read), and `ClientPool` raises the Rest5Client pool (default 10 per node throttles `wait_for` writes).
   Episode 9's crash/pause seam is `IndexingHook`, implemented only by the test bean `Faults`. k6 results are in its README
   (`load-tests/elasticsearch/measure.sh`).
+- **`key-technologies/redis`** (episodes 1–10): build green. `knownBroken` fails in exactly eleven classes
+  (GetSetCounter, NoEviction, DelRelease, RdbDefault, AsyncLock, FixedWindowNaive, ScanSortLeaderboard,
+  NoClaimWorker, PubSubFeed, UntaggedQueue, SingleKeyReads). Compose project `ewsb-redis`: `redis:8.12.1-alpine`
+  primary on 6381, replica on 6382 (episode 5), and a three-primary cluster in one container on 7101–7103
+  (`cluster/start-cluster.sh`, announces 127.0.0.1, ports published 1:1; needs `cluster-bus-port-protected-mode no`
+  since 8.12). Plain Lettuce (Boot-managed 7.8.0), no Spring Data Redis; endpoints in `ewsb.redis.*`, filled by a
+  `DynamicPropertyRegistrar` in tests, where a `@Primary` `ClientResources` with `MappingSocketAddressResolver`
+  maps the cluster's announced 127.0.0.1:710x to Testcontainers' ports. Strategies: get-set/incr → noeviction/
+  allkeys-lru → del-release/token-release → rdb-default/aof-always (test-only `KillableRedis`, SIGKILL) →
+  async-lock/wait-ack (test-only `ReplicatedPair`, failover by `REPLICAOF NO ONE`) → fixed-naive/fixed/sliding →
+  scan-sort/zset (+ geo) → no-claim/autoclaim (streams) → pubsub/stream → untagged/hash-tag + hot-single/hot-copies.
+  `8.12.2-alpine` had an empty platform list on Docker Hub on 2026-12-08; bump once it is whole. k6 results are in its README
+  (`load-tests/redis/measure.sh`); in k6 the hot key does not slow its node at 2,000 reads/s, it only shows where the load lands.
 - Never "fix" a failing contract test by weakening it. Fix the strategy, or document
   a real trade-off in the module README.
 - Next: key-technologies modules, one per session, with the `tech-module` skill

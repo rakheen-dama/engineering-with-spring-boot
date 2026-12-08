@@ -1,0 +1,51 @@
+# Local infrastructure for the redis module only.
+#   docker compose -f key-technologies/redis/compose.yaml up -d
+#   docker compose -f key-technologies/redis/compose.yaml down -v
+# `./gradlew :key-technologies:redis:bootRun` starts it automatically.
+# Tests do NOT use this file - they use Testcontainers with the same image tags.
+name: ewsb-redis
+
+services:
+  redis:
+    # Episodes 1-9: one primary, started with the image's defaults (RDB snapshots, no AOF, noeviction).
+    image: redis:8.12.1-alpine
+    ports:
+      - "127.0.0.1:6381:6379"   # 6379 is the root compose.yaml's; 6380 is a common pick for a second Redis
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  redis-replica:
+    # Episode 5: an asynchronous replica of `redis`. WAIT counts it.
+    image: redis:8.12.1-alpine
+    command: ["redis-server", "--replicaof", "redis", "6379"]
+    depends_on:
+      redis:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:6382:6379"   # read it directly: redis-cli -p 6382 info replication
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli info replication | grep -q 'master_link_status:up'"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  redis-cluster:
+    # Episode 10: three cluster primaries in one container (cluster/start-cluster.sh).
+    image: redis:8.12.1-alpine
+    entrypoint: ["/bin/sh", "/start-cluster.sh"]
+    volumes:
+      - ./cluster/start-cluster.sh:/start-cluster.sh:ro
+    ports:
+      # Published 1:1: each node announces 127.0.0.1:<port>, and MOVED replies carry that address.
+      # 7000 is avoided: macOS's AirPlay Receiver listens on it.
+      - "127.0.0.1:7101:7101"
+      - "127.0.0.1:7102:7102"
+      - "127.0.0.1:7103:7103"
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -p 7101 cluster info | grep -q 'cluster_state:ok'"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
