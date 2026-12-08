@@ -16,7 +16,9 @@ real, then fix it in measurable steps**. Prose explains; code proves.
 - Spring Boot 4.x (Spring Framework 7). Version lives in `gradle/libs.versions.toml`.
 - Gradle (Kotlin DSL) via the wrapper. Shared build config is the convention
   plugin `build-logic/src/main/kotlin/ewsb.spring-boot-module.gradle.kts`.
-- PostgreSQL 18, Redis 8, Kafka 4 (KRaft). Local infra: root `compose.yaml`.
+- PostgreSQL 18, Redis 8, Kafka 4 (KRaft). Local infra: root `compose.yaml` for
+  `engineering-patterns/` modules; every `key-technologies/<tech>/` module has its
+  **own named `compose.yaml`** (see "Key-technology modules").
 - Tests: JUnit 5 + AssertJ + **Testcontainers** (real databases, never H2 or
   mocks for persistence behaviour).
 - Schema: Flyway migrations. `spring.jpa.hibernate.ddl-auto=validate`.
@@ -27,7 +29,7 @@ real, then fix it in measurable steps**. Prose explains; code proves.
 ```
 core-concepts/<topic>/          caching, sharding, partitioning, ...
 engineering-patterns/<pattern>/ contention, scaling-reads, real-time-updates, ...
-key-technologies/<tech>/        postgreSQL, redis, kafka, dynamoDB, ...
+key-technologies/<tech>/        dynamodb, redis, kafka, ... (lowercase; each has its own compose.yaml)
 load-tests/<module>/            k6 scripts
 build-logic/                    Gradle convention plugin(s)
 ```
@@ -59,6 +61,28 @@ Java base package: `com.engineeringwithspringboot.<module>`.
   `@Tag("known-broken")`.
 - `./gradlew build` excludes `known-broken`. `./gradlew knownBroken` runs only
   those and is expected to fail. CI fails if a known-broken test ever passes.
+
+## Key-technology modules
+
+Built with the `tech-module` skill (`.claude/skills/tech-module/SKILL.md`). Differences
+from pattern modules:
+
+- Episodes explore one technology's behaviour (data model, access patterns,
+  consistency, concurrency primitives, scaling limits). Each ❌ strategy is a natural
+  misuse of the technology, paired with the right way to do it.
+- Contracts assert what the technology itself reports (consumed capacity, offsets,
+  `EXPLAIN`, `INFO`, `_stats`), never wall-clock timings.
+- **Own compose project:** `key-technologies/<tech>/compose.yaml` starts with
+  `name: ewsb-<tech>` and holds only that module's services. `application.yaml`
+  sets `spring.docker.compose.file: compose.yaml` (bootRun runs in the module
+  directory). Never add a key-technology service to the root `compose.yaml`.
+- Host ports must not clash with the root compose (5432, 6379, 9000, 9001, 9092,
+  7233, 8233) or any other module's compose. Comment each port in the file.
+- Testcontainers use the same image tags as the module's `compose.yaml`.
+- Every module README has an **emulator fidelity** table: what the local image
+  does differently from the managed service, with sources. Don't build an episode
+  whose proof depends on behaviour the emulator lacks.
+- Folder names are lowercase (`git mv` the old camelCase folders when a module starts).
 
 ## Commands
 
@@ -165,6 +189,7 @@ Docker must be running for tests (Testcontainers) and `bootRun` (compose).
   Measured with a Java driver (`measure` task, `load-tests/real-time-updates/measure.sh`), not k6: k6 can't read SSE.
 - Never "fix" a failing contract test by weakening it. Fix the strategy, or document
   a real trade-off in the module README.
-- Next: fill README results tables from k6 runs; move to another pattern module.
+- Next: key-technologies modules, one per session, with the `tech-module` skill
+  (each with its own named compose project). README results tables still to fill from k6 runs.
 - Follow-ups noted: Kafka-partitioned `queue` (contention ep 8), MySQL comparison
   for the contention capstone (ep 9).
