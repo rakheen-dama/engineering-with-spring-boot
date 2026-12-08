@@ -46,9 +46,9 @@ tagged `known-broken`), and the way to get it right, proven by what Elasticsearc
 | `FreshWritesContractTest` | 5 times: save, then the strategy's read finds the book. 200 concurrent saves cost fewer than 20 refreshes (`refresh.external_total`) | search-after-write ❌, refresh-every-write ❌, wait-for, get-by-id |
 | `StockContractTest` | 50 concurrent sales of one copy: stock 100 → 50 and `_version` 51 | blind-put ❌, seq-no, partial-update |
 | `LikeCounterContractTest` | 500 concurrent likes on 5 books: each book has 100; `indexing.index_total` grew by ≤ 25 | per-event-update ❌, buffered-bulk |
-| `PagerContractTest` | Walking 10,500 books (3 shards, pages of 1,000) returns each once; with 50 books added and 1 repriced between pages, the walk returns exactly the 1,000 that existed when it began; no point in time is left open (`point_in_time_current` = 0) | from-size ❌, search-after ❌, pit |
+| `PagerContractTest` | Walking 10,500 books (3 shards, pages of 1,000) returns each once; with 50 books added and 1 repriced between pages, the walk returns exactly the 1,000 that existed when it began; no search context is left open (`indices.search.open_contexts` = 0; `EsStatsTest` checks that an open PIT does show up there, one context per shard) | from-size ❌, search-after ❌, pit |
 | `NearbySearchContractTest` | Within 2 km returns the restaurants 0 and 1.5 km away, not the one 2.5 km away in the box's corner | lat-lon-box ❌, geo-point |
-| `BookStoreContractTest` | After any of (a) creates and updates, (b) a crash after the Postgres commit and a restart, (c) an older update arriving after a newer one: every row has a document with the same price and `_version` = row version, and the counts match | dual-write ❌, outbox-external |
+| `BookStoreContractTest` | After any of (a) creates and updates, (b) a simulated crash after the Postgres commit, then the next `sync()` (a retry in the same app, standing in for the restart), (c) an older update arriving after a newer one: every row has a document with the same price and `_version` = row version, and the counts match | dual-write ❌, outbox-external |
 
 `./gradlew :key-technologies:elasticsearch:knownBroken` fails in exactly these classes:
 `DynamicMappingTest`, `ObjectReviewsTest`, `SearchAfterWriteTest`, `RefreshEveryWriteTest`, `BlindPutTest`,
@@ -118,7 +118,7 @@ curl -X PUT  localhost:8080/books/gatsby -H 'Content-Type: application/json' \
 curl "localhost:8080/books/gatsby"
 curl -X POST "localhost:8080/fresh-books/index?strategy=search-after-write"
 curl -i -X PUT "localhost:8080/fresh-books/b1?strategy=search-after-write" -H 'Content-Type: application/json' \
-     -d '{"title":"Dune","author":"Frank Herbert","price":9.99,"publishDate":"1965-08-01","categories":[]}'   # 404: not visible yet
+     -d '{"title":"Dune","author":"Frank Herbert","price":9.99,"publishDate":"1965-08-01","categories":[]}'   # almost always 404: not visible until the next refresh
 curl -X POST "localhost:8080/catalog/seed?books=12000"
 curl "localhost:8080/catalog/walk?strategy=from-size&pageSize=1000"   # 400: Result window is too large
 curl "localhost:8080/catalog/walk?strategy=pit&pageSize=1000"
@@ -139,7 +139,8 @@ curl "localhost:8080/catalog/walk?strategy=pit&pageSize=1000"
 ## Results
 
 `load-tests/elasticsearch/measure.sh` runs three k6 scripts against a running app and prints throughput and
-latency; each script's teardown prints what Elasticsearch reported for the run.
+latency. `fresh-writes.js` and `likes.js` also print what Elasticsearch reported for the run (refreshes, index
+operations, deleted docs, segments); `deep-pages.js` reports only latency and whether every walk saw every book once.
 
 Measured 2026-12-08, 30 s per strategy (`DURATION=30s`, the defaults below), one run each.
 
@@ -197,10 +198,14 @@ Raw summaries: `load-tests/elasticsearch/results/` (git-ignored); re-run with `l
 ## Known limits
 
 - One node: no replica, failover or shard-relocation episodes (see fidelity).
-- `buffered-bulk` loses likes still in memory on a crash; that is the trade-off the episode names, not fixed.
+- `buffered-bulk` loses likes still in memory on a crash, and a drained batch whose `_bulk` fails (at most once,
+  never double-counted); that is the trade-off the episode names, not fixed.
 - The outbox relay processes rows one by one inside its transaction; a real relay would `_bulk` them.
 - Episode 7's from-size failure under concurrent writes is shown with writes between pages, not truly
   concurrent ones, so the test is deterministic.
+- `POST /synced-books/index` drops and recreates the search copy. Books already relayed are not re-sent (their
+  outbox rows are gone), so it is a reset for demos, not a re-index. A real re-index reads the `book` table.
+- The episode 2, 3 and 8 searches return Elasticsearch's default 10 hits; the scenarios never match more.
 
 ## Further reading
 

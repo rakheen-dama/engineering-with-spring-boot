@@ -37,12 +37,13 @@ class GeoPointDistance implements NearbySearch {
 
     @Override
     public void addAll(List<Restaurant> restaurants) throws IOException {
-        client.bulk(b -> {
+        var response = client.bulk(b -> {
             b.index(INDEX).refresh(Refresh.WaitFor);
             restaurants.forEach(r -> b.operations(op -> op.index(i -> i.id(r.id())
                     .document(Map.of("name", r.name(), "location", Map.of("lat", r.lat(), "lon", r.lon()))))));
             return b;
         });
+        if (response.errors()) throw new IllegalStateException("bulk index failed: " + response.items());
     }
 
     @Override

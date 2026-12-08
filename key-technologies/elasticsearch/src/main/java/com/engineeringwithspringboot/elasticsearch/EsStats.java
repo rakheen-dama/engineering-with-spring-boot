@@ -4,10 +4,8 @@ import co.elastic.clients.elasticsearch.ElasticsearchClient;
 import co.elastic.clients.elasticsearch._types.mapping.Property;
 import co.elastic.clients.elasticsearch._types.mapping.PropertyBase;
 import co.elastic.clients.elasticsearch.indices.stats.IndexStats;
-import co.elastic.clients.transport.rest5_client.low_level.Request;
-import co.elastic.clients.transport.rest5_client.low_level.Rest5Client;
+import co.elastic.clients.elasticsearch.nodes.stats.NodeStatsMetric;
 import org.springframework.stereotype.Component;
-import tools.jackson.databind.json.JsonMapper;
 
 import java.io.IOException;
 import java.util.Map;
@@ -20,13 +18,9 @@ import java.util.Map;
 public class EsStats {
 
     private final ElasticsearchClient client;
-    private final Rest5Client rest;
-    private final JsonMapper json;
 
-    public EsStats(ElasticsearchClient client, Rest5Client rest, JsonMapper json) {
+    public EsStats(ElasticsearchClient client) {
         this.client = client;
-        this.rest = rest;
-        this.json = json;
     }
 
     /** Refreshes that made new documents visible to search ({@code refresh.external_total}). */
@@ -55,17 +49,18 @@ public class EsStats {
         return count(mapping.properties());
     }
 
-    /** Point-in-time readers still open on the node ({@code indices.search.point_in_time_current}). */
-    public long openPointsInTime() throws IOException {
-        // Not in the typed client's SearchStats, so read the raw JSON of GET /_nodes/stats/indices/search.
-        var response = rest.performRequest(new Request("GET", "/_nodes/stats/indices/search"));
-        try (var body = response.getEntity().getContent()) {
-            long open = 0;
-            for (var node : json.readTree(body).path("nodes")) {
-                open += node.path("indices").path("search").path("point_in_time_current").asLong();
-            }
-            return open;
+    /**
+     * Search contexts still open on the node ({@code indices.search.open_contexts}): one per shard for every
+     * open point in time (and scroll). A PIT that is never closed keeps its segments pinned until it expires.
+     */
+    public long openSearchContexts() throws IOException {
+        long open = 0;
+        for (var node : client.nodes().stats(s -> s.metric(NodeStatsMetric.Indices)).nodes().values()) {
+            var contexts = node.indices().search().openContexts();
+            if (contexts == null) throw new IllegalStateException("node stats did not report indices.search.open_contexts");
+            open += contexts;
         }
+        return open;
     }
 
     private IndexStats primaries(String index) throws IOException {

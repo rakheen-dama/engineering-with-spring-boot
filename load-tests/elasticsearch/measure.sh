@@ -12,12 +12,14 @@ cd "$(dirname "$0")"
 
 DURATION=${DURATION:-30s}
 OUT=${OUT:-results}
-mkdir -p "$OUT"
+rm -rf "$OUT" && mkdir -p "$OUT"   # never summarise an earlier run's files
 
 run() { # script strategy
   echo "== $1 / $2"
-  k6 run -q -e STRATEGY="$2" -e DURATION="$DURATION" --summary-export "$OUT/${1%.js}-$2.json" "$1" 2>&1 \
-    | tee "$OUT/${1%.js}-$2.log" | grep -E "^(time=.*)?.*$2: " || true
+  local log="$OUT/${1%.js}-$2.log"
+  # A failing k6 run stops the script (set -e); only the grep below may find nothing (deep-pages.js prints no stats).
+  k6 run -q -e STRATEGY="$2" -e DURATION="$DURATION" --summary-export "$OUT/${1%.js}-$2.json" "$1" > "$log" 2>&1
+  grep -E "$2: " "$log" || true
 }
 
 for s in refresh-every-write wait-for get-by-id; do run fresh-writes.js "$s"; done

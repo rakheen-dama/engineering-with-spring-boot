@@ -15,8 +15,9 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * ✅ Add likes up in memory and write each book's total once per flush, all books in one {@code _bulk}.
  * N likes cost one re-index per book per second instead of N.
- * Trade-off: likes still in the buffer are lost if the process dies (as in scaling-writes' batch-memory);
- * fine for a popularity signal, not for money.
+ * Trade-off: likes still in the buffer are lost if the process dies (as in scaling-writes' batch-memory),
+ * and so is a drained batch whose {@code _bulk} fails: at most once, never double-counted.
+ * Fine for a popularity signal, not for money.
  */
 @Component("buffered-bulk")
 class BufferedBulk extends LikeCounter {

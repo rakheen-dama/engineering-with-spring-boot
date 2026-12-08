@@ -57,11 +57,11 @@ public abstract class PagerContractTest {
     }
 
     @Test
-    void leavesNoPointInTimeOpen() throws Exception {
+    void leavesNoSearchContextOpen() throws Exception {
         catalog.seed(0, 300);
 
         pager().walk(100, page -> { });
 
-        assertThat(stats.openPointsInTime()).as("indices.search.point_in_time_current").isZero();
+        assertThat(stats.openSearchContexts()).as("indices.search.open_contexts after the walk").isZero();
     }
 }
