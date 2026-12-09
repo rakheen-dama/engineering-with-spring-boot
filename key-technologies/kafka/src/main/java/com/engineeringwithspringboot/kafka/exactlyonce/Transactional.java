@@ -8,6 +8,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
@@ -34,7 +35,12 @@ class Transactional implements ConfirmationProcessor {
     public ProcessorInstance start(String input, String output, String group, String instanceId) {
         var producer = Producers.create(bootstrapServers, Map.of(
                 ProducerConfig.TRANSACTIONAL_ID_CONFIG, "confirmations-" + instanceId));
-        producer.initTransactions();   // aborts what a previous incarnation left open, and fences it
+        try {
+            producer.initTransactions();   // aborts what a previous incarnation left open, and fences it
+        } catch (RuntimeException e) {
+            producer.close(Duration.ZERO);
+            throw e;
+        }
         var loop = ConsumerLoop.start(bootstrapServers, group, List.of(input),
                 Map.of(ConsumerConfig.ISOLATION_LEVEL_CONFIG, "read_committed"),
                 (consumer, records) -> {

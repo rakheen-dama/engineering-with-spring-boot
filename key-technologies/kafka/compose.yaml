@@ -37,6 +37,8 @@ x-kafka-env: &kafka-env
   KAFKA_SHARE_COORDINATOR_STATE_TOPIC_REPLICATION_FACTOR: 3
   KAFKA_SHARE_COORDINATOR_STATE_TOPIC_MIN_ISR: 2
   KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+  # The image's default is /tmp/kraft-combined-logs, inside the container: keep the log on the volume.
+  KAFKA_LOG_DIRS: /var/lib/kafka/data
   # Topics are created on purpose, with their partitions and replicas, never as a side effect of a
   # producer or consumer naming one (the default would make 1 partition, 1 replica).
   KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"

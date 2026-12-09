@@ -8,6 +8,7 @@ import org.apache.kafka.clients.consumer.AcknowledgeType;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.KafkaShareConsumer;
 import org.apache.kafka.common.config.ConfigResource;
+import org.apache.kafka.common.errors.TopicExistsException;
 import org.apache.kafka.common.errors.WakeupException;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.springframework.beans.factory.annotation.Value;
@@ -16,6 +17,7 @@ import org.springframework.stereotype.Component;
 import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 
 /**
  * Queues for Kafka (KIP-932, production-ready since 4.2): a share group. Records of a partition are handed
@@ -106,8 +108,12 @@ class ShareGroupWorkers implements LabelWorkers {
 
     /** Group settings live on the broker, per group: where to start, how many attempts, where failures go. */
     private void configureGroup(String group, String deadLetters) throws Exception {
-        admin.createTopics(List.of(new NewTopic(deadLetters, 1, (short) 3)
-                .configs(Map.of("errors.deadletterqueue.group.enable", "true", "min.insync.replicas", "2")))).all().get();
+        try {
+            admin.createTopics(List.of(new NewTopic(deadLetters, 1, (short) 3)
+                    .configs(Map.of("errors.deadletterqueue.group.enable", "true", "min.insync.replicas", "2")))).all().get();
+        } catch (ExecutionException e) {
+            if (!(e.getCause() instanceof TopicExistsException)) throw e;   // a crew for this group ran before
+        }
         admin.incrementalAlterConfigs(Map.of(new ConfigResource(ConfigResource.Type.GROUP, group), List.of(
                 set("share.auto.offset.reset", "earliest"),
                 set("share.delivery.count.limit", String.valueOf(DELIVERY_LIMIT)),

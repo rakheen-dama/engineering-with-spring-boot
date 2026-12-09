@@ -3,8 +3,10 @@ package com.engineeringwithspringboot.kafka.keys;
 import com.engineeringwithspringboot.kafka.Topics;
 import com.engineeringwithspringboot.kafka.parcels.ParcelScan;
 import com.engineeringwithspringboot.kafka.parcels.Status;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Map;
 
@@ -32,10 +34,18 @@ class ScanController {
     /** Waits for Kafka's acknowledgement and answers with where the scan was stored. */
     @PostMapping("/scans")
     Stored scan(@RequestParam String strategy, @RequestBody Scan scan) throws Exception {
+        // Every field decides something: the key (parcel or merchant) and the tracking view's status.
+        if (isBlank(scan.parcelId()) || isBlank(scan.merchantId()) || scan.status() == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "parcelId, merchantId and status are required");
+        }
         var meta = pick(strategies, strategy)
                 .publish(ScanTopic.NAME, ParcelScan.of(scan.parcelId(), scan.merchantId(), scan.status()))
                 .get();
         return new Stored(meta.partition(), meta.offset());
+    }
+
+    private static boolean isBlank(String value) {
+        return value == null || value.isBlank();
     }
 
     @GetMapping("/parcels/{parcelId}")

@@ -19,7 +19,7 @@ delivered). A tracking view, notification and analytics services, and label prin
 | Record | key, value, timestamp, headers | key = parcel id (mostly), value = the scan as JSON |
 | Topic | A named log, split into partitions | `parcel-scans` (6 partitions), one fresh topic per contract test |
 | Partition | An ordered, append-only sequence of records, each with an offset. **Order exists only within a partition** | 1, 3 or 6 per topic |
-| Partitioner | Picks the partition: `murmur2(key) % partitions` for a keyed record, a "sticky" batch-by-batch choice for an unkeyed one | episode 1 |
+| Partitioner | Picks the partition: `toPositive(murmur2(serialized key bytes)) % partitions` for a keyed record, a "sticky" batch-by-batch choice for an unkeyed one | episode 1 |
 | Broker | A server that stores partitions | 3, each also a KRaft controller |
 | Replica, leader, ISR | Each partition has `replication.factor` copies. One leader takes writes; followers copy it. The in-sync replica set (ISR) is the copies that are caught up | 3 replicas, `min.insync.replicas=2` on every topic the module creates (Spring's retry topics get the broker default, 1) |
 | Consumer group | Consumers sharing a `group.id`. Each partition has exactly one owner in the group; committed offsets are kept per group | episodes 2, 3, 7, 8 |
@@ -203,7 +203,9 @@ and Postgres on that one machine, 30 s per strategy, one run each.
   retention.
 - Episode 7's retry topics give up per-parcel order for retried records; the episode names it, it does not fix it.
 - Episode 8's printer is in memory (counters only); the lesson is who gets work, not where labels are stored.
-- Episode 9 compresses days into seconds; on a real cluster, cleanup lags by up to a segment's lifetime.
+- Episode 9 compresses days into seconds. On a real cluster a segment only becomes eligible for cleanup once it
+  is closed (`segment.ms` / `segment.bytes`), and that does not bound when cleanup finishes: compaction also waits
+  for `min.cleanable.dirty.ratio`, and `max.compaction.lag.ms` is unbounded by default.
 - Episode 10's exactly-once covers Kafka to Kafka only. A side effect outside Kafka (a database write, an
   email) is not in the transaction; for those, episode 3's idempotent consumer is the tool.
 - Episode 10's crash happens after the first batch, whose size depends on the fetch (81 scans in the measured

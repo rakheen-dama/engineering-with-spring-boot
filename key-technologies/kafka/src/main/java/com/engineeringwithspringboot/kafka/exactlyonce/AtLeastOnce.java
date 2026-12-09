@@ -3,12 +3,15 @@ package com.engineeringwithspringboot.kafka.exactlyonce;
 import com.engineeringwithspringboot.kafka.ConsumerLoop;
 import com.engineeringwithspringboot.kafka.Producers;
 import org.apache.kafka.clients.producer.ProducerConfig;
+import org.apache.kafka.clients.producer.RecordMetadata;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Future;
 
 /**
  * ❌ Sends the batch's confirmations (idempotent producer, acks=all), waits for them, then commits the input
@@ -31,10 +34,12 @@ class AtLeastOnce implements ConfirmationProcessor {
     public ProcessorInstance start(String input, String output, String group, String instanceId) {
         var producer = Producers.create(bootstrapServers, Map.of(ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG, true));
         var loop = ConsumerLoop.start(bootstrapServers, group, List.of(input), Map.of(), (consumer, records) -> {
+            var sent = new ArrayList<Future<RecordMetadata>>();
             for (var record : records) {
-                producer.send(Confirmations.confirm(output, record));
+                sent.add(producer.send(Confirmations.confirm(output, record)));
             }
-            producer.flush();                                   // every confirmation is stored and acknowledged
+            producer.flush();
+            for (var send : sent) send.get();                   // every confirmation is stored and acknowledged
             hook.ifAvailable(CommitHook::beforeCommit);         // <- a crash here
             consumer.commitSync(Confirmations.nextOffsets(records));
         });
