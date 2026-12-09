@@ -28,6 +28,7 @@ Every module follows the same arc:
 | Key technologies | [Kafka](key-technologies/kafka) | 🧪 10 episodes, build green, k6 measured |
 | Key technologies | [Flink](key-technologies/flink) | 🧪 9 episodes, build green, k6 measured |
 | Key technologies | [PostgreSQL](key-technologies/postgres) | 🧪 9 episodes (+2b, 6b, 7b, 9b), build green, k6 measured |
+| Key technologies | [Temporal](key-technologies/temporal) | 🧪 10 episodes, build green, k6 measured |
 | Key technologies | DynamoDB, ZooKeeper | ⚪ planned |
 
 ## Prerequisites
