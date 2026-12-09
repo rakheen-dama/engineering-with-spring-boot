@@ -94,9 +94,11 @@ dev server (`temporal server start-dev`), which `multi-step-processes` uses.
   Micrometer or Prometheus). `setWorkflowCacheSize(0)` does not turn the cache off: 0 means the default, 600.
 - A self-hosted cluster has no `default` namespace until you register one; the dev server makes it for you.
 - The Java SDK has no client API for Worker Deployments: setting the current version is raw gRPC
-  (`SetWorkerDeploymentCurrentVersion`) or the CLI. A version exists only once one of its workers has polled,
-  and a routing change takes a moment to reach the task queues, so `Deployments.makeCurrent` waits for both,
-  as the SDK's own tests do. Versioned workers with no default behaviour and no `@WorkflowVersioningBehavior`
+  (`SetWorkerDeploymentCurrentVersion`) or the CLI. A version appears as soon as one of its pollers is seen,
+  but a worker's workflow and activity pollers register separately, and the server refuses a new current
+  version that lacks a task queue the old one served (`FAILED_PRECONDITION: ... missing active task queues`;
+  CI hit this on a slower runner). `Deployments.makeCurrent` waits until the version serves both kinds of task
+  (`DescribeWorkerDeploymentVersion`), then until the routing change has reached the task queues. Versioned workers with no default behaviour and no `@WorkflowVersioningBehavior`
   fail at registration; episode 10 sets `PINNED` as the worker's default.
 - A late answer to a ride whose workflow has already finished comes back as `WorkflowNotFoundException`
   ("workflow execution already completed"), not as a validator rejection. Both mean "offer not open".
