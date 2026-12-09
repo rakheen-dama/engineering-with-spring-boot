@@ -101,16 +101,16 @@ by the TimescaleDB project (multi-arch, arm64 and amd64), the same tag in compos
 |---|---|---|---|
 | Hypertables, columnstore, continuous aggregates, bloom sparse indexes, retention | Community Edition, under the [Timescale License](https://github.com/timescale/timescaledb/blob/main/tsl/LICENSE-TIMESCALE). The `-oss` (Apache 2) tags have none of the columnstore or continuous aggregates ([editions](https://docs.tigerdata.com/about/latest/timescaledb-editions/)) | Same engine | `TimescaledbApplicationTests` checks `timescaledb.license = timescale` |
 | Background jobs (policies) | The same job scheduler runs them on a wall-clock schedule ([add_columnstore_policy](https://docs.tigerdata.com/api/latest/hypercore/add_columnstore_policy/)) | Same | Tests call the procedures a policy's job calls (`convert_to_columnstore`, `refresh_continuous_aggregate`, `drop_chunks`) with fixed times; `bootRun` registers the capstone's real policies |
-| Automatic columnstore policy | 2.32 adds "compress after one chunk interval" to every hypertable created with the columnstore on | Same | The migrations remove it, or it would convert the tests' January data in mid-test |
+| Automatic columnstore policy | Since 2.23, `CREATE TABLE ... WITH (tsdb.hypertable)` with the columnstore on also creates a columnstore policy ([changelog, #8588](https://github.com/timescale/timescaledb/pull/8588)); here it compresses after one chunk interval | Same | The migrations remove it, or it would convert the tests' January data in mid-test. `TimescaledbApplicationTests` checks no policy job is left |
 | Tiered storage to S3 | Not in the self-hosted build | [Data tiering](https://docs.tigerdata.com/use-timescale/latest/data-tiering/) moves old chunks to object storage | Not demoed: episode 9's tiers are resolutions, not storage classes |
-| Replicas, HA, multi-node | One server. Multi-node was removed in 2.14 | Managed replicas and HA | The lesson only partitions by time; no episode depends on more than one node |
+| Replicas, HA, multi-node | One server. Multi-node was removed in 2.14 ([changelog, 2.14.0](https://github.com/timescale/timescaledb/blob/main/CHANGELOG.md)) | Managed replicas and HA | The lesson only partitions by time; no episode depends on more than one node |
 | Storage speed | Docker Desktop on macOS, through a VM | Cloud disks | Contracts count bytes, rows, batches and WAL, never time |
-| Autovacuum | Off in the tests' container (`-c autovacuum=off`); on in compose, as in production | On | Episode 7 counts the whole server's WAL around a retention run. Autovacuum on any table an earlier test loaded would land in that count (PG 18 turns data checksums on, so even hint bits are logged as full pages). |
+| Autovacuum | Off in the tests' container (`-c autovacuum=off`); on in compose, as in production | On | Episode 7 counts the whole server's WAL around a retention run. Autovacuum on any table an earlier test loaded would land in that count (PG 18's initdb turns data checksums on, [release notes](https://www.postgresql.org/docs/18/release-18.html), so even hint bits are logged as full pages). |
 
 ## Things worth knowing that the episodes turned up
 
-- **2.32 compresses new hypertables on its own.** `CREATE TABLE ... WITH (tsdb.hypertable)` turns the columnstore
-  on and schedules a columnstore policy (`compress_after` = the chunk interval). Turn it off with
+- **New hypertables compress themselves (since 2.23).** `CREATE TABLE ... WITH (tsdb.hypertable)` turns the
+  columnstore on and schedules a columnstore policy (`compress_after` = the chunk interval). Turn it off with
   `tsdb.enable_columnstore = false`, or remove the policy, wherever you want to control conversion yourself.
 - **A refresh deletes what it can't recompute.** `refresh_continuous_aggregate` recomputes its window from the raw
   rows below; buckets whose raw rows were dropped are recomputed as empty and removed. Keep a refresh policy's
@@ -204,7 +204,8 @@ curl 'localhost:8080/monitoring/footprint?strategy=tiered'
 The k6 scripts are in [`load-tests/timescaledb`](../../load-tests/timescaledb):
 - `charts.js`, with `CHART=hourly` (episode 5) or `CHART=month` (episode 9);
 - `lookups.js` for episode 4;
-- `ingest.js` for episode 9's write path: by default 100 batches/s of 500 samples, the lesson's 50,000 samples a second.
+- `ingest.js` for episode 9's write path: by default 100 batches/s of 500 samples, the lesson's 50,000 samples a second,
+  over its 500,000 series (100,000 servers × 5 metrics, each reporting every 10 s).
 
 `measure.sh` runs each strategy and prints throughput, p50/p99, failed checks, and the capstone's bytes per tier.
 
@@ -224,25 +225,34 @@ still waiting.
 | lookup `bloom` | same | 100.0 | 0 | 4.8 | 33.5 | one batch per lookup; the median is the same, the tail is 25× shorter |
 | month `single-tier` ❌ | 50 charts/s, 30 days × 4 hosts | **39.2** | **323** | **6,860** | **13,291** | 877,560 samples per chart: it can't keep up, and requests queue for seconds |
 | month `tiered` | same | 50.0 | 0 | 13.4 | 49.2 | 2,880 rows per chart |
-| ingest `tiered` | 100 batches/s × 500 samples | 100.0 | 0 | 5.9 | 25.3 | the lesson's 50,000 samples a second, sustained, every batch stored (1.5 million samples) |
+| ingest `tiered` | 100 batches/s × 500 samples, 500,000 series | 100.0 | 0 | 9.7 | 33.2 | the lesson's 50,000 samples a second, sustained, every batch stored (1.5 million samples, all 500,000 series) |
 
-Bytes on disk after the month (`/monitoring/footprint`, `hypertable_size`), measured again after `mon_1m` got
-one-day chunks (`V7__rollup_chunks.sql`):
+The ingest row was measured again on its own after `ingest.js` moved from a new host name per sample slot to the
+lesson's bounded 500,000 series; with the per-minute refresh policy rolling those series up every minute, the
+median rose from 5.9 to 9.7 ms.
 
-| Strategy | Raw | Per-minute | Hourly | Total |
-|---|---|---|---|---|
-| `single-tier` | 9.7 MB (30 days, columnstore) | - | - | 9.7 MB |
-| `tiered` | 2.6 MB (2 days) | 12.6 MB (14 days, 80,640 rows) | 0.7 MB (30 days) | 15.9 MB |
+Bytes on disk (`/monitoring/footprint`, `hypertable_size`) after replaying 30 and 90 days, each on a freshly created
+database, with `mon_1m` in one-day chunks (`V7__rollup_chunks.sql`):
+
+| Strategy | Days | Raw | Per-minute | Hourly | Total |
+|---|---|---|---|---|---|
+| `single-tier` | 30 | 9.7 MB (all 30 days, columnstore) | - | - | **9.7 MB** |
+| `tiered` | 30 | 2.6 MB (2 days) | 12.6 MB (14 days, 80,640 rows) | 0.7 MB (30 days) | **15.9 MB** |
+| `single-tier` | 90 | 24.9 MB (all 90 days) | - | - | **24.9 MB** |
+| `tiered` | 90 | 2.6 MB (2 days) | 12.7 MB (14 days, 80,640 rows) | 2.0 MB (90 days, 8,640 rows) | **17.3 MB** |
 
 What the numbers say, beyond the contracts:
 
-- **Tiers buy reads, not disk, at first.** After a month the tiered layout is *bigger*. A compressed raw sample
-  costs about 11 bytes here (4 hosts, and backing-off agents make the timestamps irregular; episode 2's steady
-  8-host fleet got 6.8). A rollup row (bucket, host, min, max, sum, count, plus its index) is a plain heap row of
-  about 160 bytes, and 14 days of per-minute rows add up. The single tier keeps growing by about 0.32 MB a day and
-  the tiered layout by about 0.02 MB (the hourly rows), so tiered is smaller after about seven weeks and about 5×
-  smaller after a year. What it wins at once is the read: 13 ms against 7 s.
-  Converting the rollups' own chunks to the columnstore would shrink them too; this module doesn't.
+- **Tiers buy reads, not disk, at first.** After 30 days the tiered layout is *bigger*; after 90 it is 31 % smaller.
+  A compressed raw sample costs about 11 bytes here (4 hosts, and backing-off agents make the timestamps irregular;
+  episode 2's steady 8-host fleet got 6.8), while a rollup row (bucket, host, min, max, sum, count, plus its index)
+  is a plain heap row of about 160 bytes, and 14 days of per-minute rows add up. Between the two replays the single
+  tier grew 0.25 MB a day and the tiered layout 0.02 MB (the hourly rows): from then on, only the hourly tier grows.
+  What tiers win at once is the read: 13 ms against 7 s. Converting the rollups' own chunks to the columnstore would
+  shrink them too; this module doesn't.
+- **Measure rollups on a fresh database.** A 90-day replay over a database that had already replayed the same
+  recent dates measured the same 14 days of per-minute rows at 16.6 MB, against 12.7 MB fresh. Most likely it reused
+  chunks holding space from the earlier run's rows; this was not investigated further.
 - **The broken lookups look fine at the median.** `no-bloom` decompresses 54 batches in about the same time as
   `bloom` opens one, while the data is hot in memory. The cost shows in the tail, once lookups queue behind each
   other.
