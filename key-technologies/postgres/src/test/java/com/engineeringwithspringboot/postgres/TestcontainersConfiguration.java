@@ -1,5 +1,6 @@
 package com.engineeringwithspringboot.postgres;
 
+import java.nio.file.Path;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
@@ -7,19 +8,28 @@ import org.springframework.test.context.DynamicPropertyRegistrar;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.Network;
 import org.testcontainers.containers.wait.strategy.Wait;
+import org.testcontainers.images.builder.ImageFromDockerfile;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
+import org.testcontainers.utility.MountableFile;
 
 /**
- * Same image tags, {@code max_connections} and PgBouncer settings as compose.yaml. This shared Postgres has
- * no standby: episodes 9 and 9b start their own pair ({@code ReplicatedPostgres}).
+ * The same image as compose.yaml (built from {@code docker/Dockerfile}), the same {@code max_connections} and
+ * the same PgBouncer config. This shared Postgres has no standby: episodes 9 and 9b start their own pair
+ * ({@code ReplicatedPostgres}).
  */
 @TestConfiguration(proxyBeanMethods = false)
 public class TestcontainersConfiguration {
 
-    public static final DockerImageName POSTGIS = DockerImageName.parse("imresamu/postgis:18-3.6.1-trixie")
-            .asCompatibleSubstituteFor("postgres");
-    public static final DockerImageName PGBOUNCER = DockerImageName.parse("edoburu/pgbouncer:v1.26.1-p0");
+    /** Built once per JVM; Docker's layer cache makes later builds instant. Kept, not deleted, after the run. */
+    public static final DockerImageName POSTGRES = build();
+
+    private static DockerImageName build() {
+        var name = new ImageFromDockerfile("ewsb-postgres:18.7-postgis", false)
+                .withFileFromPath(".", Path.of("docker"))
+                .get();
+        return DockerImageName.parse(name).asCompatibleSubstituteFor("postgres");
+    }
 
     @Bean(destroyMethod = "close")
     Network network() {
@@ -29,8 +39,8 @@ public class TestcontainersConfiguration {
     @Bean
     @ServiceConnection
     PostgreSQLContainer postgres(Network network) {
-        return new PostgreSQLContainer(POSTGIS)
-                .withNetwork(network).withNetworkAliases("postgres")
+        return new PostgreSQLContainer(POSTGRES)
+                .withNetwork(network).withNetworkAliases("primary") // the host docker/pgbouncer.ini points at
                 .withDatabaseName("social").withUsername("social").withPassword("social")
                 .withCommand("postgres", "-c", "max_connections=30");
     }
@@ -38,14 +48,13 @@ public class TestcontainersConfiguration {
     /** Episode 7b. Connects to Postgres lazily, so it may start before Flyway has created the {@code app} role. */
     @Bean
     GenericContainer<?> pgbouncerContainer(Network network, PostgreSQLContainer postgres) {
-        return new GenericContainer<>(PGBOUNCER)
+        return new GenericContainer<>(POSTGRES)
                 .withNetwork(network)
-                .withEnv("DB_HOST", "postgres").withEnv("DB_NAME", "social")
-                .withEnv("DB_USER", "app").withEnv("DB_PASSWORD", "app")
-                .withEnv("AUTH_TYPE", "scram-sha-256").withEnv("POOL_MODE", "transaction")
-                .withEnv("DEFAULT_POOL_SIZE", "10").withEnv("MAX_CLIENT_CONN", "1000")
-                .withEnv("MAX_PREPARED_STATEMENTS", "200")
-                .withExposedPorts(5432)
+                .withCopyFileToContainer(MountableFile.forHostPath("docker/pgbouncer.ini"), "/etc/pgbouncer/pgbouncer.ini")
+                .withCopyFileToContainer(MountableFile.forHostPath("docker/userlist.txt"), "/etc/pgbouncer/userlist.txt")
+                .withCreateContainerCmdModifier(cmd -> cmd.withUser("postgres")
+                        .withEntrypoint("pgbouncer", "/etc/pgbouncer/pgbouncer.ini"))
+                .withExposedPorts(6432)
                 .dependsOn(postgres)
                 .waitingFor(Wait.forListeningPort());
     }
@@ -58,7 +67,7 @@ public class TestcontainersConfiguration {
             registry.add("ewsb.replica.username", postgres::getUsername);
             registry.add("ewsb.replica.password", postgres::getPassword);
             registry.add("ewsb.pgbouncer.url",
-                    () -> "jdbc:postgresql://%s:%d/social".formatted(pgbouncerContainer.getHost(), pgbouncerContainer.getMappedPort(5432)));
+                    () -> "jdbc:postgresql://%s:%d/social".formatted(pgbouncerContainer.getHost(), pgbouncerContainer.getMappedPort(6432)));
             registry.add("ewsb.pgbouncer.username", () -> "app");
             registry.add("ewsb.pgbouncer.password", () -> "app");
         };

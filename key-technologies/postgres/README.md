@@ -80,26 +80,32 @@ Several of their tests pass on purpose. The index misuses return the right rows,
 
 ## Local image fidelity
 
-The image is real PostgreSQL, not an emulator: `imresamu/postgis:18-3.6.1-trixie` (PostgreSQL 18.1, PostGIS
-3.6.1, Debian). It is the multi-arch build published from the [postgis/docker-postgis](https://github.com/postgis/docker-postgis)
-repository by one of its maintainers. The official `postgis/postgis` tags are amd64-only, so they would run
-emulated on an arm64 Mac.
+The image is real PostgreSQL, not an emulator. It is built from [docker/Dockerfile](docker/Dockerfile): the Docker
+Official Image `postgres:18.7-trixie`, plus PostGIS (3.7.0 when last built) and PgBouncer 1.26.1, both installed
+from the PostgreSQL project's own signed apt repository (apt.postgresql.org), which that image already trusts.
+The same image runs the primary, the replica and PgBouncer, and compose and Testcontainers build it from the same
+file. It builds natively on arm64 and amd64, with the same package versions on both.
 
-It is the trixie tag on purpose. The same publisher's alpine tags are a different build per architecture: in
-December 2026 their arm64 image carried PostgreSQL 18.7, while the amd64 one had stopped at 18.1 in February.
-CI (amd64) and a Mac (arm64) would then test different servers. `PostgresApplicationTests` checks the version.
+Why build it, rather than pull a ready-made image:
+- The PostGIS project's own `postgis/postgis` image is amd64-only, so it would run emulated on an arm64 Mac.
+- Multi-arch PostGIS images from individuals can drift apart per architecture. One such tag ran PostgreSQL 18.7
+  on arm64 but 18.1 on amd64, so CI and a Mac tested different servers.
+- No official or verified PgBouncer image exists.
+
+The cost: the PostGIS and PgBouncer packages are whatever apt.postgresql.org serves on the day of the build (the
+repository keeps only recent versions). `PostgresApplicationTests` pins PostgreSQL 18.7 and PostGIS major 3.
 
 What differs is the setup around it, and what managed services change.
 
 | Feature | Locally | Managed services | How the episode stays honest |
 |---|---|---|---|
 | Planner, indexes, FTS, JSONB, isolation, locks | Same engine and defaults as anywhere ([PG 18 docs](https://www.postgresql.org/docs/18/)) | Same engine (RDS, Cloud SQL, Aurora's query layer) | Contracts assert plan shape, buffers and SQLSTATEs, never timings |
-| PostGIS | 3.6.1 from the image | An extension you enable; versions vary by provider | `V1__postgis.sql` runs `CREATE EXTENSION`; the version is checked by `PostgresApplicationTests` |
+| PostGIS | 3.x from apt.postgresql.org at build time (3.7.0 when last built) | An extension you enable; versions vary by provider | `V1__postgis.sql` runs `CREATE EXTENSION`; the version is checked by `PostgresApplicationTests` |
 | Streaming replication | WAL streamed to a hot standby built with `pg_basebackup` ([high availability](https://www.postgresql.org/docs/18/high-availability.html)) | RDS read replicas stream WAL too. Aurora replicas share the primary's storage and don't replay a WAL stream of their own ([Aurora replication](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Aurora.Replication.html)) | Episode 9's lag mechanics (replay LSN) are vanilla Postgres's. Aurora lags differently. |
 | Failover | Manual: `pg_promote()` in the test | RDS Multi-AZ detects failure and fails over by itself ([Multi-AZ](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Concepts.MultiAZSingleStandby.html)) | Episode 9b shows the durability rule (what was acknowledged), not failover timing |
 | Cutting the standby off | The standby's `primary_conninfo` is cleared and reloaded, which stops its WAL receiver. Like a partition, the primary sees no standby. | A real network partition | `docker pause` would not do: the paused standby's kernel still buffers the stream and applies it on resume (the Redis module hit the same) |
 | WAL flush cost | Docker Desktop on macOS fsyncs through a VM | NVMe or network storage | Contracts count WAL bytes, never commits per second. The lesson's throughput figures are not repeated here as findings. |
-| Connection pooling | HikariCP in the app (7); PgBouncer 1.26.1 in transaction mode (7b), image `edoburu/pgbouncer:v1.26.1-p0` (env-configured, multi-arch; there is no official PgBouncer image) | RDS Proxy, or PgBouncer run by the provider or yourself ([PgBouncer features](https://www.pgbouncer.org/features.html)) | Episode 7b's instances are four Hikari pools in one test JVM. Postgres can't tell them apart from four machines: it counts connections. |
+| Connection pooling | HikariCP in the app (7); PgBouncer 1.26.1 in transaction mode (7b), from the module's own image ([docker/pgbouncer.ini](docker/pgbouncer.ini)) | RDS Proxy, or PgBouncer run by the provider or yourself ([PgBouncer features](https://www.pgbouncer.org/features.html)) | Episode 7b's instances are four Hikari pools in one test JVM. Postgres can't tell them apart from four machines: it counts connections. |
 | `max_connections` | 30 (compose and tests), so one connection per request runs out | Usually hundreds, sized from instance memory | The limit is a demo knob. The refusal (`53300`) is the same at any limit. |
 | Generated columns | Postgres 18 makes them **virtual** by default ([generated columns](https://www.postgresql.org/docs/18/ddl-generated-columns.html)) | Same on 18 | `posts.search` and `posts.location` say `STORED` so they can be indexed |
 
@@ -119,7 +125,7 @@ What differs is the setup around it, and what managed services change.
 - **Transaction pooling has rules.** A server connection is lent for one transaction, so session state doesn't
   follow the client: plain `SET`, session advisory locks, `LISTEN`, temporary tables. `SET LOCAL` (episode 9b) is
   fine. pgjdbc prepares statements on the server after a few executions; PgBouncer 1.21+ tracks them per server
-  connection when `max_prepared_statements` > 0, which compose sets to 200.
+  connection when `max_prepared_statements` > 0, which `docker/pgbouncer.ini` sets to 200.
 - **`synchronous_commit` is per transaction.** `synchronous_standby_names` names the standbys, and each
   transaction chooses whether to wait for them. A ledger can wait while a page-view counter doesn't, on the
   same server.
@@ -155,9 +161,9 @@ docker compose -f key-technologies/postgres/compose.yaml down -v
 
 | Service | Image | Host port |
 |---|---|---|
-| `primary` | `imresamu/postgis:18-3.6.1-trixie`, `max_connections=30`; [replication/primary-init.sh](replication/primary-init.sh) adds a `replicator` role and `synchronous_standby_names = 'replica1'` | 5446 (5432 is the root compose's, 5442 elasticsearch's, 5443 kafka's, 5444 flink's) |
+| `primary` | `ewsb-postgres:18.7-postgis`, built from [docker/Dockerfile](docker/Dockerfile); `max_connections=30`; [replication/primary-init.sh](replication/primary-init.sh) adds a `replicator` role and `synchronous_standby_names = 'replica1'` | 5446 (5432 is the root compose's, 5442 elasticsearch's, 5443 kafka's, 5444 flink's) |
 | `replica` | same image, [replication/replica-start.sh](replication/replica-start.sh): `pg_basebackup -R`, then a hot standby named `replica1` | 5447 |
-| `pgbouncer` | `edoburu/pgbouncer:v1.26.1-p0`: transaction mode, `default_pool_size` 10, `max_client_conn` 1000, as role `app` | 6432 |
+| `pgbouncer` | the same image, running `pgbouncer` with [docker/pgbouncer.ini](docker/pgbouncer.ini): transaction mode, `default_pool_size` 10, `max_client_conn` 1000, as role `app` | 6432 |
 
 Tests use Testcontainers with the same images. A shared Postgres (`max_connections=30`, no standby) and a
 PgBouncer in front of it (on a Docker network) serve episodes 1-8. Episodes 9 and 9b build their own primary + standby on a Docker network
@@ -213,8 +219,8 @@ The k6 scripts are in [`load-tests/postgres`](../../load-tests/postgres):
 
 Measured 2026-12-09 with `measure.sh` (30 s per strategy) against `bootRun` and the compose project, on an
 Apple M1 Pro (10 cores, 32 GB), macOS 26.5.2, Docker Desktop with 10 CPUs and 12.7 GB, JDK 25.0.1, k6 2.4.0.
-App, Postgres, PgBouncer and k6 share the one machine. The image was then the alpine tag (PostgreSQL 18.7 on arm64);
-the module now uses the trixie tag (18.1). Both are 18.x bug-fix releases with the same planner and storage. Each strategy ran once, so p99 gaps of a few tens of
+App, Postgres, PgBouncer and k6 share the one machine. Postgres was 18.7 with PostGIS 3.6.1 (a
+prebuilt image the module has since replaced with its own build of 18.7, which carries PostGIS 3.7.0). PgBouncer was 1.26.1. Each strategy ran once, so p99 gaps of a few tens of
 milliseconds are within noise. Read runs vary their input on every request (user, email, word, hashtag, point).
 
 | Run | Load | req/s | p50 ms | p99 ms | What it shows |

@@ -27,7 +27,7 @@ final class ReplicatedPostgres implements AutoCloseable {
 
     private final Network network = Network.newNetwork();
 
-    private final PostgreSQLContainer primary = new PostgreSQLContainer(TestcontainersConfiguration.POSTGIS)
+    private final PostgreSQLContainer primary = new PostgreSQLContainer(TestcontainersConfiguration.POSTGRES)
             .withNetwork(network).withNetworkAliases("primary")
             .withDatabaseName(DB).withUsername(DB).withPassword(DB)
             .withCommand("postgres") // fsync stays on (Testcontainers' default command turns it off)
@@ -35,7 +35,7 @@ final class ReplicatedPostgres implements AutoCloseable {
             .withCopyFileToContainer(MountableFile.forHostPath("replication/primary-init.sh", 0755),
                     "/docker-entrypoint-initdb.d/20-replication.sh");
 
-    private final GenericContainer<?> replica = new GenericContainer<>(TestcontainersConfiguration.POSTGIS)
+    private final GenericContainer<?> replica = new GenericContainer<>(TestcontainersConfiguration.POSTGRES)
             .withNetwork(network)
             .withEnv("PRIMARY_HOST", "primary").withEnv("PGPASSWORD", "replicator")
             .withCopyFileToContainer(MountableFile.forHostPath("replication/replica-start.sh", 0755),

@@ -4,16 +4,14 @@
 # `./gradlew :key-technologies:postgres:bootRun` starts it automatically.
 # Tests do NOT use this file - they use Testcontainers with the same image tag.
 #
-# The image is PostgreSQL 18.1 + PostGIS 3.6.1 (Debian trixie). It is the multi-arch build published from
-# the postgis/docker-postgis repository by one of its maintainers; the official postgis/postgis image is
-# amd64-only, so it would run emulated on an arm64 Mac. The trixie tag, not alpine: its amd64 and arm64
-# images come from one build. The alpine tags' arm64 image is rebuilt (18.7) but the amd64 one stopped at
-# 18.1, so a Mac and CI would run different servers.
+# One image for every service: docker/Dockerfile, the Docker Official postgres:18.7-trixie image plus
+# PostGIS and PgBouncer from the PostgreSQL project's signed apt repository. Compose builds it once.
 name: ewsb-postgres
 
 services:
   primary:
-    image: imresamu/postgis:18-3.6.1-trixie
+    image: ewsb-postgres:18.7-postgis
+    build: docker
     # Episode 7: a deliberately small connection limit, so a connection per request runs out.
     command: ["postgres", "-c", "max_connections=30"]
     environment:
@@ -39,7 +37,7 @@ services:
 
   replica:
     # Episodes 9 and 9b: a hot standby that streams the primary's WAL.
-    image: imresamu/postgis:18-3.6.1-trixie
+    image: ewsb-postgres:18.7-postgis
     user: postgres
     entrypoint: ["/bin/sh", "/replication/replica-start.sh"]
     environment:
@@ -63,23 +61,18 @@ services:
       retries: 30
 
   pgbouncer:
-    # Episode 7b: a connection pooler in front of the primary. Clients (every app instance's pool) connect
-    # here; PgBouncer runs their transactions on at most DEFAULT_POOL_SIZE server connections.
-    image: edoburu/pgbouncer:v1.26.1-p0
-    environment:
-      DB_HOST: primary
-      DB_NAME: social
-      DB_USER: app                     # the role from V8__app_role.sql
-      DB_PASSWORD: app
-      AUTH_TYPE: scram-sha-256
-      POOL_MODE: transaction           # a server connection is lent for one transaction, not a whole session
-      DEFAULT_POOL_SIZE: "10"          # server connections per database/user pair
-      MAX_CLIENT_CONN: "1000"          # client connections are cheap: a socket in PgBouncer, no Postgres process
-      MAX_PREPARED_STATEMENTS: "200"   # pgjdbc prepares statements on the server; PgBouncer tracks them per server connection
+    # Episode 7b: a connection pooler in front of the primary (docker/pgbouncer.ini). Clients (every app
+    # instance's pool) connect here; PgBouncer runs their transactions on at most 10 server connections.
+    image: ewsb-postgres:18.7-postgis
+    user: postgres                     # PgBouncer refuses to run as root
+    entrypoint: ["pgbouncer", "/etc/pgbouncer/pgbouncer.ini"]
+    volumes:
+      - ./docker/pgbouncer.ini:/etc/pgbouncer/pgbouncer.ini:ro
+      - ./docker/userlist.txt:/etc/pgbouncer/userlist.txt:ro   # role `app` from V8__app_role.sql (demo password)
     labels:
       org.springframework.boot.ignore: "true"
     ports:
-      - "127.0.0.1:6432:5432"   # 6432 is PgBouncer's customary port; no other compose file uses it
+      - "127.0.0.1:6432:6432"   # 6432 is PgBouncer's customary port; no other compose file uses it
     depends_on:
       primary:
         condition: service_healthy

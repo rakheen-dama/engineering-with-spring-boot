@@ -32,7 +32,7 @@ public abstract class InstancesContractTest {
 
     static final int INSTANCES = 4;
     static final int POOL_SIZE = 10;
-    /** PgBouncer's DEFAULT_POOL_SIZE: what Postgres should have to serve, however many instances there are. */
+    /** PgBouncer's default_pool_size (docker/pgbouncer.ini): what Postgres should have to serve, however many instances there are. */
     static final int SERVER_PROCESSES = 10;
 
     @Autowired JdbcConnectionDetails database;

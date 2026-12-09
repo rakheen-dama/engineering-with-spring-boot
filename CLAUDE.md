@@ -249,12 +249,13 @@ Docker must be running for tests (Testcontainers) and `bootRun` (compose).
 - **`key-technologies/postgres`** (episodes 1–9 + 2b, 6b, 7b, 9b): build green. `knownBroken` fails in exactly fourteen
   classes (Autocommit, NoIndex, PartialPredicateMissing, Ilike, JsonbArrow, Haversine, ReadCheckWrite, ReadCommitted,
   RepeatableRead, ConnectionPerRequest, DirectInstances, DeleteRetention, ReplicaReads, AsyncReplication). Compose project
-  `ewsb-postgres`: `imresamu/postgis:18-3.6.1-trixie` (PG 18.1 + PostGIS 3.6.1, multi-arch from one build; its
-  alpine tags ship a fresh arm64 image (18.7) but a stale amd64 one (18.1), which broke CI; the official
-  `postgis/postgis` is amd64-only) as `primary` on 5446 (`max_connections=30`, labelled as a Postgres service
+  `ewsb-postgres`: one image `ewsb-postgres:18.7-postgis`, built from `docker/Dockerfile` by compose and by
+  Testcontainers (`ImageFromDockerfile`): Docker Official `postgres:18.7-trixie` + PostGIS and PgBouncer from the
+  signed apt.postgresql.org repo (only trusted sources; the prebuilt multi-arch PostGIS image shipped different
+  PG versions per arch and broke CI, `postgis/postgis` is amd64-only, no verified PgBouncer image exists) as `primary` on 5446 (`max_connections=30`, labelled as a Postgres service
   connection) and a hot standby `replica` on 5447 (`replication/replica-start.sh`: `pg_basebackup -R`, named
   `replica1`; `replication/primary-init.sh` sets `synchronous_standby_names` via ALTER SYSTEM so initdb does not
-  hang), and `pgbouncer` on 6432 (`edoburu/pgbouncer:v1.26.1-p0`, transaction mode, pool 10, role `app` from
+  hang), and `pgbouncer` on 6432 (same image, `docker/pgbouncer.ini`, transaction mode, pool 10, role `app` from
   `V8__app_role.sql`; also in the shared Testcontainers setup on a Docker network). JdbcClient + Flyway, no JPA. Read strategies (eps 2–5) return a `Query`; `Explain` runs it under
   `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` and contracts assert plan nodes, index names and buffers. Seed data
   comes from ApplicationRunners (`ProfileData`, `PostsData`, `EventsData`), then VACUUM ANALYZE. Strategies:
