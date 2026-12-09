@@ -246,6 +246,9 @@ Docker must be running for tests (Testcontainers) and `bootRun` (compose).
   hot-key/salted → fraud capstone velocity-tumbling/sliding (CEP, `connect` enrichment, 2PC alerts). Runs on Java
   25 although Flink documents 17/21. Test event time starts 3 h ago: Kafka sinks stamp records with event time, and
   older than 7 days the broker's retention deletes them. k6 results are in its README (`load-tests/flink/measure.sh`).
+  `SaltedTest` once lost part of one partition's clicks in CI (not reproduced; cause unknown). Its
+  assertion message reports Flink's source record count and each window stage's late drops, so a
+  repeat names the cause.
 - **`key-technologies/postgres`** (episodes 1–9 + 2b, 6b, 7b, 9b): build green. `knownBroken` fails in exactly fourteen
   classes (Autocommit, NoIndex, PartialPredicateMissing, Ilike, JsonbArrow, Haversine, ReadCheckWrite, ReadCommitted,
   RepeatableRead, ConnectionPerRequest, DirectInstances, DeleteRetention, ReplicaReads, AsyncReplication). Compose project
@@ -270,4 +273,7 @@ Docker must be running for tests (Testcontainers) and `bootRun` (compose).
 - Next: key-technologies modules (DynamoDB, ZooKeeper), one per session, with the `tech-module` skill
   (each with its own named compose project). README results tables still to fill from k6 runs.
 - Follow-ups noted: Kafka-partitioned `queue` (contention ep 8), MySQL comparison
-  for the contention capstone (ep 9).
+  for the contention capstone (ep 9). Flink: session windows; broadcast-state fraud rules;
+  `dedup-expiring` vs `dedup-forever` checkpoint bytes over a run long enough for RocksDB
+  compaction; a real JobManager/TaskManager cluster with ZooKeeper leader election (with the
+  ZooKeeper module).
