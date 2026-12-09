@@ -1,0 +1,34 @@
+# Local infrastructure for the timescaledb module only.
+#   docker compose -f key-technologies/timescaledb/compose.yaml up -d
+#   docker compose -f key-technologies/timescaledb/compose.yaml down -v
+# `./gradlew :key-technologies:timescaledb:bootRun` starts it automatically.
+# Tests do NOT use this file - they use Testcontainers with the same image tag.
+#
+# The non-`-oss` image: columnstore and continuous aggregates are in the Community Edition
+# (Timescale License), not in the Apache-2 build.
+name: ewsb-timescaledb
+
+services:
+  timescaledb:
+    image: timescale/timescaledb:2.32.2-pg18
+    environment:
+      POSTGRES_DB: metrics
+      POSTGRES_USER: metrics
+      POSTGRES_PASSWORD: metrics
+      TIMESCALEDB_TELEMETRY: "off"   # the image phones home by default
+    labels:
+      # The image is not called `postgres`, so tell Spring Boot what it is.
+      org.springframework.boot.service-connection: postgres
+    ports:
+      - "127.0.0.1:5448:5432"   # 5432 is the root compose.yaml's, 5442 elasticsearch's, 5443 kafka's, 5444 flink's, 5446-5447 postgres's
+    volumes:
+      - data:/var/lib/postgresql
+    healthcheck:
+      # Over TCP: during initdb the entrypoint's temporary server listens on the Unix socket only.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U metrics -d metrics"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  data:

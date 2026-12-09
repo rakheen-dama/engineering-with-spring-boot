@@ -1,0 +1,19 @@
+server:
+  address: 127.0.0.1            # loopback only: some endpoints drop chunks, with no auth
+
+spring:
+  application:
+    name: timescaledb
+  threads:
+    virtual:
+      enabled: true
+  docker:
+    compose:
+      file: compose.yaml        # this module's own compose project (ewsb-timescaledb)
+      lifecycle-management: start-only
+
+ewsb:
+  policies:
+    # Episode 9: let TimescaleDB's job scheduler run the capstone's columnstore, refresh and retention
+    # policies against the wall clock. Tests turn this off and call the same procedures with fixed times.
+    enabled: true
