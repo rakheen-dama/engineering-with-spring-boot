@@ -29,6 +29,11 @@ class SingleTier implements Monitoring {
     }
 
     @Override
+    public List<String> tables() {
+        return List.of("mon_single");
+    }
+
+    @Override
     public void clear() {
         jdbc.sql("TRUNCATE mon_single").update();
     }

@@ -82,6 +82,7 @@ Tests load fixed days from `Fleet.START` (2026-01-08, midnight UTC), so chunk bo
 | `RetentionContractTest` | The kept week is whole and ≤ one day's samples older than the cut-off remain; < 256 kB of WAL; at least half the bytes freed. | delete-rows ❌, oversized-chunks ❌, drop-chunks |
 | `RollupRefreshContractTest` | After raw expiry and a refresh, every hourly point of all fifteen days is charted and exact. | refresh-all ❌, refresh-recent |
 | `MonitoringContractTest` | The month's hourly chart and the last hour's per-minute chart are exact; the month's chart reads ≤ 1 row per point. `TieredTest` also checks raw samples are kept 2 days and per-minute rollups exactly 14. | single-tier ❌, tiered |
+| `HeldPoliciesTest` | While a replay holds the tiered policies, all five are unscheduled; afterwards, even when the replay fails, all five are scheduled again. | - |
 | `TimescaledbApplicationTests` | TimescaleDB 2.32.2 on PG 18, Community Edition, telemetry off, and no policy job touches the test data. | - |
 
 `./gradlew :key-technologies:timescaledb:knownBroken` fails in exactly these 10 classes:
@@ -104,6 +105,7 @@ by the TimescaleDB project (multi-arch, arm64 and amd64), the same tag in compos
 | Tiered storage to S3 | Not in the self-hosted build | [Data tiering](https://docs.tigerdata.com/use-timescale/latest/data-tiering/) moves old chunks to object storage | Not demoed: episode 9's tiers are resolutions, not storage classes |
 | Replicas, HA, multi-node | One server. Multi-node was removed in 2.14 | Managed replicas and HA | The lesson only partitions by time; no episode depends on more than one node |
 | Storage speed | Docker Desktop on macOS, through a VM | Cloud disks | Contracts count bytes, rows, batches and WAL, never time |
+| Autovacuum | Off in the tests' container (`-c autovacuum=off`); on in compose, as in production | On | Episode 7 counts the whole server's WAL around a retention run. Autovacuum on any table an earlier test loaded would land in that count (PG 18 turns data checksums on, so even hint bits are logged as full pages). |
 
 ## Things worth knowing that the episodes turned up
 
@@ -136,6 +138,9 @@ by the TimescaleDB project (multi-arch, arm64 and amd64), the same tag in compos
 
 - Episode 9 replays a month day by day, with the jobs run at each day's end. It shows what the policies do, not
   how the scheduler times them; the late-data window is the refresh's 2 days.
+- Under `bootRun` a replay holds the strategy's scheduled policies (`Jobs.held`: `alter_job(..., scheduled =>
+  false)`, then back), so a wall-clock refresh or retention run can't act on the tables halfway through. A job
+  already running when the replay starts finishes its run first.
 - Late samples older than the raw retention are dropped by the next retention run and never reach a rollup.
 - Samples inserted into a chunk already in the columnstore are not covered; they land uncompressed in that chunk
   until it is converted again.

@@ -3,6 +3,7 @@ package com.engineeringwithspringboot.timescaledb.monitoring;
 import static com.engineeringwithspringboot.timescaledb.web.Strategies.pick;
 
 import com.engineeringwithspringboot.timescaledb.db.Explain;
+import com.engineeringwithspringboot.timescaledb.db.Jobs;
 import com.engineeringwithspringboot.timescaledb.db.Plan;
 import com.engineeringwithspringboot.timescaledb.db.Timescale;
 import com.engineeringwithspringboot.timescaledb.fleet.Fleet;
@@ -28,27 +29,33 @@ class MonitoringController {
     private final Fleet fleet;
     private final Explain explain;
     private final Timescale timescale;
+    private final Jobs jobs;
 
-    MonitoringController(Map<String, Monitoring> strategies, Fleet fleet, Explain explain, Timescale timescale) {
+    MonitoringController(Map<String, Monitoring> strategies, Fleet fleet, Explain explain, Timescale timescale,
+                         Jobs jobs) {
         this.strategies = strategies;
         this.fleet = fleet;
         this.explain = explain;
         this.timescale = timescale;
+        this.jobs = jobs;
     }
 
     /**
      * Replays {@code days} days from {@code from}: each day the agents' samples arrive, then the jobs run at its
-     * end, as they would have. Returns when the month ends.
+     * end, as they would have. Returns when the month ends. The strategy's scheduled policies (under bootRun) are
+     * held meanwhile, so they can't refresh or expire the same tables against the wall clock in the middle of it.
      */
     OffsetDateTime replay(String strategy, OffsetDateTime from, int days) {
         var monitoring = pick(strategies, strategy);
-        monitoring.clear();
-        var day = from;
-        for (int i = 0; i < days; i++, day = day.plusDays(1)) {
-            fleet.append(monitoring.raw(), day, day.plusDays(1), EVERY, HOSTS, Fleet.Agent.SHEDDING);
-            monitoring.maintain(day.plusDays(1));
-        }
-        return day;
+        return jobs.held(monitoring.tables(), () -> {
+            monitoring.clear();
+            var day = from;
+            for (int i = 0; i < days; i++, day = day.plusDays(1)) {
+                fleet.append(monitoring.raw(), day, day.plusDays(1), EVERY, HOSTS, Fleet.Agent.SHEDDING);
+                monitoring.maintain(day.plusDays(1));
+            }
+            return day;
+        });
     }
 
     /** {@code curl -XPUT 'localhost:8080/monitoring/reset?strategy=tiered&days=30'}: the month up to today (UTC). */
@@ -82,9 +89,8 @@ class MonitoringController {
     /** Bytes on disk per table, as {@code hypertable_size} reports them (a rollup's materialization hypertable). */
     @GetMapping("/footprint")
     Map<String, Long> footprint(@RequestParam String strategy) {
-        var tables = strategy.equals("tiered") ? List.of("mon_raw", "mon_1m", "mon_1h") : List.of("mon_single");
         var bytes = new java.util.LinkedHashMap<String, Long>();
-        for (var table : tables) bytes.put(table, timescale.size(table));
+        for (var table : pick(strategies, strategy).tables()) bytes.put(table, timescale.size(table));
         return bytes;
     }
 }

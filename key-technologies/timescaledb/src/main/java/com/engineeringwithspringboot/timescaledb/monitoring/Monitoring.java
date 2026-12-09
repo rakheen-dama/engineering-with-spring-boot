@@ -11,6 +11,9 @@ public interface Monitoring {
     /** The hypertable the agents write to. */
     String raw();
 
+    /** Every tier: the raw hypertable, then its continuous aggregates. */
+    List<String> tables();
+
     /** Empties every tier, so a replay starts from nothing. */
     void clear();
 

@@ -19,6 +19,10 @@ class TimescaledbApplicationTests {
         // The Community Edition: columnstore and continuous aggregates need it, the Apache-2 build lacks them.
         assertThat(jdbc.sql("SHOW timescaledb.license").query(String.class).single()).isEqualTo("timescale");
         assertThat(jdbc.sql("SHOW timescaledb.telemetry_level").query(String.class).single()).isEqualTo("off");
+        // Episode 7 counts WAL bytes; nothing but the test may write any.
+        assertThat(jdbc.sql("SHOW autovacuum").query(String.class).single()).isEqualTo("off");
+        // The image's postgresql.conf must still load the extension when a command line is given.
+        assertThat(jdbc.sql("SHOW shared_preload_libraries").query(String.class).single()).contains("timescaledb");
     }
 
     /**

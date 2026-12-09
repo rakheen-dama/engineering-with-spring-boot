@@ -38,6 +38,11 @@ class Tiered implements Monitoring {
         return "mon_raw";
     }
 
+    @Override
+    public List<String> tables() {
+        return List.of("mon_raw", "mon_1m", "mon_1h");
+    }
+
     /** With no raw rows left, a full refresh recomputes every bucket as empty: the rollups are emptied too. */
     @Override
     public void clear() {

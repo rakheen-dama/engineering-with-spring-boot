@@ -299,7 +299,8 @@ Docker must be running for tests (Testcontainers) and `bootRun` (compose).
   `_timescaledb_catalog.compression_chunk_size` and WAL positions. 2.32 adds a columnstore policy to every new
   hypertable with the columnstore on: the migrations remove it, and tests run with `ewsb.policies.enabled=false`
   (calling `convert_to_columnstore`, `refresh_continuous_aggregate`, `drop_chunks` with fixed times); `bootRun`
-  registers the capstone's real policies. Strategies: plain-table/hypertable → rowstore/columnstore →
+  registers the capstone's real policies, and a replay holds them (`Jobs.held`). The test container runs with
+  autovacuum off: episode 7 counts the server's WAL. Strategies: plain-table/hypertable → rowstore/columnstore →
   segment-by-request/segment-by-host → no-bloom/bloom → raw-scan/avg-of-avgs/rollup (caggs) →
   materialized-only/real-time → delete-rows/oversized-chunks/drop-chunks → refresh-all/refresh-recent (a refresh over
   dropped raw data deletes rollups) → single-tier/tiered (capstone: a month replayed day by day). k6 results in its
