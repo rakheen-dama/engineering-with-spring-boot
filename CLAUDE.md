@@ -288,6 +288,23 @@ Docker must be running for tests (Testcontainers) and `bootRun` (compose).
   → rolling-deploy/pinned-deploy (Worker Deployments; each test opens its own `Release`: task queue + deployment,
   one WorkerFactory per release; `Deployments` wraps the raw gRPC; dynamic config drops drainage refresh to 5 s).
   k6 results are in its README (`load-tests/temporal/measure.sh`).
+- **`key-technologies/timescaledb`** (episodes 1–9, the time-series databases lesson): build green. `knownBroken` fails in
+  exactly ten classes (RowstoreChunks, SegmentByRequest, NoBloom, RawScan, AvgOfAvgs, MaterializedOnly, DeleteRows,
+  OversizedChunks, RefreshAll, SingleTier). Compose project `ewsb-timescaledb`: `timescale/timescaledb:2.32.2-pg18`
+  (Community Edition, not `-oss`: columnstore and continuous aggregates need it; telemetry off) on 5449, labelled as a
+  Postgres service connection. JdbcClient + Flyway, no JPA. Data comes from SQL generator functions (`V1__fleet.sql`:
+  `fleet_usage`, `fleet_reports`, `fleet_request_id`); tests load fixed days from `Fleet.START` (2026-01-08 UTC) and
+  recompute every expected answer from the same functions (`support/Truth`). Contracts read `EXPLAIN ANALYZE` scans per
+  chunk and per compressed chunk (`<chunk>_compressed`, one row per batch), `hypertable_size`,
+  `_timescaledb_catalog.compression_chunk_size` and WAL positions. 2.32 adds a columnstore policy to every new
+  hypertable with the columnstore on: the migrations remove it, and tests run with `ewsb.policies.enabled=false`
+  (calling `convert_to_columnstore`, `refresh_continuous_aggregate`, `drop_chunks` with fixed times); `bootRun`
+  registers the capstone's real policies, and a replay holds them (`Jobs.held`). The test container runs with
+  autovacuum off: episode 7 counts the server's WAL. Strategies: plain-table/hypertable → rowstore/columnstore →
+  segment-by-request/segment-by-host → no-bloom/bloom → raw-scan/avg-of-avgs/rollup (caggs) →
+  materialized-only/real-time → delete-rows/oversized-chunks/drop-chunks → refresh-all/refresh-recent (a refresh over
+  dropped raw data deletes rollups) → single-tier/tiered (capstone: a month replayed day by day). k6 results in its
+  README (`load-tests/timescaledb/measure.sh`).
 - Never "fix" a failing contract test by weakening it. Fix the strategy, or document
   a real trade-off in the module README.
 - Next: key-technologies modules (DynamoDB, ZooKeeper), one per session, with the `tech-module` skill
