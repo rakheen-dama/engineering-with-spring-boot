@@ -4,11 +4,13 @@ import com.engineeringwithspringboot.flink.cluster.FlinkProperties;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.clients.producer.KafkaProducer;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.clients.producer.RecordMetadata;
 import org.apache.kafka.common.errors.TopicExistsException;
 import org.apache.kafka.common.serialization.ByteArraySerializer;
 import org.apache.kafka.common.serialization.StringSerializer;
@@ -99,12 +101,12 @@ public class ClickProducer implements DisposableBean {
     }
 
     /** Kafka picks the partition from the key (the user), so one user's clicks stay in order. */
-    public void send(String topic, Click click) {
-        producer.send(new ProducerRecord<>(topic, click.userId(), SCHEMA.serialize(click)));
+    public Future<RecordMetadata> send(String topic, Click click) {
+        return producer.send(new ProducerRecord<>(topic, click.userId(), SCHEMA.serialize(click)));
     }
 
-    public void send(String topic, int partition, Click click) {
-        producer.send(new ProducerRecord<>(topic, partition, click.userId(), SCHEMA.serialize(click)));
+    public Future<RecordMetadata> send(String topic, int partition, Click click) {
+        return producer.send(new ProducerRecord<>(topic, partition, click.userId(), SCHEMA.serialize(click)));
     }
 
     /** Any other event (episode 9's transactions and accounts), already serialized. */

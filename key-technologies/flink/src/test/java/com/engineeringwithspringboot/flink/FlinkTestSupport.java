@@ -73,8 +73,7 @@ public abstract class FlinkTestSupport {
     }
 
     protected void send(List<Click> clicks) {
-        clicks.forEach(c -> producer.send(ctx.topic(), c));
-        producer.flush();
+        acknowledged(clicks.stream().map(c -> producer.send(ctx.topic(), c)).toList());
         produced += clicks.size();
     }
 
@@ -83,9 +82,21 @@ public abstract class FlinkTestSupport {
     }
 
     protected void sendTo(int partition, Click click) {
-        producer.send(ctx.topic(), partition, click);
-        producer.flush();
+        acknowledged(List.of(producer.send(ctx.topic(), partition, click)));
         produced++;
+    }
+
+    /** Waits until Kafka acknowledged every send: a failed send must fail the test, not vanish. */
+    private void acknowledged(List<java.util.concurrent.Future<org.apache.kafka.clients.producer.RecordMetadata>> sends) {
+        producer.flush();
+        try {
+            for (var send : sends) send.get();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        } catch (java.util.concurrent.ExecutionException e) {
+            throw new IllegalStateException("Kafka did not take a test record", e.getCause());
+        }
     }
 
     /**
@@ -93,10 +104,11 @@ public abstract class FlinkTestSupport {
      * partitions, so one quiet partition would hold every window open (episode 4).
      */
     protected void tick(Instant at) {
+        var sends = new java.util.ArrayList<java.util.concurrent.Future<org.apache.kafka.clients.producer.RecordMetadata>>();
         for (int p = 0; p < partitions; p++) {
-            producer.send(ctx.topic(), p, new Click("tick-" + UUID.randomUUID(), TICK, TICK, at.toEpochMilli()));
+            sends.add(producer.send(ctx.topic(), p, new Click("tick-" + UUID.randomUUID(), TICK, TICK, at.toEpochMilli())));
         }
-        producer.flush();
+        acknowledged(sends);
         produced += partitions;
     }
 

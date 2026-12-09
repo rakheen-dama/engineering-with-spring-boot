@@ -39,7 +39,8 @@ public abstract class HotKeyContractTest extends FlinkTestSupport {
         tick(minutes(5).plusSeconds(11));
 
         await().atMost(Duration.ofSeconds(30)).untilAsserted(() ->
-                assertThat(windowCounts()).as("clicks per ad").isEqualTo(expected));
+                assertThat(windowCounts()).as("clicks per ad (Flink: source sent %d of %d records; late records dropped: %s)",
+                        rest.sum(job, "Source: clicks", "numRecordsOut"), produced, lateDropped()).isEqualTo(expected));
         await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
             var perSubtask = rest.perSubtask(job, "count per ad", "numRecordsIn");
             long busiest = perSubtask.stream().mapToLong(Long::longValue).max().orElseThrow();
@@ -47,5 +48,17 @@ public abstract class HotKeyContractTest extends FlinkTestSupport {
             assertThat(busiest).as("records into the busiest 'count per ad' subtask, of %d; per subtask %s",
                     produced, perSubtask).isLessThan(produced / 2);
         });
+    }
+
+    /** numLateRecordsDropped of each window stage in this job, by vertex. */
+    private Map<String, Long> lateDropped() {
+        var dropped = new java.util.TreeMap<String, Long>();
+        for (var vertex : rest.job(job).get("vertices")) {
+            var name = vertex.get("name").asString();
+            for (var metric : rest.metricNames(job, name)) {
+                if (metric.endsWith(".numLateRecordsDropped")) dropped.put(metric, rest.sum(job, name, metric));
+            }
+        }
+        return dropped;
     }
 }
