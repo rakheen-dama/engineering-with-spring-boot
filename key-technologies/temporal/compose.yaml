@@ -1,0 +1,79 @@
+# Local infrastructure for the temporal module only.
+#   docker compose -f key-technologies/temporal/compose.yaml up -d
+#   docker compose -f key-technologies/temporal/compose.yaml down -v
+# `./gradlew :key-technologies:temporal:bootRun` starts it automatically.
+# Tests do NOT use this file - they use Testcontainers with the same image tags.
+#
+# A self-hosted Temporal cluster (one process running frontend, history, matching and the
+# internal worker) on Postgres, with 16 history shards. Not the dev server: that one has a
+# single shard and keeps its state in SQLite, and episode 9 reads which shard each workflow
+# landed on from Temporal's own tables.
+name: ewsb-temporal
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: shop            # the app's own tables; Temporal adds `temporal` and `temporal_visibility`
+      POSTGRES_USER: temporal
+      POSTGRES_PASSWORD: temporal
+    ports:
+      - "127.0.0.1:5448:5432"                # the app (shop) and the contracts (Temporal's tables). 5432/5442-5447 are taken
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U temporal -d shop"]
+      interval: 2s
+      retries: 30
+
+  # One-off job: creates Temporal's databases and schema, then exits.
+  temporal-schema:
+    image: temporalio/admin-tools:1.32.3
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      POSTGRES_SEEDS: postgres
+      POSTGRES_USER: temporal
+      SQL_PASSWORD: temporal
+    volumes:
+      - ./temporal/setup-schema.sh:/setup-schema.sh:ro
+    entrypoint: ["/bin/sh", "/setup-schema.sh"]
+    labels:
+      org.springframework.boot.ignore: true
+
+  temporal:
+    image: temporalio/server:1.32.3
+    depends_on:
+      temporal-schema:
+        condition: service_completed_successfully
+    environment:
+      DB: postgres12
+      DB_PORT: 5432
+      POSTGRES_SEEDS: postgres
+      POSTGRES_USER: temporal
+      POSTGRES_PWD: temporal
+      BIND_ON_IP: 0.0.0.0
+      NUM_HISTORY_SHARDS: 16       # fixed for the life of the cluster; production clusters use 512+
+      DYNAMIC_CONFIG_FILE_PATH: /etc/temporal/dynamicconfig.yaml
+    volumes:
+      - ./temporal/dynamicconfig.yaml:/etc/temporal/dynamicconfig.yaml:ro
+    ports:
+      - "127.0.0.1:7243:7233"                # gRPC frontend (what the app talks to). 7233 is the root compose's dev server
+    healthcheck:
+      test: ["CMD", "nc", "-z", "localhost", "7233"]
+      interval: 2s
+      retries: 60
+    labels:
+      org.springframework.boot.ignore: true
+
+  # Web UI: browse workflows, their event histories and task queues. Not needed by the app.
+  temporal-ui:
+    image: temporalio/ui:2.60.0
+    depends_on:
+      temporal:
+        condition: service_healthy
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+    ports:
+      - "127.0.0.1:8243:8080"                # http://localhost:8243. 8233 is the root compose's dev-server UI
+    labels:
+      org.springframework.boot.ignore: true

@@ -1,0 +1,25 @@
+server:
+  address: 127.0.0.1            # loopback only: some endpoints signal or terminate workflows, with no auth
+
+spring:
+  application:
+    name: temporal
+  threads:
+    virtual:
+      enabled: true
+  docker:
+    compose:
+      file: compose.yaml        # this module's own compose project (ewsb-temporal)
+      lifecycle-management: start-only
+      readiness:
+        timeout: 3m             # the schema job and the server start after Postgres
+
+ewsb:
+  temporal:
+    target: 127.0.0.1:7243      # compose service `temporal` (gRPC frontend)
+    namespace: default          # registered by the app at startup if it is missing (NamespaceSetup)
+    workers-enabled: true
+    store:                      # Temporal's own database, read (never written) by the episode contracts
+      url: jdbc:postgresql://127.0.0.1:5448/temporal
+      username: temporal
+      password: temporal
