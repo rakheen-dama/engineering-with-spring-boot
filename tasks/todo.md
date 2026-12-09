@@ -332,3 +332,30 @@ Postgres only). Built episode by episode; known-broken failures checked by readi
       the topic id with each offset row (V7) and forgetting other incarnations on assignment; existing rows adopt the id
       (checked on the compose DB: no replay)
 - [ ] Follow-ups: late viewers get current totals on join; Cassandra/Scylla comparison in key-technologies/
+
+---
+
+# key-technologies/kafka (2026-12-09)
+
+Plan agreed in chat (tech-module skill): 9 episodes, parcel-tracking scenario, compose project `ewsb-kafka`
+(3 KRaft nodes on 19092-19094, Postgres on 5443), Toxiproxy approved for episode 5.
+
+- [x] Skeleton: module, compose, `KafkaCluster` (3 `KafkaContainer`s in one quorum)
+- [x] Ep 1 keys · Ep 2 groups · Ep 3 commit timing · Ep 4 acks · Ep 5 producer retries (Toxiproxy)
+- [x] Ep 6 batching · Ep 7 poison (retry topics + DLT) · Ep 8 share groups · Ep 9 compacted rebuild
+- [x] Verify: whole-repo build, module knownBroken (11 classes), bootRun smoke, k6 measured
+- [x] Docs: module README, root README, CLAUDE.md
+- [x] Ep 10 (follow-up, asked 2026-12-09): exactly-once with Kafka transactions + zombie fencing
+
+## Review
+
+- Deviation: episode 4 was planned with Kafka's replication throttle; it cannot hold back in-sync followers
+  (`ReplicaManager.shouldLeaderThrottle`), so it uses `docker pause` on the followers (the planned fallback),
+  still with three combined nodes.
+- Found while building: producing to a just-created topic wedged the idempotent producer
+  (`OUT_OF_ORDER_SEQUENCE_NUMBER` until delivery timeout) → `Topics.create` waits for a full ISR and for every
+  leader to answer ListOffsets; a code review merged three test contexts (three clusters) into one; a listener
+  auto-created `parcel-scans` with 1 partition → auto-creation off, topics declared as beans; a paused node in
+  the bootstrap list hung new clients → `KafkaCluster.bootstrapServers()` skips paused nodes; `acks-1` sometimes
+  lost nothing because a fetch parked at the leader delivered the records into the paused follower's socket
+  buffer → the test waits out `replica.fetch.wait.max.ms` after pausing (5/5 runs then lost 100 of 100).
