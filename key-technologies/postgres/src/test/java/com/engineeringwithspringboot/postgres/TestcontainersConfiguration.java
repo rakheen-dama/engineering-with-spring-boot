@@ -17,7 +17,7 @@ import org.testcontainers.utility.DockerImageName;
 @TestConfiguration(proxyBeanMethods = false)
 public class TestcontainersConfiguration {
 
-    public static final DockerImageName POSTGIS = DockerImageName.parse("imresamu/postgis:18-3.6.1-alpine3.23")
+    public static final DockerImageName POSTGIS = DockerImageName.parse("imresamu/postgis:18-3.6.1-trixie")
             .asCompatibleSubstituteFor("postgres");
     public static final DockerImageName PGBOUNCER = DockerImageName.parse("edoburu/pgbouncer:v1.26.1-p0");
 

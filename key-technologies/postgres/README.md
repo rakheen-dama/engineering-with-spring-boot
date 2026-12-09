@@ -80,10 +80,14 @@ Several of their tests pass on purpose. The index misuses return the right rows,
 
 ## Local image fidelity
 
-The image is real PostgreSQL, not an emulator: `imresamu/postgis:18-3.6.1-alpine3.23` (PostgreSQL 18.7, PostGIS
-3.6.1). It is the multi-arch build published from the [postgis/docker-postgis](https://github.com/postgis/docker-postgis)
+The image is real PostgreSQL, not an emulator: `imresamu/postgis:18-3.6.1-trixie` (PostgreSQL 18.1, PostGIS
+3.6.1, Debian). It is the multi-arch build published from the [postgis/docker-postgis](https://github.com/postgis/docker-postgis)
 repository by one of its maintainers. The official `postgis/postgis` tags are amd64-only, so they would run
 emulated on an arm64 Mac.
+
+It is the trixie tag on purpose. The same publisher's alpine tags are a different build per architecture: in
+December 2026 their arm64 image carried PostgreSQL 18.7, while the amd64 one had stopped at 18.1 in February.
+CI (amd64) and a Mac (arm64) would then test different servers. `PostgresApplicationTests` checks the version.
 
 What differs is the setup around it, and what managed services change.
 
@@ -151,7 +155,7 @@ docker compose -f key-technologies/postgres/compose.yaml down -v
 
 | Service | Image | Host port |
 |---|---|---|
-| `primary` | `imresamu/postgis:18-3.6.1-alpine3.23`, `max_connections=30`; [replication/primary-init.sh](replication/primary-init.sh) adds a `replicator` role and `synchronous_standby_names = 'replica1'` | 5446 (5432 is the root compose's, 5442 elasticsearch's, 5443 kafka's, 5444 flink's) |
+| `primary` | `imresamu/postgis:18-3.6.1-trixie`, `max_connections=30`; [replication/primary-init.sh](replication/primary-init.sh) adds a `replicator` role and `synchronous_standby_names = 'replica1'` | 5446 (5432 is the root compose's, 5442 elasticsearch's, 5443 kafka's, 5444 flink's) |
 | `replica` | same image, [replication/replica-start.sh](replication/replica-start.sh): `pg_basebackup -R`, then a hot standby named `replica1` | 5447 |
 | `pgbouncer` | `edoburu/pgbouncer:v1.26.1-p0`: transaction mode, `default_pool_size` 10, `max_client_conn` 1000, as role `app` | 6432 |
 
@@ -209,7 +213,8 @@ The k6 scripts are in [`load-tests/postgres`](../../load-tests/postgres):
 
 Measured 2026-12-09 with `measure.sh` (30 s per strategy) against `bootRun` and the compose project, on an
 Apple M1 Pro (10 cores, 32 GB), macOS 26.5.2, Docker Desktop with 10 CPUs and 12.7 GB, JDK 25.0.1, k6 2.4.0.
-App, Postgres, PgBouncer and k6 share the one machine. Each strategy ran once, so p99 gaps of a few tens of
+App, Postgres, PgBouncer and k6 share the one machine. The image was then the alpine tag (PostgreSQL 18.7 on arm64);
+the module now uses the trixie tag (18.1). Both are 18.x bug-fix releases with the same planner and storage. Each strategy ran once, so p99 gaps of a few tens of
 milliseconds are within noise. Read runs vary their input on every request (user, email, word, hashtag, point).
 
 | Run | Load | req/s | p50 ms | p99 ms | What it shows |

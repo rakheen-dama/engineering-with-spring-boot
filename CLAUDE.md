@@ -249,7 +249,8 @@ Docker must be running for tests (Testcontainers) and `bootRun` (compose).
 - **`key-technologies/postgres`** (episodes 1–9 + 2b, 6b, 7b, 9b): build green. `knownBroken` fails in exactly fourteen
   classes (Autocommit, NoIndex, PartialPredicateMissing, Ilike, JsonbArrow, Haversine, ReadCheckWrite, ReadCommitted,
   RepeatableRead, ConnectionPerRequest, DirectInstances, DeleteRetention, ReplicaReads, AsyncReplication). Compose project
-  `ewsb-postgres`: `imresamu/postgis:18-3.6.1-alpine3.23` (PG 18.7 + PostGIS 3.6.1, multi-arch; the official
+  `ewsb-postgres`: `imresamu/postgis:18-3.6.1-trixie` (PG 18.1 + PostGIS 3.6.1, multi-arch from one build; its
+  alpine tags ship a fresh arm64 image (18.7) but a stale amd64 one (18.1), which broke CI; the official
   `postgis/postgis` is amd64-only) as `primary` on 5446 (`max_connections=30`, labelled as a Postgres service
   connection) and a hot standby `replica` on 5447 (`replication/replica-start.sh`: `pg_basebackup -R`, named
   `replica1`; `replication/primary-init.sh` sets `synchronous_standby_names` via ALTER SYSTEM so initdb does not

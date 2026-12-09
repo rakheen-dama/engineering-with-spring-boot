@@ -13,7 +13,7 @@ class PostgresApplicationTests {
 
     @Test
     void connectsToTheSameVersionsAsCompose() {
-        assertThat(jdbc.sql("SHOW server_version").query(String.class).single()).startsWith("18.7");
+        assertThat(jdbc.sql("SHOW server_version").query(String.class).single()).startsWith("18.1");
         assertThat(jdbc.sql("SELECT postgis_lib_version()").query(String.class).single()).isEqualTo("3.6.1");
         assertThat(jdbc.sql("SHOW max_connections").query(String.class).single()).isEqualTo("30");
     }
