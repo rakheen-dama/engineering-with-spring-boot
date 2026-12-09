@@ -1,0 +1,26 @@
+server:
+  address: 127.0.0.1            # loopback only: some endpoints pause replay or drop partitions, with no auth
+
+spring:
+  application:
+    name: postgres
+  threads:
+    virtual:
+      enabled: true
+  docker:
+    compose:
+      file: compose.yaml        # this module's own compose project (ewsb-postgres)
+      lifecycle-management: start-only
+  datasource:
+    hikari:
+      maximum-pool-size: 10     # episode 7: ten server processes, however many requests arrive
+
+ewsb:
+  pgbouncer:                    # episode 7b: compose service `pgbouncer`, as the non-superuser role `app`
+    url: jdbc:postgresql://127.0.0.1:6432/social
+    username: app
+    password: app
+  replica:                      # episodes 9 and 9b: the hot standby (compose service `replica`)
+    url: jdbc:postgresql://127.0.0.1:5447/social
+    username: social
+    password: social

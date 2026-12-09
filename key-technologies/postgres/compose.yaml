@@ -1,0 +1,82 @@
+# Local infrastructure for the postgres module only.
+#   docker compose -f key-technologies/postgres/compose.yaml up -d
+#   docker compose -f key-technologies/postgres/compose.yaml down -v
+# `./gradlew :key-technologies:postgres:bootRun` starts it automatically.
+# Tests do NOT use this file - they use Testcontainers with the same image tag.
+#
+# One image for every service: docker/Dockerfile, the Docker Official postgres:18.7-trixie image plus
+# PostGIS and PgBouncer from the PostgreSQL project's signed apt repository. Compose builds it once.
+name: ewsb-postgres
+
+services:
+  primary:
+    image: ewsb-postgres:18.7-postgis
+    build: docker
+    # Episode 7: a deliberately small connection limit, so a connection per request runs out.
+    command: ["postgres", "-c", "max_connections=30"]
+    environment:
+      POSTGRES_DB: social
+      POSTGRES_USER: social
+      POSTGRES_PASSWORD: social
+      REPLICATOR_PASSWORD: replicator
+    labels:
+      # The image is not called `postgres`, so tell Spring Boot what it is.
+      org.springframework.boot.service-connection: postgres
+    ports:
+      - "127.0.0.1:5446:5432"   # 5432 is the root compose.yaml's, 5442 elasticsearch's, 5443 kafka's, 5444 flink's
+    volumes:
+      # Episodes 9 and 9b: a replication role, and `replica1` as the synchronous standby.
+      - ./replication/primary-init.sh:/docker-entrypoint-initdb.d/20-replication.sh:ro
+      - primary-data:/var/lib/postgresql
+    healthcheck:
+      # Over TCP: during initdb the entrypoint's temporary server listens on the Unix socket only.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U social -d social"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  replica:
+    # Episodes 9 and 9b: a hot standby that streams the primary's WAL.
+    image: ewsb-postgres:18.7-postgis
+    user: postgres
+    entrypoint: ["/bin/sh", "/replication/replica-start.sh"]
+    environment:
+      PRIMARY_HOST: primary
+      PGPASSWORD: replicator
+    labels:
+      # The app reaches the replica through ewsb.replica.* (application.yaml), not as its DataSource.
+      org.springframework.boot.ignore: "true"
+    ports:
+      - "127.0.0.1:5447:5432"   # read it directly: psql -h 127.0.0.1 -p 5447 -U social social
+    volumes:
+      - ./replication:/replication:ro
+      - replica-data:/var/lib/postgresql
+    depends_on:
+      primary:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U social -d social"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  pgbouncer:
+    # Episode 7b: a connection pooler in front of the primary (docker/pgbouncer.ini). Clients (every app
+    # instance's pool) connect here; PgBouncer runs their transactions on at most 10 server connections.
+    image: ewsb-postgres:18.7-postgis
+    user: postgres                     # PgBouncer refuses to run as root
+    entrypoint: ["pgbouncer", "/etc/pgbouncer/pgbouncer.ini"]
+    volumes:
+      - ./docker/pgbouncer.ini:/etc/pgbouncer/pgbouncer.ini:ro
+      - ./docker/userlist.txt:/etc/pgbouncer/userlist.txt:ro   # role `app` from V8__app_role.sql (demo password)
+    labels:
+      org.springframework.boot.ignore: "true"
+    ports:
+      - "127.0.0.1:6432:6432"   # 6432 is PgBouncer's customary port; no other compose file uses it
+    depends_on:
+      primary:
+        condition: service_healthy
+
+volumes:
+  primary-data:
+  replica-data:
