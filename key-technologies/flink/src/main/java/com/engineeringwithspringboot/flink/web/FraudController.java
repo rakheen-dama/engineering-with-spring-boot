@@ -5,6 +5,7 @@ import static com.engineeringwithspringboot.flink.web.Strategies.pick;
 import com.engineeringwithspringboot.flink.clicks.ClickProducer;
 import com.engineeringwithspringboot.flink.fraud.Account;
 import com.engineeringwithspringboot.flink.fraud.FraudJob;
+import com.engineeringwithspringboot.flink.fraud.Rule;
 import com.engineeringwithspringboot.flink.fraud.Transaction;
 import com.engineeringwithspringboot.flink.pipeline.JobContext;
 import com.engineeringwithspringboot.flink.pipeline.JsonSchema;
@@ -23,6 +24,7 @@ class FraudController {
 
     private static final JsonSchema<Transaction> TRANSACTIONS = new JsonSchema<>(Transaction.class);
     private static final JsonSchema<Account> ACCOUNTS = new JsonSchema<>(Account.class);
+    private static final JsonSchema<Rule> RULES = new JsonSchema<>(Rule.class);
 
     private final Map<String, FraudJob> strategies;
     private final Jobs jobs;
@@ -41,6 +43,7 @@ class FraudController {
         var job = pick(strategies, strategy);
         producer.createTopic(FraudJob.transactions(ctx), 2);
         producer.createTopic(FraudJob.accounts(ctx), 1);
+        producer.createTopic(FraudJob.rules(ctx), 1);
         var run = jobs.context(strategy + "-" + java.util.UUID.randomUUID().toString().substring(0, 8), "fraud");
         producer.createTopic(FraudJob.alerts(run), 1);
         var jobId = jobs.start(run.runId(), env -> job.define(env, run));
@@ -52,6 +55,14 @@ class FraudController {
         transactions.forEach(tx -> producer.send(FraudJob.transactions(ctx), tx.accountId(), TRANSACTIONS.serialize(tx)));
         producer.flush();
         return Map.of("sent", transactions.size());
+    }
+
+    /** Episode 9b: change the large-payment threshold of the running rules-* jobs. */
+    @PostMapping("/rules")
+    Map<String, Integer> rule(@RequestBody Rule rule) {
+        producer.send(FraudJob.rules(ctx), "large-payment", RULES.serialize(rule));
+        producer.flush();
+        return Map.of("sent", 1);
     }
 
     @PostMapping("/accounts")
