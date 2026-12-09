@@ -110,12 +110,27 @@ public class ClickProducer implements DisposableBean {
     }
 
     /** Any other event (episode 9's transactions and accounts), already serialized. */
-    public void send(String topic, String key, byte[] value) {
-        producer.send(new ProducerRecord<>(topic, key, value));
+    public Future<RecordMetadata> send(String topic, String key, byte[] value) {
+        return producer.send(new ProducerRecord<>(topic, key, value));
     }
 
-    public void send(String topic, int partition, String key, byte[] value) {
-        producer.send(new ProducerRecord<>(topic, partition, key, value));
+    public Future<RecordMetadata> send(String topic, int partition, String key, byte[] value) {
+        return producer.send(new ProducerRecord<>(topic, partition, key, value));
+    }
+
+    /** Flushes, then fails if Kafka did not take one of {@code sends}: callers must not report a lost record as sent. */
+    public void awaitAcknowledged(List<Future<RecordMetadata>> sends) {
+        producer.flush();
+        for (var send : sends) {
+            try {
+                send.get();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(e);
+            } catch (ExecutionException e) {
+                throw new IllegalStateException("Kafka did not take a record", e.getCause());
+            }
+        }
     }
 
     public void flush() {

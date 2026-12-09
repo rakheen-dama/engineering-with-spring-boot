@@ -52,23 +52,23 @@ class FraudController {
 
     @PostMapping("/transactions")
     Map<String, Integer> transactions(@RequestBody List<Transaction> transactions) {
-        transactions.forEach(tx -> producer.send(FraudJob.transactions(ctx), tx.accountId(), TRANSACTIONS.serialize(tx)));
-        producer.flush();
+        producer.awaitAcknowledged(transactions.stream()
+                .map(tx -> producer.send(FraudJob.transactions(ctx), tx.accountId(), TRANSACTIONS.serialize(tx))).toList());
         return Map.of("sent", transactions.size());
     }
 
     /** Episode 9b: change the large-payment threshold of the running rules-* jobs. */
     @PostMapping("/rules")
     Map<String, Integer> rule(@RequestBody Rule rule) {
-        producer.send(FraudJob.rules(ctx), "large-payment", RULES.serialize(rule));
-        producer.flush();
+        // A rule Kafka did not take would leave the job on the old threshold: fail so the caller can retry.
+        producer.awaitAcknowledged(List.of(producer.send(FraudJob.rules(ctx), "large-payment", RULES.serialize(rule))));
         return Map.of("sent", 1);
     }
 
     @PostMapping("/accounts")
     Map<String, Integer> accounts(@RequestBody List<Account> accounts) {
-        accounts.forEach(a -> producer.send(FraudJob.accounts(ctx), a.accountId(), ACCOUNTS.serialize(a)));
-        producer.flush();
+        producer.awaitAcknowledged(accounts.stream()
+                .map(a -> producer.send(FraudJob.accounts(ctx), a.accountId(), ACCOUNTS.serialize(a))).toList());
         return Map.of("sent", accounts.size());
     }
 }
