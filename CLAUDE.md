@@ -229,9 +229,26 @@ Docker must be running for tests (Testcontainers) and `bootRun` (compose).
   scan-sort/zset (+ geo) → no-claim/autoclaim (streams) → pubsub/stream → untagged/hash-tag + hot-single/hot-copies.
   `8.12.2-alpine` had an empty platform list on Docker Hub on 2026-12-08; bump once it is whole. k6 results are in its README
   (`load-tests/redis/measure.sh`); in k6 the hot key does not slow its node at 2,000 reads/s, it only shows where the load lands.
+- **`key-technologies/postgres`** (episodes 1–9 + 2b, 6b, 7b, 9b): build green. `knownBroken` fails in exactly fourteen
+  classes (Autocommit, NoIndex, PartialPredicateMissing, Ilike, JsonbArrow, Haversine, ReadCheckWrite, ReadCommitted,
+  RepeatableRead, ConnectionPerRequest, DirectInstances, DeleteRetention, ReplicaReads, AsyncReplication). Compose project
+  `ewsb-postgres`: `imresamu/postgis:18-3.6.1-alpine3.23` (PG 18.7 + PostGIS 3.6.1, multi-arch; the official
+  `postgis/postgis` is amd64-only) as `primary` on 5444 (`max_connections=30`, labelled as a Postgres service
+  connection) and a hot standby `replica` on 5445 (`replication/replica-start.sh`: `pg_basebackup -R`, named
+  `replica1`; `replication/primary-init.sh` sets `synchronous_standby_names` via ALTER SYSTEM so initdb does not
+  hang), and `pgbouncer` on 6432 (`edoburu/pgbouncer:v1.26.1-p0`, transaction mode, pool 10, role `app` from
+  `V8__app_role.sql`; also in the shared Testcontainers setup on a Docker network). JdbcClient + Flyway, no JPA. Read strategies (eps 2–5) return a `Query`; `Explain` runs it under
+  `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` and contracts assert plan nodes, index names and buffers. Seed data
+  comes from ApplicationRunners (`ProfileData`, `PostsData`, `EventsData`), then VACUUM ANALYZE. Strategies:
+  autocommit/transaction → no-index/composite/covering, partial → ilike/tsvector-gin → jsonb-arrow/containment →
+  haversine/postgis-gist → read-check-write/for-update/serializable-retry/occ-version → isolation levels →
+  connection-per-request/pooled → direct/pgbouncer (four Hikari pools in the test) → delete-retention/partition-drop → replica-reads/lsn-check → async/sync
+  (`SET LOCAL synchronous_commit`). Eps 9/9b use test-only `ReplicatedPostgres` (own pair; standby cut off by
+  clearing `primary_conninfo`, primary SIGKILLed, `pg_promote()`), not the shared context. The `Replica` bean is
+  not a DataSource (a second one would turn off Boot's). k6 results are in its README (`load-tests/postgres/measure.sh`): in k6 the auction race forks rarely (1 in 10 accepted), the contract shows it reliably.
 - Never "fix" a failing contract test by weakening it. Fix the strategy, or document
   a real trade-off in the module README.
-- Next: key-technologies modules, one per session, with the `tech-module` skill
+- Next: key-technologies modules (DynamoDB, ZooKeeper), one per session, with the `tech-module` skill
   (each with its own named compose project). README results tables still to fill from k6 runs.
 - Follow-ups noted: Kafka-partitioned `queue` (contention ep 8), MySQL comparison
   for the contention capstone (ep 9).
