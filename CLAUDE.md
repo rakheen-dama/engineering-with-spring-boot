@@ -229,12 +229,29 @@ Docker must be running for tests (Testcontainers) and `bootRun` (compose).
   scan-sort/zset (+ geo) → no-claim/autoclaim (streams) → pubsub/stream → untagged/hash-tag + hot-single/hot-copies.
   `8.12.2-alpine` had an empty platform list on Docker Hub on 2026-12-08; bump once it is whole. k6 results are in its README
   (`load-tests/redis/measure.sh`); in k6 the hot key does not slow its node at 2,000 reads/s, it only shows where the load lands.
+- **`key-technologies/flink`** (episodes 1–9): build green. `knownBroken` fails in exactly eleven classes
+  (FieldState, ProcessingTime, MonotonousOutOfOrder, BoundedStraggler, BoundedIdlePartition, ProcessWindow,
+  DedupForever, IncrementSink, RestartFresh, HotKey, VelocityTumbling). Compose project `ewsb-flink`: Kafka
+  `apache/kafka:4.2.2` on 9095 (listens on 9095 inside too, so transactions can reach the broker) and Postgres 18
+  on 5444. Flink 2.3.1 runs embedded: a `MiniCluster` bean (`FlinkCluster`, 2 TaskManagers × 4 slots, RocksDB,
+  incremental checkpoints to `build/flink`), dashboard/REST on 8081 under bootRun. Contracts read Flink's REST API
+  (`FlinkRest`: checkpoint stats, restored checkpoint, `numRestarts`, per-subtask metrics, watermarks,
+  `numLateRecordsDropped`, RocksDB `estimate-num-keys`). The module pins `org.apache.kafka` to **4.2.0**:
+  `flink-connector-kafka` 5.1.0-2.3's exactly-once sink breaks on Boot's 4.4.0, so no Spring Kafka here. Tests set
+  `checkpoint-interval=1h` and the min pause equal to it, so checkpoints happen only when a test triggers one; a
+  crash is `crashTaskManagers()` (all TaskManagers closed, new ones started). Event time is synthetic; ticks
+  (pseudo-user `~tick`) move the watermark on every partition. Strategies: tumbling → field/keyed-state →
+  processing/event-time → monotonous/bounded/bounded-late-output/idleness → process-window/aggregate →
+  dedup-forever/expiring → increment-sink/upsert-sink/kafka-2pc → restart-fresh/savepoint-rescale +
+  hot-key/salted → fraud capstone velocity-tumbling/sliding (CEP, `connect` enrichment, 2PC alerts). Runs on Java
+  25 although Flink documents 17/21. Test event time starts 3 h ago: Kafka sinks stamp records with event time, and
+  older than 7 days the broker's retention deletes them. k6 results are in its README (`load-tests/flink/measure.sh`).
 - **`key-technologies/postgres`** (episodes 1–9 + 2b, 6b, 7b, 9b): build green. `knownBroken` fails in exactly fourteen
   classes (Autocommit, NoIndex, PartialPredicateMissing, Ilike, JsonbArrow, Haversine, ReadCheckWrite, ReadCommitted,
   RepeatableRead, ConnectionPerRequest, DirectInstances, DeleteRetention, ReplicaReads, AsyncReplication). Compose project
   `ewsb-postgres`: `imresamu/postgis:18-3.6.1-alpine3.23` (PG 18.7 + PostGIS 3.6.1, multi-arch; the official
-  `postgis/postgis` is amd64-only) as `primary` on 5444 (`max_connections=30`, labelled as a Postgres service
-  connection) and a hot standby `replica` on 5445 (`replication/replica-start.sh`: `pg_basebackup -R`, named
+  `postgis/postgis` is amd64-only) as `primary` on 5446 (`max_connections=30`, labelled as a Postgres service
+  connection) and a hot standby `replica` on 5447 (`replication/replica-start.sh`: `pg_basebackup -R`, named
   `replica1`; `replication/primary-init.sh` sets `synchronous_standby_names` via ALTER SYSTEM so initdb does not
   hang), and `pgbouncer` on 6432 (`edoburu/pgbouncer:v1.26.1-p0`, transaction mode, pool 10, role `app` from
   `V8__app_role.sql`; also in the shared Testcontainers setup on a Docker network). JdbcClient + Flyway, no JPA. Read strategies (eps 2–5) return a `Query`; `Explain` runs it under

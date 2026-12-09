@@ -7,8 +7,21 @@ dbos = "1.4.0"
 debezium = "3.7.1.Final"
 # Spring Boot 4.2.0's kafka.version. Debezium 3.7.1 would pull Kafka 4.3.x; the multi-step module aligns it with Boot's.
 boot-kafka = "4.4.0"
+flink = "2.3.1"
+flink-connector-kafka = "5.1.0-2.3"
+# The Kafka connector's exactly-once sink reaches into producer internals that changed after 4.2
+# (NoSuchMethodError TransactionalRequestResult.await() on 4.4.0), so the flink module stays on the
+# kafka-clients version the connector is built against.
+flink-kafka-clients = "4.2.0"
 
 [libraries]
+flink-streaming-java = { module = "org.apache.flink:flink-streaming-java", version.ref = "flink" }
+flink-clients = { module = "org.apache.flink:flink-clients", version.ref = "flink" }
+flink-runtime-web = { module = "org.apache.flink:flink-runtime-web", version.ref = "flink" }
+flink-statebackend-rocksdb = { module = "org.apache.flink:flink-statebackend-rocksdb", version.ref = "flink" }
+flink-connector-base = { module = "org.apache.flink:flink-connector-base", version.ref = "flink" }
+flink-cep = { module = "org.apache.flink:flink-cep", version.ref = "flink" }
+flink-connector-kafka = { module = "org.apache.flink:flink-connector-kafka", version.ref = "flink-connector-kafka" }
 spring-boot-gradle-plugin = { module = "org.springframework.boot:spring-boot-gradle-plugin", version.ref = "spring-boot" }
 aws-bom = { module = "software.amazon.awssdk:bom", version.ref = "aws-sdk" }
 temporal-sdk = { module = "io.temporal:temporal-sdk", version.ref = "temporal" }

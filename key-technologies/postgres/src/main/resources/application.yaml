@@ -21,6 +21,6 @@ ewsb:
     username: app
     password: app
   replica:                      # episodes 9 and 9b: the hot standby (compose service `replica`)
-    url: jdbc:postgresql://127.0.0.1:5445/social
+    url: jdbc:postgresql://127.0.0.1:5447/social
     username: social
     password: social

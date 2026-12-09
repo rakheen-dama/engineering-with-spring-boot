@@ -151,8 +151,8 @@ docker compose -f key-technologies/postgres/compose.yaml down -v
 
 | Service | Image | Host port |
 |---|---|---|
-| `primary` | `imresamu/postgis:18-3.6.1-alpine3.23`, `max_connections=30`; [replication/primary-init.sh](replication/primary-init.sh) adds a `replicator` role and `synchronous_standby_names = 'replica1'` | 5444 (5432 is the root compose's, 5442 elasticsearch's, 5443 kafka's) |
-| `replica` | same image, [replication/replica-start.sh](replication/replica-start.sh): `pg_basebackup -R`, then a hot standby named `replica1` | 5445 |
+| `primary` | `imresamu/postgis:18-3.6.1-alpine3.23`, `max_connections=30`; [replication/primary-init.sh](replication/primary-init.sh) adds a `replicator` role and `synchronous_standby_names = 'replica1'` | 5446 (5432 is the root compose's, 5442 elasticsearch's, 5443 kafka's, 5444 flink's) |
+| `replica` | same image, [replication/replica-start.sh](replication/replica-start.sh): `pg_basebackup -R`, then a hot standby named `replica1` | 5447 |
 | `pgbouncer` | `edoburu/pgbouncer:v1.26.1-p0`: transaction mode, `default_pool_size` 10, `max_client_conn` 1000, as role `app` | 6432 |
 
 Tests use Testcontainers with the same images. A shared Postgres (`max_connections=30`, no standby) and a
