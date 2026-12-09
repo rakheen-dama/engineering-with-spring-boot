@@ -1,0 +1,21 @@
+spring:
+  application:
+    name: kafka
+  threads:
+    virtual:
+      enabled: true
+  docker:
+    compose:
+      file: compose.yaml        # this module's own compose project (ewsb-kafka)
+      lifecycle-management: start-only
+  kafka:
+    # All three brokers: a client that only knew one could not find the cluster while that one is down.
+    bootstrap-servers: localhost:19092,localhost:19093,localhost:19094
+    consumer:
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+
+parcels:
+  status:
+    retention: 7d     # episode 9: delete-retention keeps a status this long (Kafka's default)
+    segment: 1h       # episode 9: how long a segment stays open before it can be deleted or compacted
