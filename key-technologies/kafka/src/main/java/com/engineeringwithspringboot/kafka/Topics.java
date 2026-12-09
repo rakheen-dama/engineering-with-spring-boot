@@ -7,6 +7,7 @@ import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.errors.RetriableException;
 import org.apache.kafka.common.errors.TopicExistsException;
 import org.apache.kafka.common.serialization.StringDeserializer;
 
@@ -58,6 +59,8 @@ public class Topics {
      * role. A producer that writes in that gap gets NOT_LEADER_OR_FOLLOWER (and an idempotent producer can then
      * stay stuck on OUT_OF_ORDER_SEQUENCE_NUMBER until its delivery timeout). Wait until every partition reports
      * a leader and a full ISR, and its leader answers a ListOffsets request (which only a serving leader does).
+     * Until it does, ListOffsets fails with a retriable error (UNKNOWN_TOPIC_OR_PARTITION, NOT_LEADER_OR_FOLLOWER)
+     * that the Admin client hands back rather than retrying, so the loop retries it.
      */
     private void awaitAllReplicasInSync(String name, int partitions) {
         var deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
@@ -68,18 +71,32 @@ public class Topics {
                 last = description;
                 if (description.partitions().size() == partitions && description.partitions().stream()
                         .allMatch(p -> p.leader() != null && p.isr().size() == p.replicas().size())) {
-                    endOffsets(name);   // the Admin client retries until each leader serves the partition
+                    var everyPartition = description.partitions().stream().collect(Collectors.toMap(
+                            p -> new TopicPartition(name, p.partition()), p -> OffsetSpec.latest()));
+                    admin.listOffsets(everyPartition).all().get();   // every leader serves its partition
                     return;
                 }
                 Thread.sleep(50);
             } catch (ExecutionException e) {
-                last = e.getCause();   // not visible in this broker's metadata yet
+                // Not in this broker's metadata yet, or a leader not serving its partition yet: try again.
+                if (!(e.getCause() instanceof RetriableException)) throw new IllegalStateException(e.getCause());
+                last = e.getCause();
+                sleepBriefly();
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw new IllegalStateException(e);
             }
         }
         throw new IllegalStateException("topic " + name + " never had all replicas in sync: " + last);
+    }
+
+    private static void sleepBriefly() {
+        try {
+            Thread.sleep(50);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
     }
 
     /** The offset the next record of each partition will get, i.e. how many records each partition holds. */

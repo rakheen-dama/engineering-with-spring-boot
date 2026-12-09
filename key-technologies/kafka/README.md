@@ -111,7 +111,9 @@ clock.
 - **Producing to a brand-new topic can wedge an idempotent producer.** Writing right after `createTopics`
   returned got `NOT_LEADER_OR_FOLLOWER`, then `OUT_OF_ORDER_SEQUENCE_NUMBER` on every retry until the 120 s
   delivery timeout. A full ISR in the metadata was not enough to prevent it: `Topics.create` now also waits
-  until each partition's leader answers a `ListOffsets` request.
+  until each partition's leader answers a `ListOffsets` request. Until then that request fails with
+  `UNKNOWN_TOPIC_OR_PARTITION`, which the Admin client returns instead of retrying, so `Topics.create` retries
+  it (`TopicsTest` creates 64 topics from 16 threads at once to keep that path honest; it failed on CI before).
 - **`docker pause` freezes processes, not the network.** A follower long-polls the leader (a fetch waits up to
   `replica.fetch.wait.max.ms`, 500 ms). If one is parked when the records arrive, the leader answers it into the
   frozen follower's socket buffer and the follower applies it on wake-up: `acks-1` then lost 0 instead of 100,
