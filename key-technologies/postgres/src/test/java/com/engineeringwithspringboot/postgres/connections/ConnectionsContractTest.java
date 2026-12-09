@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.LongAdder;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -37,6 +38,7 @@ public abstract class ConnectionsContractTest {
         var refusals = new ConcurrentHashMap<String, LongAdder>();
         var peak = new AtomicLong();
         var running = new AtomicBoolean(true);
+        var samplerFailure = new AtomicReference<SQLException>();
 
         try (var sampler = DriverManager.getConnection(database.getJdbcUrl(), database.getUsername(), database.getPassword());
              var count = sampler.prepareStatement("""
@@ -50,7 +52,8 @@ public abstract class ConnectionsContractTest {
                         rows.next();
                         peak.accumulateAndGet(rows.getLong(1), Math::max);
                     } catch (SQLException e) {
-                        throw new IllegalStateException(e);
+                        samplerFailure.set(e);
+                        return;
                     }
                 }
             });
@@ -64,6 +67,8 @@ public abstract class ConnectionsContractTest {
             });
             running.set(false);
             sampling.join();
+            // A sampler that died early would leave a partial peak behind, and the bound below would pass on it.
+            if (samplerFailure.get() != null) throw new AssertionError("pg_stat_activity sampling failed", samplerFailure.get());
         }
 
         assertThat(refusals).as("requests Postgres refused, by SQLSTATE (peak client processes: %d)", peak.get()).isEmpty();

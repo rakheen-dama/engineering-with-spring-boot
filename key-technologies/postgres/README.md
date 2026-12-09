@@ -143,6 +143,15 @@ What differs is the setup around it, and what managed services change.
 - Sharding is not covered here; `scaling-writes` episodes 6-7 build it (shard key choice, live resharding).
 - In the k6 run, `pooled` can serve at most pool size ÷ query time requests a second (10 ÷ 0.1 s = 100/s).
   Above that, requests queue in the app instead of failing. That is the trade-off; it is not a bug.
+- Run one strategy per auction. `occ-version` checks only its version column, which the other strategies don't
+  bump, so mixing strategies on one auction can lower its maximum. Reopening an auction (`PUT /auctions/{id}`)
+  while a bid is in flight can leave that bid behind.
+- The `/isolation/*` scripts expect to run one at a time. Two at once can block each other, because each one's
+  TRUNCATE waits for the other's open transaction.
+- Seeding runs once at startup and isn't crash-safe. If the app dies mid-seed, the next start sees some rows
+  and skips the rest. Reseed with `docker compose -f key-technologies/postgres/compose.yaml down -v`.
+- The auction contract relies on the race happening (100 bids released at once). It forked on every run so far,
+  and CI's known-broken check would flag the day it didn't.
 
 ## Run it
 
@@ -169,9 +178,13 @@ Tests use Testcontainers with the same images. A shared Postgres (`max_connectio
 PgBouncer in front of it (on a Docker network) serve episodes 1-8. Episodes 9 and 9b build their own primary + standby on a Docker network
 (`ReplicatedPostgres`), using the same two scripts.
 
-Because the compose primary waits for `replica1` by default, stopping the replica
-(`docker compose stop replica`) makes ordinary commits wait too. That is episode 9b, live; start it again
-to release them.
+Because the compose primary waits for `replica1` by default, stopping the replica makes ordinary commits wait
+too. That is episode 9b, live; start it again to release them:
+
+```bash
+docker compose -f key-technologies/postgres/compose.yaml stop replica
+docker compose -f key-technologies/postgres/compose.yaml start replica
+```
 
 A few requests (`?strategy=` picks the bean; every read has a `/plan` twin that returns EXPLAIN ANALYZE):
 
@@ -240,7 +253,7 @@ milliseconds are within noise. Read runs vary their input on every request (user
 | bids `for-update` | same | 299.9 | 2.8 | 11.7 | 7 accepted, 0 forks |
 | bids `serializable-retry` | same | 300.0 | 3.1 | 11.2 | 6 accepted, 0 forks |
 | bids `occ-version` | same | 299.9 | 2.7 | 10.0 | 8 accepted, 0 forks |
-| connections `connection-per-request` ❌ | 150 req/s, 100 ms query each | 149.5 | 115.6 | 120.4 | **7 refused** (`53300`), the rest served on time |
+| connections `connection-per-request` ❌ | 150 req/s, 100 ms query each | 149.5 | 115.8 | 140.0 | **31 of 4,501 refused**, each a 409 carrying `sqlState` `53300`; 0 other failures (re-measured after the refusal mapping was fixed, on the module's own image) |
 | connections `pooled` | same | 90.1 | 5,255 | 10,235 | 0 refused, but 10 connections × 10 queries/s = 100/s at most: requests queue for seconds and k6 dropped 870 it couldn't start |
 | connections `pgbouncer` | same, one app instance through PgBouncer | 88.5 | 5,510 | 10,546 | the same ceiling (PgBouncer's 10 server connections), plus one hop |
 

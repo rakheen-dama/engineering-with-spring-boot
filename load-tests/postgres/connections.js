@@ -1,5 +1,6 @@
 // Episode 7: a burst of requests, each holding its connection for a 100 ms query, against
-// max_connections = 30. Counts the requests Postgres refused (the app answers 409 with SQLSTATE 53300).
+// max_connections = 30. Counts the requests Postgres refused (the app answers 409 with sqlState 53300),
+// apart from any other failure.
 //
 //   k6 run -e STRATEGY=connection-per-request load-tests/postgres/connections.js
 //   k6 run -e STRATEGY=pooled                 load-tests/postgres/connections.js
@@ -9,6 +10,7 @@ import { Counter } from 'k6/metrics';
 import { get, DURATION, STRATEGY, SUMMARY } from './lib.js';
 
 const refused = new Counter('refused');
+const otherFailures = new Counter('other_failures');
 
 export const options = {
   scenarios: {
@@ -21,5 +23,7 @@ export const options = {
 
 export default function () {
   const res = get(`/connections/slow-query?ms=100&strategy=${STRATEGY}`, 'query');
-  if (!check(res, { 'served': (r) => r.status === 200 })) refused.add(1);
+  if (check(res, { 'served': (r) => r.status === 200 })) return;
+  const sqlState = res.status === 409 ? res.json('sqlState') : null;
+  if (sqlState === '53300') refused.add(1); else otherFailures.add(1);
 }

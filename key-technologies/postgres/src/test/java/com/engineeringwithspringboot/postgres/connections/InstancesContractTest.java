@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.LongAdder;
 import org.awaitility.core.ConditionTimeoutException;
 import org.junit.jupiter.api.Test;
@@ -46,6 +47,7 @@ public abstract class InstancesContractTest {
         var refusals = new ConcurrentHashMap<String, LongAdder>();
         var peak = new AtomicLong();
         var running = new AtomicBoolean(true);
+        var samplerFailure = new AtomicReference<SQLException>();
         try (var sampler = DriverManager.getConnection(database.getJdbcUrl(), database.getUsername(), database.getPassword());
              var count = sampler.prepareStatement("SELECT count(*) FROM pg_stat_activity WHERE usename = 'app'")) {
             for (int i = 0; i < INSTANCES; i++) instances.add(instance(i));
@@ -55,7 +57,8 @@ public abstract class InstancesContractTest {
                         rows.next();
                         peak.accumulateAndGet(rows.getLong(1), Math::max);
                     } catch (SQLException e) {
-                        throw new IllegalStateException(e);
+                        samplerFailure.set(e);
+                        return;
                     }
                 }
             });
@@ -70,6 +73,8 @@ public abstract class InstancesContractTest {
             long held = connectionsHeld(instances);
             running.set(false);
             sampling.join();
+            // A sampler that died early would leave a partial peak behind, and the bound below would pass on it.
+            if (samplerFailure.get() != null) throw new AssertionError("pg_stat_activity sampling failed", samplerFailure.get());
 
             assertThat(refusals).as("requests refused, by SQLSTATE").isEmpty();
             assertThat(held).as("connections the %d instances' pools hold (each wants %d); peak Postgres processes for role app: %d",

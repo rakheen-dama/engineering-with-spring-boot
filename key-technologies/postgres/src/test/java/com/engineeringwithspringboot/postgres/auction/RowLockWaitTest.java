@@ -7,6 +7,7 @@ import com.engineeringwithspringboot.postgres.PostgresIntegrationTest;
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -37,7 +38,11 @@ class RowLockWaitTest {
                 jdbc.sql("UPDATE auctions SET max_bid = 100 WHERE id = 1").update();
                 return null;
             }));
-            locked.await();
+            if (!locked.await(10, TimeUnit.SECONDS)) {
+                release.countDown();
+                first.get(); // rethrows bidder A's failure, if that is why it never took the lock
+                throw new AssertionError("bidder A did not take the row lock within 10 s");
+            }
             var second = executor.submit(() -> forUpdate.bid(1, 2, 95));
 
             // Postgres reports bidder B's backend waiting for a lock on a tuple of auctions, granted = false.

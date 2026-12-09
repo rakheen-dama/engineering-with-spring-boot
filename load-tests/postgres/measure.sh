@@ -42,5 +42,7 @@ for f in sorted(out.glob('*.json')):
     failed = m.get('checks', {}).get('fails', 0)
     log = f.with_suffix('.log').read_text()
     extra = ' '.join(re.findall(r'(accepted=\d+ forks=\d+)', log))
+    if 'refused' in m or 'other_failures' in m:
+        extra = f"refused (53300): {m.get('refused', {}).get('count', 0)}, other failures: {m.get('other_failures', {}).get('count', 0)}"
     print(f"{f.stem:42} {m['http_reqs']['rate']:8.1f} {d['med']:8.1f} {d['p(99)']:8.1f} {failed:7}  {extra}")
 PY

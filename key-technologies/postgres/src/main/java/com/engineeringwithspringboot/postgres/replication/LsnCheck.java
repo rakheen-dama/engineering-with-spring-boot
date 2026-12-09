@@ -34,6 +34,6 @@ class LsnCheck implements ProfileReads {
         boolean caughtUp = token == null || replica.sql("SELECT pg_last_wal_replay_lsn() >= ?::pg_lsn")
                 .param(token).query(Boolean.class).single();
         var source = caughtUp ? replica : primary;
-        return source.sql(SELECT).param(userId).query(Profile.class).optional().orElse(new Profile(null, !caughtUp));
+        return source.sql(SELECT).param(userId).query(Profile.class).optional().orElse(new Profile(null, caughtUp));
     }
 }

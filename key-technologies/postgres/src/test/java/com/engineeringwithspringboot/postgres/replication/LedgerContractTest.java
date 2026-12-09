@@ -57,6 +57,9 @@ public abstract class LedgerContractTest {
                 // Each payment is either acknowledged, or its COMMIT is waiting for the standby.
                 await().atMost(Duration.ofSeconds(30)).until(() -> done(during) + pair.waitingForStandby() == DURING_CUT);
                 waiting = pair.waitingForStandby();
+                // Otherwise a strategy whose writes all fail would pass on the three earlier payments alone.
+                assertThat(during.stream().filter(p -> p.state() == Future.State.FAILED).map(Future::exceptionNow).toList())
+                        .as("payments that failed before the primary was killed").isEmpty();
             } finally {
                 pair.killPrimary(); // also frees commits stuck in SyncRep, so closing the executor cannot hang
             }
