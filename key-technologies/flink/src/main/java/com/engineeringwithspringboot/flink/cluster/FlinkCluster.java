@@ -101,7 +101,12 @@ public class FlinkCluster implements DisposableBean {
         graph.setJobId(new JobID());
         if (restoreFrom != null) graph.setSavepointRestoreSettings(SavepointRestoreSettings.forPath(restoreFrom));
         var jobId = join(cluster.submitJob(graph)).getJobID();
-        awaitAllTasksRunning(jobId);
+        try {
+            awaitAllTasksRunning(jobId);
+        } catch (RuntimeException neverRan) {
+            cancel(jobId);   // don't leave it restarting forever, holding slots
+            throw neverRan;
+        }
         return jobId;
     }
 

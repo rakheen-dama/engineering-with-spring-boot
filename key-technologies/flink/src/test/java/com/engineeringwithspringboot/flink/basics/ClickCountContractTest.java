@@ -30,6 +30,9 @@ public abstract class ClickCountContractTest extends FlinkTestSupport {
         clicks.add(click("bob", minutes(4)));
         for (int i = 0; i < 4; i++) clicks.add(click("bob", minutes(12).plusSeconds(i)));
         for (int i = 0; i < 5; i++) clicks.add(click("carol", minutes(9).plusSeconds(i)));
+        // In event-time order: bob and carol may share a partition, and carol's 10:09 clicks sent after
+        // bob's 10:12 ones would be minutes behind a watermark that has already closed 10:05-10:10.
+        clicks.sort(java.util.Comparator.comparingLong(Click::eventTime));
         send(clicks);
         tick(minutes(15).plusSeconds(11));   // past the last window's end plus the 10 s bound
 

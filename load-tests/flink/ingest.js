@@ -17,6 +17,7 @@ const HOT = Number(__ENV.HOT || 0);
 const DUPLICATE = Number(__ENV.DUPLICATE || 0);
 const SPEED = Number(__ENV.SPEED || 60);
 
+// Clicks the app accepted (it answers only after Kafka has them); a rejected batch fails the run.
 export const clicksSent = new Counter('clicks_sent');
 
 export const options = {
@@ -25,6 +26,7 @@ export const options = {
               preAllocatedVUs: 20, maxVUs: 200 },
   },
   summaryTrendStats: ['med', 'p(95)', 'p(99)', 'max'],
+  thresholds: { checks: ['rate==1'] },
 };
 
 export function setup() {
@@ -45,6 +47,5 @@ export default function (data) {
     if (Math.random() < DUPLICATE) clicks.push(click);
   }
   const res = postJson(`/clicks?topic=${TOPIC}`, clicks, 'clicks');
-  check(res, { 'clicks accepted': r => r.status === 200 });
-  clicksSent.add(clicks.length);
+  if (check(res, { 'clicks accepted': r => r.status === 200 })) clicksSent.add(clicks.length);
 }

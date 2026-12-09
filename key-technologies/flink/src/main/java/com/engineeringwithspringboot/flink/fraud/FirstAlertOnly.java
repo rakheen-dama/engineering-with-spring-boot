@@ -7,7 +7,10 @@ import org.apache.flink.api.common.state.ValueStateDescriptor;
 import org.apache.flink.streaming.api.functions.KeyedProcessFunction;
 import org.apache.flink.util.Collector;
 
-/** Passes the first alert per id, forgets the id an hour (event time) later: episode 6's expiring dedup. */
+/**
+ * Passes the first alert per id and forgets the id an hour (event time) later: episode 6's expiring
+ * dedup. With velocity ids per account, that is one velocity alert per account per hour.
+ */
 class FirstAlertOnly extends KeyedProcessFunction<String, Alert, Alert> {
 
     private transient ValueState<Boolean> seen;

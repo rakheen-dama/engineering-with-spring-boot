@@ -39,14 +39,14 @@ class JobController {
 
     /**
      * Starts a job over a clicks topic ({@code clicks} unless given); its results carry
-     * {@code run} = strategy + start time.
+     * {@code run} = strategy + a random suffix.
      */
     @PostMapping("/jobs")
     Map<String, String> start(@RequestParam String strategy,
                               @RequestParam(defaultValue = ClickController.TOPIC) String topic) {
         var job = pick(jobs, strategy);
         producer.createTopic(topic, properties.parallelism());
-        var ctx = starter.context(strategy + "-" + System.currentTimeMillis(), topic);
+        var ctx = starter.context(strategy + "-" + java.util.UUID.randomUUID().toString().substring(0, 8), topic);
         var jobId = starter.start(job, ctx);
         return Map.of("jobId", jobId.toHexString(), "run", ctx.runId());
     }
@@ -72,6 +72,10 @@ class JobController {
     @PostMapping("/jobs/{jobId}/rescale")
     Map<String, String> rescale(@PathVariable String jobId, @RequestParam String strategy,
                                 @RequestParam int parallelism) {
+        int slots = properties.taskManagers() * properties.slotsPerTaskManager();
+        if (parallelism < 1 || parallelism > slots) {   // checked before the job is stopped
+            throw new IllegalArgumentException("parallelism must be 1.." + slots + ", was " + parallelism);
+        }
         var newJob = pick(rescalers, strategy).rescale(JobID.fromHexString(jobId), parallelism);
         return Map.of("jobId", newJob.toHexString());
     }

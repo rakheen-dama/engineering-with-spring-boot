@@ -5,7 +5,7 @@ import org.apache.flink.api.common.serialization.SerializationSchema;
 import org.apache.flink.api.common.typeinfo.TypeInformation;
 import tools.jackson.databind.json.JsonMapper;
 
-/** JSON on Kafka for any record type. */
+/** JSON on Kafka for any record type. Unreadable records become {@code null}, which the Kafka source skips. */
 public final class JsonSchema<T> implements DeserializationSchema<T>, SerializationSchema<T> {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -18,7 +18,12 @@ public final class JsonSchema<T> implements DeserializationSchema<T>, Serializat
 
     @Override
     public T deserialize(byte[] message) {
-        return JSON.readValue(message, type);
+        if (message == null) return null;
+        try {
+            return JSON.readValue(message, type);
+        } catch (tools.jackson.core.JacksonException unreadable) {
+            return null;
+        }
     }
 
     @Override

@@ -32,7 +32,8 @@ public abstract class HotKeyContractTest extends FlinkTestSupport {
         var expected = new HashMap<String, Long>();
         for (int i = 0; i < 4_000; i++) {
             var ad = i % 10 == 0 ? "ad-" + (i / 10 % 8) : "ad-viral";
-            clicks.add(click("user-" + (i % 50), ad, seconds(i % 280)));
+            // Fixed ids: salting hashes the click id, so the spread over subtasks is the same every run.
+            clicks.add(click("click-" + i, "user-" + (i % 50), ad, seconds(i % 280)));
             expected.merge(at(ad, minutes(0)), 1L, Long::sum);
         }
         send(clicks);

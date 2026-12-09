@@ -23,8 +23,18 @@ class ClickController {
 
     @PostMapping("/clicks")
     Map<String, Integer> send(@RequestBody List<Click> clicks, @RequestParam(defaultValue = TOPIC) String topic) {
-        clicks.forEach(click -> producer.send(topic, click));
+        var sends = clicks.stream().map(click -> producer.send(topic, click)).toList();
         producer.flush();
+        for (var send : sends) {
+            try {
+                send.get();   // a click Kafka did not take must not be reported as sent
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(e);
+            } catch (java.util.concurrent.ExecutionException e) {
+                throw new IllegalStateException("Kafka did not take a click", e.getCause());
+            }
+        }
         return Map.of("sent", clicks.size());
     }
 

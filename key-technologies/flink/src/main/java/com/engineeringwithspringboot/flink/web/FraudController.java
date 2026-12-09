@@ -14,8 +14,8 @@ import java.util.Map;
 import org.springframework.web.bind.annotation.*;
 
 /**
- * Episode 9. Topics: fraud-transactions, fraud-accounts in; fraud-alerts out (read it with
- * isolation.level=read_committed).
+ * Episode 9. Topics: fraud-transactions, fraud-accounts in; each run writes its own alerts topic
+ * (returned by POST /fraud/jobs; read it with isolation.level=read_committed).
  */
 @RestController
 @RequestMapping("/fraud")
@@ -41,8 +41,8 @@ class FraudController {
         var job = pick(strategies, strategy);
         producer.createTopic(FraudJob.transactions(ctx), 2);
         producer.createTopic(FraudJob.accounts(ctx), 1);
-        producer.createTopic(FraudJob.alerts(ctx), 1);
-        var run = jobs.context(strategy + "-" + System.currentTimeMillis(), "fraud");
+        var run = jobs.context(strategy + "-" + java.util.UUID.randomUUID().toString().substring(0, 8), "fraud");
+        producer.createTopic(FraudJob.alerts(run), 1);
         var jobId = jobs.start(run.runId(), env -> job.define(env, run));
         return Map.of("jobId", jobId.toHexString(), "alerts", FraudJob.alerts(run));
     }

@@ -23,19 +23,33 @@ run() { # strategy [k6 -e options...]
   echo "== $strategy"
   local job
   job=$(curl -fsS -X POST "$BASE/jobs?strategy=$strategy&topic=$topic" | python3 -c 'import json,sys; print(json.load(sys.stdin)["jobId"])')
+  # Whatever happens from here (k6 fails, Ctrl-C), don't leave the job running in the app.
+  trap 'curl -fsS -X DELETE "$BASE/jobs/'"$job"'" > /dev/null || true' EXIT
   k6 run -q -e TOPIC="$topic" -e DURATION="$DURATION" "$@" --summary-export "$OUT/$strategy-k6.json" ingest.js > "$OUT/$strategy.log" 2>&1
   # Wait (up to 60 s) until Flink's source has emitted every click k6 sent, then checkpoint.
   local sent
   sent=$(python3 -c 'import json,sys; print(int(json.load(open(sys.argv[1]))["metrics"]["clicks_sent"]["count"]))' "$OUT/$strategy-k6.json")
+  local read=0
   for _ in $(seq 120); do
-    local read
     read=$(curl -fsS "$BASE/jobs/$job" | python3 -c 'import json,sys; print(next(v for v in json.load(sys.stdin)["vertices"] if v["name"].startswith("Source"))["metrics"]["write-records"])')
     [[ "$read" -ge "$sent" ]] && break
     sleep 0.5
   done
-  curl -fsS -X POST "$BASE/jobs/$job/checkpoint" > /dev/null
-  curl -fsS "$BASE/jobs/$job" > "$OUT/$strategy-flink.json"
+  if [[ "$read" -lt "$sent" ]]; then
+    echo "$strategy: Flink read $read of $sent clicks within 60 s; not publishing this run" >&2
+    exit 1
+  fi
+  # Checkpoint, then wait until the report's latest completed checkpoint is that one (stats are cached).
+  local checkpoint
+  checkpoint=$(curl -fsS -X POST "$BASE/jobs/$job/checkpoint" | python3 -c 'import json,sys; print(json.load(sys.stdin)["checkpointId"])')
+  for _ in $(seq 40); do
+    curl -fsS "$BASE/jobs/$job" > "$OUT/$strategy-flink.json"
+    python3 -c 'import json,sys; c=json.load(open(sys.argv[1]))["checkpoints"]["latest"]["completed"]; sys.exit(0 if c and c["id"] >= int(sys.argv[2]) else 1)' \
+      "$OUT/$strategy-flink.json" "$checkpoint" && break
+    sleep 0.25
+  done
   curl -fsS -X DELETE "$BASE/jobs/$job" > /dev/null
+  trap - EXIT
 }
 
 run tumbling

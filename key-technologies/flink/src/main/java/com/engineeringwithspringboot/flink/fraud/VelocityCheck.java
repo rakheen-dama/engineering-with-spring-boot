@@ -21,7 +21,8 @@ class VelocityCheck extends ProcessWindowFunction<Payment, Alert, String, TimeWi
         if (large.size() < LARGE_PAYMENTS) return;
         large.sort(Comparator.comparingLong(Payment::eventTime));
         var first = large.getFirst();
-        // Overlapping windows see the same burst: the id comes from its first payment, so they agree.
-        out.collect(new Alert("velocity:" + first.txId(), "velocity", account, first.owner(), first.eventTime()));
+        // Overlapping windows see the same burst, or parts of it: the id is the account's, so the
+        // dedup step passes one velocity alert per account per hour.
+        out.collect(new Alert("velocity:" + account, "velocity", account, first.owner(), first.eventTime()));
     }
 }

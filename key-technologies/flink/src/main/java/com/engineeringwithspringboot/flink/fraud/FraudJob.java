@@ -16,7 +16,8 @@ public interface FraudJob {
         return ctx.topic() + "-accounts";
     }
 
+    /** Per run: a new job re-reads the input from the start and would repeat an old run's alerts. */
     static String alerts(JobContext ctx) {
-        return ctx.topic() + "-alerts";
+        return ctx.runId() + "-alerts";
     }
 }

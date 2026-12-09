@@ -163,14 +163,21 @@ A few requests (`?strategy=` picks the bean):
 
 ```bash
 curl -X POST "localhost:8080/jobs?strategy=tumbling"                          # {"jobId":..., "run":...}
+T=$(( $(date +%s) / 3600 * 3600 * 1000 - 3600000 ))                           # an hour ago, on the hour
 curl -X POST localhost:8080/clicks -H 'Content-Type: application/json' \
-  -d '[{"clickId":"c1","userId":"alice","adId":"ad-1","eventTime":1796119260000}]'
+  -d "[{\"clickId\":\"c1\",\"userId\":\"alice\",\"adId\":\"ad-1\",\"eventTime\":$((T + 60000))}]"
+# The window closes only when event time moves past it on every partition: send later clicks from
+# a few users (their keys spread over both partitions).
+for u in t1 t2 t3 t4; do
+  curl -s -X POST localhost:8080/clicks -H 'Content-Type: application/json' \
+    -d "[{\"clickId\":\"tick-$u\",\"userId\":\"~$u\",\"adId\":\"~\",\"eventTime\":$((T + 600000))}]"
+done
+curl "localhost:8080/counts?run=<run>"                                        # alice: 1 click in the first window
 curl "localhost:8080/jobs/<jobId>"                                            # vertices, checkpoints, restarts
 curl -X POST "localhost:8080/jobs/<jobId>/checkpoint"
 curl -X POST localhost:8080/cluster/crash                                     # kill every TaskManager
 curl -X POST "localhost:8080/jobs/<jobId>/rescale?strategy=savepoint-rescale&parallelism=4"
-curl "localhost:8080/counts?run=<run>"
-curl -X POST "localhost:8080/fraud/jobs?strategy=velocity-sliding"
+curl -X POST "localhost:8080/fraud/jobs?strategy=velocity-sliding"          # {"jobId":..., "alerts": "<its own topic>"}
 ```
 
 | Endpoint | Episode |
@@ -179,7 +186,7 @@ curl -X POST "localhost:8080/fraud/jobs?strategy=velocity-sliding"
 | `POST /jobs?strategy=&topic=`, `GET /jobs/{id}`, `POST /jobs/{id}/checkpoint`, `DELETE /jobs/{id}` | 1–8 |
 | `POST /cluster/crash` | 2, 7 |
 | `POST /jobs/{id}/rescale?strategy=&parallelism=` | 8 |
-| `POST /fraud/jobs?strategy=`, `POST /fraud/transactions`, `POST /fraud/accounts` (alerts on `fraud-alerts`, read with `--isolation-level read_committed`) | 9 |
+| `POST /fraud/jobs?strategy=`, `POST /fraud/transactions`, `POST /fraud/accounts` (each run writes its own alerts topic, named in the response; read it with `--isolation-level read_committed`) | 9 |
 
 ## Results
 
@@ -236,10 +243,11 @@ Read with care:
 
 - The Postgres sink writes each record as it arrives, one statement, autocommit. A production JDBC sink batches;
   the replay behaviour, which is the lesson, is the same.
-- The enrichment in episode 9 buffers a transaction until its account arrives, forever if it never does (the
-  watermark ticks are such transactions). A real job would bound the wait with a timer.
-- Episode 9's velocity alert id comes from the burst's first payment. A longer burst seen differently by
-  different sliding windows could raise more than one alert.
+- Episode 9's enrichment does not wait for an account: a transaction that arrives first gets owner "unknown".
+  Holding it back would emit it later with the account record's timestamp, behind the watermark, where the
+  windows drop it; waiting correctly needs event-time timers, which is beyond this episode.
+- Episode 9 raises at most one velocity alert per account per hour (the alert id is the account's), so a
+  second burst within the hour is not reported again.
 - Episode 6's dedup forgets an id after 10 minutes of event time: a retry later than that counts twice.
 - The contract tests kill every TaskManager at once. With one `keyBy` the whole job is one failover region, so
   losing one TaskManager restarts the same set of tasks.

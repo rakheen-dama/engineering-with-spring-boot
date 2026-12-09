@@ -72,6 +72,10 @@ public abstract class FlinkTestSupport {
         return new Click(UUID.randomUUID().toString(), user, ad, at.toEpochMilli());
     }
 
+    protected static Click click(String id, String user, String ad, Instant at) {
+        return new Click(id, user, ad, at.toEpochMilli());
+    }
+
     protected void send(List<Click> clicks) {
         acknowledged(clicks.stream().map(c -> producer.send(ctx.topic(), c)).toList());
         produced += clicks.size();
