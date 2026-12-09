@@ -31,5 +31,6 @@ include(":engineering-patterns:real-time-updates")
 
 // ── Key technologies ─────────────────────────────────────────────────
 include(":key-technologies:elasticsearch")
+include(":key-technologies:kafka")
 include(":key-technologies:redis")
 include(":key-technologies:flink")

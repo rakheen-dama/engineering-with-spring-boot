@@ -40,7 +40,7 @@ services:
       POSTGRES_USER: clicks
       POSTGRES_PASSWORD: clicks
     ports:
-      - "127.0.0.1:5443:5432"   # 5432 is the root compose.yaml's, 5442 the elasticsearch module's
+      - "127.0.0.1:5444:5432"   # 5432 is the root compose.yaml's, 5442 elasticsearch's, 5443 kafka's
     volumes:
       - pg-data:/var/lib/postgresql
     healthcheck:

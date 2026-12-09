@@ -153,7 +153,7 @@ docker compose -f key-technologies/flink/compose.yaml down -v
 | Service | Image | Host port |
 |---|---|---|
 | `kafka` | `apache/kafka:4.2.2` | 9095 (9092 is the root compose's) |
-| `postgres` | `postgres:18-alpine` | 5443 (5432 is the root compose's, 5442 the elasticsearch module's) |
+| `postgres` | `postgres:18-alpine` | 5444 (5432 is the root compose's, 5442 elasticsearch's, 5443 kafka's) |
 | Flink (in the app) | MiniCluster, Flink 2.3.1 | 8081 (dashboard and REST API) |
 
 Tests use Testcontainers with the same images, and the same MiniCluster on a random port. Checkpoints in tests

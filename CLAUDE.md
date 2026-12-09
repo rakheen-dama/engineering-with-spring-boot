@@ -199,6 +199,23 @@ Docker must be running for tests (Testcontainers) and `bootRun` (compose).
   stale read), and `ClientPool` raises the Rest5Client pool (default 10 per node throttles `wait_for` writes).
   Episode 9's crash/pause seam is `IndexingHook`, implemented only by the test bean `Faults`. k6 results are in its README
   (`load-tests/elasticsearch/measure.sh`).
+- **`key-technologies/kafka`** (episodes 1–10): build green. `knownBroken` fails in exactly twelve classes
+  (Unkeyed, MerchantKey, SharedGroup, CommitOnReceive, CommitAfter, AcksOne, NoIdempotence, SendEach,
+  RetryInPlace, ConsumerGroupWorkers, DeleteRetention, AtLeastOnce). Compose project `ewsb-kafka`: three KRaft nodes
+  (broker + controller each) `apache/kafka:4.4.0` on 19092–19094 and Postgres 18 on 5443; auto topic creation
+  is off, so topics are `NewTopic` beans or `Topics.create` (RF 3, `min.insync.replicas=2`, waits for a full ISR and serving
+  leaders: writing to a just-created topic wedged the idempotent producer). Tests use `KafkaCluster` (three
+  `KafkaContainer`s in one quorum; `pause`/`kill`, paused nodes left out of the bootstrap list). Plain
+  `KafkaProducer`/`KafkaConsumer`/`KafkaShareConsumer`/`Admin` where the setting is the lesson; Spring Kafka for
+  `KafkaTemplate`, listeners and `@RetryableTopic`. Strategies: keys (unkeyed/merchant/parcel) → group layout →
+  commit timing (+ `ApplyHook` crash seam) → acks (own throwaway cluster; followers `docker pause`d, leader
+  SIGKILLed; replication throttling cannot do it, it skips in-sync replicas) → producer retries through
+  Toxiproxy (test-only, `ghcr.io/shopify/toxiproxy:2.13.0`) → batching → poison (retry-in-place vs retry topics +
+  DLT, `DeliveryHook` seam) → share groups (4.4 share-group DLQ, `share.version=2` default) → delete vs
+  compacted rebuild (`parcels.status.*` compresses retention to seconds in tests) → exactly-once with the raw
+  transaction API (`sendOffsetsToTransaction`, stable `transactional.id` per instance, `CommitHook` crash seam;
+  `Topics.readAll` reads `read_committed`). Test fault hooks are all in `@KafkaIntegrationTest`, so one context. k6 results in its README
+  (`load-tests/kafka/measure.sh`).
 - **`key-technologies/redis`** (episodes 1–10): build green. `knownBroken` fails in exactly eleven classes
   (GetSetCounter, NoEviction, DelRelease, RdbDefault, AsyncLock, FixedWindowNaive, ScanSortLeaderboard,
   NoClaimWorker, PubSubFeed, UntaggedQueue, SingleKeyReads). Compose project `ewsb-redis`: `redis:8.12.1-alpine`
@@ -216,7 +233,7 @@ Docker must be running for tests (Testcontainers) and `bootRun` (compose).
   (FieldState, ProcessingTime, MonotonousOutOfOrder, BoundedStraggler, BoundedIdlePartition, ProcessWindow,
   DedupForever, IncrementSink, RestartFresh, HotKey, VelocityTumbling). Compose project `ewsb-flink`: Kafka
   `apache/kafka:4.2.2` on 9095 (listens on 9095 inside too, so transactions can reach the broker) and Postgres 18
-  on 5443. Flink 2.3.1 runs embedded: a `MiniCluster` bean (`FlinkCluster`, 2 TaskManagers × 4 slots, RocksDB,
+  on 5444. Flink 2.3.1 runs embedded: a `MiniCluster` bean (`FlinkCluster`, 2 TaskManagers × 4 slots, RocksDB,
   incremental checkpoints to `build/flink`), dashboard/REST on 8081 under bootRun. Contracts read Flink's REST API
   (`FlinkRest`: checkpoint stats, restored checkpoint, `numRestarts`, per-subtask metrics, watermarks,
   `numLateRecordsDropped`, RocksDB `estimate-num-keys`). The module pins `org.apache.kafka` to **4.2.0**:
