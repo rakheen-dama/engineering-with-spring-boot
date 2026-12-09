@@ -1,0 +1,26 @@
+spring:
+  application:
+    name: flink
+  threads:
+    virtual:
+      enabled: true
+  docker:
+    compose:
+      file: compose.yaml        # this module's own compose project (ewsb-flink)
+      lifecycle-management: start-only
+
+ewsb:
+  flink:
+    kafka-bootstrap: localhost:9095   # compose.yaml's Kafka
+    task-managers: 2
+    slots-per-task-manager: 4
+    parallelism: 2
+    web-port: 8081                    # Flink dashboard and REST API: http://localhost:8081
+    checkpoint-interval: 10s
+    state-dir: build/flink            # checkpoints and savepoints (stand-in for S3)
+    window: 5m
+
+logging:
+  level:
+    org.apache.flink: WARN
+    org.apache.kafka: WARN

@@ -25,6 +25,7 @@ Every module follows the same arc:
 | Core concepts | Caching, sharding, partitioning, consistent hashing, API design | ⚪ planned |
 | Key technologies | [Elasticsearch](key-technologies/elasticsearch) | 🧪 9 episodes, build green, k6 measured |
 | Key technologies | [Redis](key-technologies/redis) | 🧪 10 episodes, build green, k6 measured |
+| Key technologies | [Flink](key-technologies/flink) | 🧪 9 episodes, build green, k6 measured |
 | Key technologies | PostgreSQL, Kafka, DynamoDB, ZooKeeper | ⚪ planned |
 
 ## Prerequisites
