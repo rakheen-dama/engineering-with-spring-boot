@@ -18,7 +18,7 @@ services:
       POSTGRES_USER: temporal
       POSTGRES_PASSWORD: temporal
     ports:
-      - "5448:5432"                # the app (shop) and the contracts (Temporal's tables). 5432/5442-5447 are taken
+      - "127.0.0.1:5448:5432"                # the app (shop) and the contracts (Temporal's tables). 5432/5442-5447 are taken
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U temporal -d shop"]
       interval: 2s
@@ -57,7 +57,7 @@ services:
     volumes:
       - ./temporal/dynamicconfig.yaml:/etc/temporal/dynamicconfig.yaml:ro
     ports:
-      - "7243:7233"                # gRPC frontend (what the app talks to). 7233 is the root compose's dev server
+      - "127.0.0.1:7243:7233"                # gRPC frontend (what the app talks to). 7233 is the root compose's dev server
     healthcheck:
       test: ["CMD", "nc", "-z", "localhost", "7233"]
       interval: 2s
@@ -74,6 +74,6 @@ services:
     environment:
       TEMPORAL_ADDRESS: temporal:7233
     ports:
-      - "8243:8080"                # http://localhost:8243. 8233 is the root compose's dev-server UI
+      - "127.0.0.1:8243:8080"                # http://localhost:8243. 8233 is the root compose's dev-server UI
     labels:
       org.springframework.boot.ignore: true
