@@ -203,6 +203,10 @@ and Postgres on that one machine, 30 s per strategy, one run each.
   retention.
 - Episode 7's retry topics give up per-parcel order for retried records; the episode names it, it does not fix it.
 - Episode 8's printer is in memory (counters only); the lesson is who gets work, not where labels are stored.
+- Episode 8 reuses an existing `dlq.<group>` topic without checking its configuration; only the module creates
+  those topics, always with `errors.deadletterqueue.group.enable=true`.
+- Episode 10's `transactional` processor closes its producer if `initTransactions()` fails, but not if the
+  consumer then fails to start (e.g. a null topic name), which the module never does.
 - Episode 9 compresses days into seconds. On a real cluster a segment only becomes eligible for cleanup once it
   is closed (`segment.ms` / `segment.bytes`), and that does not bound when cleanup finishes: compaction also waits
   for `min.cleanable.dirty.ratio`, and `max.compaction.lag.ms` is unbounded by default.
