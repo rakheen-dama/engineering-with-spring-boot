@@ -1,0 +1,26 @@
+server:
+  address: 127.0.0.1            # loopback only: these endpoints reconfigure Redis (CONFIG SET) with no auth
+
+spring:
+  application:
+    name: redis
+  threads:
+    virtual:
+      enabled: true
+  docker:
+    compose:
+      file: compose.yaml        # this module's own compose project (ewsb-redis)
+      lifecycle-management: start-only
+
+ewsb:
+  redis:
+    primary: redis://localhost:6381            # episodes 1-9 (compose service `redis`)
+    cluster:                                    # episode 10: the three primaries of `redis-cluster`
+      - redis://127.0.0.1:7101
+      - redis://127.0.0.1:7102
+      - redis://127.0.0.1:7103
+  rate-limit:
+    limit: 5                    # episode 6: requests allowed per client...
+    window: 1s                  # ...per window
+  jobs:
+    min-idle: 30s               # episode 8: how long an unacknowledged entry sits before another worker claims it
