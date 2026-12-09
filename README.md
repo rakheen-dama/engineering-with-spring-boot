@@ -24,7 +24,8 @@ Every module follows the same arc:
 | Engineering patterns | [Blob storage](engineering-patterns/blob-storage) | 🧪 6 episodes, build green |
 | Core concepts | Caching, sharding, partitioning, consistent hashing, API design | ⚪ planned |
 | Key technologies | [Elasticsearch](key-technologies/elasticsearch) | 🧪 9 episodes, build green, k6 measured |
-| Key technologies | PostgreSQL, Redis, Kafka, DynamoDB, ZooKeeper | ⚪ planned |
+| Key technologies | [Redis](key-technologies/redis) | 🧪 10 episodes, build green, k6 measured |
+| Key technologies | PostgreSQL, Kafka, DynamoDB, ZooKeeper | ⚪ planned |
 
 ## Prerequisites
 

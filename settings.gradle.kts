@@ -31,3 +31,4 @@ include(":engineering-patterns:real-time-updates")
 
 // ── Key technologies ─────────────────────────────────────────────────
 include(":key-technologies:elasticsearch")
+include(":key-technologies:redis")
