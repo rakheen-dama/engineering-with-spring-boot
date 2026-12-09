@@ -1,3 +1,8 @@
+server:
+  # The endpoints start, crash, rescale and cancel jobs with no authentication: local use only,
+  # like the Flink dashboard on 127.0.0.1:8081.
+  address: 127.0.0.1
+
 spring:
   application:
     name: flink

@@ -142,7 +142,7 @@ Sources for the concepts: [Flink architecture](https://nightlies.apache.org/flin
 
 The Flink dashboard runs inside the app: [http://localhost:8081](http://localhost:8081). Its REST API has no
 authentication, so it listens on 127.0.0.1 only and jar upload is switched off (`web.submit.enable: false`):
-jobs are submitted by the app.
+jobs are submitted by the app. The app itself (`:8080`, which can crash and cancel jobs) also listens on 127.0.0.1 only.
 Infrastructure is this module's own compose project, `ewsb-flink`:
 
 ```bash
