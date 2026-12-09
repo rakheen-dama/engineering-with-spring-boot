@@ -269,10 +269,29 @@ Docker must be running for tests (Testcontainers) and `bootRun` (compose).
   (`SET LOCAL synchronous_commit`). Eps 9/9b use test-only `ReplicatedPostgres` (own pair; standby cut off by
   clearing `primary_conninfo`, primary SIGKILLed, `pg_promote()`), not the shared context. The `Replica` bean is
   not a DataSource (a second one would turn off Boot's). k6 results are in its README (`load-tests/postgres/measure.sh`): in k6 the auction race forks rarely (1 in 10 accepted), the contract shows it reliably.
+- **`key-technologies/temporal`** (episodes 1–10): build green. `knownBroken` fails in exactly nine classes
+  (WallClock, ChargeNaive, HoldInActivity, PollCarrier, SignalAddress, Sequential, CacheTiny, DispatcherSingleton, RollingDeploy).
+  Compose project `ewsb-temporal`: a **self-hosted** cluster, not the dev server (which has one shard and SQLite):
+  `postgres:18-alpine` on 5448 (databases `shop` for the app, `temporal`/`temporal_visibility` for the server),
+  a one-off `temporalio/admin-tools:1.32.3` job running `temporal/setup-schema.sh`, `temporalio/server:1.32.3`
+  on 7243 with `NUM_HISTORY_SHARDS=16`, and `temporalio/ui:2.60.0` on 8243. Testcontainers starts the same three
+  images on one network (schema job via `OneShotStartupCheckStrategy`). The app registers the `default` namespace
+  (`NamespaceSetup`); a self-hosted cluster has none. Plain `temporal-sdk` 1.42.0 wired by hand; every strategy is
+  its own task queue (`WorkerSpec`, one `Workers` factory; `restart()` is a deploy). Contracts read the history,
+  `DescribeWorkflowExecution`, `DescribeTaskQueue` backlog, SDK Tally counters (`SdkCounters`, episode 8: the
+  server records sticky tasks whatever the worker's cache holds) and Temporal's own tables via `TemporalStore`
+  (a JdbcClient, not a DataSource bean: `executions.shard_id`, `history_node`, `timer_info_maps`). Test-only seams
+  are in `TestHooks` (`HoldStep`, `StallFirstCharge`). Strategies: workflow → wall-clock/workflow-clock →
+  charge-naive/idempotent → hold-in-activity/durable-timer → poll-carrier/signal → signal-address/update-address
+  (`@WorkflowInit` sets state before handlers run) → sequential/parallel (+ `transcode` queue) →
+  cache-tiny/cache-default (own WorkerFactory and stubs each) → dispatcher-singleton/ride-per-workflow
+  → rolling-deploy/pinned-deploy (Worker Deployments; each test opens its own `Release`: task queue + deployment,
+  one WorkerFactory per release; `Deployments` wraps the raw gRPC; dynamic config drops drainage refresh to 5 s).
+  k6 results are in its README (`load-tests/temporal/measure.sh`).
 - **`key-technologies/timescaledb`** (episodes 1–9, the time-series databases lesson): build green. `knownBroken` fails in
   exactly ten classes (RowstoreChunks, SegmentByRequest, NoBloom, RawScan, AvgOfAvgs, MaterializedOnly, DeleteRows,
   OversizedChunks, RefreshAll, SingleTier). Compose project `ewsb-timescaledb`: `timescale/timescaledb:2.32.2-pg18`
-  (Community Edition, not `-oss`: columnstore and continuous aggregates need it; telemetry off) on 5448, labelled as a
+  (Community Edition, not `-oss`: columnstore and continuous aggregates need it; telemetry off) on 5449, labelled as a
   Postgres service connection. JdbcClient + Flyway, no JPA. Data comes from SQL generator functions (`V1__fleet.sql`:
   `fleet_usage`, `fleet_reports`, `fleet_request_id`); tests load fixed days from `Fleet.START` (2026-01-08 UTC) and
   recompute every expected answer from the same functions (`support/Truth`). Contracts read `EXPLAIN ANALYZE` scans per

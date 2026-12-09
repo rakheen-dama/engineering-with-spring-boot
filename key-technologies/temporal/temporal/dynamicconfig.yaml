@@ -1,0 +1,11 @@
+# Temporal's dynamic config for this module (mounted into the server container).
+# Everything not listed keeps the server's production default.
+limit.maxIDLength:
+  - value: 255
+# Episode 10: how often matching re-checks whether an old worker version still has open pinned
+# workflows (DRAINING) or none (DRAINED). Production defaults are 3m and 3m; lowered so the
+# contract sees DRAINED in seconds. Same values as the server's own development-sql.yaml.
+matching.wv.VersionDrainageStatusRefreshInterval:
+  - value: 5s
+matching.wv.VersionDrainageStatusVisibilityGracePeriod:
+  - value: 5s

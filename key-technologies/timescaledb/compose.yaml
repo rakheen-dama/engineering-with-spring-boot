@@ -20,7 +20,7 @@ services:
       # The image is not called `postgres`, so tell Spring Boot what it is.
       org.springframework.boot.service-connection: postgres
     ports:
-      - "127.0.0.1:5448:5432"   # 5432 is the root compose.yaml's, 5442 elasticsearch's, 5443 kafka's, 5444 flink's, 5446-5447 postgres's
+      - "127.0.0.1:5449:5432"   # 5432 is the root compose.yaml's, 5442 elasticsearch's, 5443 kafka's, 5444 flink's, 5446-5447 postgres's, 5448 temporal's
     volumes:
       - data:/var/lib/postgresql
     healthcheck:

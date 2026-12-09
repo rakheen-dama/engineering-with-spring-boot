@@ -161,7 +161,7 @@ docker compose -f key-technologies/timescaledb/compose.yaml down -v
 
 | Service | Image | Host port |
 |---|---|---|
-| `timescaledb` | `timescale/timescaledb:2.32.2-pg18`, database/user/password `metrics`, telemetry off | 5448 (5432 is the root compose's; 5442-5447 belong to the other key-technology modules) |
+| `timescaledb` | `timescale/timescaledb:2.32.2-pg18`, database/user/password `metrics`, telemetry off | 5449 (5432 is the root compose's; 5442-5444 and 5446-5448 belong to the other key-technology modules) |
 
 A few requests (`?strategy=` picks the bean; reads have a `/plan` twin that returns what EXPLAIN ANALYZE read):
 
