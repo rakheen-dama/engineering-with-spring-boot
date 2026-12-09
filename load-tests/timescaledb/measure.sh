@@ -17,11 +17,17 @@ OUT=${OUT:-results}
 mkdir -p "$OUT"
 rm -f "$OUT"/*.json "$OUT"/*.log "$OUT"/*.txt
 
+INCOMPLETE=()
 run() { # name script strategy [extra k6 args...]
-  local name=$1 script=$2 strategy=$3; shift 3
+  local name=$1 script=$2 strategy=$3 status=0; shift 3
   echo "== $name / $strategy"
   k6 run -q -e STRATEGY="$strategy" -e DURATION="$DURATION" "$@" --summary-export "$OUT/$name-$strategy.json" "$script" \
-    > "$OUT/$name-$strategy.log" 2>&1 || true
+    > "$OUT/$name-$strategy.log" 2>&1 || status=$?
+  # Keep going so the other strategies are measured, but remember a run that failed or left no summary (an
+  # aborted setup, say): it would otherwise just be missing from the table.
+  if [[ $status -ne 0 || ! -s "$OUT/$name-$strategy.json" ]]; then
+    INCOMPLETE+=("$name-$strategy (k6 exit $status, see $OUT/$name-$strategy.log)")
+  fi
 }
 
 for s in raw-scan avg-of-avgs rollup; do run hourly charts.js "$s" -e CHART=hourly; done
@@ -49,3 +55,9 @@ for f in sorted(out.glob('*.json')):
 for f in sorted(out.glob('footprint-*.txt')):
     print(f.stem, f.read_text())
 PY
+
+if (( ${#INCOMPLETE[@]} )); then
+  echo "Incomplete runs, not in the table above:" >&2
+  printf '  %s\n' "${INCOMPLETE[@]}" >&2
+  exit 1
+fi

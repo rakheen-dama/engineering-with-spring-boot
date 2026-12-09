@@ -2,6 +2,8 @@ package com.engineeringwithspringboot.timescaledb.monitoring;
 
 import com.engineeringwithspringboot.timescaledb.db.Columnstore;
 import com.engineeringwithspringboot.timescaledb.db.Query;
+import com.engineeringwithspringboot.timescaledb.db.Retention;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -15,11 +17,15 @@ import org.springframework.stereotype.Component;
 @Component("single-tier")
 class SingleTier implements Monitoring {
 
+    static final Duration RAW_KEPT = Duration.ofDays(365);
+
     private final Columnstore columnstore;
+    private final Retention retention;
     private final JdbcClient jdbc;
 
-    SingleTier(Columnstore columnstore, JdbcClient jdbc) {
+    SingleTier(Columnstore columnstore, Retention retention, JdbcClient jdbc) {
         this.columnstore = columnstore;
+        this.retention = retention;
         this.jdbc = jdbc;
     }
 
@@ -50,7 +56,7 @@ class SingleTier implements Monitoring {
     @Override
     public void maintain(OffsetDateTime now) {
         columnstore.convert("mon_single", now.minusDays(1));
-        // Retention after a year: nothing to drop in a month.
+        retention.dropChunks("mon_single", now.minus(RAW_KEPT)); // nothing to drop until a replay passes a year
     }
 
     @Override

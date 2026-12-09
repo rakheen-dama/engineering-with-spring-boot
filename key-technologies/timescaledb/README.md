@@ -141,13 +141,20 @@ by the TimescaleDB project (multi-arch, arm64 and amd64), the same tag in compos
 - Under `bootRun` a replay holds the strategy's scheduled policies (`Jobs.held`: `alter_job(..., scheduled =>
   false)`, then back), so a wall-clock refresh or retention run can't act on the tables halfway through. A job
   already running when the replay starts finishes its run first.
-- Late samples older than the raw retention are dropped by the next retention run and never reach a rollup.
+- A late sample stamped more than 2 days back never reaches a rollup: every refresh covers only the last 2 days.
+  When it leaves the raw tier depends on its chunk. Retention drops a one-day chunk only once all of it is older
+  than the cut-off, and the policy runs once a day, so a sample can sit in the raw tier for up to about a day longer.
+- Charts expect bucket-aligned ranges (whole hours, or whole minutes). A rollup stores whole buckets, so a range
+  starting at 00:30 gets the 01:00 bucket and drops the 00:00 one, while a raw query aggregates both partial hours.
+  The episodes and k6 only ask for aligned ranges.
+- The retention demo (`POST /retention`) reloads and measures one table; two requests at once can disturb each
+  other's numbers.
 - Samples inserted into a chunk already in the columnstore are not covered; they land uncompressed in that chunk
   until it is converted again.
 - `PUT /monitoring/reset` and `/dashboard/reset` replay or reload from scratch; don't call them while k6 runs.
 - Top-K across hosts (which the lesson calls a weak spot of time-series databases) isn't an episode.
-- Under `bootRun` the capstone's policies run against the wall clock, so `mon_raw` keeps only the last two days of
-  whatever k6 or a reset wrote.
+- Under `bootRun` the capstone's policies run against the wall clock, so `mon_raw` keeps only the last two to three
+  days of whatever k6 or a reset wrote (two days, rounded out to whole one-day chunks, checked once a day).
 
 ## Run it
 
@@ -256,8 +263,10 @@ What the numbers say, beyond the contracts:
 - **The broken lookups look fine at the median.** `no-bloom` decompresses 54 batches in about the same time as
   `bloom` opens one, while the data is hot in memory. The cost shows in the tail, once lookups queue behind each
   other.
-- **A month from raw samples can't be served at dashboard rates.** Each `single-tier` chart takes seconds of CPU,
-  so 50 a second pile up. That is the requirement negotiation in the lesson, measured.
+- **A month from raw samples can't be served at dashboard rates.** Each `single-tier` chart aggregates 877,560
+  samples, and at 50 a second the requests pile up: the median request took 6.9 s and k6 dropped 323 it couldn't
+  start. (That is request latency under load; CPU time wasn't measured.) That is the requirement negotiation in
+  the lesson, measured.
 
 ## Used in / links to the pattern modules
 

@@ -1,6 +1,7 @@
 package com.engineeringwithspringboot.timescaledb.monitoring;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.engineeringwithspringboot.timescaledb.TimescaleIntegrationTest;
 import com.engineeringwithspringboot.timescaledb.db.Jobs;
@@ -44,14 +45,10 @@ class HeldPoliciesTest {
     }
 
     @Test
-    void aFailedReplayStillReschedulesThem() {
-        try {
-            jobs.held(tiered.tables(), () -> {
-                throw new IllegalStateException("replay failed");
-            });
-        } catch (IllegalStateException expected) {
-            // the replay's own failure
-        }
+    void aFailedReplayStillReschedulesThemAndReportsItsOwnFailure() {
+        assertThatThrownBy(() -> jobs.held(tiered.tables(), () -> {
+            throw new IllegalStateException("replay failed");
+        })).hasMessage("replay failed");
 
         assertThat(scheduled()).hasSize(5).containsOnly(true);
     }

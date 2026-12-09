@@ -63,6 +63,7 @@ public abstract class LookupContractTest {
         long batches = plan.rowsReturned(timescale.compressedChunks(lookup().table()));
 
         assertThat(plan.rowsReturned(timescale.chunks(lookup().table()))).as("rows found, plan: %s", plan).isEqualTo(1);
-        assertThat(batches).as("batches decompressed, plan: %s", plan).isLessThanOrEqualTo(MAX_BATCHES);
+        // At least 1: a plan that never reached the compressed chunk would decompress 0 and pass otherwise.
+        assertThat(batches).as("batches decompressed, plan: %s", plan).isBetween(1L, MAX_BATCHES);
     }
 }

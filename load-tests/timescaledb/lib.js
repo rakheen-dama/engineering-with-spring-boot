@@ -1,4 +1,5 @@
 import http from 'k6/http';
+import exec from 'k6/execution';
 
 export const BASE = __ENV.BASE_URL || 'http://localhost:8080';
 export const DURATION = __ENV.DURATION || '30s';
@@ -9,9 +10,13 @@ export function get(path, name) {
   return http.get(`${BASE}${path}`, { tags: { name } });
 }
 
-/** Today 00:00 UTC, as the capstone's reset replays the month up to it. */
-export function todayUtc() {
-  const d = new Date();
-  d.setUTCHours(0, 0, 0, 0);
-  return d;
+/**
+ * For setup(): a preparation request that must succeed. If it doesn't, the run stops, rather than measuring a
+ * half-prepared dataset (a reload whose rollup refresh failed still answers every chart).
+ */
+export function prepared(res, what) {
+  if (res.status !== 200) {
+    exec.test.abort(`${what} failed: HTTP ${res.status} ${res.body}`);
+  }
+  return res;
 }

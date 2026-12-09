@@ -4,7 +4,7 @@
 //   k6 run -e STRATEGY=bloom    load-tests/timescaledb/lookups.js
 import http from 'k6/http';
 import { check } from 'k6';
-import { BASE, get, DURATION, STRATEGY, SUMMARY } from './lib.js';
+import { BASE, get, DURATION, STRATEGY, SUMMARY, prepared } from './lib.js';
 
 export const options = {
   setupTimeout: '2m',
@@ -18,11 +18,11 @@ export const options = {
 
 /** Two sealed days of 6 hosts, then 200 request ids from the second day. */
 export function setup() {
-  http.put(`${BASE}/requests/reset`, null, { timeout: '2m' });
+  prepared(http.put(`${BASE}/requests/reset`, null, { timeout: '2m' }), 'requests reset (load + columnstore)');
   const ids = [];
   for (let i = 0; i < 200; i++) {
     const at = new Date(Date.UTC(2026, 0, 9) + Math.floor(Math.random() * 8640) * 10000).toISOString();
-    ids.push(http.get(`${BASE}/requests/id?host=${1 + (i % 6)}&at=${at}`).body);
+    ids.push(prepared(http.get(`${BASE}/requests/id?host=${1 + (i % 6)}&at=${at}`), 'request id lookup').body);
   }
   return { ids };
 }

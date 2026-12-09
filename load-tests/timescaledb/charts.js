@@ -9,7 +9,7 @@
 // setup() loads the data once: the month replays 30 days of samples and jobs, so it takes a minute or so.
 import http from 'k6/http';
 import { check } from 'k6';
-import { BASE, get, DURATION, STRATEGY, SUMMARY, todayUtc } from './lib.js';
+import { BASE, get, DURATION, STRATEGY, SUMMARY, prepared } from './lib.js';
 
 const CHART = __ENV.CHART || 'hourly';
 
@@ -25,11 +25,14 @@ export const options = {
 
 export function setup() {
   if (CHART === 'hourly') {
-    http.put(`${BASE}/dashboard/reset`, null, { timeout: '5m' });
+    prepared(http.put(`${BASE}/dashboard/reset`, null, { timeout: '5m' }), 'dashboard reset');
     return { path: `/dashboard/hourly?strategy=${STRATEGY}&from=2026-01-08T00:00:00Z&to=2026-01-11T00:00:00Z` };
   }
-  http.put(`${BASE}/monitoring/reset?strategy=${STRATEGY}&days=30`, null, { timeout: '5m' });
-  const to = todayUtc();
+  // The reset answers with the end of the month it replayed: use it, not today's date here (a replay that
+  // crosses UTC midnight would otherwise chart a day it never loaded).
+  const end = prepared(http.put(`${BASE}/monitoring/reset?strategy=${STRATEGY}&days=30`, null, { timeout: '5m' }),
+    'monitoring reset').json();
+  const to = new Date(end);
   const from = new Date(to.getTime() - 30 * 24 * 3600 * 1000);
   return { path: `/monitoring/chart?strategy=${STRATEGY}&from=${from.toISOString()}&to=${to.toISOString()}` };
 }
