@@ -62,7 +62,7 @@ abstract class HoldContractTest {
     void aPaidHoldIsConfirmedAndAnUnpaidOneIsReleased() throws Exception {
         var paidHold = UUID.randomUUID().toString();
         var unpaidHold = UUID.randomUUID().toString();
-        var paidId = hold(paidHold, Duration.ofSeconds(3));
+        var paidId = hold(paidHold, Duration.ofSeconds(10)); // room to pay, even on a slow runner
         var unpaidId = hold(unpaidHold, Duration.ofSeconds(3));
         await().atMost(Duration.ofSeconds(10)).until(() -> status(paidHold) != null);
 

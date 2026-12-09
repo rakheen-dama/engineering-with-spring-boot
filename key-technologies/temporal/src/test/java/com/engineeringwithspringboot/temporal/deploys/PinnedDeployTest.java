@@ -21,10 +21,10 @@ class PinnedDeployTest extends DeployContractTest {
     @Test
     void releaseOneDrainsOnceItsLastPinnedOrderFinishes() {
         var inFlight = UUID.randomUUID().toString();
-        var oldId = release.startOrder(inFlight);
+        var oldId = start(inFlight);
         await().atMost(Duration.ofSeconds(20)).until(() -> steps(inFlight).contains("reserve"));
         release.deploy();
-        var newId = release.startOrder(UUID.randomUUID().toString());
+        var newId = start(UUID.randomUUID().toString());
 
         await().atMost(Duration.ofSeconds(20)).until(() -> versionOf(newId).equals("PINNED v2"));
         assertThat(versionOf(oldId)).isEqualTo("PINNED v1");

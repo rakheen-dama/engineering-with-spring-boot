@@ -31,6 +31,7 @@ abstract class DeployContractTest {
     @Autowired JdbcClient jdbc;
 
     Release release;
+    private final List<String> started = new java.util.ArrayList<>();
 
     abstract String strategy();
 
@@ -48,7 +49,7 @@ abstract class DeployContractTest {
     @Test
     void anOrderInFlightFinishesOnTheCodeItStartedWith() {
         var inFlight = UUID.randomUUID().toString();
-        var workflowId = release.startOrder(inFlight);
+        var workflowId = start(inFlight);
         await().atMost(Duration.ofSeconds(20)).until(() -> steps(inFlight).contains("reserve"));
 
         release.deploy();
@@ -69,19 +70,23 @@ abstract class DeployContractTest {
     void anOrderStartedAfterTheDeployRunsTheNewCode() {
         release.deploy();
         var orderId = UUID.randomUUID().toString();
-        var workflowId = release.startOrder(orderId);
+        var workflowId = start(orderId);
         release.dispatched(orderId);
 
         await().atMost(Duration.ofSeconds(30)).until(() -> finished(workflowId));
         assertThat(steps(orderId)).containsExactly("fraud-check", "reserve", "send");
     }
 
-    /** The run is terminated in the ❌ case: it would retry its failing workflow task for ever. */
+    /** In the ❌ case the in-flight run would retry its failing workflow task for ever. */
     @AfterEach
     void terminateStuckRuns() {
-        // Each test's task queue is new, so anything still open here belongs to this test.
-        client.listExecutions("TaskQueue = '" + release.taskQueue() + "' AND ExecutionStatus = 'Running'")
-                .forEach(e -> client.newUntypedWorkflowStub(e.getExecution().getWorkflowId()).terminate("test done"));
+        for (var id : started) if (!finished(id)) client.newUntypedWorkflowStub(id).terminate("test done");
+    }
+
+    String start(String orderId) {
+        var workflowId = release.startOrder(orderId);
+        started.add(workflowId);
+        return workflowId;
     }
 
     boolean finished(String workflowId) {

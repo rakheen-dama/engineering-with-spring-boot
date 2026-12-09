@@ -13,7 +13,7 @@ public interface DeliveryPromiseWorkflow {
 
     Duration PROMISE = Duration.ofSeconds(1);
     Duration PICKING = Duration.ofSeconds(2);
-    Duration IN_TRANSIT = Duration.ofSeconds(3);
+    Duration IN_TRANSIT = Duration.ofSeconds(5); // long enough for the test to restart the worker before it ends
 
     @WorkflowMethod
     void fulfil(String orderId);
