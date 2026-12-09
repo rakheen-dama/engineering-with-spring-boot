@@ -24,7 +24,8 @@ API (the one the dashboard uses): checkpoint statistics (`state_size`, the check
 | Keyed state | `ValueState`, `ListState`, ... scoped to the current key, kept by the state backend | a running count (2), `seen` click ids (6) |
 | State backend | Where state lives: JVM heap, or RocksDB on local disk (larger than memory) | RocksDB, incremental checkpoints |
 | Event time / watermark | Time from the record itself; a watermark W says "nothing older than W is still coming" | `Click.eventTime`; bounded out-of-orderness, 10 s |
-| Window | Groups a keyed stream by time: tumbling, sliding, session, global | 5-minute tumbling counts; 30-minute sliding velocity (9) |
+| Window | Groups a keyed stream by time: tumbling, sliding, session, global | 5-minute tumbling counts; sessions with a 10-minute gap (5b); 30-minute sliding velocity (9) |
+| Broadcast state | State every parallel subtask holds the same copy of, written only from a broadcast stream | the fraud rule (9b) |
 | Checkpoint | A consistent snapshot of every operator's state plus the source offsets, taken with barriers that flow through the graph (Chandy-Lamport style) | `POST /jobs/{id}/checkpoint`; restored after a crash |
 | Savepoint | A checkpoint you trigger to stop, upgrade or rescale a job, and start a new one from | episode 8 |
 | JobManager / TaskManager / slot | The coordinator, the workers, and a worker's unit of parallelism | an embedded MiniCluster: 1 JobManager, 2 TaskManagers × 4 slots |
@@ -38,10 +39,12 @@ API (the one the dashboard uses): checkpoint statistics (`state_size`, the check
 | 3 | Event time vs processing time | `processing-time` ❌, `event-time` | A backlog from hours ago waits in Kafka; the job starts. Processing-time windows put all 7 of alice's clicks into **one window: the moment they were read**; event-time windows rebuild the three it happened in, and the window operator's watermark follows the clicks' timestamps | ✅ |
 | 4 | Watermarks, late data, idle partitions | `monotonous` ❌, `bounded`, `bounded-late-output`, `idleness` | Clicks a few seconds out of order around 10:05: monotonous watermarks close 10:00 early and Flink drops **3** (`numLateRecordsDropped`), counting 1 of 4. A 10 s bound counts all. Stragglers after the window closed: `bounded` drops **2**; `bounded-late-output` updates the window (allowed lateness 1 min) and sends the later one to `late_clicks`. One quiet partition: `bounded` reports its watermark at **`Long.MIN_VALUE`** and no window ever fires; `idleness` (2 s) closes them | ✅ |
 | 5 | What a window keeps | `process-window` ❌, `aggregate` | 20 users, an open window. A `ProcessWindowFunction` buffers every click: window state in the checkpoint goes from **151 KB at 2,000 clicks to 1.03 MB at 20,000**. An `AggregateFunction` keeps one number per user: under 2× | ✅ |
+| 5b | Session windows | `fixed-sessions` ❌, `session-gap` | Clicks per visit, a visit ending after 10 minutes without a click. Fixed 30-minute windows cut alice's 10:25–10:35 visit at 10:30 and merge its second half with her 10:50 return (**3 + 5** clicks); `EventTimeSessionWindows.withGap(10 min)` counts the two visits as **6 and 2**, the first ending at 10:45 (10 minutes after its last click) | ✅ |
 | 6 | State growth | `dedup-forever` ❌, `dedup-expiring` | An hour of clicks (6,000, every tenth sent twice). Both drop the duplicates. Remembering every id leaves **6,002** keys in RocksDB (`estimate-num-keys` of state `seen`); an event-time timer that clears each id 10 minutes later keeps under 2,000 | ✅ |
 | 7 | End-to-end exactly-once | `increment-sink` ❌, `upsert-sink`, `kafka-2pc` | Checkpoint after window 1; window 2 reaches the sink; every TaskManager dies; Flink restores and replays window 2. `clicks = clicks + n` leaves alice's 10:05 window at **8** instead of 4; `clicks = excluded.clicks` at 4. A transactional Kafka sink shows nothing to `read_committed` until a checkpoint commits, then each window exactly once (5 records), while `read_uncommitted` also sees the aborted attempt (6) | ✅ |
 | 8 | Scaling: rescale and hot keys | `restart-fresh` ❌, `savepoint-rescale`; `hot-key` ❌, `salted` | 2 → 4 subtasks while a window is open: cancelling and starting fresh resumes from the committed Kafka offsets with empty state, every user ends at **1** click instead of 3; stop-with-savepoint and restore keeps all 3 (Flink reports the restored savepoint and parallelism 4). A viral ad with 90% of the clicks: per-subtask `numRecordsIn` **3,850 / 50 / 54 / 50**; salting the key and adding a second stage spreads it, under half on any subtask | ✅ |
 | 9 | **Capstone:** fraud detection | `velocity-tumbling` ❌, `velocity-sliding` | One job: transactions joined with account owners (`connect`), "3 payments over $1000 within 30 minutes" over a window, "a tiny payment then a large one within 5 minutes" with CEP, alerts de-duplicated and written to Kafka exactly once. Payments at 10:28, 10:31, 10:33 straddle 10:30: tumbling windows **never raise the velocity alert**; sliding windows (30 min every 5) raise exactly one. Both raise exactly one pattern alert | ✅ |
+| 9b | Fraud rules that change while the job runs | `rules-connect` ❌, `rules-broadcast` | The "large payment" threshold becomes a rule on a `rules` topic; the team lowers it from $1000 to $500. Two accounts, handled by different subtasks, each pay $700 three times. A plain `connect` delivers the rule to one subtask (Flink: per-subtask `numRecordsIn` **[1, 0]**), so only one account's alert appears. `broadcast()` puts it in broadcast state on every subtask: both alerts | ✅ |
 
 ## Contracts
 
@@ -54,17 +57,19 @@ API (the one the dashboard uses): checkpoint statistics (`state_size`, the check
 | `StragglerContractTest` | A click 1 s after its window closed is counted; one 90 s after is in `late_clicks`; nothing vanishes | bounded ❌, bounded-late-output |
 | `IdlePartitionContractTest` | With all traffic on one of two partitions, windows still fire | bounded ❌, idleness |
 | `WindowStateContractTest` | Window state (checkpoint `state_size` of the window vertex) after 20,000 clicks is under twice the size after 2,000 | process-window ❌, aggregate |
+| `SessionContractTest` | Clicks per session equal each visit's clicks (key@session start); alice's first session ends 10 minutes after her last click | fixed-sessions ❌, session-gap |
 | `DedupStateContractTest` | Duplicates do not count; RocksDB's `estimate-num-keys` for `seen` is positive and under a third of the ids seen | dedup-forever ❌, dedup-expiring |
 | `PostgresReplayContractTest` | After a crash and replay, `window_counts` holds each window's true count | increment-sink ❌, upsert-sink |
 | `KafkaTransactionContractTest` | Nothing visible to `read_committed` before the checkpoint; afterwards each window exactly once; `read_uncommitted` has one record more (the aborted attempt) | kafka-2pc |
 | `RescaleContractTest` | Going from 2 to 4 subtasks with a window open, the window's counts are whole; Flink reports parallelism 4 | restart-fresh ❌, savepoint-rescale |
 | `HotKeyContractTest` | Counts per ad are right; no `count per ad` subtask receives half the records or more | hot-key ❌, salted |
 | `FraudContractTest` | `read_committed` sees exactly one velocity alert for Ada and one pattern alert for Grace, with the owners from the accounts topic | velocity-tumbling ❌, velocity-sliding |
+| `RulesContractTest` | After the threshold drops to $500, both accounts' three $700 payments raise a velocity alert (the accounts are picked so their keys land on different subtasks) | rules-connect ❌, rules-broadcast |
 
-`./gradlew :key-technologies:flink:knownBroken` fails in exactly these classes: `FieldStateTest`,
+`./gradlew :key-technologies:flink:knownBroken` fails in exactly these thirteen classes: `FieldStateTest`,
 `ProcessingTimeTest`, `MonotonousOutOfOrderTest`, `BoundedStragglerTest`, `BoundedIdlePartitionTest`,
-`ProcessWindowTest`, `DedupForeverTest`, `IncrementSinkTest`, `RestartFreshTest`, `HotKeyTest`,
-`VelocityTumblingTest`. (`bounded` is right for out-of-order clicks and wrong for stragglers and quiet
+`ProcessWindowTest`, `FixedSessionsTest`, `DedupForeverTest`, `IncrementSinkTest`, `RestartFreshTest`,
+`HotKeyTest`, `VelocityTumblingTest`, `RulesConnectTest`. (`bounded` is right for out-of-order clicks and wrong for stragglers and quiet
 partitions, so it has one passing subclass and two known-broken ones.)
 
 ## Local fidelity: an embedded MiniCluster
@@ -128,6 +133,10 @@ Sources for the concepts: [Flink architecture](https://nightlies.apache.org/flin
   listener; a single-listener broker that advertises a host port it cannot reach from inside the container
   rejects transactional writes (`NOT_ENOUGH_REPLICAS ... NETWORK_EXCEPTION`). `compose.yaml` listens on 9095
   inside the container too.
+- **`connect` is not broadcast.** A connected stream is partitioned like any other, so a rule record lands on
+  one subtask. A plain `connect` with a rules topic of one partition looks fine in a test with one account;
+  with two accounts on different subtasks, one never sees the rule (episode 9b). The rules source, like the
+  accounts source, declares the maximum watermark so it does not hold event time back.
 - **The REST API caches.** Checkpoint statistics and the job graph are cached for seconds by default, and
   metrics are fetched every 10 s. The cluster here shortens all three; contracts still await Flink's numbers
   rather than reading them once.
@@ -136,7 +145,7 @@ Sources for the concepts: [Flink architecture](https://nightlies.apache.org/flin
 
 ```bash
 ./gradlew :key-technologies:flink:test          # every passing contract (Testcontainers: Kafka, Postgres)
-./gradlew :key-technologies:flink:knownBroken   # watch the eleven misuses fail
+./gradlew :key-technologies:flink:knownBroken   # watch the thirteen misuses fail
 ./gradlew :key-technologies:flink:bootRun       # starts this module's compose project, then the app on :8080
 ```
 
@@ -183,10 +192,11 @@ curl -X POST "localhost:8080/fraud/jobs?strategy=velocity-sliding"          # {"
 | Endpoint | Episode |
 |---|---|
 | `POST /clicks?topic=` (JSON array of clicks), `GET /counts?run=` | all click episodes |
-| `POST /jobs?strategy=&topic=`, `GET /jobs/{id}`, `POST /jobs/{id}/checkpoint`, `DELETE /jobs/{id}` | 1–8 |
+| `POST /jobs?strategy=&topic=`, `GET /jobs/{id}`, `POST /jobs/{id}/checkpoint`, `DELETE /jobs/{id}` | 1–8, 5b |
 | `POST /cluster/crash` | 2, 7 |
 | `POST /jobs/{id}/rescale?strategy=&parallelism=` | 8 |
 | `POST /fraud/jobs?strategy=`, `POST /fraud/transactions`, `POST /fraud/accounts` (each run writes its own alerts topic, named in the response; read it with `--isolation-level read_committed`) | 9 |
+| `POST /fraud/rules` (`{"largePayment": 500}`), with `POST /fraud/jobs?strategy=rules-broadcast` | 9b |
 
 ## Results
 
@@ -246,6 +256,10 @@ Read with care:
 - Episode 9's enrichment does not wait for an account: a transaction that arrives first gets owner "unknown".
   Holding it back would emit it later with the account record's timestamp, behind the watermark, where the
   windows drop it; waiting correctly needs event-time timers, which is beyond this episode.
+- Episode 9b has one rule (the large-payment threshold), kept under one broadcast-state key; a real rules
+  engine keys rules by id and evaluates each. `rules-connect` keeps its threshold in a field, which a restart
+  also loses (episode 2); the episode is about delivery, not that.
+- Episodes 5b and 9b are not in the k6 measurements; their contracts are the proof.
 - Episode 9 raises at most one velocity alert per account per hour (the alert id is the account's), so a
   second burst within the hour is not reported again.
 - Episode 6's dedup forgets an id after 10 minutes of event time: a retry later than that counts twice.

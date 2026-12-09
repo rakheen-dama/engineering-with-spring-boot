@@ -13,6 +13,7 @@ import org.apache.flink.connector.kafka.sink.KafkaRecordSerializationSchema;
 import org.apache.flink.connector.kafka.sink.KafkaSink;
 import org.apache.flink.connector.kafka.source.KafkaSource;
 import org.apache.flink.connector.kafka.source.enumerator.initializer.OffsetsInitializer;
+import org.apache.flink.streaming.api.datastream.DataStream;
 import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
 import org.apache.flink.streaming.api.windowing.assigners.WindowAssigner;
 import org.apache.flink.streaming.api.windowing.windows.TimeWindow;
@@ -28,6 +29,11 @@ final class FraudDetection {
     }
 
     static void define(StreamExecutionEnvironment env, JobContext ctx, WindowAssigner<Object, TimeWindow> velocityWindows) {
+        define(env, ctx, velocityWindows, LargePayments.over(Rule.DEFAULT_LARGE_PAYMENT));
+    }
+
+    static void define(StreamExecutionEnvironment env, JobContext ctx, WindowAssigner<Object, TimeWindow> velocityWindows,
+                       LargePayments largePayments) {
         var transactions = env.fromSource(source(ctx, FraudJob.transactions(ctx), Transaction.class),
                 WatermarkStrategy.<Transaction>forBoundedOutOfOrderness(Duration.ofSeconds(10))
                         .withTimestampAssigner((tx, kafkaTimestamp) -> tx.eventTime()),
@@ -39,7 +45,7 @@ final class FraudDetection {
                 .connect(accounts.keyBy(Account::accountId))
                 .process(new EnrichWithOwner()).name("enrich").uid("enrich");
 
-        var velocity = payments.filter(payment -> payment.amount() > 1000).name("large payments")
+        var velocity = largePayments.select(env, ctx, payments)
                 .keyBy(Payment::accountId)
                 .window(velocityWindows)
                 .process(new VelocityCheck()).name("velocity").uid("velocity");
@@ -54,6 +60,11 @@ final class FraudDetection {
                 .sinkTo(alertsSink(ctx)).name("alerts").uid("alerts");
     }
 
+    /** Episode 9b: the rules topic, read as reference data like the accounts. */
+    static DataStream<Rule> rules(StreamExecutionEnvironment env, JobContext ctx) {
+        return env.fromSource(source(ctx, FraudJob.rules(ctx), Rule.class), referenceData(), "rules").uid("rules");
+    }
+
     private static <T> KafkaSource<T> source(JobContext ctx, String topic, Class<T> type) {
         return KafkaSource.<T>builder()
                 .setBootstrapServers(ctx.kafkaBootstrap())
@@ -65,14 +76,14 @@ final class FraudDetection {
     }
 
     /**
-     * Accounts are not events in time. Their source declares "no event time to wait for" (the maximum
+     * Accounts (and rules) are not events in time. Their source declares "no event time to wait for" (the maximum
      * watermark), or the join, which takes the smaller watermark of its two inputs, would hold every
      * window downstream open forever.
      */
-    private static WatermarkStrategy<Account> referenceData() {
+    private static <T> WatermarkStrategy<T> referenceData() {
         return WatermarkStrategy.forGenerator(context -> new WatermarkGenerator<>() {
             @Override
-            public void onEvent(Account account, long timestamp, WatermarkOutput output) {
+            public void onEvent(T event, long timestamp, WatermarkOutput output) {
             }
 
             @Override

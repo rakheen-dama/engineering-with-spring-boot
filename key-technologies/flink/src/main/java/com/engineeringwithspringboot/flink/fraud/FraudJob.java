@@ -16,6 +16,11 @@ public interface FraudJob {
         return ctx.topic() + "-accounts";
     }
 
+    /** Episode 9b: rule changes for the running job. */
+    static String rules(JobContext ctx) {
+        return ctx.topic() + "-rules";
+    }
+
     /** Per run: a new job re-reads the input from the start and would repeat an old run's alerts. */
     static String alerts(JobContext ctx) {
         return ctx.runId() + "-alerts";

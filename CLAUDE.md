@@ -229,9 +229,9 @@ Docker must be running for tests (Testcontainers) and `bootRun` (compose).
   scan-sort/zset (+ geo) → no-claim/autoclaim (streams) → pubsub/stream → untagged/hash-tag + hot-single/hot-copies.
   `8.12.2-alpine` had an empty platform list on Docker Hub on 2026-12-08; bump once it is whole. k6 results are in its README
   (`load-tests/redis/measure.sh`); in k6 the hot key does not slow its node at 2,000 reads/s, it only shows where the load lands.
-- **`key-technologies/flink`** (episodes 1–9): build green. `knownBroken` fails in exactly eleven classes
+- **`key-technologies/flink`** (episodes 1–9 + 5b, 9b): build green. `knownBroken` fails in exactly thirteen classes
   (FieldState, ProcessingTime, MonotonousOutOfOrder, BoundedStraggler, BoundedIdlePartition, ProcessWindow,
-  DedupForever, IncrementSink, RestartFresh, HotKey, VelocityTumbling). Compose project `ewsb-flink`: Kafka
+  FixedSessions, DedupForever, IncrementSink, RestartFresh, HotKey, VelocityTumbling, RulesConnect). Compose project `ewsb-flink`: Kafka
   `apache/kafka:4.2.2` on 9095 (listens on 9095 inside too, so transactions can reach the broker) and Postgres 18
   on 5444. Flink 2.3.1 runs embedded: a `MiniCluster` bean (`FlinkCluster`, 2 TaskManagers × 4 slots, RocksDB,
   incremental checkpoints to `build/flink`), dashboard/REST on 8081 under bootRun. Contracts read Flink's REST API
@@ -242,10 +242,14 @@ Docker must be running for tests (Testcontainers) and `bootRun` (compose).
   crash is `crashTaskManagers()` (all TaskManagers closed, new ones started). Event time is synthetic; ticks
   (pseudo-user `~tick`) move the watermark on every partition. Strategies: tumbling → field/keyed-state →
   processing/event-time → monotonous/bounded/bounded-late-output/idleness → process-window/aggregate →
-  dedup-forever/expiring → increment-sink/upsert-sink/kafka-2pc → restart-fresh/savepoint-rescale +
-  hot-key/salted → fraud capstone velocity-tumbling/sliding (CEP, `connect` enrichment, 2PC alerts). Runs on Java
+  fixed-sessions/session-gap (5b) → dedup-forever/expiring → increment-sink/upsert-sink/kafka-2pc → restart-fresh/savepoint-rescale +
+  hot-key/salted → fraud capstone velocity-tumbling/sliding (CEP, `connect` enrichment, 2PC alerts) →
+  rules-connect/rules-broadcast (9b: the threshold from a rules topic; broadcast state reaches every subtask). Runs on Java
   25 although Flink documents 17/21. Test event time starts 3 h ago: Kafka sinks stamp records with event time, and
   older than 7 days the broker's retention deletes them. k6 results are in its README (`load-tests/flink/measure.sh`).
+  `SaltedTest` once lost part of one partition's clicks in CI (not reproduced; cause unknown). Its
+  assertion message reports Flink's source record count and each window stage's late drops, so a
+  repeat names the cause.
 - **`key-technologies/postgres`** (episodes 1–9 + 2b, 6b, 7b, 9b): build green. `knownBroken` fails in exactly fourteen
   classes (Autocommit, NoIndex, PartialPredicateMissing, Ilike, JsonbArrow, Haversine, ReadCheckWrite, ReadCommitted,
   RepeatableRead, ConnectionPerRequest, DirectInstances, DeleteRetention, ReplicaReads, AsyncReplication). Compose project
@@ -270,4 +274,6 @@ Docker must be running for tests (Testcontainers) and `bootRun` (compose).
 - Next: key-technologies modules (DynamoDB, ZooKeeper), one per session, with the `tech-module` skill
   (each with its own named compose project). README results tables still to fill from k6 runs.
 - Follow-ups noted: Kafka-partitioned `queue` (contention ep 8), MySQL comparison
-  for the contention capstone (ep 9).
+  for the contention capstone (ep 9). Flink: `dedup-expiring` vs `dedup-forever` checkpoint
+  bytes over a run long enough for RocksDB compaction; a real JobManager/TaskManager cluster with
+  ZooKeeper leader election (in the ZooKeeper module).
