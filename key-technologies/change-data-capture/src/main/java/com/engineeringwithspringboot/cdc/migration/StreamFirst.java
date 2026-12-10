@@ -23,8 +23,7 @@ class StreamFirst implements Migration {
 
     @Override
     public synchronized void start() {
-        if (run != null) throw new IllegalStateException("a stream-first migration is already running; reset it first");
-        run = MigrationConnectors.Run.next("stream-first");
+        run = connectors.claim("stream-first");   // refused while any migration still owns shop_v2
         connectors.startSource(run, "initial");
         hook.ifAvailable(MigrationHook::whileStarting);   // the application keeps writing while the slot and snapshot start
         connectors.startSink(run);
@@ -35,7 +34,8 @@ class StreamFirst implements Migration {
 
     @Override
     public synchronized void reset() {
-        if (run != null) connectors.tearDown(run);
+        if (run == null) return;
+        connectors.tearDown(run);   // throws if it fails: the run is kept, so reset can be retried
         run = null;
     }
 }

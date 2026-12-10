@@ -33,8 +33,7 @@ class CopyThenStream implements Migration {
 
     @Override
     public synchronized void start() {
-        if (run != null) throw new IllegalStateException("a copy-then-stream migration is already running; reset it first");
-        run = MigrationConnectors.Run.next("copy-then-stream");
+        run = connectors.claim("copy-then-stream");   // refused while any migration still owns shop_v2
         // 1. Backfill: copy every row as it is right now.
         for (var p : source.sql("SELECT id, name, price, version, updated_at FROM products").query(Product.class).list()) {
             target.shopV2().sql("""
@@ -53,7 +52,8 @@ class CopyThenStream implements Migration {
 
     @Override
     public synchronized void reset() {
-        if (run != null) connectors.tearDown(run);
+        if (run == null) return;
+        connectors.tearDown(run);   // throws if it fails: the run is kept, so reset can be retried
         run = null;
     }
 }

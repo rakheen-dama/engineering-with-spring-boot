@@ -121,8 +121,21 @@ class MigrationConnectors {
         }
     }
 
-    /** Removes the connectors, then the slot (once nothing holds it) and the publication; empties shop_v2. */
-    void tearDown(Run run) {
+    private Run owner;   // shop_v2 is one target: one migration run at a time, whichever strategy
+
+    /** Starts a run that owns shop_v2, or refuses if another run (of either strategy) still owns it. */
+    synchronized Run claim(String strategy) {
+        if (owner != null) throw new IllegalStateException(owner.name() + " owns shop_v2; reset it first");
+        owner = Run.next(strategy);
+        return owner;
+    }
+
+    /**
+     * Removes the connectors, then the slot (once nothing holds it) and the publication; empties shop_v2.
+     * Ownership is released only once all of that has succeeded, so a failed teardown can be retried.
+     */
+    synchronized void tearDown(Run run) {
+        if (run != owner) throw new IllegalStateException(run.name() + " does not own shop_v2");
         connect.delete(run.sink());
         connect.delete(run.source());
         await(() -> !streaming(run), "slot " + run.slot() + " to be released");
@@ -130,5 +143,6 @@ class MigrationConnectors {
                 .param("slot", run.slot()).query(Object.class).list();
         source.sql("DROP PUBLICATION IF EXISTS " + run.slot()).update();
         target.shopV2().sql("TRUNCATE products").update();
+        owner = null;
     }
 }
