@@ -404,10 +404,30 @@ Docker must be running for tests (Testcontainers) and `bootRun` (compose).
   the catalog's `holdReads()` holds a reply already computed) →
   shared-cache/coalesced (per-gateway in-flight futures; the catalog stand-in's `holdReads()` knob, test settle
   wait stays under the 2 s read timeout). k6 results in its README (`load-tests/api-gateway/measure.sh` starts a second gateway on 8081).
+- **`core-concepts/api-design`** (episodes 1–10): build green. `knownBroken` fails in exactly twelve classes
+  (UnboundedPagination, OffsetPagination, RestFixedFetch, GraphqlNaiveNPlusOne, RestJsonInternal, NoKeyRetry, AdHocErrors,
+  InPlaceChange, AuthenticatedOnly, RoleOnly, PerIpLimit, MemorySession). Compose project `ewsb-api-design`:
+  `postgres:18.7-alpine` on 5453 (`pg_stat_statements` preloaded) and `quay.io/keycloak/keycloak:26.8.2` on 8180 (`start-dev`,
+  realm `ewsb` imported from `keycloak/realm-ewsb.json`, `sslRequired: none` because Docker's port forwarding looks external,
+  `KC_HOSTNAME` pinned so the issuer matches `issuer-uri`); gRPC server on 9190. JdbcClient + Flyway. Spring Security resource
+  server, deny by default (`PublicEndpoints`); `KeycloakRoles` maps `realm_access.roles`; API keys (SHA-256 in `api_keys`) via
+  `X-Api-Key`. Boot's gRPC security auto-configs are excluded (they would demand a user JWT); `ServiceKey` checks a service
+  key. Spring Boot 4.2's own gRPC starters; the protobuf plugin pins protoc/codegen to Boot's protobuf/grpc versions
+  (catalog `boot-protobuf`, `boot-grpc`) and is marked not configuration-cache compatible. Strategies: `?strategy=` per
+  endpoint; cross-cutting episodes use `?errors=`, `?access=`, `?limiter=` and `?session=` at login. `?access=`/`?limiter=`
+  are honoured only with the demo knob `ewsb.demo.client-selects-policies=true` (application.yaml; absent `?limiter=` then
+  means no limit); without it the app always uses role-and-owner and per-caller.
+  unbounded/offset/cursor → rest-fixed/rest-expand/graphql (client-side `CardFetch` + `Wire`) → graphql-naive/batched
+  (`pg_stat_statements` via test `Statements`) → rest-json/grpc (test `ByteProxy` counts socket bytes; `benchmark` task,
+  tag `benchmark`, excluded from `test`) → no-key/idempotency-key (test `StallingObserver` holds a reply after commit) →
+  ad-hoc/problem-details (`ApiErrors` + `SecurityErrors`) → in-place/versioned (Spring 7 `ApiVersionConfigurer`,
+  `API-Version` header, Deprecation/Sunset) → authenticated-only/role-only/role-and-owner (+ `DenyByDefaultTest` sweep of
+  every MVC route) → per-ip/per-caller (Bucket4j in memory) → memory/jdbc/jwt sessions (test `AppInstance`). k6 results in
+  its README (`load-tests/api-design/measure.sh`).
 - Never "fix" a failing contract test by weakening it. Fix the strategy, or document
   a real trade-off in the module README.
 - Next: key-technologies modules (DynamoDB, ZooKeeper), one per session, with the `tech-module` skill
-  (each with its own named compose project). README results tables still to fill from k6 runs.
+  (each with its own named compose project); core-concepts modules with the `concept-module` skill. README results tables still to fill from k6 runs.
 - Follow-ups noted: Kafka-partitioned `queue` (contention ep 8), MySQL comparison
   for the contention capstone (ep 9). Flink: `dedup-expiring` vs `dedup-forever` checkpoint
   bytes over a run long enough for RocksDB compaction; a real JobManager/TaskManager cluster with

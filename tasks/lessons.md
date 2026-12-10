@@ -17,3 +17,16 @@ I also proposed follow-ups (write-once uploads) that no lesson calls for.
   narrower races, stop and ask the user whether it is worth teaching.
 - Scope follow-ups to the lesson they belong to (e.g. "late viewers" is real-time-updates,
   not scaling-writes).
+
+## Every module stands alone (2026-12-10)
+
+**What happened:** Planning `core-concepts/api-design`, I put idempotency keys under "Covered
+elsewhere" because `long-running-tasks` episode 5 already shows them. The user said that each
+module is independent, so a lesson's idea is worth a small episode even when another module covers it.
+
+**Rule:**
+- When a lesson teaches an idea that another module already covers, give it a small episode in
+  this module anyway, sized to what this lesson says about it. Link the other module as a deeper
+  treatment instead of dropping the idea.
+- The overlap check still matters: it keeps the episode small and avoids rebuilding the other
+  module's depth. It no longer decides whether the idea gets an episode at all.

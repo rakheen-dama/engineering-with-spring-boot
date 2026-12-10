@@ -21,7 +21,8 @@ Every module follows the same arc:
 | Engineering patterns | [Long-running tasks](engineering-patterns/long-running-tasks) | 🧪 8 episodes, build green, k6 measured |
 | Engineering patterns | [Multi-step processes](engineering-patterns/multi-step-processes) | 🧪 11 episodes, build green |
 | Engineering patterns | [Blob storage](engineering-patterns/blob-storage) | 🧪 6 episodes, build green |
-| Core concepts | Caching, sharding, partitioning, consistent hashing, API design | ⚪ planned |
+| Core concepts | [API design](core-concepts/api-design) (REST, GraphQL, gRPC, Keycloak) | 🧪 10 episodes, build green, k6 measured |
+| Core concepts | Caching, sharding, partitioning, consistent hashing | ⚪ planned |
 | Key technologies | [Elasticsearch](key-technologies/elasticsearch) | 🧪 9 episodes, build green, k6 measured |
 | Key technologies | [Redis](key-technologies/redis) | 🧪 10 episodes, build green, k6 measured |
 | Key technologies | [Kafka](key-technologies/kafka) | 🧪 10 episodes, build green, k6 measured |

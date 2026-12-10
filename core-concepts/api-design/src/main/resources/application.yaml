@@ -1,0 +1,43 @@
+server:
+  address: 127.0.0.1            # loopback only: test users and keys are in the repo
+
+spring:
+  application:
+    name: api-design
+  autoconfigure:
+    exclude:
+      # With a JWT resource server configured, Boot also guards the gRPC server with it and would demand a user's
+      # token on every call. Episode 4's gRPC service is internal: ServiceKey checks a service's API key instead.
+      - org.springframework.boot.grpc.server.autoconfigure.security.GrpcServerOAuth2ResourceServerAutoConfiguration
+      - org.springframework.boot.grpc.server.autoconfigure.security.GrpcServerSecurityAutoConfiguration
+  threads:
+    virtual:
+      enabled: true
+  docker:
+    compose:
+      file: compose.yaml        # this module's own compose project (ewsb-api-design)
+      lifecycle-management: start-only
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # Episode 8: tokens come from the compose Keycloak's `ewsb` realm. Read lazily, on the first token.
+          issuer-uri: http://localhost:8180/realms/ewsb
+  grpc:
+    server:
+      port: 9190                # episode 4's inventory service (9092-9096 are Kafka's in other modules)
+      address: 127.0.0.1
+    client:
+      channel:
+        inventory:
+          target: 127.0.0.1:9190
+
+ewsb:
+  demo:
+    # Lets ?access= (episode 8) and ?limiter= (episode 9) choose a policy per request, so tests and curl can compare
+    # them. A teaching knob only: a real API never takes its authorization policy or rate limiter from the client.
+    client-selects-policies: true
+  inventory:
+    # Episode 4: where the booking side reaches the inventory service, and the API key it sends.
+    http-base: http://127.0.0.1:8080
+    api-key: inventory-test-key-1

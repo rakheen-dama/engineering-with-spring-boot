@@ -17,6 +17,11 @@ flink-kafka-clients = "4.2.0"
 langchain4j-embeddings = "1.24.1-beta34"
 # Matches the qdrant/qdrant:v1.20.3 image of the vector-databases module.
 qdrant-client = "1.20.0"
+# The api-design module generates its gRPC stubs with it; Boot 4.2 supplies the protoc and gRPC plugin versions.
+protobuf-plugin = "0.10.1"
+# Spring Boot 4.2.0's protobuf-java.version and grpc-java.version: the code generators must match the runtime jars.
+boot-protobuf = "4.36.2"
+boot-grpc = "1.84.1"
 # The api-gateway module: Spring Cloud 2026.0.x is built against Boot 4.2.0 (Gateway 5.1.0).
 spring-cloud = "2026.0.0"
 # The Bucket4j version Spring Cloud Gateway 5.1.0 itself depends on.
@@ -45,4 +50,9 @@ langchain4j-embeddings-bge-small = { module = "dev.langchain4j:langchain4j-embed
 spring-cloud-bom = { module = "org.springframework.cloud:spring-cloud-dependencies", version.ref = "spring-cloud" }
 bucket4j-core = { module = "com.bucket4j:bucket4j_jdk17-core", version.ref = "bucket4j" }
 bucket4j-lettuce = { module = "com.bucket4j:bucket4j_jdk17-lettuce", version.ref = "bucket4j" }
+protobuf-protoc = { module = "com.google.protobuf:protoc", version.ref = "boot-protobuf" }
+grpc-codegen = { module = "io.grpc:protoc-gen-grpc-java", version.ref = "boot-grpc" }
 qdrant-client = { module = "io.qdrant:client", version.ref = "qdrant-client" }
+
+[plugins]
+protobuf = { id = "com.google.protobuf", version.ref = "protobuf-plugin" }
