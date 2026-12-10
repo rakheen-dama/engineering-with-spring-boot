@@ -319,6 +319,23 @@ Docker must be running for tests (Testcontainers) and `bootRun` (compose).
   `pg_stat_user_tables`) → copy-then-stream/stream-first (Debezium source + JDBC sink per run, torn down after) →
   row-trigger/row-dedup/outbox → cdc-invalidate/write-invalidate/ttl → cdc-timer/durable-job. Test-only seams are
   implemented by `Faults`. k6 results in its README (`load-tests/change-data-capture/measure.sh`).
+- **`key-technologies/vector-databases`** (episodes 1–10 + 9b): build green. `knownBroken` fails in exactly twelve classes
+  (Keyword, Exact, SimilarityDesc, L2Distance, IvfEarly, HnswOnly, SemanticOnly, IvfInPlace, InPlace, BinaryOnly,
+  ThresholdInWhere, QdrantUnindexedFilter). Compose project `ewsb-vector-databases`: `pgvector/pgvector:1.0.0-pg18`
+  on 5452 (`maintenance_work_mem=512MB`, `shm_size: 1g` for parallel HNSW builds) and `qdrant/qdrant:v1.20.3` on
+  6333 (REST/UI) and 6334 (gRPC), hardware reporting on. JdbcClient + Flyway, vectors as `?::vector` text, no pgvector
+  JDBC jar; Qdrant via `io.qdrant:client` 1.20.0, no service connection (`ewsb.qdrant.*`, a `DynamicPropertyRegistrar`
+  in tests). Embeddings in-process with LangChain4j's ONNX jars only (all-MiniLM-L6-v2; bge-small-en-v1.5 for episode 8;
+  both 384 dims). Two datasets: `catalog` (4,800 generated items, embedded at startup by `CatalogData`) and `points`
+  (100,000 seeded synthetic unit vectors in 100 clusters of low intrinsic dimension, `V1__points.sql`; `points_flat`
+  has no vector index). HNSW is built with `ef_construction = 128`: the default 64 stranded ~5% of queries on this
+  data. Contracts read EXPLAIN buffers/index names, `pg_relation_size`, recall@10 against Postgres's exact answer,
+  and Qdrant's `indexed_vectors_count` and per-query `payload_io_read`. `Recall.exact` gives the truth query its own
+  SQL text and `plan_cache_mode = force_custom_plan` (a cached generic plan once answered "exact" through HNSW;
+  `RecallTest`). Strategies: keyword/semantic → exact/hnsw → similarity-desc/l2-distance/distance-asc →
+  ivf-early/ivf → hnsw-only/filter-index → semantic/hybrid-rrf → ivf-in-place/hot-cold → in-place/versioned →
+  binary-only/binary-rerank → threshold-in-where/materialized-cte (9b) → qdrant-unindexed-filter/qdrant-payload-index.
+  k6 results are in its README (`load-tests/vector-databases/measure.sh`).
 - Never "fix" a failing contract test by weakening it. Fix the strategy, or document
   a real trade-off in the module README.
 - Next: key-technologies modules (DynamoDB, ZooKeeper), one per session, with the `tech-module` skill

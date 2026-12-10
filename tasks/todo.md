@@ -1,3 +1,40 @@
+# key-technologies/vector-databases: build plan
+
+Status: **approved 2026-12-10** with the recommended answers: pgvector **1.0.0** (`pgvector/pgvector:1.0.0-pg18`),
+Qdrant episode 10 included (`qdrant/qdrant:v1.20.3`), real in-process MiniLM embeddings for the catalog episodes
+(1, 2, 6, 8) and a seeded synthetic 100k x 384 set for the index episodes.
+Lesson: Hello Interview "Vector Databases" (public page; summarised in the session, not copied).
+
+- [x] Skeleton: settings, build, compose (ewsb-vector-databases: 5452, 6333, 6334), Testcontainers, embeddings
+- [x] Ep 1 search: keyword ❌ / semantic
+- [x] Ep 2 ann: exact ❌ (cost) / hnsw   (swapped with 3: the index exists before the episode on bypassing it)
+- [x] Ep 3 query shape: similarity-desc ❌ / l2-distance ❌ (was "opclass-mismatch") / distance-asc
+- [x] Ep 4 ivf: ivf-early ❌ / ivf
+- [x] Ep 5 filter: hnsw-only ❌ / filter-index
+- [x] Ep 6 hybrid: semantic ❌ (episode 1's bean, no duplicate `vector-only`) / hybrid-rrf
+- [x] Ep 7 writes: ivf-in-place ❌ / hot-cold
+- [x] Ep 8 models: in-place ❌ / versioned
+- [x] Ep 9 quantize: binary-only ❌ / binary-rerank; 9b dedup: threshold-in-where ❌ / materialized-cte
+- [x] Ep 10 qdrant: qdrant-unindexed-filter ❌ / qdrant-payload-index (❌ is cost, payload_io_read: Qdrant stays correct without the index)
+- [x] Verify: build, knownBroken, compose config, bootRun smoke
+- [x] Docs: module README, root README, CLAUDE.md, k6
+
+## Review (2026-12-10)
+
+- All episodes built (1-10 + 9b). Module: 30 passing tests; `knownBroken` fails in exactly Keyword, Exact,
+  SimilarityDesc, L2Distance, IvfEarly, HnswOnly, SemanticOnly, IvfInPlace, InPlace, BinaryOnly, ThresholdInWhere,
+  QdrantUnindexedFilter, each for its episode's reason. Whole-repo `./gradlew build` green.
+- Spikes changed the plan: synthetic data needed low intrinsic dimension (16 directions per cluster) for realistic
+  HNSW/quantization behaviour; HNSW needed `ef_construction = 128` (default stranded ~5% of queries); Qdrant filters
+  correctly without a payload index, so episode 10's ❌ is the cost it reports (`payload_io_read`, 3.3 MB/query).
+- Bug found and fixed: recall truth came back through HNSW via a cached generic plan (0.755 vs true 0.09);
+  `RecallTest` reproduces it.
+- Page caps raised from 5% to 10% of the table after one HNSW build read 1,215 pages (parallel builds vary 680-1,215);
+  every ❌ still reads 20,000-44,000.
+- Independent review: no correctness bugs; README wording on ef_construction and sub-ms differences fixed; HotCold
+  plan assertion added.
+- bootRun smoke on compose project `ewsb-vector-databases` (5452, 6333, 6334); k6 results in the module README.
+
 # key-technologies/change-data-capture: build plan
 
 Status: **approved 2026-12-10** (Kafka Connect + Debezium, own compose project, episode "WAL retention" dropped).

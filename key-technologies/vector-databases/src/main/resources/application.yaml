@@ -1,0 +1,18 @@
+server:
+  address: 127.0.0.1            # loopback only: some endpoints rebuild tables, with no auth
+
+spring:
+  application:
+    name: vector-databases
+  threads:
+    virtual:
+      enabled: true
+  docker:
+    compose:
+      file: compose.yaml        # this module's own compose project (ewsb-vector-databases)
+      lifecycle-management: start-only
+
+ewsb:
+  qdrant:
+    host: 127.0.0.1
+    grpc-port: 6334             # compose.yaml's Qdrant; tests point this at their container
