@@ -1,0 +1,45 @@
+spring:
+  application:
+    name: api-gateway
+  threads:
+    virtual:
+      enabled: true
+  http:
+    clients:
+      # How long the gateway waits for a backend (episode 6). Boot's RestClient settings, which the
+      # gateway's proxy client is built from.
+      connect-timeout: 1s
+      read-timeout: 2s
+  cloud:
+    loadbalancer:
+      health-check:
+        interval: 2s            # episode 7: how often the health-checked list calls each instance
+        path:
+          default: /health      # the stand-ins' health endpoint
+  docker:
+    compose:
+      file: compose.yaml        # this module's own compose project (ewsb-api-gateway)
+      lifecycle-management: start-only
+
+ewsb:
+  backends:
+    # The stand-in microservices behind the gateway, on fixed ports under bootRun (tests use free ones).
+    ports:
+      orders: 18101
+      orders-v2: 18102
+      billing: 18103
+      users: 18104
+      admin: 18105
+      payments: 18106
+      catalog: 18107
+      cart: 18108
+      inventory-1: 18111
+      inventory-2: 18112
+      inventory-3: 18113
+  redis:
+    uri: redis://localhost:6384   # compose service `redis` (episode 5's shared token buckets)
+  rate-limit:
+    capacity: 5                   # episode 5: requests each client may make...
+    period: 1m                    # ...per minute
+  cache:
+    ttl: 1m                       # episodes 9-10: how long a cached catalog response lives
