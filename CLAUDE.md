@@ -348,7 +348,8 @@ Docker must be running for tests (Testcontainers) and `bootRun` (compose).
   in tests (`ewsb.backends.free-ports`) and 18101–18113 under bootRun; `GET /backends` shows counts. Strategies:
   catch-all-first/specific-first → pass-through/validate-at-edge → forward-identity-header/jwt (in-process RSA
   `IdentityProvider`, Nimbus decoder, no Spring Security chain) → leftmost-xff/trusted-hops (episode 4's `Edge`:
-  nginx and a workstation container on a Docker network with a random `10.77.x.0/24`, office = its upper /25) →
+  nginx and a workstation container on a Docker network with a random `10.77.x.0/24`, office = its upper /25;
+  `X-Forwarded-For` is read only from `ewsb.admin.proxy-networks`, loopback by default, proven by unit test `ClientIpTest`) →
   local-bucket/ip-key/redis-per-client (Bucket4j; `GatewayFleet` starts two more gateway contexts behind one nginx)
   → retry-everything/retry-idempotent (`UpstreamErrors` maps timeouts to 504, unreachable to 502; the retry filter
   does not retry read timeouts; `cacheBody` needs `adaptCachedBody`) → static-list/health-checked (Spring Cloud

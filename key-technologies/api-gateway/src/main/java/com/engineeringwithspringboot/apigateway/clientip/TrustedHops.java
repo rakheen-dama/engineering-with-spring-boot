@@ -13,8 +13,9 @@ import org.springframework.web.servlet.function.ServerResponse;
 
 /**
  * ✅ Episode 4. The allowlist checks the entry nginx appended, the only one written by a machine the
- * operator runs. Tomcat's RemoteIpValve ({@code internal-proxies}) and Spring Cloud Gateway WebFlux's
- * {@code XForwardedRemoteAddressResolver.maxTrustedIndex(1)} do the same.
+ * operator runs, and only on a connection that really comes from nginx. Tomcat's RemoteIpValve
+ * ({@code internal-proxies}) does the same; Spring Cloud Gateway WebFlux's
+ * {@code XForwardedRemoteAddressResolver.maxTrustedIndex(1)} counts from the right the same way.
  */
 @Component("trusted-hops")
 class TrustedHops implements GatewayStrategy {
@@ -32,7 +33,7 @@ class TrustedHops implements GatewayStrategy {
         return route("trusted-hops.admin")
                 .route(path("/admin/**"), http())
                 .before(uri(backends.uri("admin")))
-                .filter(IpAllowlist.allow(admin.allowedNetworks(), ClientIp.trustedHops(admin.trustedProxies())))
+                .filter(IpAllowlist.allow(admin.allowedNetworks(), ClientIp.trustedHops(admin.proxyNetworks(), admin.trustedProxies())))
                 .build();
     }
 }

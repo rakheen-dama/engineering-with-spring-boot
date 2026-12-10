@@ -25,12 +25,17 @@ final class ClientIp {
 
     /**
      * ✅ Counted from the right: with {@code trustedProxies} proxies in front of the gateway, the entry
-     * the outermost of them appended. Every entry left of it came from the client.
+     * the outermost of them appended. Every entry left of it came from the client. The header is read
+     * only when the connection comes from one of the proxies ({@code proxyNetworks}): a client that
+     * reaches the gateway directly writes every entry itself, so its own address is all that counts.
      */
-    static Function<ServerRequest, String> trustedHops(int trustedProxies) {
+    static Function<ServerRequest, String> trustedHops(List<String> proxyNetworks, int trustedProxies) {
+        var proxies = proxyNetworks.stream().map(Cidr::parse).toList();
         return request -> {
+            var peer = peer(request);
+            if (proxies.stream().noneMatch(proxy -> proxy.contains(peer))) return peer;
             var hops = forwardedFor(request);
-            return hops.size() < trustedProxies ? peer(request) : hops.get(hops.size() - trustedProxies);
+            return hops.size() < trustedProxies ? peer : hops.get(hops.size() - trustedProxies);
         };
     }
 

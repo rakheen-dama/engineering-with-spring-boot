@@ -28,7 +28,7 @@ and the contracts read what got past the gateway, not timings.
 | 1 | The route table | `catch-all-first` ❌, `specific-first` | `/orders/**` declared first takes `GET /orders/42/invoice` (route `catch-all-first.orders`) and every `X-Api-Version: 2` request; billing and orders-v2 receive **nothing**. Most specific route first fixes both | ✅ |
 | 2 | Checking requests at the gateway | `pass-through` ❌, `validate-at-edge` | No API key, broken JSON, a wrong-shaped order and a 4 KB body all reach the orders service through `pass-through`. `requestSize` (413), an API-key check (401) and a body check (400) stop all four at the gateway; the valid order arrives byte for byte | ✅ |
 | 3 | Authentication and identity headers | `forward-identity-header` ❌, `jwt` | Both check the JWT (signature, expiry). `forward-identity-header` *adds* `X-User-Id` from the token, and the client's own `X-User-Id: admin` is forwarded first: the users service receives **`["admin", "alice"]`** and answers as admin. `jwt` *sets* the header, replacing the client's | ✅ |
-| 4 | Who is the client, behind a load balancer | `leftmost-xff` ❌, `trusted-hops` | `/admin` answers the office network only, behind nginx. An outsider sending `X-Forwarded-For: <office address>` gets **200** from `leftmost-xff`; `trusted-hops` reads the entry nginx appended and answers 403. A workstation on the office Docker network gets in through both | ✅ |
+| 4 | Who is the client, behind a load balancer | `leftmost-xff` ❌, `trusted-hops` | `/admin` answers the office network only, behind nginx. An outsider sending `X-Forwarded-For: <office address>` gets **200** from `leftmost-xff`; `trusted-hops` reads the entry nginx appended, and only on a connection from nginx, and answers 403. A workstation on the office Docker network gets in through both | ✅ |
 | 5 | Rate limiting across gateway copies | `local-bucket` ❌, `ip-key` ❌, `redis-per-client` | 3 gateways behind nginx, 5 requests per client. In-memory buckets: one client gets **15** through (5 per gateway). Shared Redis buckets keyed by remote address: every client is nginx, so after one client's burst a quiet client gets **429**. Spring Cloud Gateway's `rateLimit` with Redis buckets per API key: exactly 5, and one bucket per client in Redis | ✅ |
 | 6 | Timeouts and retries | `retry-everything` ❌, `retry-idempotent` | The payments service charges the card and then answers 503. Retrying every method on 5xx charges it **twice**, and the client sees 201. Retrying only the GET route keeps reads resilient (a 503 then a 200) and charges once. A charge slower than the 2 s read timeout comes back as 504 | ✅ |
 | 7 | Load balancing over a service's instances | `static-list` ❌, `health-checked` | Three inventory instances, round robin (Spring Cloud LoadBalancer). After `inventory-3` dies, the fixed list still names it and **every third request is a 502**. The health-checked list drops it at the next check; 30 requests, 30 × 200, 15 per live instance | ✅ |
@@ -172,8 +172,12 @@ catalog's replies, so its stampede is small (3 extra fetches over 50 cold items)
   stand-in does not deduplicate (see contention and multi-step-processes for idempotency keys).
 - The identity provider's key pair lives in each app; two gateway processes do not accept each other's
   tokens. Only one gateway runs in episode 3.
-- `trusted-hops` is only right if the gateway is reachable through nginx alone: a client that reaches a
-  gateway port directly can write the last `X-Forwarded-For` entry itself. Keep the gateways on a private network.
+- `ewsb.admin.proxy-networks` (default `127.0.0.1/32`) must name where nginx connects from: Docker Desktop and
+  Testcontainers' tunnel both arrive from loopback; on Linux add the Docker bridge's gateway. A test client also
+  connects from loopback, so `ClientIpTest` (a unit test) is what shows that a direct connection's forged
+  `X-Forwarded-For` is ignored.
+- The rate-limit routes key buckets by `X-Api-Key` without checking it (episode 2 does that check): on a real
+  route, check the key first or key by the authenticated user, or a client can dodge its limit by inventing keys.
 - The rate-limit 429 from Spring Cloud Gateway's own filter carries no `X-Gateway-Route` header (read-only headers).
 
 ## Used in
