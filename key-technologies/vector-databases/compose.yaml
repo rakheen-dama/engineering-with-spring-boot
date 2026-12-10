@@ -1,0 +1,54 @@
+# Local infrastructure for the vector-databases module only.
+#   docker compose -f key-technologies/vector-databases/compose.yaml up -d
+#   docker compose -f key-technologies/vector-databases/compose.yaml down -v
+# `./gradlew :key-technologies:vector-databases:bootRun` starts it automatically.
+# Tests do NOT use this file - they use Testcontainers with the same image tags.
+name: ewsb-vector-databases
+
+services:
+  postgres:
+    # Postgres 18 with pgvector 1.0.0 (2026-12-08). 1.0 changed two defaults this module leans on:
+    # iterative HNSW index scans are on, and ivfflat.probes defaults to sqrt(lists).
+    image: pgvector/pgvector:1.0.0-pg18
+    environment:
+      POSTGRES_DB: vectors
+      POSTGRES_USER: vectors
+      POSTGRES_PASSWORD: vectors
+    # HNSW builds fastest when the graph fits in maintenance_work_mem; parallel builds use /dev/shm.
+    command: ["postgres", "-c", "maintenance_work_mem=512MB"]
+    shm_size: 1g
+    labels:
+      # The image is not called `postgres`, so tell Spring Boot what it is.
+      org.springframework.boot.service-connection: postgres
+    ports:
+      - "127.0.0.1:5452:5432"   # the app and psql; 5432 is the root compose's, 5442-5451 belong to other modules
+    volumes:
+      - data:/var/lib/postgresql
+    healthcheck:
+      # Over TCP: during initdb the entrypoint's temporary server listens on the Unix socket only.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U vectors -d vectors"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  qdrant:
+    # Episode 10: the open-source engine Qdrant Cloud runs, as one node.
+    image: qdrant/qdrant:v1.20.3
+    environment:
+      # Every response reports what the query cost (payload bytes read, compute): episode 10's contract reads it.
+      QDRANT__SERVICE__HARDWARE_REPORTING: "true"
+    ports:
+      - "127.0.0.1:6333:6333"   # REST API and the web UI (http://localhost:6333/dashboard); no other compose file uses it
+      - "127.0.0.1:6334:6334"   # gRPC: what the app talks to
+    volumes:
+      - qdrant:/qdrant/storage
+    healthcheck:
+      # The image has no curl; bash can open a TCP connection itself.
+      test: ["CMD-SHELL", "bash -c ':> /dev/tcp/127.0.0.1/6333'"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  data:
+  qdrant:

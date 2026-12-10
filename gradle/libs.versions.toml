@@ -13,6 +13,10 @@ flink-connector-kafka = "5.1.0-2.3"
 # (NoSuchMethodError TransactionalRequestResult.await() on 4.4.0), so the flink module stays on the
 # kafka-clients version the connector is built against.
 flink-kafka-clients = "4.2.0"
+# In-process embedding models for the vector-databases module (ONNX Runtime, model bundled in the jar).
+langchain4j-embeddings = "1.24.1-beta34"
+# Matches the qdrant/qdrant:v1.20.3 image of the vector-databases module.
+qdrant-client = "1.20.0"
 
 [libraries]
 flink-streaming-java = { module = "org.apache.flink:flink-streaming-java", version.ref = "flink" }
@@ -32,3 +36,6 @@ debezium-embedded = { module = "io.debezium:debezium-embedded", version.ref = "d
 debezium-connector-postgres = { module = "io.debezium:debezium-connector-postgres", version.ref = "debezium" }
 debezium-storage-jdbc = { module = "io.debezium:debezium-storage-jdbc", version.ref = "debezium" }
 debezium-storage-common = { module = "io.debezium:debezium-storage-common", version.ref = "debezium" }
+langchain4j-embeddings-minilm = { module = "dev.langchain4j:langchain4j-embeddings-all-minilm-l6-v2", version.ref = "langchain4j-embeddings" }
+langchain4j-embeddings-bge-small = { module = "dev.langchain4j:langchain4j-embeddings-bge-small-en-v15", version.ref = "langchain4j-embeddings" }
+qdrant-client = { module = "io.qdrant:client", version.ref = "qdrant-client" }
