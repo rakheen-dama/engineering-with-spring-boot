@@ -26,19 +26,18 @@ export function setup() {
       http.batch(Array.from({ length: 100 }, () => ['POST', `${BASE}/venues/${VENUE}/events`, body, auth]));
     }
   }
-  // Bookmarks for the deep pages: what a client would hold after walking there.
+  // Links to the deep pages: what a client would hold after walking there by following `next`.
   const pages = [];
-  let next = `limit=${PAGE}`;
+  let next = `/events?strategy=${STRATEGY}&venueId=${VENUE}&limit=${PAGE}`;
   for (let seen = 0; next && seen < EVENTS; seen += PAGE) {
-    if (seen >= 8_000) pages.push(STRATEGY === 'cursor' ? next : `offset=${seen}&limit=${PAGE}`);
-    const page = http.get(`${BASE}/events?strategy=cursor&venueId=${VENUE}&${next}`).json();
-    next = page.next;
+    if (seen >= 8_000) pages.push(next);
+    next = http.get(`${BASE}${next}`).json('next');
   }
   return { pages };
 }
 
 export default function ({ pages }) {
   const page = pages[Math.floor(Math.random() * pages.length)];
-  const reply = http.get(`${BASE}/events?strategy=${STRATEGY}&venueId=${VENUE}&${page}`, { tags: { name: 'page' } });
+  const reply = http.get(`${BASE}${page}`, { tags: { name: 'page' } });
   check(reply, { '200 with a full page': (r) => r.status === 200 && r.json('items').length === PAGE });
 }

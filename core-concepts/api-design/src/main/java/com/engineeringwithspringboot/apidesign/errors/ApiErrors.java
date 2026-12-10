@@ -12,6 +12,7 @@ import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.accept.InvalidApiVersionException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingRequestHeaderException;
@@ -73,6 +74,7 @@ class ApiErrors extends ResponseEntityExceptionHandler {
             case MissingServletRequestParameterException ignored -> "MISSING_PARAMETER";
             case MissingRequestHeaderException ignored -> "MISSING_HEADER";
             case TypeMismatchException ignored -> "INVALID_PARAMETER";
+            case InvalidApiVersionException ignored -> "UNSUPPORTED_API_VERSION";
             case ResponseStatusException r when r.getStatusCode().value() == 403 -> "FORBIDDEN";
             default -> HttpStatus.valueOf(status.value()).name();
         };
@@ -89,6 +91,7 @@ class ApiErrors extends ResponseEntityExceptionHandler {
             case MissingServletRequestParameterException m -> "Parameter " + m.getParameterName() + " is required";
             case MissingRequestHeaderException m -> "Header " + m.getHeaderName() + " is required";
             case TypeMismatchException m -> "Parameter " + m.getPropertyName() + " has the wrong type";
+            case InvalidApiVersionException m -> "API-Version " + m.getVersion() + " is not one this API serves";
             default -> HttpStatus.valueOf(status.value()).getReasonPhrase();
         };
     }

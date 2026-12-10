@@ -60,10 +60,11 @@ public abstract class PaginationContractTest {
         var deleted = new HashSet<Long>();
         var order = new ArrayList<Long>();
 
-        String next = "limit=" + PAGE;
+        // The first page is asked for; every later one is the server's own `next` link, followed as is.
+        String next = "/events?strategy=%s&venueId=%d&limit=%d".formatted(strategy(), venue, PAGE);
         int pages = 0;
         while (next != null && pages++ < 1_000) {
-            var page = api.get("/events?strategy=%s&venueId=%d&%s".formatted(strategy(), venue, next));
+            var page = api.get(next);
             assertThat(page.status()).as(page.text()).isEqualTo(200);
             for (var item : page.json().get("items")) {
                 long id = item.get("id").asLong();

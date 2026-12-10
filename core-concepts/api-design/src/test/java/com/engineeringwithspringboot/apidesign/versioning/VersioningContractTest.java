@@ -67,5 +67,6 @@ public abstract class VersioningContractTest {
         assertThat(v1.header("Deprecation")).as("v1 Deprecation header").isNotNull();
         assertThat(v1.header("Sunset")).as("v1 Sunset header").contains("2027");
         assertThat(v2.header("Deprecation")).as("v2 Deprecation header").isNull();
+        assertThat(api.get("/events?limit=1").header("Deprecation")).as("an endpoint that has only one version").isNull();
     }
 }

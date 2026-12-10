@@ -13,7 +13,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 /**
  * Episode 6: every failure, whoever raised it, is {@code application/problem+json} with the right 4xx/5xx status,
- * a stable machine-readable {@code code}, and nothing about our internals. Thirteen ways to fail, one shape.
+ * a stable machine-readable {@code code}, and nothing about our internals. Fourteen ways to fail, one shape.
  */
 @ApiDesignTest
 public abstract class ErrorContractTest {
@@ -45,6 +45,7 @@ public abstract class ErrorContractTest {
                         "Authorization", alice, "Content-Type", "text/plain"),
                 new Case("unknown strategy", "GET", "/events?strategy=bogus", null, 400, "UNKNOWN_STRATEGY"),
                 new Case("wrong parameter type", "GET", "/events/abc", null, 400, "INVALID_PARAMETER"),
+                new Case("unknown API version", "GET", "/tickets/1", null, 400, "UNSUPPORTED_API_VERSION", "API-Version", "9"),
                 new Case("wrong role", "POST", "/internal/seats/check", "{\"eventId\":1,\"ticketIds\":[1]}", 403,
                         "FORBIDDEN", "Authorization", alice),
                 new Case("server bug", "GET", "/test/boom", null, 500, "INTERNAL_ERROR", "Authorization", alice));

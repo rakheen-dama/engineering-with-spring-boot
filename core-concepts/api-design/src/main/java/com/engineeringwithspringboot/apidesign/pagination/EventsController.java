@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * {@code GET /events?strategy=cursor&venueId=7&limit=20}: the events list, newest first. Public.
- * The response's {@code next} is the query string for the following page; the client sends it back as is.
+ * The response's {@code next} is the link to the following page, filter included; the client follows it as is.
  */
 @RestController
 class EventsController {
@@ -32,6 +32,9 @@ class EventsController {
         if (pager == null) throw ApiException.badRequest("UNKNOWN_STRATEGY", "Unknown strategy: " + strategy);
         var request = new PageRequest(venueId, limit, offset, cursor);
         var rows = explain.statement(pager.query(request)).query(EventSummary.class).list();
-        return pager.page(request, rows);
+        var page = pager.page(request, rows);
+        if (page.next() == null) return page;
+        var filter = venueId == null ? "" : "&venueId=" + venueId;
+        return new Page(page.items(), "/events?strategy=" + strategy + filter + "&" + page.next());
     }
 }

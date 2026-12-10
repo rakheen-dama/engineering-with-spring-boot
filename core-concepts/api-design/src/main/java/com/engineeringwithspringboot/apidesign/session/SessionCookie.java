@@ -5,13 +5,16 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.util.Arrays;
 import java.util.Optional;
 
-/** {@code SID=<store>.<session id>}: HttpOnly (no script reads it), SameSite=Strict (no other site sends it). */
+/**
+ * {@code SID=<store>.<session id>}: HttpOnly (no script reads it), SameSite=Strict (no other site sends it), Secure
+ * (HTTPS only; browsers and curl treat localhost as secure).
+ */
 public record SessionCookie(String store, String id) {
 
     public static final String NAME = "SID";
 
     public String header() {
-        return "%s=%s.%s; Path=/; HttpOnly; SameSite=Strict; Max-Age=%d".formatted(NAME, store, id, 3600);
+        return "%s=%s.%s; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=%d".formatted(NAME, store, id, 3600);
     }
 
     public static Optional<SessionCookie> from(HttpServletRequest request) {

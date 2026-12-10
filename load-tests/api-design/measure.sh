@@ -38,7 +38,8 @@ seconds = sum(int(n) * units[u] for n, u in re.findall(r'(\d+)(ms|s|m|h)', sys.a
 print(f"{'run':26} {'served/s':>9} {'dropped':>8} {'p50 ms':>8} {'p99 ms':>8} {'KB/iter':>8} {'failed':>7}")
 for f in sorted(out.glob('*.json')):
     m = json.loads(f.read_text())['metrics']
-    d = next(v for k, v in m.items() if k.startswith('http_req_duration{name:'))
+    # One iteration is one thing a client does: a page, a GraphQL list, a whole card (two requests for rest-fixed).
+    d = m['iteration_duration']
     iterations = m['iterations']['count']
     kb = m['data_received']['count'] / max(iterations, 1) / 1024
     dropped = m.get('dropped_iterations', {}).get('count', 0)

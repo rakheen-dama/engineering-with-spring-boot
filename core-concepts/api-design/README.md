@@ -19,8 +19,8 @@ option against the same contract. ❌ options break the requirement on purpose; 
 | 3 | N+1 behind GraphQL | `graphql-naive` ❌, `graphql-batched` | 100 events with their venues cost **≤ 2 SQL statements** (`pg_stat_statements`) | ✅ |
 | 4 | Internal calls: JSON or gRPC | `rest-json` ❌, `grpc` | Checking 1,000 seats costs **≤ 16 KB** on the wire per call, both directions, headers included, counted at the socket | ✅ |
 | 5 | Make retries safe | `no-key` ❌, `idempotency-key` | One logical booking (one `Idempotency-Key`), retried after a lost reply or sent as 3 concurrent copies, makes **exactly 1** booking and every copy gets the same reply; a key reused for another booking makes **0** and gets 422 | ✅ |
-| 6 | Errors a client can act on | `ad-hoc` ❌, `problem-details` | **13 of 13** ways to fail, including Spring's own (unknown route, wrong method, bad JSON, 401...), answer `application/problem+json` with the right status, a stable `code`, and no internals | ✅ |
-| 7 | Change without breaking clients | `in-place` ❌, `versioned` | After v2 changes what `price` means, an app written against v1 still reads the right price (**0** broken reads); v1 replies carry `Deprecation` and `Sunset` | ✅ |
+| 6 | Errors a client can act on | `ad-hoc` ❌, `problem-details` | **14 of 14** ways to fail, including Spring's own (unknown route, wrong method, bad JSON, unknown API version, 401...), answer `application/problem+json` with the right status, a stable `code`, and no internals | ✅ |
+| 7 | Change without breaking clients | `in-place` ❌, `versioned` | After v2 changes what `price` means, an app written against v1 still reads the right price (**0** broken reads); v1 ticket replies carry `Deprecation` and `Sunset`, endpoints with one version don't | ✅ |
 | 8 | Authenticated is not authorized | `authenticated-only` ❌, `role-only` ❌, `role-and-owner` | Over REST and GraphQL: **0** of 12 requests that should be refused are allowed, **0** that should be allowed are refused, **0** rows changed in someone else's booking. Plus a sweep: only the declared public endpoints answer without credentials | ✅ |
 | 9 | Rate limits per caller | `per-ip` ❌, `per-caller` | 20 colleagues behind one address, 5 requests each: **0** 429s. A noisy caller gets exactly its 20 and then 429 + `Retry-After`; the next caller is unaffected. Bookings: 3 a minute | ✅ |
 | 10 | Keep the API stateless | `memory` ❌, `jdbc`, `jwt` | Two instances, alternating requests after logging in on one: **0** failures | ✅ |
@@ -39,7 +39,7 @@ option against the same contract. ❌ options break the requirement on purpose; 
 | 3 | `graphql-naive` | **101** statements: 1 for the events, 1 per event for its venue |
 | 4 | `rest-json` | **40,552** bytes per check (HTTP/1.1, JSON objects per seat), over the 16 KB budget |
 | 5 | `no-key` | **4** bookings after 1 timed-out request and 3 retries; **3** from 3 concurrent copies; **2** when a key was reused |
-| 6 | `ad-hoc` | **13 of 13** failures off-shape: our errors as `200 {"success": false}`, Spring's in Boot's default JSON, the 500 carrying the exception's text |
+| 6 | `ad-hoc` | **14 of 14** failures off-shape: our errors as `200 {"success": false}`, Spring's in Boot's default JSON, the 500 carrying the exception's text |
 | 7 | `in-place` | The v1 app fails: `Cannot deserialize value of type BigDecimal from Object value` |
 | 8 | `authenticated-only` | **12 of 12** refusals missed (a customer creates events, a partner key books, alice cancels bob's booking) |
 | 8 | `role-only` | **6 of 12** missed: every one is someone else's object (bob's booking over REST and GraphQL, venue B's sales and events) |
@@ -67,7 +67,7 @@ option against the same contract. ❌ options break the requirement on purpose; 
 | `NPlusOneContractTest` | `pg_stat_statements` calls reading `events` or `venues` for one GraphQL request (100 new events at 100 new venues) | graphql-naive ❌, graphql-batched |
 | `InternalCallContractTest` | Bytes through `ByteProxy` over 100 checks after a warm-up call | rest-json ❌, grpc |
 | `RetryContractTest` | Booking rows; status and body of every copy | no-key ❌, idempotency-key |
-| `ErrorContractTest` | 13 failure cases: status, content type, `code`, leaks | ad-hoc ❌, problem-details |
+| `ErrorContractTest` | 14 failure cases: status, content type, `code`, leaks | ad-hoc ❌, problem-details |
 | `VersioningContractTest` | A lenient copy of the v1 shape reads the price; v2 shape; `Deprecation`/`Sunset` headers | in-place ❌, versioned |
 | `AccessContractTest` | A 21-request matrix (who × what × whose); bob's and alice's booking status afterwards | authenticated-only ❌, role-only ❌, role-and-owner |
 | `RateLimitContractTest` | 200/429 counts per caller, `Retry-After` | per-ip ❌, per-caller |
@@ -116,21 +116,26 @@ early without adding state (a deny list, or short-lived tokens plus refresh).
 Apple M1 Pro, 32 GB, Java 25.0.1; Postgres and Keycloak in Docker Desktop. Venue 1 holds 10,000+ events (the
 script creates them as manager-a).
 
+Latency is per iteration, one thing a client does: a page, a GraphQL list, or a whole card (two requests in a row
+for `rest-fixed`).
+
 | Run | Served/s | Dropped | p50 | p99 | KB per iteration |
 |---|---|---|---|---|---|
-| card / `rest-fixed` | 100.0 | 0 | 9.7 ms | 89.3 ms | 172.3 |
-| card / `rest-expand` | 100.0 | 0 | 4.8 ms | 18.7 ms | 0.6 |
-| card / `graphql` | 100.0 | 0 | 4.7 ms | 22.8 ms | 0.6 |
-| graph / `graphql-naive` | 97.7 | 71 | 394.6 ms | 1,428.6 ms | 7.7 |
-| graph / `graphql-batched` | 100.0 | 0 | 7.2 ms | 44.9 ms | 7.7 |
-| pages / `offset` | 100.0 | 0 | 5.2 ms | 22.9 ms | n/a |
-| pages / `cursor` | 100.0 | 0 | 3.8 ms | 37.2 ms | n/a |
+| card / `rest-fixed` | 100.0 | 0 | 11.7 ms | 35.2 ms | 172.0 |
+| card / `rest-expand` | 100.0 | 0 | 5.2 ms | 14.8 ms | 0.4 |
+| card / `graphql` | 100.0 | 0 | 5.8 ms | 18.8 ms | 0.4 |
+| graph / `graphql-naive` | 100.0 | 0 | 88.9 ms | 289.5 ms | 7.4 |
+| graph / `graphql-batched` | 100.0 | 0 | 7.5 ms | 18.2 ms | 7.4 |
+| pages / `offset` | 100.0 | 0 | 5.9 ms | 11.8 ms | n/a |
+| pages / `cursor` | 100.0 | 0 | 4.7 ms | 15.4 ms | n/a |
 
-- **N+1 is the one that hurts under load**: 101 statements per request saturate the pool at 100 requests a second,
-  so `graphql-naive` falls behind (71 iterations dropped, p99 1.4 s) while `graphql-batched` stays at 7 ms.
-- **`rest-fixed` moves 287 times the bytes** of the other two for the same card, and pays for it at p99.
+- **N+1 is the one that hurts under load**: 101 statements per request make `graphql-naive` 12 times slower at the
+  median than `graphql-batched`. It is also the run that varies most: an earlier run on the same machine fell
+  behind (71 iterations dropped, p99 1.4 s) when the pool saturated.
+- **`rest-fixed` moves about 430 times the bytes** of the other two for the same card, and waits for two round
+  trips.
 - **Deep offset pages cost little at 10,000 rows**: the skipped rows come from an index in memory, and p50 moves
-  from 3.8 ms to 5.2 ms (p99 is noise at this size). Offset's cost grows with depth (episode 1's contract counts
+  from 4.7 ms to 5.9 ms (p99 is noise at this size). Offset's cost grows with depth (episode 1's contract counts
   9,951 rows read for page 200); its correctness problem (rows twice or never) does not need load to show.
   The pages runs' KB per iteration includes their setup (creating and walking 10,000 events), so it is left out.
 
@@ -147,7 +152,7 @@ No contract here, but the module follows them and they are worth saying out loud
   that sets a field is idempotent, one that appends is not.
 - **Status codes by class**: 2xx it worked, 4xx you sent something wrong, 5xx we failed. 201 + `Location` for a
   create, 204 for a delete, 404 rather than 403 for someone else's object (a 403 would confirm it exists).
-- **Consistency**: one error envelope (episode 6), one pagination shape with a `next` link (episode 1), the same
+- **Consistency**: one error envelope (episode 6), one pagination shape with a `next` link the client follows as is (episode 1), the same
   filter names everywhere.
 
 ## Covered elsewhere

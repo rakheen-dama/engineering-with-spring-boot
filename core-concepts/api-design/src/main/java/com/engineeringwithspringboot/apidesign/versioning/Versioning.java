@@ -26,6 +26,8 @@ class Versioning implements WebMvcConfigurer {
     public void configureApiVersioning(ApiVersionConfigurer api) {
         var deprecation = new StandardApiVersionDeprecationHandler();
         deprecation.configureVersion("1")
+                // Every request without a version resolves to 1, on every endpoint: only tickets have a v2.
+                .setRequestPredicate(request -> request.getRequestURI().startsWith("/tickets/"))
                 .setDeprecationDate(V1_DEPRECATED)
                 .setSunsetDate(V1_SUNSET)
                 .setSunsetLink(URI.create("https://api.ewsb.test/changes/ticket-price-v2"));
