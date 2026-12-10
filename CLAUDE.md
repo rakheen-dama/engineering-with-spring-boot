@@ -32,6 +32,7 @@ ml-system-design/<topic>/       feature-engineering, embeddings, ..., bot-detect
 engineering-patterns/<pattern>/ contention, scaling-reads, real-time-updates, ...
 key-technologies/<tech>/        dynamodb, redis, kafka, ... (lowercase; each has its own compose.yaml)
 load-tests/<module>/            k6 scripts
+articles/<area>/<module>/       blog series per module (module-article skill; voice in articles/STYLE.md)
 build-logic/                    Gradle convention plugin(s)
 ```
 
@@ -127,6 +128,22 @@ not model architecture. Models stay small and simple.
 - Own named `compose.yaml` (`name: ewsb-ml-<topic>`) only if needed, with the
   key-technology rules.
 
+## Articles
+
+Each finished module gets a blog series, built with the `module-article` skill.
+
+- Posts live in `articles/<area>/<module>/<nn>-<slug>.md`: Markdown with YAML
+  frontmatter and Mermaid diagrams, 2,000–3,000 words of prose each.
+- `articles/<area>/<module>/series.md` maps the module's episodes (which are
+  really chapters) to posts. The same arcs will later become video episodes.
+  Code, test names and strategy keys keep their episode numbers.
+- Voice and pacing rules live in `articles/STYLE.md`: warm, curious, nuggets
+  rather than an onslaught, real linked stories, analogies that say where they
+  break. Update its feedback log when the user's feedback applies beyond one post.
+- Backend mechanics (SQL, Redis commands, Kafka config) first; Java only when
+  unavoidable. Every number comes from this repo.
+- Published on the personal site first (canonical URL), then imported to Medium.
+
 ## Commands
 
 ```bash
@@ -162,6 +179,24 @@ Docker must be running for tests (Testcontainers) and `bootRun` (compose).
   technical claims.
 - Every claim about performance must come from a measurement in this repo,
   with the hardware/setup noted.
+
+## Measurement conventions (design modules to produce useful numbers)
+
+Everything runs in small local containers, so absolute throughput isn't the story.
+
+- **Contracts and headline results are hardware-independent counts:** oversold
+  items, keys moved, rows scanned, WAL bytes, retries, round trips, lag, recall.
+- **Timing measurements are sweeps, not single points.** Vary concurrency, added
+  latency or data size, and report ratios between strategies and where curves
+  bend or cross. A measurement script should output a table across the sweep.
+- **Constrain resources on purpose** so bottlenecks show: `cpus:` / `mem_limit:`
+  in compose, small connection pools, injected network latency (Toxiproxy or
+  `tc`). Record the constraints next to the results.
+- Where a simple relationship predicts the result (e.g. hot-row throughput ≈
+  1 / lock-hold-time), put the prediction next to the measurement.
+- **Real-scale runs are optional and rare.** At plan time, a module may flag one
+  capstone for a cloud run (large VM or managed service) to show which ratios hold
+  at scale. Never extrapolate a laptop number into a production claim.
 
 ## Current state
 
