@@ -20,6 +20,9 @@ dependencyResolutionManagement {
 
 rootProject.name = "engineering-with-spring-boot"
 
+// ── Core concepts ────────────────────────────────────────────────────
+include(":core-concepts:api-design")
+
 // ── Engineering patterns ─────────────────────────────────────────────
 include(":engineering-patterns:contention")
 include(":engineering-patterns:scaling-reads")

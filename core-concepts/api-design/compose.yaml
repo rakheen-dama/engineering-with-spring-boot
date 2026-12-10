@@ -1,0 +1,46 @@
+# Local infrastructure for the api-design module only.
+#   docker compose -f core-concepts/api-design/compose.yaml up -d
+#   docker compose -f core-concepts/api-design/compose.yaml down -v
+# `./gradlew :core-concepts:api-design:bootRun` starts it automatically.
+# Tests do NOT use this file - they use Testcontainers with the same image tags.
+name: ewsb-api-design
+
+services:
+  postgres:
+    image: postgres:18.7-alpine
+    # Episode 3 counts SQL statements per GraphQL request with pg_stat_statements.
+    command: ["postgres", "-c", "shared_preload_libraries=pg_stat_statements"]
+    environment:
+      POSTGRES_DB: tickets
+      POSTGRES_USER: tickets
+      POSTGRES_PASSWORD: tickets
+    ports:
+      - "127.0.0.1:5453:5432"   # 5432 root compose, 5442-5452 taken by key-technologies modules
+    volumes:
+      - data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U tickets -d tickets"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  keycloak:
+    # Episode 8: the identity provider. Realm `ewsb` (users, roles, client) is imported at startup.
+    image: quay.io/keycloak/keycloak:26.8.2
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      # Tokens name this issuer however a client reaches Keycloak (localhost or 127.0.0.1), so it always matches
+      # application.yaml's issuer-uri.
+      KC_HOSTNAME: http://localhost:8180
+    labels:
+      # Not a service Spring Boot knows; application.yaml points the resource server at it.
+      org.springframework.boot.ignore: true
+    ports:
+      - "127.0.0.1:8180:8080"   # 8083, 8090, 8233, 8243 are taken by other modules
+    volumes:
+      - ./keycloak/realm-ewsb.json:/opt/keycloak/data/import/realm-ewsb.json:ro
+
+volumes:
+  data:

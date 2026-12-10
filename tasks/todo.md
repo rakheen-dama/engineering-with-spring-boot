@@ -1,3 +1,40 @@
+# core-concepts/api-design: build plan
+
+Status: **approved 2026-12-10**, with gRPC (ep 4), idempotency keys (ep 5), RBAC on Keycloak (ep 8), and episodes 9
+(rate limits) and 10 (stateless sessions) added. Lesson: Hello Interview "API Design" (public page; summarised in the
+session, not copied).
+
+- [x] Skeleton: settings, build, compose (ewsb-api-design: Postgres 5453, Keycloak 8180, gRPC 9190), Testcontainers
+- [x] Ep 1 pagination: unbounded ❌ / offset ❌ / cursor
+- [x] Ep 2 fetch shape: rest-fixed ❌ / rest-expand / graphql
+- [x] Ep 3 N+1: graphql-naive ❌ / graphql-batched
+- [x] Ep 4 internal calls: rest-json ❌ / grpc (+ benchmark harness)
+- [x] Ep 5 retries: no-key ❌ / idempotency-key
+- [x] Ep 6 errors: ad-hoc ❌ / problem-details
+- [x] Ep 7 versioning: in-place ❌ / versioned
+- [x] Ep 8 access: authenticated-only ❌ / role-only ❌ / role-and-owner (+ deny-by-default sweep, partner API key)
+- [x] Ep 9 rate limits: per-ip ❌ / per-caller
+- [x] Ep 10 sessions: memory ❌ / jdbc / jwt
+- [x] Verify: build, knownBroken, compose config, bootRun smoke, k6
+- [x] Docs: module README, root README, CLAUDE.md
+
+## Review (2026-12-10)
+
+- All 10 episodes built. Module: 36 passing tests; `knownBroken` fails in exactly UnboundedPagination, OffsetPagination,
+  RestFixedFetch, GraphqlNaiveNPlusOne, RestJsonInternal, NoKeyRetry, AdHocErrors, InPlaceChange, AuthenticatedOnly,
+  RoleOnly, PerIpLimit, MemorySession, each for its episode's reason. compose config valid; bootRun smoke-tested
+  (booking + replay, 403 on someone else's list, session cookie, v1/v2 tickets, partner key); benchmark and k6 in README.
+- Surprises: Keycloak answers "HTTPS required" through Docker's port forwarding (realm `sslRequired: none`); the issuer
+  follows the host a client used unless `KC_HOSTNAME` is pinned; Boot 4.2's gRPC security auto-config demands a user JWT
+  on gRPC once a resource server is configured (excluded); the protobuf Gradle plugin needs explicit generator versions
+  and is not configuration-cache compatible; Spring Security 7 adds a `FACTOR_BEARER` authority.
+- Code review (subagent) changes: `?access=`/`?limiter=` honoured only with the demo knob `ewsb.demo.client-selects-policies`;
+  access contract now checks allowed actions too (own cancel, own list, admin list); `IllegalArgumentException` no longer
+  maps to a 400 echoing its message (known cases are `ApiException.badRequest`); limiter matches the servlet path; only a
+  bearer token can open a session.
+- Deviation from the plan: episode 10's sessions are hand-written (`MemorySessions`, `JdbcSessions`) instead of
+  `spring-session-jdbc`, so the per-request choice and the lookup are visible on screen.
+
 # key-technologies/vector-databases: build plan
 
 Status: **approved 2026-12-10** with the recommended answers: pgvector **1.0.0** (`pgvector/pgvector:1.0.0-pg18`),

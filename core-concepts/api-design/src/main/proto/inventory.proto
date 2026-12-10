@@ -1,0 +1,27 @@
+// Episode 4: the inventory service's internal API, as a gRPC contract. Field numbers, not names, go on the wire:
+// rename a field freely, never reuse or renumber one.
+syntax = "proto3";
+
+package ewsb.inventory.v1;
+
+option java_multiple_files = true;
+option java_package = "com.engineeringwithspringboot.apidesign.inventory.grpc";
+
+service Inventory {
+  // Which of these seats are still for sale?
+  rpc CheckSeats(SeatCheck) returns (SeatStatuses);
+}
+
+message SeatCheck {
+  int64 event_id = 1;
+  repeated int64 ticket_ids = 2;   // packed: one varint each, no separators, no field names
+}
+
+message SeatStatuses {
+  repeated SeatStatus seats = 1;
+}
+
+message SeatStatus {
+  int64 ticket_id = 1;
+  bool available = 2;
+}
