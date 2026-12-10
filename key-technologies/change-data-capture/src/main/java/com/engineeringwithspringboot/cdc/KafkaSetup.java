@@ -20,7 +20,7 @@ class KafkaSetup {
     @Bean
     KafkaAdmin.NewTopics changeTopics() {
         return new KafkaAdmin.NewTopics(
-                topic("products"), topic("orders"), topic("outbox_events"), topic("profiles"), topic("reservations"));
+                topic("products"), topic("orders"), topic("outbox_events"), topic("profiles"), topic("reservations"), topic("cdc_markers"));
     }
 
     private static NewTopic topic(String table) {

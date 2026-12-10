@@ -1,6 +1,5 @@
 package com.engineeringwithspringboot.cdc.migration;
 
-import java.util.concurrent.atomic.AtomicInteger;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
@@ -13,8 +12,6 @@ import org.springframework.stereotype.Component;
 @Component("stream-first")
 class StreamFirst implements Migration {
 
-    private static final AtomicInteger RUNS = new AtomicInteger();
-
     private final MigrationConnectors connectors;
     private final ObjectProvider<MigrationHook> hook;
     private MigrationConnectors.Run run;
@@ -25,8 +22,9 @@ class StreamFirst implements Migration {
     }
 
     @Override
-    public void start() {
-        run = new MigrationConnectors.Run("stream-first-" + RUNS.incrementAndGet());
+    public synchronized void start() {
+        if (run != null) throw new IllegalStateException("a stream-first migration is already running; reset it first");
+        run = MigrationConnectors.Run.next("stream-first");
         connectors.startSource(run, "initial");
         hook.ifAvailable(MigrationHook::whileStarting);   // the application keeps writing while the slot and snapshot start
         connectors.startSink(run);
@@ -36,7 +34,7 @@ class StreamFirst implements Migration {
     }
 
     @Override
-    public void reset() {
+    public synchronized void reset() {
         if (run != null) connectors.tearDown(run);
         run = null;
     }

@@ -7,7 +7,7 @@ CREATE TABLE reservations (
     id          bigserial PRIMARY KEY,
     strategy    text        NOT NULL,
     sku         text        NOT NULL REFERENCES stock (sku),
-    qty         int         NOT NULL,
+    qty         int         NOT NULL CHECK (qty > 0),
     expires_at  timestamptz NOT NULL,
     released_at timestamptz                      -- set exactly once, by whoever releases the hold
 );

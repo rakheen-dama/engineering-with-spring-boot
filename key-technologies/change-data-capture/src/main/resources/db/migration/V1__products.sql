@@ -18,6 +18,13 @@ CREATE TABLE sync_watermarks (
     updated_at timestamptz NOT NULL
 );
 
+-- Tests: a marker written after the writes under test. Once Debezium has published it, every change that
+-- committed before it has been published too (Debezium streams in commit order).
+CREATE TABLE cdc_markers (
+    id bigserial PRIMARY KEY,
+    at timestamptz NOT NULL DEFAULT now()
+);
+
 -- Episode 3: Debezium's signal table. Inserting a row here asks the connector for an incremental snapshot.
 CREATE TABLE debezium_signal (
     id   text PRIMARY KEY,

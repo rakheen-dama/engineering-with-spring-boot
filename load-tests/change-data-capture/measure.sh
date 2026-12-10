@@ -12,7 +12,8 @@ cd "$(dirname "$0")"
 DURATION=${DURATION:-30s}
 RATE=${RATE:-20}
 OUT=${OUT:-results}
-rm -rf "$OUT" && mkdir -p "$OUT"
+mkdir -p -- "$OUT"
+rm -f -- "$OUT"/sync-lag-*   # only this script's own files; never summarise an earlier run
 
 for s in dual-write poll-updated-at cdc; do
   echo "== $s"
@@ -23,12 +24,13 @@ done
 python3 - "$OUT" <<'PY'
 import json, pathlib, sys
 out = pathlib.Path(sys.argv[1])
-print(f"{'strategy':18} {'synced':>7} {'never':>6} {'lag p50 ms':>11} {'lag p99 ms':>11} {'reprice p99 ms':>15}")
+print(f"{'strategy':18} {'synced':>7} {'never':>6} {'failed':>7} {'lag p50 ms':>11} {'lag p99 ms':>11} {'reprice p99 ms':>15}")
 for f in sorted(out.glob('*.json')):
     m = json.loads(f.read_text())['metrics']
     lag = m.get('sync_lag_ms', {})
     never = m.get('never_synced', {}).get('count', 0)
+    failed = m.get('write_failed', {}).get('count', 0)
     reprice = m.get('http_req_duration{name:reprice}', {})
-    print(f"{f.stem.removeprefix('sync-lag-'):18} {lag.get('count', 0):7} {never:6} "
+    print(f"{f.stem.removeprefix('sync-lag-'):18} {lag.get('count', 0):7} {never:6} {failed:7} "
           f"{lag.get('med', 0):11.1f} {lag.get('p(99)', 0):11.1f} {reprice.get('p(99)', 0):15.1f}")
 PY

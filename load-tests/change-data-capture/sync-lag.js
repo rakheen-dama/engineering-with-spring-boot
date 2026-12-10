@@ -13,7 +13,8 @@ const STRATEGY = __ENV.STRATEGY || 'cdc';
 const RATE = Number(__ENV.RATE || 20);              // repricings per second
 
 const lag = new Trend('sync_lag_ms', true);
-const neverSynced = new Counter('never_synced');    // still old after 10 s
+const neverSynced = new Counter('never_synced');    // the write succeeded, the copy still old after 10 s
+const writeFailed = new Counter('write_failed');    // create or reprice itself failed: not a sync problem
 
 export const options = {
   summaryTrendStats: ['count', 'med', 'p(95)', 'p(99)', 'max'],
@@ -30,9 +31,17 @@ export const options = {
 
 export default function () {
   const created = http.post(`${BASE}/products?strategy=${STRATEGY}&name=k6&price=10.00`, null, { tags: { name: 'create' } });
+  if (created.status !== 200) {
+    writeFailed.add(1);
+    return;
+  }
   const id = created.json('id');
   const started = Date.now();
-  http.put(`${BASE}/products/${id}/price?strategy=${STRATEGY}&price=11.00`, null, { tags: { name: 'reprice' } });
+  const repriced = http.put(`${BASE}/products/${id}/price?strategy=${STRATEGY}&price=11.00`, null, { tags: { name: 'reprice' } });
+  if (repriced.status !== 200) {    // dual-write may have committed to Postgres before failing: still a failed write
+    writeFailed.add(1);
+    return;
+  }
   while (Date.now() - started < 10000) {
     const copy = http.get(`${BASE}/products/${id}/search-copy?strategy=${STRATEGY}`, { tags: { name: 'search-copy' } });
     if (copy.status === 200 && copy.json('doc.version') === 2) {

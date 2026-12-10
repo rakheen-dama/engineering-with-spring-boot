@@ -313,8 +313,8 @@ Docker must be running for tests (Testcontainers) and `bootRun` (compose).
   Connect, not in the app (no Debezium jars, no Kafka pin); `ShopConnector` PUTs connector `shop` (slot `shop`, one topic
   per table, JSON without schemas, `poll.interval.ms=50`) at startup and waits for the slot to be active. `Target` holds
   the second server's pools (not DataSource beans) and runs its Flyway (`db/warehouse`, `db/shop_v2`). Every consumer
-  always runs (own group); tests use fresh rows, never truncate. Test barrier `Pipeline`: WAL insert LSN before a write
-  → Connect's saved offset `>=` it → group lag 0. Strategies: dual-write/poll-updated-at/cdc (ES external version =
+  always runs (own group); tests use fresh rows, never truncate. Test barrier `Pipeline.awaitApplied`: after the writes, commit a `cdc_markers` row
+  → Connect's saved offset reaches its WAL position → group lag 0. Strategies: dual-write/poll-updated-at/cdc (ES external version =
   row version, rebuild by incremental snapshot via `public.debezium_signal`) → batch-copy/cdc-history (cost from
   `pg_stat_user_tables`) → copy-then-stream/stream-first (Debezium source + JDBC sink per run, torn down after) →
   row-trigger/row-dedup/outbox → cdc-invalidate/write-invalidate/ttl → cdc-timer/durable-job. Test-only seams are

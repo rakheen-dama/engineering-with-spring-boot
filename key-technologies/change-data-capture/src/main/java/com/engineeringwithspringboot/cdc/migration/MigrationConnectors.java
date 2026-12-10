@@ -17,8 +17,15 @@ import org.springframework.stereotype.Component;
 @Component
 class MigrationConnectors {
 
-    /** One run's names: connectors, slot, publication and topic prefix. */
+    /**
+     * One run's names: connectors, slot, publication and topic prefix. Unique per run, also across restarts:
+     * Kafka Connect keeps a deleted connector's offsets, and a source that finds offsets skips its snapshot.
+     */
     record Run(String name) {
+        static Run next(String strategy) {
+            return new Run(strategy + "-" + Long.toString(System.currentTimeMillis(), 36));
+        }
+
         String source() { return name + "-source"; }
         String sink() { return name + "-sink"; }
         String slot() { return name.replace('-', '_'); }

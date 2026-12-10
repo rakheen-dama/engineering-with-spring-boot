@@ -48,14 +48,15 @@ public abstract class ReservationExpiryContract {
 
     @Test
     void aRestartDoesNotLoseTheExpiry() {
-        long wal = pipeline.walPosition();
-        expiry().reserve(sku, 3, Duration.ofSeconds(3));
+        expiry().reserve(sku, 3, Duration.ofSeconds(6));
         // Everything published has been consumed and committed: Kafka will not deliver the insert again.
-        pipeline.awaitApplied(wal, CdcTimer.GROUP, ShopConnector.topic("reservations"));
+        pipeline.awaitApplied(CdcTimer.GROUP, ShopConnector.topic("reservations"));
+        assertThat(inventory.available(sku)).as("precondition: the hold is still running when the process restarts")
+                .isEqualTo(7);
 
         expiry().restart();
 
-        assertStockReturned(Duration.ofSeconds(15));
+        assertStockReturned(Duration.ofSeconds(20));
     }
 
     private void assertStockReturned(Duration within) {

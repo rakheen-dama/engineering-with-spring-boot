@@ -78,10 +78,10 @@ The WAL holds T1's change at the position where it committed, so CDC sees it in 
 | `CdcIndexerTest` (extra) | The document's `_version` equals the row's version. Rewinding the consumer group to offset 0 and replaying every change leaves the copy unchanged. While the connector is paused, the slot's `confirmed_flush_lsn` stays before the change (Postgres keeps that WAL) and moves past it after resume. A rebuild (empty index + incremental snapshot) during concurrent reprices and deletes converges | cdc |
 | `WarehouseContract` | `product_history` holds every committed version plus a delete tombstone. Loading 1 changed row reads ≤ 1 row from `products`, per `pg_stat_user_tables` (`seq_tup_read + idx_tup_fetch`) | batch-copy ❌, cdc-history |
 | `MigrationContract` | Writes land at each strategy's most exposed moment (copy-then-stream: between backfill and stream; stream-first: while Debezium creates the slot and snapshots) and after the start. Once caught up, `shop_v2` and the source have the same ids and the same md5 of (name, price, version) per row | copy-then-stream ❌, stream-first |
-| `ShipmentEmailContract` | Exactly one email per shipped order, also when the consumer dies after queueing it (redelivery). No email for a legacy order whose status a repair normalises. The barrier for each test is Debezium's saved offset passing the write's WAL position, then the group's committed offset reaching the topic's end offset | row-trigger ❌, row-dedup ❌, outbox |
+| `ShipmentEmailContract` | Exactly one email per shipped order, also when the consumer dies after queueing it (redelivery). No email for a legacy order whose status a repair normalises. The barrier for each test: after the writes, commit a marker row; wait until Debezium's saved offset reaches it (it publishes in commit order, so everything before is in Kafka); then until the group's committed offset reaches the topic's end offset | row-trigger ❌, row-dedup ❌, outbox |
 | `ProfileCacheContract` | A read right after a rename returns the new name; an old name is gone within 15 s | cdc-invalidate ❌, write-invalidate |
 | `TtlTest` | States `ttl`'s trade-off: the old name is still served right after the rename, and the new one within one TTL (5 s) | ttl |
-| `ReservationExpiryContract` | An expired hold gives its stock back (available returns to 10, one reservation released), also when the process restarts while the hold is running. One runner per test; `SKIP LOCKED` between runners is not exercised | cdc-timer ❌, durable-job |
+| `ReservationExpiryContract` | An expired hold gives its stock back (available returns to 10, one reservation released), also when the process restarts while the hold is running (asserted: still held at the restart). A restart is simulated by dropping in-memory state, which durable-job has none of. One runner per test; `SKIP LOCKED` between runners is not exercised | cdc-timer ❌, durable-job |
 
 `./gradlew :key-technologies:change-data-capture:knownBroken` fails in exactly eight classes: `DualWriteTest`,
 `PollUpdatedAtTest`, `BatchCopyTest`, `CopyThenStreamTest`, `RowTriggerTest`, `RowDedupTest`,
@@ -130,6 +130,11 @@ These are interfaces in `src/main`, implemented only by the test bean `Faults`:
   lands once the index exists.
 - **A failed change is retried forever, never skipped** (`KafkaSetup.retryForever`). Spring Kafka's default
   gives up after 10 attempts. A skipped change is a copy that differs silently; a stuck one shows up as lag.
+- **A WAL position taken before a write is not a "published" barrier.** Debezium saves an offset per change, so
+  a transaction's first change can be published (and its offset saved) before its last. The tests commit a
+  marker row after the writes (`cdc_markers`) and wait for Debezium's offset to reach it.
+- **Kafka Connect keeps a deleted connector's offsets.** A new source with the same name finds them and skips its
+  snapshot, so every migration run gets a fresh name (`Run.next`).
 - **The JDBC sink needs schemas in the messages.** The migration connectors use the JSON converter with
   `schemas.enable=true`; the `shop` connector turns them off for readable payloads.
 

@@ -16,12 +16,15 @@ import org.springframework.kafka.core.KafkaAdmin;
 
 /**
  * Barriers built from what the pipeline itself reports, so tests wait for "everything has been applied"
- * instead of sleeping:
+ * instead of sleeping. {@link #awaitApplied}, called after the test's writes have committed:
  * <ol>
- *   <li>Postgres: the WAL position before the test's writes ({@link #walPosition()}).</li>
- *   <li>Kafka Connect: Debezium's saved source offset has passed it, so the changes are in Kafka.</li>
+ *   <li>Postgres: note the WAL position, then commit a row to {@code cdc_markers} (a captured table).</li>
+ *   <li>Kafka Connect: Debezium's saved source offset reaches that position. Debezium publishes in commit order,
+ *       so every change that committed before the marker is now in Kafka.</li>
  *   <li>Kafka: the consumer group's committed offset has reached the topic's end offset.</li>
  * </ol>
+ * (A WAL position taken <em>before</em> the writes is not enough: a transaction's first change can be published,
+ * and its offset saved, before its last one.)
  */
 @TestComponent
 public class Pipeline implements DisposableBean {
@@ -57,9 +60,16 @@ public class Pipeline implements DisposableBean {
                 .until(() -> lag(group, topic) == 0);
     }
 
-    /** Both: everything the test wrote after {@code walPosition} has been applied by {@code group}. */
-    public void awaitApplied(long walPosition, String group, String topic) {
-        awaitPublishedAfter(walPosition);
+    /** Waits until everything committed so far is in Kafka (see the class comment). */
+    public void fence() {
+        long position = walPosition();
+        jdbc.sql("INSERT INTO cdc_markers DEFAULT VALUES").update();
+        awaitPublishedAfter(position);
+    }
+
+    /** Everything committed so far has been consumed by {@code group}. Call it after the writes. */
+    public void awaitApplied(String group, String topic) {
+        fence();
         awaitCaughtUp(group, topic);
     }
 

@@ -3,7 +3,6 @@ package com.engineeringwithspringboot.cdc;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
-import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -31,7 +30,7 @@ public class KafkaConnect {
 
     public void delete(String name) {
         rest.delete().uri("/connectors/{name}", name).retrieve()
-                .onStatus(HttpStatusCode::is4xxClientError, (request, response) -> { })   // already gone
+                .onStatus(status -> status.value() == 404, (request, response) -> { })   // already gone
                 .toBodilessEntity();
     }
 

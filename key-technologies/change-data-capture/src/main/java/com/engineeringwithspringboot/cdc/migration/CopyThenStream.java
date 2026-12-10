@@ -3,7 +3,6 @@ package com.engineeringwithspringboot.cdc.migration;
 import com.engineeringwithspringboot.cdc.Target;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
-import java.util.concurrent.atomic.AtomicInteger;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
@@ -19,8 +18,6 @@ class CopyThenStream implements Migration {
     record Product(long id, String name, BigDecimal price, long version, OffsetDateTime updatedAt) {
     }
 
-    private static final AtomicInteger RUNS = new AtomicInteger();
-
     private final MigrationConnectors connectors;
     private final JdbcClient source;
     private final Target target;
@@ -35,8 +32,9 @@ class CopyThenStream implements Migration {
     }
 
     @Override
-    public void start() {
-        run = new MigrationConnectors.Run("copy-then-stream-" + RUNS.incrementAndGet());
+    public synchronized void start() {
+        if (run != null) throw new IllegalStateException("a copy-then-stream migration is already running; reset it first");
+        run = MigrationConnectors.Run.next("copy-then-stream");
         // 1. Backfill: copy every row as it is right now.
         for (var p : source.sql("SELECT id, name, price, version, updated_at FROM products").query(Product.class).list()) {
             target.shopV2().sql("""
@@ -54,7 +52,7 @@ class CopyThenStream implements Migration {
     }
 
     @Override
-    public void reset() {
+    public synchronized void reset() {
         if (run != null) connectors.tearDown(run);
         run = null;
     }

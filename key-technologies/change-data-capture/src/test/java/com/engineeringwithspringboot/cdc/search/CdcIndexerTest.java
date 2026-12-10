@@ -10,6 +10,7 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
@@ -93,16 +94,18 @@ class CdcIndexerTest extends IndexSyncContract {
 
         cdc.rebuild();   // empty index, then an incremental snapshot of products
 
+        var writes = new ArrayList<Future<?>>();
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
             for (int i = 0; i < 10; i++) {
                 long id = ids.get(i);
-                executor.submit(() -> sync().reprice(id, new BigDecimal("99.00")));
+                writes.add(executor.submit(() -> sync().reprice(id, new BigDecimal("99.00"))));
             }
             for (int i = 25; i < 30; i++) {
                 long id = ids.get(i);
-                executor.submit(() -> sync().delete(id));
+                writes.add(executor.submit(() -> sync().delete(id)));
             }
         }
+        for (var write : writes) write.get();   // a failed write would otherwise pass unnoticed
 
         assertSearchCopyMatchesPostgres(all);
     }

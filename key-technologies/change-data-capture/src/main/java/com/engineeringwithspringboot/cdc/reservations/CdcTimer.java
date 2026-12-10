@@ -1,6 +1,7 @@
 package com.engineeringwithspringboot.cdc.reservations;
 
 import com.engineeringwithspringboot.cdc.Change;
+import jakarta.annotation.PreDestroy;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.concurrent.Executors;
@@ -42,6 +43,11 @@ class CdcTimer implements ReservationExpiry {
         var expiresAt = Instant.parse(change.after().path("expires_at").asString());
         long delay = Math.max(0, Duration.between(Instant.now(), expiresAt).toMillis());
         timers.schedule(() -> inventory.release(id), delay, TimeUnit.MILLISECONDS);
+    }
+
+    @PreDestroy
+    void close() {
+        timers.shutdownNow();
     }
 
     @Override

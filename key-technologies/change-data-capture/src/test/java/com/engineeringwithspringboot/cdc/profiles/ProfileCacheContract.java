@@ -39,10 +39,9 @@ public abstract class ProfileCacheContract {
 
     @Test
     void theWriterReadsItsOwnRename() {
-        long wal = pipeline.walPosition();
         long ada = profiles.create("Ada");
         // The CDC invalidator has handled the insert, so the hold below catches the rename's change.
-        pipeline.awaitApplied(wal, "profiles-cdc-invalidate", ShopConnector.topic("profiles"));
+        pipeline.awaitApplied("profiles-cdc-invalidate", ShopConnector.topic("profiles"));
         assertThat(cache().displayName(ada)).isEqualTo("Ada");    // cached now
 
         var hold = faults.holdInvalidation(ada);

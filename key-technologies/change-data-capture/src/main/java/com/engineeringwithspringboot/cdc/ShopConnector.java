@@ -63,7 +63,7 @@ public class ShopConnector implements ApplicationRunner {
         c.put("publication.name", NAME);
         c.put("publication.autocreate.mode", "filtered"); // publish only the tables below
         c.put("table.include.list", String.join(",", "public.products", "public.orders", "public.outbox_events",
-                "public.profiles", "public.reservations", "public.debezium_signal"));
+                "public.profiles", "public.reservations", "public.debezium_signal", "public.cdc_markers"));
         c.put("signal.data.collection", "public.debezium_signal");   // episode 3: ask for a re-snapshot with a row
         // How long the task waits for new WAL changes before handing a batch to Connect. The default, 500 ms, was
         // most of the measured sync lag (p50 547 ms); 50 ms brought it to p50 86 ms (README, Results).
@@ -87,7 +87,7 @@ public class ShopConnector implements ApplicationRunner {
                 Thread.sleep(200);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                return;
+                throw new IllegalStateException("interrupted waiting for slot " + SLOT, e);
             }
         }
         throw new IllegalStateException("replication slot " + SLOT + " never became active");
