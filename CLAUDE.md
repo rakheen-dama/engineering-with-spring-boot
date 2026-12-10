@@ -28,6 +28,7 @@ real, then fix it in measurable steps**. Prose explains; code proves.
 
 ```
 core-concepts/<concept>/        api-design, data-modeling, consistent-hashing, ... (concept-module skill)
+ml-system-design/<topic>/       feature-engineering, embeddings, ..., bot-detection (ml-module skill; Java + Python)
 engineering-patterns/<pattern>/ contention, scaling-reads, real-time-updates, ...
 key-technologies/<tech>/        dynamodb, redis, kafka, ... (lowercase; each has its own compose.yaml)
 load-tests/<module>/            k6 scripts
@@ -98,6 +99,33 @@ Built with the `concept-module` skill (`.claude/skills/concept-module/SKILL.md`)
 - Infra only if needed. A module that uses Docker gets its own named
   `compose.yaml` (`name: ewsb-<concept>`), with the same rules as key-technology modules.
 - Folders are lowercase kebab-case (`data-modeling`, `numbers-to-know`).
+
+## ML system design modules
+
+Built with the `ml-module` skill (`.claude/skills/ml-module/SKILL.md`). The subject is ML
+*systems* (features, training/serving parity, honest evaluation, serving, freshness),
+not model architecture. Models stay small and simple.
+
+- **Two languages per module:**
+  - `python/` (a `uv` project): synthetic data, offline features, training,
+    evaluation. Exports artifacts (ONNX model, golden files) to `build/ml/`.
+  - `src/` (Spring Boot): online features and serving, with ONNX Runtime for Java
+    running inside the JVM.
+- Convention plugin `ewsb.python-ml` (created with the first ML module):
+  - `pythonSync`, `pythonTest` (wired into `check`) and `train`, which runs
+    before the Java tests;
+  - `pythonKnownBroken`, wired into `knownBroken`.
+
+  `uv` must be installed locally and in CI.
+- Feature definitions live in one file that both languages read. A Python→Java
+  **parity test** replays a golden file through the online path.
+- Contracts are deterministic: synthetic data with planted signal, fixed seeds,
+  and assertions on **gaps and bounds** (leak gap, recall@k, parity tolerance),
+  never exact scores. Thresholds come from runs with at least 5 seeds, recorded
+  in the README. Each test stays under ~60 s on a laptop CPU.
+- Known-broken: `@Tag("known-broken")` in Java, `@pytest.mark.known_broken` in Python.
+- Own named `compose.yaml` (`name: ewsb-ml-<topic>`) only if needed, with the
+  key-technology rules.
 
 ## Commands
 
