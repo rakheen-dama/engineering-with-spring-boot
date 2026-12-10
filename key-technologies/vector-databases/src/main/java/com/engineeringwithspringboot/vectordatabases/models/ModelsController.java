@@ -32,6 +32,7 @@ class ModelsController {
 
     @PutMapping("/backfill")
     void backfill(@RequestParam String strategy, @RequestParam double fraction) {
+        if (!(fraction >= 0 && fraction <= 1)) throw new IllegalArgumentException("fraction must be between 0 and 1, not " + fraction);
         pick(strategies, strategy).backfill(fraction);
     }
 

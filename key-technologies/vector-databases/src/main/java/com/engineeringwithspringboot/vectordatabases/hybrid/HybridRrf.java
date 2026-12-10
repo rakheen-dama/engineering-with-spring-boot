@@ -47,6 +47,11 @@ class HybridRrf implements CatalogSearch {
                 SELECT c.id, c.kind, c.code, c.name FROM fused JOIN catalog c USING (id)
                 ORDER BY fused.score DESC, c.id
                 LIMIT ?
-                """, Vectors.literal(miniLm.embed(text)), CANDIDATES, text, CANDIDATES, RRF_K, k);
+                """, Vectors.literal(miniLm.embed(text)), candidates(k), text, candidates(k), RRF_K, k);
+    }
+
+    /** Each list must hold at least k items, or a large k could not be filled. */
+    static int candidates(int k) {
+        return Math.max(CANDIDATES, k);
     }
 }

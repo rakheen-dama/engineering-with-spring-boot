@@ -14,6 +14,11 @@ public class ApiExceptionHandler {
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());
     }
 
+    @ExceptionHandler(IllegalArgumentException.class)
+    ProblemDetail badRequest(IllegalArgumentException ex) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());
+    }
+
     /** A step refused in this state, e.g. episode 8's cut-over before the backfill is complete. */
     @ExceptionHandler(IllegalStateException.class)
     ProblemDetail notNow(IllegalStateException ex) {

@@ -132,6 +132,9 @@ and the episodes about meaning use the real catalogue. Every recall figure here 
   across instances.
 - Deletes and HNSW vacuuming (the lesson's soft deletes) are not an episode; pgvector's docs recommend
   `REINDEX INDEX CONCURRENTLY` before `VACUUM` on large HNSW indexes.
+- The demo endpoints are not hardened: `k` has no upper bound, a cut-over racing a reset of the same strategy can
+  leave the reader on an empty column, a stalled Qdrant status call has no deadline, and database errors are passed
+  through verbatim (the app listens on loopback only).
 - Qdrant collections are loaded by a test or by `PUT /qdrant`, not kept in sync with Postgres; the
   change-data-capture module shows how a derived index is kept up to date.
 
@@ -174,7 +177,7 @@ curl -XPUT 'localhost:8080/catalog/models/backfill?strategy=in-place&fraction=0.
 curl 'localhost:8080/catalog/models/search?strategy=in-place&q=a+comfy+couch'
 curl 'localhost:8080/points/compact/sizes'
 curl 'localhost:8080/points/duplicates/plan?strategy=threshold-in-where&qid=1'
-curl -XPUT 'localhost:8080/qdrant?strategy=qdrant-payload-index'          # copies the points in, ~1.5 min
+curl -XPUT 'localhost:8080/qdrant?strategy=qdrant-unindexed-filter'       # copies the points in, ~1.5 min
 curl 'localhost:8080/qdrant/nearest?strategy=qdrant-unindexed-filter&qid=1&seller=387'
 ```
 

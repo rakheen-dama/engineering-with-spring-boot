@@ -65,19 +65,22 @@ public class QdrantPoints {
         }
         long started = System.nanoTime();
         var batch = new ArrayList<PointStruct>(BATCH);
-        jdbc.sql("SELECT id, cluster, seller, embedding::text AS vector FROM points ORDER BY id")
+        // Closing the stream releases its result set and connection.
+        try (var rows = jdbc.sql("SELECT id, cluster, seller, embedding::text AS vector FROM points ORDER BY id")
                 .query((rs, n) -> PointStruct.newBuilder()
                         .setId(id(rs.getLong("id")))
                         .setVectors(vectors(Vectors.parse(rs.getString("vector"))))
                         .putAllPayload(Map.of("seller", value(rs.getInt("seller")), "cluster", value(rs.getInt("cluster"))))
                         .build())
-                .stream().forEach(point -> {
-                    batch.add(point);
-                    if (batch.size() == BATCH) {
-                        get(qdrant.upsertAsync(collection, List.copyOf(batch)));
-                        batch.clear();
-                    }
-                });
+                .stream()) {
+            rows.forEach(point -> {
+                batch.add(point);
+                if (batch.size() == BATCH) {
+                    get(qdrant.upsertAsync(collection, List.copyOf(batch)));
+                    batch.clear();
+                }
+            });
+        }
         if (!batch.isEmpty()) get(qdrant.upsertAsync(collection, List.copyOf(batch)));
         awaitIndexed(collection);
         log.info("Loaded {} into Qdrant collection {} in {} ms", info(collection).getPointsCount(), collection,
