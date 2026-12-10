@@ -1,5 +1,6 @@
 package com.engineeringwithspringboot.datamodeling.snapshots;
 
+import com.engineeringwithspringboot.datamodeling.db.SqlState;
 import com.engineeringwithspringboot.datamodeling.web.NotFound;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -30,7 +31,9 @@ class LivePrice implements Orders {
             jdbc.sql("INSERT INTO live_price.order_lines (order_id, product_id, quantity) VALUES (?, ?, ?)")
                     .params(order, productId, quantity).update();
         } catch (DataIntegrityViolationException e) {
-            throw new NotFound("no product " + productId);     // the foreign key refused it; the order rolls back
+            // The product's foreign key refused it; the order rolls back. Any other refusal is not a missing product.
+            if (SqlState.of(e).equals(SqlState.FOREIGN_KEY_VIOLATION)) throw new NotFound("no product " + productId);
+            throw e;
         }
         return order;
     }
@@ -43,7 +46,7 @@ class LivePrice implements Orders {
     @Override
     public long totalCents(long orderId) {
         return jdbc.sql("""
-                SELECT coalesce(sum(l.quantity * p.price_cents), 0)
+                SELECT coalesce(sum(l.quantity::bigint * p.price_cents), 0)
                 FROM live_price.orders o
                 LEFT JOIN live_price.order_lines l ON l.order_id = o.id
                 LEFT JOIN live_price.products p ON p.id = l.product_id

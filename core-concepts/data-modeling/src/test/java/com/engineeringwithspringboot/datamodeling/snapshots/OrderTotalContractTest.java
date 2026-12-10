@@ -37,6 +37,17 @@ public abstract class OrderTotalContractTest {
     }
 
     @Test
+    void aLargeOrderTotalsWithoutOverflowing() {
+        var orders = options.get(strategy());
+        long piano = orders.createProduct("Piano", 50_000);
+
+        long order = orders.placeOrder(piano, 50_000);
+
+        assertThat(orders.totalCents(order)).as("50,000 x 500.00, past the range of a Postgres integer")
+                .isEqualTo(2_500_000_000L);
+    }
+
+    @Test
     void anOrderForAProductThatDoesNotExistIsRefusedAndLeavesNothingBehind() {
         var orders = options.get(strategy());
 

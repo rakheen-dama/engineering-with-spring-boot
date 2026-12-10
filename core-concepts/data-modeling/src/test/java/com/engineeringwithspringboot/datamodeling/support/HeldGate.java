@@ -6,7 +6,8 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * Test-only gate: once armed for an operation, every write of it waits just before writing until the test opens
- * the gate (at most 10 s). The test learns that callers are waiting from {@link Hold#arrived()}.
+ * the gate. The test learns that callers are waiting from {@link Hold#arrived()}. A gate still shut after 10 s fails
+ * the write instead of letting it through: a write that went ahead on its own would mean the race never happened.
  */
 public class HeldGate implements WriteGate {
 
@@ -44,9 +45,12 @@ public class HeldGate implements WriteGate {
         if (h == null || !h.operation().equals(operation)) return;
         h.arrived().countDown();
         try {
-            h.release().await(10, TimeUnit.SECONDS);
+            if (!h.release().await(10, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("the '" + operation + "' gate was never opened");
+            }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            throw new IllegalStateException("interrupted at the '" + operation + "' gate", e);
         }
     }
 }

@@ -45,7 +45,7 @@ class SnapshotPrice implements Orders {
     @Override
     public long totalCents(long orderId) {
         return jdbc.sql("""
-                SELECT coalesce(sum(l.quantity * l.unit_price_cents), 0)
+                SELECT coalesce(sum(l.quantity::bigint * l.unit_price_cents), 0)
                 FROM snapshot_price.orders o LEFT JOIN snapshot_price.order_lines l ON l.order_id = o.id
                 WHERE o.id = ? GROUP BY o.id
                 """).param(orderId).query(Long.class).optional().orElseThrow(() -> new NotFound("no order " + orderId));

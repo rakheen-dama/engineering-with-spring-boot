@@ -1,6 +1,7 @@
 package com.engineeringwithspringboot.datamodeling.copies;
 
 import com.engineeringwithspringboot.datamodeling.race.WriteGate;
+import com.engineeringwithspringboot.datamodeling.web.NotFound;
 import java.util.List;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
@@ -41,7 +42,8 @@ class CopiedName implements SellerNames {
     @Override
     @Transactional
     public void rename(long sellerId, String name) {
-        jdbc.sql("UPDATE copied_name.sellers SET name = ? WHERE id = ?").params(name, sellerId).update();
+        int updated = jdbc.sql("UPDATE copied_name.sellers SET name = ? WHERE id = ?").params(name, sellerId).update();
+        if (updated == 0) throw new NotFound("no seller " + sellerId);
         jdbc.sql("UPDATE copied_name.listings SET seller_name = ? WHERE seller_id = ?").params(name, sellerId).update();
     }
 

@@ -1,7 +1,7 @@
 package com.engineeringwithspringboot.datamodeling.integrity;
 
+import com.engineeringwithspringboot.datamodeling.db.SqlState;
 import com.engineeringwithspringboot.datamodeling.race.WriteGate;
-import java.sql.SQLException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
@@ -33,9 +33,9 @@ class DbConstraints implements Integrity {
             return jdbc.sql("INSERT INTO db_constraints.listings (seller_id, title, price_cents) VALUES (?, ?, ?) RETURNING id")
                     .params(sellerId, title, priceCents).query(Long.class).single();
         } catch (DataIntegrityViolationException e) {
-            throw new Refused(switch (sqlState(e)) {
-                case "23514" -> "price must be positive";      // check_violation
-                case "23503" -> "no seller " + sellerId;       // foreign_key_violation
+            throw new Refused(switch (SqlState.of(e)) {
+                case SqlState.CHECK_VIOLATION -> "price must be positive";
+                case SqlState.FOREIGN_KEY_VIOLATION -> "no seller " + sellerId;
                 default -> "listing refused";
             });
         }
@@ -69,10 +69,6 @@ class DbConstraints implements Integrity {
     @Override
     public void deleteListing(long listingId) {
         jdbc.sql("DELETE FROM db_constraints.listings WHERE id = ?").param(listingId).update();
-    }
-
-    private static String sqlState(DataIntegrityViolationException e) {
-        return e.getMostSpecificCause() instanceof SQLException sql && sql.getSQLState() != null ? sql.getSQLState() : "";
     }
 
     @Override

@@ -142,6 +142,9 @@ Every idea in the lesson has an episode here. These modules go deeper:
   own advice above: arrays that grow without bound make every read and write of the document bigger.
 - Episode 6's shards share one server, and its `by-time` option keeps a fixed set of quarters. A real time-sharded
   system adds a new range (and a new hot shard) as time moves on.
+- The demo endpoints that seed data (`POST /copies/sellers`, `/documents/listings`) write in several transactions; a
+  failure halfway leaves a partial seller or listing behind. If a shard's migration fails at startup, the pools already
+  opened are not closed (the app doesn't start anyway).
 - Episode 1's email-key schema is a deliberate anti-example. Keeping a natural key that never changes (an ISO country
   code, say) is fine.
 

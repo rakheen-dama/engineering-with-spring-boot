@@ -16,6 +16,11 @@ public final class Params {
         return Math.clamp(limit, 1, MAX_PAGE);
     }
 
+    public static int positive(String name, int value) {
+        if (value < 1) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, name + " must be at least 1, was " + value);
+        return value;
+    }
+
     public static int seed(String name, int count) {
         if (count < 0 || count > MAX_SEED) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, name + " must be 0 to " + MAX_SEED + ", was " + count);

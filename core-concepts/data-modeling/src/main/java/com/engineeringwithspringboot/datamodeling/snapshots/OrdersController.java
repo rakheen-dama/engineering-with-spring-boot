@@ -1,5 +1,6 @@
 package com.engineeringwithspringboot.datamodeling.snapshots;
 
+import com.engineeringwithspringboot.datamodeling.web.Params;
 import com.engineeringwithspringboot.datamodeling.web.Strategies;
 import java.util.Map;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -31,7 +32,7 @@ class OrdersController {
 
     @PostMapping("/snapshots/orders")
     Map<String, Long> order(@RequestParam String strategy, @RequestParam long productId, @RequestParam int quantity) {
-        return Map.of("id", Strategies.pick(options, strategy).placeOrder(productId, quantity));
+        return Map.of("id", Strategies.pick(options, strategy).placeOrder(productId, Params.positive("quantity", quantity)));
     }
 
     @GetMapping("/snapshots/orders/{id}")

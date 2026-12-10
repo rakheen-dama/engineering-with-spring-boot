@@ -1,7 +1,7 @@
 package com.engineeringwithspringboot.datamodeling.sharding;
 
+import com.engineeringwithspringboot.datamodeling.db.SqlState;
 import com.zaxxer.hikari.HikariDataSource;
-import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLongArray;
@@ -78,8 +78,7 @@ public class Shards implements AutoCloseable {
             admin.execute("CREATE DATABASE " + name);   // name is ours, not user input
         } catch (DataAccessException e) {
             // Another instance created it a moment ago (duplicate_database): fine. Anything else is a real failure.
-            boolean duplicate = e.getMostSpecificCause() instanceof SQLException sql && "42P04".equals(sql.getSQLState());
-            if (!duplicate) throw e;
+            if (!SqlState.of(e).equals(SqlState.DUPLICATE_DATABASE)) throw e;
         }
     }
 }

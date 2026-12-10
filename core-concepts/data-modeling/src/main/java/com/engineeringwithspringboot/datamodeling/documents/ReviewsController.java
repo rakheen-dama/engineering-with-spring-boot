@@ -30,8 +30,9 @@ class ReviewsController {
     Map<String, Long> listing(@RequestParam String strategy, @RequestParam String title,
                               @RequestParam(defaultValue = "1000") int reviews) {
         var option = Strategies.pick(options, strategy);
+        int count = Params.seed("reviews", reviews);
         long id = option.createListing(title);
-        option.importReviews(id, IntStream.rangeClosed(1, Params.seed("reviews", reviews))
+        option.importReviews(id, IntStream.rangeClosed(1, count)
                 .mapToObj(n -> new ListingReviews.Review("reviewer-" + n, 1 + n % 5, "Imported review number " + n))
                 .toList());
         return Map.of("id", id);

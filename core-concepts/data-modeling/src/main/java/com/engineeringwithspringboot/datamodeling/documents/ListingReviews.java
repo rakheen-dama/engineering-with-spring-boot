@@ -22,6 +22,8 @@ public interface ListingReviews {
     record Review(String author, int rating, String body) {
 
         public Review {
+            if (author == null || author.isBlank()) throw new IllegalArgumentException("author is required");
+            if (body == null || body.isBlank()) throw new IllegalArgumentException("body is required");
             if (rating < 1 || rating > 5) throw new IllegalArgumentException("rating must be 1 to 5, was " + rating);
         }
     }

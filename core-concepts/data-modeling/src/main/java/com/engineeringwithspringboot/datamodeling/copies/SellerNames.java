@@ -9,6 +9,7 @@ public interface SellerNames {
 
     long createListing(long sellerId, String title);
 
+    /** An unknown seller is {@link com.engineeringwithspringboot.datamodeling.web.NotFound}. */
     void rename(long sellerId, String name);
 
     List<Card> cards(long sellerId);
