@@ -27,7 +27,7 @@ real, then fix it in measurable steps**. Prose explains; code proves.
 ## Repository layout
 
 ```
-core-concepts/<topic>/          caching, sharding, partitioning, ...
+core-concepts/<concept>/        api-design, data-modeling, consistent-hashing, ... (concept-module skill)
 engineering-patterns/<pattern>/ contention, scaling-reads, real-time-updates, ...
 key-technologies/<tech>/        dynamodb, redis, kafka, ... (lowercase; each has its own compose.yaml)
 load-tests/<module>/            k6 scripts
@@ -83,6 +83,21 @@ from pattern modules:
   does differently from the managed service, with sources. Don't build an episode
   whose proof depends on behaviour the emulator lacks.
 - Folder names are lowercase (`git mv` the old camelCase folders when a module starts).
+
+## Core-concept modules
+
+Built with the `concept-module` skill (`.claude/skills/concept-module/SKILL.md`).
+
+- Each concept module is about a trade-off: 3–6 episodes comparing options against a
+  stated requirement. The ❌ option is one that breaks that requirement.
+- Contracts assert counts and bounds (rows scanned, keys moved, round trips,
+  bytes), never wall-clock times. Timing-based lessons (numbers to know) use a
+  benchmark harness and record results in the README with the hardware.
+- **Overlap first:** anything an earlier module already teaches goes in a "Covered
+  elsewhere" table with links, not new code.
+- Infra only if needed. A module that uses Docker gets its own named
+  `compose.yaml` (`name: ewsb-<concept>`), with the same rules as key-technology modules.
+- Folders are lowercase kebab-case (`data-modeling`, `numbers-to-know`).
 
 ## Commands
 
