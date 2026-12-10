@@ -424,6 +424,18 @@ Docker must be running for tests (Testcontainers) and `bootRun` (compose).
   `API-Version` header, Deprecation/Sunset) → authenticated-only/role-only/role-and-owner (+ `DenyByDefaultTest` sweep of
   every MVC route) → per-ip/per-caller (Bucket4j in memory) → memory/jdbc/jwt sessions (test `AppInstance`). k6 results in
   its README (`load-tests/api-design/measure.sh`).
+- **`core-concepts/data-modeling`** (episodes 1–6 + 4b): build green. `knownBroken` fails in exactly eight classes
+  (EmailKey, AppChecks, NoIndex, SellerIdIndex, CopiedName, LivePrice, Embedded, ByTime). Compose project
+  `ewsb-data-modeling`: `postgres:18.7-alpine` on 5454 (database `marketplace`). JdbcClient + Flyway, no JPA; each option
+  has its own Postgres schema named after it (`email_key`, `surrogate_key`, `app_checks`, `db_constraints`, ...).
+  `db/Cost` measures rows written (`pg_stat_xact_user_tables`, read at the start of the transaction and subtracted:
+  the view keeps unflushed counts of the connection's earlier transactions) and WAL bytes across the commit; `db/Explain`
+  reads plans. Races go through `race/WriteGate` (no-op in the app; test `HeldGate` holds writes). Test Postgres runs
+  `autovacuum=off`, `checkpoint_timeout=1h` (episode 5 counts WAL). Strategies: email-key/surrogate-key →
+  app-checks/db-constraints (+ `ForeignKeyCostTest`: one PK lookup per FK per row) → no-index/seller-id/seller-id-created-at
+  → copied-name/normalized → live-price/snapshot-price (4b) → embedded (JSONB array)/referenced → by-time/by-seller over
+  four shard databases on one server (`Shards`, `db/shard`, created at startup). Episode 6 has no endpoint. No k6:
+  every lesson here is a count.
 - Never "fix" a failing contract test by weakening it. Fix the strategy, or document
   a real trade-off in the module README.
 - Next: key-technologies modules (DynamoDB, ZooKeeper), one per session, with the `tech-module` skill

@@ -1,0 +1,13 @@
+server:
+  address: 127.0.0.1
+
+spring:
+  application:
+    name: data-modeling
+  threads:
+    virtual:
+      enabled: true
+  docker:
+    compose:
+      file: compose.yaml        # this module's own compose project (ewsb-data-modeling)
+      lifecycle-management: start-only
