@@ -17,13 +17,18 @@ OUT=${OUT:-results}
 mkdir -p "$OUT"
 rm -f "$OUT"/*.json "$OUT"/*.log
 
+# The second gateway runs from the jar, so it needs a Java 25 runtime (Gradle may run on an older one).
+JAVA=${JAVA:-java}
+java_version=$("$JAVA" -XshowSettings:properties -version 2>&1 | awk -F'= ' '/java.specification.version/ {print $2}' || true)
+(( ${java_version%%.*} >= 25 )) 2>/dev/null || { echo "Set JAVA to a Java 25+ executable ('$JAVA' is ${java_version:-unknown})" >&2; exit 1; }
+
 JAR=../../key-technologies/api-gateway/build/libs/api-gateway.jar
 ../../gradlew -q -p ../.. :key-technologies:api-gateway:bootJar
 uris=$(curl -sf http://localhost:8080/backends | python3 -c '
 import json, sys
 print(" ".join("--ewsb.backends.uris.%s=%s" % (k, v["uri"]) for k, v in json.load(sys.stdin).items()))')
 # shellcheck disable=SC2086
-java -jar "$JAR" --server.port=8081 --ewsb.backends.start=false $uris > "$OUT/second-gateway.out" 2>&1 &
+"$JAVA" -jar "$JAR" --server.port=8081 --ewsb.backends.start=false $uris > "$OUT/second-gateway.out" 2>&1 &
 SECOND=$!
 trap 'kill $SECOND 2>/dev/null || true' EXIT
 until curl -sf -o /dev/null http://localhost:8081/backends; do sleep 0.5; done

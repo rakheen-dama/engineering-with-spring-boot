@@ -26,12 +26,12 @@ and the contracts read what got past the gateway, not timings.
 | # | Episode | Strategy keys | What it shows | Status |
 |---|---|---|---|---|
 | 1 | The route table | `catch-all-first` ❌, `specific-first` | `/orders/**` declared first takes `GET /orders/42/invoice` (route `catch-all-first.orders`) and every `X-Api-Version: 2` request; billing and orders-v2 receive **nothing**. Most specific route first fixes both | ✅ |
-| 2 | Checking requests at the gateway | `pass-through` ❌, `validate-at-edge` | No API key, broken JSON, a wrong-shaped order and a 4 KB body all reach the orders service through `pass-through`. `requestSize` (413), an API-key check (401) and a body check (400) stop all four at the gateway; the valid order arrives byte for byte | ✅ |
+| 2 | Checking requests at the gateway | `pass-through` ❌, `validate-at-edge` | No API key, broken JSON, a wrong-shaped order and a 4 KB body all reach the orders service through `pass-through`. `requestSize` (413), an API-key check (401), a byte count of the body (413: a chunked body declares no `Content-Length`, so `requestSize` lets it through) and a shape check (400) stop all five at the gateway; the valid order arrives byte for byte | ✅ |
 | 3 | Authentication and identity headers | `forward-identity-header` ❌, `jwt` | Both check the JWT (signature, expiry). `forward-identity-header` *adds* `X-User-Id` from the token, and the client's own `X-User-Id: admin` is forwarded first: the users service receives **`["admin", "alice"]`** and answers as admin. `jwt` *sets* the header, replacing the client's | ✅ |
 | 4 | Who is the client, behind a load balancer | `leftmost-xff` ❌, `trusted-hops` | `/admin` answers the office network only, behind nginx. An outsider sending `X-Forwarded-For: <office address>` gets **200** from `leftmost-xff`; `trusted-hops` reads the entry nginx appended, and only on a connection from nginx, and answers 403. A workstation on the office Docker network gets in through both | ✅ |
 | 5 | Rate limiting across gateway copies | `local-bucket` ❌, `ip-key` ❌, `redis-per-client` | 3 gateways behind nginx, 5 requests per client. In-memory buckets: one client gets **15** through (5 per gateway). Shared Redis buckets keyed by remote address: every client is nginx, so after one client's burst a quiet client gets **429**. Spring Cloud Gateway's `rateLimit` with Redis buckets per API key: exactly 5, and one bucket per client in Redis | ✅ |
 | 6 | Timeouts and retries | `retry-everything` ❌, `retry-idempotent` | The payments service charges the card and then answers 503. Retrying every method on 5xx charges it **twice**, and the client sees 201. Retrying only the GET route keeps reads resilient (a 503 then a 200) and charges once. A charge slower than the 2 s read timeout comes back as 504 | ✅ |
-| 7 | Load balancing over a service's instances | `static-list` ❌, `health-checked` | Three inventory instances, round robin (Spring Cloud LoadBalancer). After `inventory-3` dies, the fixed list still names it and **every third request is a 502**. The health-checked list drops it at the next check; 30 requests, 30 × 200, 15 per live instance | ✅ |
+| 7 | Load balancing over a service's instances | `static-list` ❌, `health-checked` | Three inventory instances, round robin (Spring Cloud LoadBalancer). After `inventory-3` dies, the fixed list still names it and **every third request is a 502**. The health-checked list drops it at the next check; 30 requests, 30 × 200, all on the two live instances | ✅ |
 | 8 | Response caching | `cache-route` ❌, `cache-public` | Both serve 20 catalog reads with **1** request to the catalog service. Caching the cart route too: carts are chosen by `X-Api-Key`, which is not in the gateway's cache key, so **bob is shown alice's cart**, and carol does not see the pen she just added. `cache-public` caches the catalog only | ✅ |
 | 9 | One cache for every gateway | `local-cache` ❌, `shared-cache` | 3 gateways behind nginx. A Caffeine cache in each gateway: 30 reads of one item cost the catalog **3** fetches (`MISS, MISS, MISS, HIT...`), and after a price change only the gateway that handled the `PUT` evicts its copy: **two of three** keep serving the old price. The same filter with Redis as its store: 1 fetch, and one `DEL` reaches every gateway | ✅ |
 | 10 | Cache stampede: coalescing misses | `shared-cache` ❌, `coalesced` | 50 readers of an item nobody has read yet, while the catalog is slow. The shared cache sends **all 50** to the catalog: each reader missed before the first fetch came back. With coalescing, the first reader to miss fetches and the other 49 wait for its answer (`X-Cache: COALESCED`): **1** fetch | ✅ |
@@ -46,12 +46,12 @@ Expected `knownBroken` failures: **eleven classes**: `CatchAllFirstTest`, `PassT
 | Contract | Rules (asserted on what reached the backends and what the gateway reported) | Strategies |
 |---|---|---|
 | `RoutingContractTest` | An invoice reaches billing only, a version-2 request reaches orders-v2 only, the rest reaches orders; `X-Gateway-Route` names the route; an unrouted path is a 404 that reaches nobody | catch-all-first ❌, specific-first |
-| `ValidationContractTest` | A valid order reaches orders unchanged (201). No key (401), broken JSON (400), wrong shape (400), 4 KB body (413): orders received **nothing** | pass-through ❌, validate-at-edge |
+| `ValidationContractTest` | A valid order reaches orders unchanged (201). No key (401), broken JSON (400), wrong shape (400), 4 KB body with or without `Content-Length` (413): orders received **nothing** | pass-through ❌, validate-at-edge |
 | `AuthContractTest` | A valid token reaches users with exactly `X-User-Id: alice`, even when the client sent `X-User-Id: admin`; no token, an expired token or a token signed with another key is a 401 that reaches nobody | forward-identity-header ❌, jwt |
 | `ClientIpContractTest` | Through nginx: an office workstation gets 200; an outsider gets 403, also when it claims an office address in `X-Forwarded-For`; the admin backend received nothing from outside | leftmost-xff ❌, trusted-hops |
 | `RateLimitContractTest` | 3 gateways, 15 requests from one client: orders received 5, the client got ten 429s. After one client's 5, another client's first request is a 200. (`RedisPerClientTest` also reads Redis: one bucket key per client) | local-bucket ❌, ip-key ❌, redis-per-client |
 | `RetryContractTest` | A read that meets one 503 ends 200 (payments received 2 GETs). A charge that fails after charging reaches payments once, with its body, and the client gets the 503. A charge slower than the read timeout is a 504 and one charge | retry-everything ❌, retry-idempotent |
-| `LoadBalancingContractTest` | 30 requests: 10 per instance. After one instance dies and the load balancer has had several health-check intervals: 30 requests, all 200, 15 per live instance (the message prints the load balancer's own instance list) | static-list ❌, health-checked |
+| `LoadBalancingContractTest` | 30 requests: all 200, every instance gets 5 to 15 of them. After one instance dies and the load balancer has had several health-check intervals: 30 requests, all 200, all on the two live instances (the message prints the load balancer's own instance list) | static-list ❌, health-checked |
 | `CachingContractTest` | 20 reads of a catalog item: 1 reached the catalog service. Bob is never shown alice's cart; carol sees her own change at once | cache-route ❌, cache-public |
 | `SharedCacheContractTest` | 3 gateways behind nginx. 30 reads of one item: 1 reached the catalog. After a `PUT` of a new price through nginx (one gateway), one read per gateway: all three serve the new price | local-cache ❌, shared-cache |
 | `StampedeContractTest` | 50 readers released together on a cold item while the catalog holds its replies: every reader gets 200 and the item, the catalog received 1 read, exactly one response says `X-Cache: MISS` | shared-cache ❌, coalesced |
@@ -90,6 +90,12 @@ or does differently.
 - **`rateLimit` uses one store per application.** It looks up the single `AsyncProxyManager` bean, so
   in-memory and Redis buckets cannot both be wired through it. `local-bucket` is a hand-rolled filter with
   the same `Bandwidth` (the version people write first).
+- **`requestSize` trusts `Content-Length`.** A chunked request declares none, so it passes, and a filter that
+  then caches the body (`getOrCacheBody`) buffers all of it. `EdgeChecks.bodyAtMost` reads at most one byte
+  past the limit instead (found in review).
+- **A health-checked list is not a fixed order.** The load balancer republishes it every interval in the order
+  the health checks answered, and the round robin walks whichever list is current: 30 requests over three
+  instances came out 11/10/9 in CI. The fixed list gives exact thirds.
 - **A plain `ServerResponse` has read-only headers.** A filter that adds a header after the route ran
   (`X-Gateway-Route`) must cope; this module's own rejections use `GatewayServerResponse`.
 - **Neither cache coalesces misses.** Spring Cloud Gateway's `localResponseCache` and a plain shared cache
@@ -164,6 +170,9 @@ catalog's replies, so its stampede is small (3 extra fetches over 50 cold items)
 
 - Coalescing is per gateway: with N gateways a cold key costs at most N fetches. One fetch across all of them
   would need a lock in Redis (the redis module's episode 3), traded against the latency of waiting on it.
+- Eviction on write races with a read in flight: a GET that fetched the old price before a `PUT` can store it
+  after the `PUT` evicted, and the old price lives until the TTL. Closing that needs a version per item
+  (scaling-reads' `versioned` cache), not a delete.
 - `ResponseCaching` caches only bodies it can keep as text (the catalog's JSON) and keys by path alone: fine
   for public catalog data, not a general HTTP cache (no `Vary`, no conditional requests).
 - Global distribution (regional gateways, GeoDNS, configuration sync across regions) is not reproduced.

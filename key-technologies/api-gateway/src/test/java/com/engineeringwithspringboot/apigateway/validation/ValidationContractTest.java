@@ -57,4 +57,15 @@ public abstract class ValidationContractTest extends GatewayContractTest {
         assertThat(backend("orders").received()).as("requests the orders service received").isEmpty();
         assertThat(response.status()).isEqualTo(413);
     }
+
+    @Test
+    void anOversizedChunkedBodyStopsAtTheGateway() {
+        var huge = "{\"sku\":\"BOOK-42\",\"quantity\":2,\"note\":\"" + "x".repeat(4_000) + "\"}";
+
+        var response = gateway().postChunked("/orders", huge, "X-Api-Key", KEY);
+
+        assertThat(backend("orders").received())
+                .as("requests the orders service received (a chunked body declares no Content-Length)").isEmpty();
+        assertThat(response.status()).isEqualTo(413);
+    }
 }

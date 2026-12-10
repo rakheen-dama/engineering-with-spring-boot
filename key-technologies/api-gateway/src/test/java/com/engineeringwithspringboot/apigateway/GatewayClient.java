@@ -40,6 +40,12 @@ public final class GatewayClient {
         return send(request(path, headers).POST(HttpRequest.BodyPublishers.ofString(body)));
     }
 
+    /** A body of unknown length: sent chunked, with no Content-Length. */
+    public Response postChunked(String path, String body, String... headers) {
+        var bytes = body.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        return send(request(path, headers).POST(HttpRequest.BodyPublishers.ofInputStream(() -> new java.io.ByteArrayInputStream(bytes))));
+    }
+
     public Response put(String path, String body, String... headers) {
         return send(request(path, headers).PUT(HttpRequest.BodyPublishers.ofString(body)));
     }

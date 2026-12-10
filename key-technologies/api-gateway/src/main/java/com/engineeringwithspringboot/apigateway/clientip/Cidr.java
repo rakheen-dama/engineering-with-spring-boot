@@ -8,7 +8,12 @@ record Cidr(byte[] network, int prefix) {
 
     static Cidr parse(String cidr) {
         var parts = cidr.split("/");
-        return new Cidr(address(parts[0]).getAddress(), Integer.parseInt(parts[1]));
+        if (parts.length != 2) throw new IllegalArgumentException("not a CIDR range: " + cidr);
+        var network = address(parts[0]).getAddress();
+        var prefix = Integer.parseInt(parts[1]);
+        // A prefix outside the address width would skip every bit comparison and match everyone.
+        if (prefix < 0 || prefix > network.length * 8) throw new IllegalArgumentException("bad prefix in " + cidr);
+        return new Cidr(network, prefix);
     }
 
     boolean contains(String ip) {
