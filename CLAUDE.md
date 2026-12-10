@@ -336,9 +336,10 @@ Docker must be running for tests (Testcontainers) and `bootRun` (compose).
   ivf-early/ivf → hnsw-only/filter-index → semantic/hybrid-rrf → ivf-in-place/hot-cold → in-place/versioned →
   binary-only/binary-rerank → threshold-in-where/materialized-cte (9b) → qdrant-unindexed-filter/qdrant-payload-index.
   k6 results are in its README (`load-tests/vector-databases/measure.sh`).
-- **`key-technologies/api-gateway`** (episodes 1–10): build green. `knownBroken` fails in exactly eleven classes
+- **`key-technologies/api-gateway`** (episodes 1–10 + 9b): build green. `knownBroken` fails in exactly twelve classes
   (CatchAllFirst, PassThrough, ForwardIdentityHeader, LeftmostXff, LocalBucket, IpKey, RetryEverything, StaticList,
-  CacheRoute, LocalCache, SharedCacheStampede; `shared-cache` passes episode 9's contract and fails episode 10's). Compose project `ewsb-api-gateway`: `redis:8.12.1-alpine` on 6384 (shared token buckets and shared response cache) and
+  CacheRoute, LocalCache, SharedCacheRefill, SharedCacheStampede; `shared-cache` passes episode 9's contract and fails
+  9b's and 10's). Compose project `ewsb-api-gateway`: `redis:8.12.1-alpine` on 6384 (shared token buckets and shared response cache) and
   `nginx:1.30.9-alpine` on 8090 (`nginx/nginx.conf`, round robin over gateways on host 8080/8081). Spring Cloud
   Gateway Server Web MVC from Spring Cloud 2026.0.0 (`libs.spring.cloud.bom`, built against Boot 4.2.0); routes are
   Java `RouterFunction`s, one `GatewayStrategy` bean per `?strategy=`, nested under `param("strategy", name)` by
@@ -356,6 +357,8 @@ Docker must be running for tests (Testcontainers) and `bootRun` (compose).
   LoadBalancer, one `@LoadBalancerClient` per strategy) → cache-route/cache-public (`localResponseCache`; its key
   ignores `X-Api-Key`) → local-cache/shared-cache (`ResponseCaching`, this module's filter: Caffeine or Redis store,
   evicts on `PUT`, reports `X-Cache`; captures the proxied body via `CLIENT_RESPONSE_INPUT_STREAM_ATTR`) →
+  shared-cache/generation-fill (9b: `gen:<key>` counters, never expiring, bumped on write; a Lua set-if-generation;
+  the catalog's `holdReads()` holds a reply already computed) →
   shared-cache/coalesced (per-gateway in-flight futures; the catalog stand-in's `holdReads()` knob, test settle
   wait stays under the 2 s read timeout). k6 results in its README (`load-tests/api-gateway/measure.sh` starts a second gateway on 8081).
 - Never "fix" a failing contract test by weakening it. Fix the strategy, or document

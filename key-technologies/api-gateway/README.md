@@ -18,7 +18,7 @@ and the contracts read what got past the gateway, not timings.
 | Filter | Code that runs before and/or after the proxy call, per route | `HandlerFilterFunction`s: `requestSize`, `rateLimit`, `retry`, `lb`, `localResponseCache`, and this module's own (`BearerToken`, `IpAllowlist`, `EdgeChecks`, `ResponseCaching`) |
 | Backend | A service behind the gateway | `Backend`: a JDK HTTP server on its own port that records every request it receives (`GET /backends` shows the counts; `DELETE /backends` empties them, the carts and the catalog's prices) |
 | `X-Gateway-Route` | Response header: the id of the route that handled the request | added by `StrategyRoutes`; contracts read it |
-| `X-Cache` | Response header: `HIT`, `MISS` or `COALESCED` | added by `ResponseCaching` (episodes 9-10) |
+| `X-Cache` | Response header: `HIT`, `MISS`, `MISS-NOT-STORED` or `COALESCED` | added by `ResponseCaching` (episodes 9-10) |
 | `?strategy=` | Which route table handles the request | `StrategyRoutes` nests each strategy's routes under `param("strategy", name)` |
 
 ## Episode roadmap
@@ -34,12 +34,13 @@ and the contracts read what got past the gateway, not timings.
 | 7 | Load balancing over a service's instances | `static-list` ❌, `health-checked` | Three inventory instances, round robin (Spring Cloud LoadBalancer). After `inventory-3` dies, the fixed list still names it and **every third request is a 502**. The health-checked list drops it at the next check; 30 requests, 30 × 200, all on the two live instances | ✅ |
 | 8 | Response caching | `cache-route` ❌, `cache-public` | Both serve 20 catalog reads with **1** request to the catalog service. Caching the cart route too: carts are chosen by `X-Api-Key`, which is not in the gateway's cache key, so **bob is shown alice's cart**, and carol does not see the pen she just added. `cache-public` caches the catalog only | ✅ |
 | 9 | One cache for every gateway | `local-cache` ❌, `shared-cache` | 3 gateways behind nginx. A Caffeine cache in each gateway: 30 reads of one item cost the catalog **3** fetches (`MISS, MISS, MISS, HIT...`), and after a price change only the gateway that handled the `PUT` evicts its copy: **two of three** keep serving the old price. The same filter with Redis as its store: 1 fetch, and one `DEL` reaches every gateway | ✅ |
+| 9b | A write during a fetch | `shared-cache` ❌, `generation-fill` | A read sees price 1999 and its reply is held; meanwhile a `PUT` sets 2499 and the gateway evicts. The held read then **stores 1999**, and the next reader gets it (`X-Cache: HIT`). `generation-fill` keeps a write generation per item in Redis: the write bumps it, the reader notes it before fetching, and a Lua script stores the fill only if it has not moved (`MISS-NOT-STORED`): the next reader gets 2499 | ✅ |
 | 10 | Cache stampede: coalescing misses | `shared-cache` ❌, `coalesced` | 50 readers of an item nobody has read yet, while the catalog is slow. The shared cache sends **all 50** to the catalog: each reader missed before the first fetch came back. With coalescing, the first reader to miss fetches and the other 49 wait for its answer (`X-Cache: COALESCED`): **1** fetch | ✅ |
 
-Expected `knownBroken` failures: **eleven classes**: `CatchAllFirstTest`, `PassThroughTest`, `ForwardIdentityHeaderTest`,
+Expected `knownBroken` failures: **twelve classes**: `CatchAllFirstTest`, `PassThroughTest`, `ForwardIdentityHeaderTest`,
 `LeftmostXffTest`, `LocalBucketTest`, `IpKeyTest`, `RetryEverythingTest`, `StaticListTest`, `CacheRouteTest`,
-`LocalCacheTest`, `SharedCacheStampedeTest`. `shared-cache` is the fix in episode 9 and the misuse in episode 10:
-`SharedCacheTest` passes, `SharedCacheStampedeTest` fails.
+`LocalCacheTest`, `SharedCacheRefillTest`, `SharedCacheStampedeTest`. `shared-cache` is the fix in episode 9 and
+the misuse in 9b and 10: `SharedCacheTest` passes, `SharedCacheRefillTest` and `SharedCacheStampedeTest` fail.
 
 ## Contracts
 
@@ -54,6 +55,7 @@ Expected `knownBroken` failures: **eleven classes**: `CatchAllFirstTest`, `PassT
 | `LoadBalancingContractTest` | 30 requests: all 200, every instance gets 5 to 15 of them. After one instance dies and the load balancer has had several health-check intervals: 30 requests, all 200, all on the two live instances (the message prints the load balancer's own instance list) | static-list ❌, health-checked |
 | `CachingContractTest` | 20 reads of a catalog item: 1 reached the catalog service. Bob is never shown alice's cart; carol sees her own change at once | cache-route ❌, cache-public |
 | `SharedCacheContractTest` | 3 gateways behind nginx. 30 reads of one item: 1 reached the catalog. After a `PUT` of a new price through nginx (one gateway), one read per gateway: all three serve the new price | local-cache ❌, shared-cache |
+| `InvalidationRaceContractTest` | A read that saw the old price is held while a `PUT` changes it; after both finish, the next read serves the new price. Without a write in between, the second read is a `HIT` and the catalog was read once | shared-cache ❌, generation-fill |
 | `StampedeContractTest` | 50 readers released together on a cold item while the catalog holds its replies: every reader gets 200 and the item, the catalog received 1 read, exactly one response says `X-Cache: MISS` | shared-cache ❌, coalesced |
 
 ## Local fidelity
@@ -102,6 +104,11 @@ or does differently.
   both send every reader that misses to the backend. In k6 (first run), 50 catalog items cost the catalog 51
   requests through one gateway, and 53 through two gateways with the shared cache: readers that missed the
   same item at once. Episode 10 is that stampede (scaling-reads episode 6, one layer up).
+- **Evicting on write is not enough.** A read that fetched before the write can store after the write's
+  eviction; delete-then-refill has no notion of order. Episode 9b needs only a counter per item and a
+  compare-and-set in Lua; the catalog stays as it is. (Facebook's memcache uses leases for the same race:
+  a delete voids the fill tokens handed out before it.) A version from the source (an ETag or row version,
+  kept only if newer) would do it too, but needs the backend to send one.
 - **Capturing a proxied body.** The gateway streams the backend's body from a request attribute
   (`MvcUtils.CLIENT_RESPONSE_INPUT_STREAM_ATTR`) when it writes the response. `ResponseCaching` reads it once
   to cache it and puts back a stream over the same bytes.
@@ -170,9 +177,10 @@ catalog's replies, so its stampede is small (3 extra fetches over 50 cold items)
 
 - Coalescing is per gateway: with N gateways a cold key costs at most N fetches. One fetch across all of them
   would need a lock in Redis (the redis module's episode 3), traded against the latency of waiting on it.
-- Eviction on write races with a read in flight: a GET that fetched the old price before a `PUT` can store it
-  after the `PUT` evicted, and the old price lives until the TTL. Closing that needs a version per item
-  (scaling-reads' `versioned` cache), not a delete.
+- `generation-fill`'s counters (`gen:<key>`) never expire: one small key per item ever written. Letting them
+  expire would let a counter restart at a value a slow reader noted, and accept its stale fill.
+- Episode 9b covers writes through the gateway. A price changed some other way (straight in the catalog's
+  database) is neither evicted nor bumped; that is what change data capture is for (the change-data-capture module).
 - `ResponseCaching` caches only bodies it can keep as text (the catalog's JSON) and keys by path alone: fine
   for public catalog data, not a general HTTP cache (no `Vary`, no conditional requests).
 - Global distribution (regional gateways, GeoDNS, configuration sync across regions) is not reproduced.
@@ -194,7 +202,8 @@ catalog's replies, so its stampede is small (3 extra fetches over 50 cold items)
 - [Contention](../../engineering-patterns/contention) and [multi-step processes](../../engineering-patterns/multi-step-processes):
   why a retried charge needs an idempotency key (episode 6).
 - [Scaling reads](../../engineering-patterns/scaling-reads): caching only what is the same for everyone (episode 8),
-  a cache shared by every instance (episode 9), and request coalescing against a stampede (episode 10).
+  a cache shared by every instance (episode 9), and request coalescing against a stampede (episode 10). Its
+  `versioned-cache` deletes on update, so it has episode 9b's race too.
 - [Redis](../redis): episode 6's rate limiters, here shared by gateway instances (episode 5).
 - [Real-time updates](../../engineering-patterns/real-time-updates): several app instances behind one load balancer
   (episodes 4, 5, 7).
@@ -208,5 +217,7 @@ catalog's replies, so its stampede is small (3 extra fetches over 50 cold items)
 - [RFC 7239: Forwarded HTTP extension](https://www.rfc-editor.org/rfc/rfc7239), on why proxies append and only
   trusted entries count; the WebFlux gateway's `XForwardedRemoteAddressResolver`
   ([request predicates](https://docs.spring.io/spring-cloud-gateway/reference/spring-cloud-gateway-server-webflux/request-predicates-factories.html)).
+- Nishtala et al., [Scaling Memcache at Facebook](https://www.usenix.org/conference/nsdi13/technical-sessions/presentation/nishtala)
+  (NSDI 2013), §3.2.1: leases, which stop a stale set after a delete (episode 9b) and calm thundering herds (episode 10).
 - [RFC 9110 §9.2.2: idempotent methods](https://datatracker.ietf.org/doc/html/rfc9110#section-9.2.2), on which requests are safe to retry.
 - [Bucket4j](https://bucket4j.com/) token buckets, and [nginx's proxy module](https://nginx.org/en/docs/http/ngx_http_proxy_module.html).

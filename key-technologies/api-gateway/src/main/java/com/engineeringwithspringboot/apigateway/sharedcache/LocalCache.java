@@ -19,7 +19,7 @@ class LocalCache implements GatewayStrategy {
 
     LocalCache(Backends backends,  SharedCacheProperties properties) {
         this.backends = backends;
-        this.caching = new ResponseCaching(new LocalStore(properties.ttl()), "local-cache", properties, false);
+        this.caching = new ResponseCaching(new LocalStore(properties.ttl()), "local-cache", properties, ResponseCaching.Mode.PLAIN);
     }
 
     @Override

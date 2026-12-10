@@ -18,7 +18,7 @@ class Coalesced implements GatewayStrategy {
 
     Coalesced(Backends backends, RedisStore redis, SharedCacheProperties properties) {
         this.backends = backends;
-        this.caching = new ResponseCaching(redis, "coalesced", properties, true);
+        this.caching = new ResponseCaching(redis, "coalesced", properties, ResponseCaching.Mode.COALESCED);
     }
 
     @Override

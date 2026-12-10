@@ -7,9 +7,10 @@ import org.springframework.web.servlet.function.RouterFunction;
 import org.springframework.web.servlet.function.ServerResponse;
 
 /**
- * ✅ Episode 9 (and ❌ in episode 10). One cache in Redis for every gateway: the first fetch warms it for
- * all of them, and the gateway that handles a write evicts the one shared entry. It still lets every
- * reader that misses a cold key go to the catalog: a burst on a new or just-expired item is a stampede.
+ * ✅ Episode 9 (and ❌ in episodes 9b and 10). One cache in Redis for every gateway: the first fetch warms it
+ * for all of them, and the gateway that handles a write evicts the one shared entry. Two holes remain. A read
+ * that saw the old price before a write can store it after the write's eviction (9b). And every reader that
+ * misses a cold key goes to the catalog: a burst on a new or just-expired item is a stampede (10).
  */
 @Component("shared-cache")
 class SharedCache implements GatewayStrategy {
@@ -19,7 +20,7 @@ class SharedCache implements GatewayStrategy {
 
     SharedCache(Backends backends, RedisStore redis, SharedCacheProperties properties) {
         this.backends = backends;
-        this.caching = new ResponseCaching(redis, "shared-cache", properties, false);
+        this.caching = new ResponseCaching(redis, "shared-cache", properties, ResponseCaching.Mode.PLAIN);
     }
 
     @Override

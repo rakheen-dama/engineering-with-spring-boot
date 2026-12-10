@@ -12,8 +12,9 @@ import java.util.function.Function;
  * {@code GET /catalog/items/{id}} reads an item; {@code PUT /catalog/items/{id}} with a number in the body
  * sets its price (episode 9).
  *
- * <p>One explicit fault knob, for episode 10: {@link #holdReads()} makes every read wait, after it is
- * recorded, until {@link #releaseReads()}: a slow catalog, so that a burst of readers piles up on a cold item.
+ * <p>One explicit fault knob, for episodes 9b and 10: {@link #holdReads()} makes every read work out its
+ * answer and then wait until {@link #releaseReads()}: a slow catalog. In 9b a price change lands while a read
+ * that already saw the old price is held; in 10 a burst of readers piles up on a cold item.
  */
 public final class Catalog implements Function<Received, Reply> {
 
@@ -44,11 +45,12 @@ public final class Catalog implements Function<Received, Reply> {
             prices.put(id, Long.parseLong(request.body().strip()));
             return new Reply(204, Map.of(), "");
         }
-        var latch = hold.get();
-        if (latch != null) await(latch);
-        return new Reply(200,
+        var reply = new Reply(200,
                 Map.of("Content-Type", "application/json", "Cache-Control", "public, max-age=60"),
                 Json.write(Map.of("id", id, "name", "Item " + id, "priceCents", prices.getOrDefault(id, DEFAULT_PRICE_CENTS))));
+        var latch = hold.get();
+        if (latch != null) await(latch);   // the price is already read: only the reply is late
+        return reply;
     }
 
     private static void await(CountDownLatch latch) {
