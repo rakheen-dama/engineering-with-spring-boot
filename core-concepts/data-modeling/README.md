@@ -90,7 +90,7 @@ All numbers are counts, so they don't depend on the machine.
 | 7 | `sql-shaped` ❌ | Each page is a scan: "Executing seq scan" over every partition, **10,000 rows read** to find one seller's 50 (or one category's ~1,000), then sorted in Java. `ALLOW FILTERING` is the warning sign: Cassandra only finds rows by partition key |
 | 7 | `table-per-query` | Each page: **1** single-partition query, **20 rows** read, already in page order. The price: each listing is written to two tables (a logged batch) |
 | 7b | `seller-partition` ❌ | The bot's partition holds all **120,000 rows** (about 4.9 MB, `nodetool tablestats`). The shop page still reads one partition and 20 rows: the problem is the partition itself, which lives whole on one node, is compacted and repaired whole, and has nothing to stop it growing |
-| 7b | `seller-month` | **12** partitions, the largest **10,830 rows** (about 455 kB); December, 10 days in, 3,318. The shop page reads **1** partition (the current month has 20) |
+| 7b | `seller-month` | **12** partitions, the largest **10,830 rows** (about 455 kB); December, 10 days in, 3,318. The shop page reads **2** partitions: the seller's months record (`seller_months`, a set of the months they have listings in) and December, which has 20. A page that spans a month boundary reads one more month; a seller who went quiet still gets their newest listings, however long ago they were |
 
 ### What the numbers say
 
@@ -122,7 +122,8 @@ All numbers are counts, so they don't depend on the machine.
   is 2 billion cells per partition, and its docs warn performance suffers well before that; 5.0 also has a
   [`partition_size_warn_threshold`](https://cassandra.apache.org/doc/5.0/cassandra/managing/configuration/cass_yaml_file.html#partition_size_warn_threshold)
   guardrail, off by default. Adding a time bucket to the key (here the month) caps each partition at one bucket's
-  worth, and the page walks back through buckets only as far as it needs.
+  worth. A page then has to know which buckets hold rows: a small per-seller record of months (a set, so adding to it
+  needs no read) lets it step from one non-empty month to the next, only as far as it needs.
 
 ## Choosing the kind of database
 
