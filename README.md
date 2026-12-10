@@ -18,7 +18,6 @@ Every module follows the same arc:
 | Engineering patterns | [Scaling reads](engineering-patterns/scaling-reads) | 🧪 10 episodes, build green |
 | Engineering patterns | [Scaling writes](engineering-patterns/scaling-writes) | 🧪 11 episodes, build green, k6 measured |
 | Engineering patterns | [Real-time updates](engineering-patterns/real-time-updates) | 🧪 7 episodes, build green, measured |
-| Engineering patterns | Change data capture | ⚪ planned |
 | Engineering patterns | [Long-running tasks](engineering-patterns/long-running-tasks) | 🧪 8 episodes, build green, k6 measured |
 | Engineering patterns | [Multi-step processes](engineering-patterns/multi-step-processes) | 🧪 11 episodes, build green |
 | Engineering patterns | [Blob storage](engineering-patterns/blob-storage) | 🧪 6 episodes, build green |
@@ -30,6 +29,7 @@ Every module follows the same arc:
 | Key technologies | [PostgreSQL](key-technologies/postgres) | 🧪 9 episodes (+2b, 6b, 7b, 9b), build green, k6 measured |
 | Key technologies | [Temporal](key-technologies/temporal) | 🧪 10 episodes, build green, k6 measured |
 | Key technologies | [TimescaleDB](key-technologies/timescaledb) (time-series databases) | 🧪 9 episodes, build green, k6 measured |
+| Key technologies | [Change data capture](key-technologies/change-data-capture) (Debezium + Kafka Connect) | 🧪 8 episodes, build green, k6 measured |
 | Key technologies | DynamoDB, ZooKeeper | ⚪ planned |
 
 ## Prerequisites
