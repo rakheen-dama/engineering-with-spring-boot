@@ -1,0 +1,30 @@
+# Local infrastructure for the api-gateway module only.
+#   docker compose -f key-technologies/api-gateway/compose.yaml up -d
+#   docker compose -f key-technologies/api-gateway/compose.yaml down -v
+# `./gradlew :key-technologies:api-gateway:bootRun` starts it automatically.
+# Tests do NOT use this file - they use Testcontainers with the same image tags.
+name: ewsb-api-gateway
+
+services:
+  redis:
+    # Episode 5: the shared token buckets every gateway instance reads and writes.
+    image: redis:8.12.1-alpine
+    ports:
+      - "127.0.0.1:6384:6379"   # 6379 is the root compose's, 6381-6382 the redis module's, 6383 change-data-capture's
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  nginx:
+    # Episodes 4-5: the load balancer in front of the gateways. It round-robins over two gateway
+    # instances on the host (bootRun on 8080, a second one on 8081) and appends the client's
+    # address to X-Forwarded-For.
+    image: nginx:1.30.9-alpine
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # Docker Desktop has it already; Linux needs this line
+    ports:
+      - "127.0.0.1:8090:80"     # the clients' entry point; no other compose file uses 8090
