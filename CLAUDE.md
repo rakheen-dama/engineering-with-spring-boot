@@ -95,8 +95,11 @@ Built with the `concept-module` skill (`.claude/skills/concept-module/SKILL.md`)
 - Contracts assert counts and bounds (rows scanned, keys moved, round trips,
   bytes), never wall-clock times. Timing-based lessons (numbers to know) use a
   benchmark harness and record results in the README with the hardware.
-- **Overlap first:** anything an earlier module already teaches goes in a "Covered
-  elsewhere" table with links, not new code.
+- **Overlap first, and every module stands alone:** an idea an earlier module already
+  teaches still gets a small episode, sized to what this lesson says about it. The README's
+  "Covered elsewhere" table links the earlier module as the deeper treatment. The overlap
+  check keeps the episode small; it doesn't decide whether the idea gets one
+  (`tasks/lessons.md`, "Every module stands alone").
 - Infra only if needed. A module that uses Docker gets its own named
   `compose.yaml` (`name: ewsb-<concept>`), with the same rules as key-technology modules.
 - Folders are lowercase kebab-case (`data-modeling`, `numbers-to-know`).
@@ -459,6 +462,29 @@ Everything runs in small local containers, so absolute throughput isn't the stor
   `API-Version` header, Deprecation/Sunset) → authenticated-only/role-only/role-and-owner (+ `DenyByDefaultTest` sweep of
   every MVC route) → per-ip/per-caller (Bucket4j in memory) → memory/jdbc/jwt sessions (test `AppInstance`). k6 results in
   its README (`load-tests/api-design/measure.sh`).
+- **`core-concepts/data-modeling`** (episodes 1–7 + 4b, 7b): build green. `knownBroken` fails in exactly ten classes
+  (EmailKey, AppChecks, NoIndex, SellerIdIndex, CopiedName, LivePrice, Embedded, ByTime, SqlShaped, SellerPartition).
+  Compose project `ewsb-data-modeling`: `postgres:18.7-alpine` on 5454 (database `marketplace`) and `cassandra:5.0.9`
+  on 9042 (512 MB heap; episodes 7/7b). JdbcClient + Flyway, no JPA; each option
+  has its own Postgres schema named after it (`email_key`, `surrogate_key`, `app_checks`, `db_constraints`, ...).
+  `db/Cost` measures rows written (`pg_stat_xact_user_tables`, read at the start of the transaction and subtracted:
+  the view keeps unflushed counts of the connection's earlier transactions) and WAL bytes across the commit; `db/Explain`
+  reads plans. WAL is server-wide, so exact only when nothing else writes. Races go through `race/WriteGate` (no-op in
+  the app; test `HeldGate` holds writes). Test Postgres runs `autovacuum=off`, `checkpoint_timeout=1h`,
+  `max_wal_size=10GB` (episode 5 counts WAL). Strategies: email-key/surrogate-key →
+  app-checks/db-constraints (+ `ForeignKeyCostTest`: one PK lookup per FK per row) → no-index/seller-id/seller-id-created-at
+  → copied-name/normalized → live-price/snapshot-price (4b) → embedded (JSONB array)/referenced → by-time/by-seller over
+  four shard databases on one server (`Shards`, `db/shard`, created at startup; reads go through `Shards.reader`, which
+  counts them, and the contract counts shards read). Episode 6 has no endpoint. Endpoints: `web/ApiErrors` (404 `NotFound`,
+  409 duplicate), `web/Params` (page 1–100, seeds ≤ 10,000), `spring.web.error.include-message: always`. No k6:
+  every lesson here is a count. Episodes 7/7b (package `widecolumn`): plain driver via `spring-boot-starter-cassandra`
+  (Boot 4.2: Apache driver 4.19.4 + `CqlSession`, no Spring Data); one keyspace per option, created by `CassandraSchema`
+  from `cql/schema.cql` (an ApplicationRunner; it logs "Cassandra schema ready"). `Cql.traced` turns on query tracing;
+  test `Trace` reads `system_traces` (waits until events settle) and counts single-partition queries, seq scans and
+  "Read N live rows". Strategies: sql-shaped/table-per-query → seller-partition/seller-month. Tests start Postgres and
+  Cassandra in parallel (`spring.testcontainers.beans.startup=parallel`); Cassandra takes about 50 s. Boot skips
+  `docker compose up` when any service of the project is already running, so an old Postgres-only project needs
+  `up -d` once to gain Cassandra.
 - Never "fix" a failing contract test by weakening it. Fix the strategy, or document
   a real trade-off in the module README.
 - Next: key-technologies modules (DynamoDB, ZooKeeper), one per session, with the `tech-module` skill

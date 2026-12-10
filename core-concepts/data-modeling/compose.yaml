@@ -1,0 +1,32 @@
+# Local infrastructure for the data-modeling module only.
+#   docker compose -f core-concepts/data-modeling/compose.yaml up -d
+#   docker compose -f core-concepts/data-modeling/compose.yaml down -v
+# `./gradlew :core-concepts:data-modeling:bootRun` starts it automatically.
+# Tests do NOT use this file - they use Testcontainers with the same image tag.
+name: ewsb-data-modeling
+
+services:
+  postgres:
+    image: postgres:18.7-alpine
+    environment:
+      POSTGRES_DB: marketplace
+      POSTGRES_USER: marketplace
+      POSTGRES_PASSWORD: marketplace
+    ports:
+      - "127.0.0.1:5454:5432"   # 5432 root compose, 5442-5453 taken by other modules
+    volumes:
+      - data:/var/lib/postgresql
+
+  cassandra:
+    image: cassandra:5.0.9
+    environment:
+      MAX_HEAP_SIZE: 512M       # episodes 7 and 7b: one small node is enough to show what a query reads
+      HEAP_NEWSIZE: 128M
+    ports:
+      - "127.0.0.1:9042:9042"   # CQL; no other compose project uses 9042
+    volumes:
+      - cassandra:/var/lib/cassandra
+
+volumes:
+  data:
+  cassandra:

@@ -1,0 +1,20 @@
+server:
+  address: 127.0.0.1
+
+spring:
+  application:
+    name: data-modeling
+  threads:
+    virtual:
+      enabled: true
+  web:
+    error:
+      include-message: always   # loopback demo: a 400 says which strategies exist, a 404 what wasn't found
+  cassandra:
+    local-datacenter: datacenter1
+    request:
+      timeout: 10s              # episode 7's filtered scans and episode 7b's COUNT(*) of a 120,000-row partition
+  docker:
+    compose:
+      file: compose.yaml        # this module's own compose project (ewsb-data-modeling)
+      lifecycle-management: start-only
