@@ -10,9 +10,11 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 class DataModelingApplicationTests {
 
     @Autowired JdbcClient jdbc;
+    @Autowired com.datastax.oss.driver.api.core.CqlSession cassandra;
 
     @Test
     void connectsToTheSameVersionAsCompose() {
         assertThat(jdbc.sql("SHOW server_version").query(String.class).single()).startsWith("18.7");
+        assertThat(cassandra.execute("SELECT release_version FROM system.local").one().getString(0)).isEqualTo("5.0.9");
     }
 }

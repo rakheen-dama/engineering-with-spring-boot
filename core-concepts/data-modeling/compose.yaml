@@ -17,5 +17,16 @@ services:
     volumes:
       - data:/var/lib/postgresql
 
+  cassandra:
+    image: cassandra:5.0.9
+    environment:
+      MAX_HEAP_SIZE: 512M       # episodes 7 and 7b: one small node is enough to show what a query reads
+      HEAP_NEWSIZE: 128M
+    ports:
+      - "127.0.0.1:9042:9042"   # CQL; no other compose project uses 9042
+    volumes:
+      - cassandra:/var/lib/cassandra
+
 volumes:
   data:
+  cassandra:
