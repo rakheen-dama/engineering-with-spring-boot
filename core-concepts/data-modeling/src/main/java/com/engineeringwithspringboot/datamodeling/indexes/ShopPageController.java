@@ -1,6 +1,7 @@
 package com.engineeringwithspringboot.datamodeling.indexes;
 
 import com.engineeringwithspringboot.datamodeling.db.Explain;
+import com.engineeringwithspringboot.datamodeling.web.Params;
 import com.engineeringwithspringboot.datamodeling.web.Strategies;
 import java.util.List;
 import java.util.Map;
@@ -24,14 +25,14 @@ class ShopPageController {
     @GetMapping("/indexes/sellers/{id}/listings")
     List<ShopPage.Listing> newest(@PathVariable long id, @RequestParam String strategy,
                                   @RequestParam(defaultValue = "20") int limit) {
-        var query = Strategies.pick(options, strategy).newest(id, Math.min(limit, 100));
+        var query = Strategies.pick(options, strategy).newest(id, Params.page(limit));
         return explain.statement(query).query(ShopPage.Listing.class).list();
     }
 
     @GetMapping("/indexes/sellers/{id}/listings/plan")
     Map<String, Object> plan(@PathVariable long id, @RequestParam String strategy,
                              @RequestParam(defaultValue = "20") int limit) {
-        var plan = explain.plan(Strategies.pick(options, strategy).newest(id, Math.min(limit, 100)));
+        var plan = explain.plan(Strategies.pick(options, strategy).newest(id, Params.page(limit)));
         return Map.of("rowsRead", plan.rowsRead("listings"), "sorted", plan.has("Sort"), "plan", plan.toString());
     }
 }

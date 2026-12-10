@@ -1,5 +1,6 @@
 package com.engineeringwithspringboot.datamodeling.snapshots;
 
+import com.engineeringwithspringboot.datamodeling.web.NotFound;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,10 +28,12 @@ class SnapshotPrice implements Orders {
     @Transactional
     public long placeOrder(long productId, int quantity) {
         long order = jdbc.sql("INSERT INTO snapshot_price.orders DEFAULT VALUES RETURNING id").query(Long.class).single();
-        jdbc.sql("""
+        int lines = jdbc.sql("""
                 INSERT INTO snapshot_price.order_lines (order_id, product_id, quantity, unit_price_cents)
                 SELECT ?, id, ?, price_cents FROM snapshot_price.products WHERE id = ?
                 """).params(order, quantity, productId).update();
+        // No product, no row copied, and nothing else would notice: refuse, so the empty order rolls back.
+        if (lines == 0) throw new NotFound("no product " + productId);
         return order;
     }
 
@@ -41,8 +44,11 @@ class SnapshotPrice implements Orders {
 
     @Override
     public long totalCents(long orderId) {
-        return jdbc.sql("SELECT sum(quantity * unit_price_cents) FROM snapshot_price.order_lines WHERE order_id = ?")
-                .param(orderId).query(Long.class).single();
+        return jdbc.sql("""
+                SELECT coalesce(sum(l.quantity * l.unit_price_cents), 0)
+                FROM snapshot_price.orders o LEFT JOIN snapshot_price.order_lines l ON l.order_id = o.id
+                WHERE o.id = ? GROUP BY o.id
+                """).param(orderId).query(Long.class).optional().orElseThrow(() -> new NotFound("no order " + orderId));
     }
 
     @Override

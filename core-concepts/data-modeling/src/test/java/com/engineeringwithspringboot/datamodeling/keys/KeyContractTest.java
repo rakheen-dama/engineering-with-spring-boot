@@ -36,4 +36,19 @@ public abstract class KeyContractTest {
         assertThat(change.rowsWritten()).as("rows written to change one email address (%d bytes of WAL)",
                 change.walBytes()).isLessThanOrEqualTo(1);
     }
+
+    /** The shop's listing, which new users' reviews are about, is found by its id, not by its seller's email. */
+    @Test
+    void changingTheShopsEmailDoesNotBreakNewUsers() {
+        var keys = options.get(strategy());
+        String moved = "shop-" + UUID.randomUUID() + "@example.com";
+        keys.changeEmail("shop@example.com", moved);
+        try {
+            String email = "lin-" + UUID.randomUUID() + "@example.com";
+            keys.createUser(email, "Lin", 1, 1);
+            assertThat(keys.activity(email)).isEqualTo(new Activity(1, 1));
+        } finally {
+            keys.changeEmail(moved, "shop@example.com");
+        }
+    }
 }

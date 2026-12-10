@@ -5,7 +5,7 @@ public interface Orders {
 
     long createProduct(String name, int priceCents);
 
-    /** A one-line order; returns its id. */
+    /** A one-line order; returns its id. An unknown product is {@link com.engineeringwithspringboot.datamodeling.web.NotFound}. */
     long placeOrder(long productId, int quantity);
 
     void changePrice(long productId, int priceCents);

@@ -7,6 +7,7 @@ public interface ListingReviews {
 
     long createListing(String title);
 
+    /** An unknown listing is {@link com.engineeringwithspringboot.datamodeling.web.NotFound}. */
     void addReview(long listingId, Review review);
 
     /** A bulk import in one statement, used to give a listing its history. */
@@ -19,5 +20,9 @@ public interface ListingReviews {
     String schema();
 
     record Review(String author, int rating, String body) {
+
+        public Review {
+            if (rating < 1 || rating > 5) throw new IllegalArgumentException("rating must be 1 to 5, was " + rating);
+        }
     }
 }

@@ -1,10 +1,12 @@
 package com.engineeringwithspringboot.datamodeling.documents;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.engineeringwithspringboot.datamodeling.DataModelingTest;
 import com.engineeringwithspringboot.datamodeling.db.Cost;
 import com.engineeringwithspringboot.datamodeling.documents.ListingReviews.Review;
+import com.engineeringwithspringboot.datamodeling.web.NotFound;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -39,6 +41,12 @@ public abstract class ReviewWriteContractTest {
         assertThat(Map.of("10 reviews", small, "1,000 reviews", large))
                 .as("WAL bytes per added review, by how many reviews the listing already had")
                 .allSatisfy((listing, bytes) -> assertThat(bytes).isLessThanOrEqualTo(BOUND));
+    }
+
+    @Test
+    void aReviewForAListingThatDoesNotExistIsRefused() {
+        assertThatThrownBy(() -> options.get(strategy()).addReview(-1, new Review("bo", 5, "Lovely")))
+                .isInstanceOf(NotFound.class);
     }
 
     private long walPerReview(int existing, Random random) {

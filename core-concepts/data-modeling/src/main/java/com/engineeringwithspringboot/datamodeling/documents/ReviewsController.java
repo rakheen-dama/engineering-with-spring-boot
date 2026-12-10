@@ -1,6 +1,7 @@
 package com.engineeringwithspringboot.datamodeling.documents;
 
 import com.engineeringwithspringboot.datamodeling.db.Cost;
+import com.engineeringwithspringboot.datamodeling.web.Params;
 import com.engineeringwithspringboot.datamodeling.web.Strategies;
 import java.util.List;
 import java.util.Map;
@@ -30,7 +31,7 @@ class ReviewsController {
                               @RequestParam(defaultValue = "1000") int reviews) {
         var option = Strategies.pick(options, strategy);
         long id = option.createListing(title);
-        option.importReviews(id, IntStream.rangeClosed(1, reviews)
+        option.importReviews(id, IntStream.rangeClosed(1, Params.seed("reviews", reviews))
                 .mapToObj(n -> new ListingReviews.Review("reviewer-" + n, 1 + n % 5, "Imported review number " + n))
                 .toList());
         return Map.of("id", id);
@@ -47,6 +48,6 @@ class ReviewsController {
     @GetMapping("/documents/listings/{id}/reviews")
     List<ListingReviews.Review> newest(@RequestParam String strategy, @PathVariable long id,
                                        @RequestParam(defaultValue = "10") int limit) {
-        return Strategies.pick(options, strategy).newest(id, Math.min(limit, 100));
+        return Strategies.pick(options, strategy).newest(id, Params.page(limit));
     }
 }

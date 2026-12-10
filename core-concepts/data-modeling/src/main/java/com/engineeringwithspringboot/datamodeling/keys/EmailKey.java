@@ -24,9 +24,8 @@ class EmailKey implements UserKeys {
                 """).params(email, listings).update();
         jdbc.sql("""
                 INSERT INTO email_key.reviews (listing_id, author_email, body)
-                SELECT (SELECT id FROM email_key.listings WHERE seller_email = 'shop@example.com'), ?, 'Review ' || n
-                FROM generate_series(1, ?) AS n
-                """).params(email, reviews).update();
+                SELECT ?, ?, 'Review ' || n FROM generate_series(1, ?) AS n
+                """).params(SHOP_LISTING, email, reviews).update();
     }
 
     /** One statement here; ON UPDATE CASCADE then rewrites every listing and review that holds the old address. */

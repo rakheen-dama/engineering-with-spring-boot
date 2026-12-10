@@ -1,6 +1,7 @@
 package com.engineeringwithspringboot.datamodeling.documents;
 
 import java.util.List;
+import com.engineeringwithspringboot.datamodeling.web.NotFound;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
@@ -29,17 +30,19 @@ class Embedded implements ListingReviews {
 
     @Override
     public void addReview(long listingId, Review review) {
-        jdbc.sql("""
+        int updated = jdbc.sql("""
                 UPDATE embedded.listings
                 SET reviews = reviews || jsonb_build_array(jsonb_build_object('author', ?, 'rating', ?, 'body', ?))
                 WHERE id = ?
                 """).params(review.author(), review.rating(), review.body(), listingId).update();
+        if (updated == 0) throw new NotFound("no listing " + listingId);
     }
 
     @Override
     public void importReviews(long listingId, List<Review> reviews) {
-        jdbc.sql("UPDATE embedded.listings SET reviews = reviews || ?::jsonb WHERE id = ?")
+        int updated = jdbc.sql("UPDATE embedded.listings SET reviews = reviews || ?::jsonb WHERE id = ?")
                 .params(JSON.writeValueAsString(reviews), listingId).update();
+        if (updated == 0) throw new NotFound("no listing " + listingId);
     }
 
     @Override

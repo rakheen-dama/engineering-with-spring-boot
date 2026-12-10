@@ -18,13 +18,14 @@ public record Plan(List<Node> nodes, long rows) {
         var top = explain.get(0).get("Plan");
         var nodes = new ArrayList<Node>();
         walk(top, nodes);
-        return new Plan(nodes, top.path("Actual Rows").asLong());
+        return new Plan(nodes, Math.round(top.path("Actual Rows").asDouble()));
     }
 
     private static void walk(JsonNode node, List<Node> nodes) {
-        long loops = Math.max(1, node.path("Actual Loops").asLong());
-        // Rows a scan produced plus rows it read and threw away: what it really looked at.
-        long read = (node.path("Actual Rows").asLong() + node.path("Rows Removed by Filter").asLong()) * loops;
+        double loops = Math.max(1, node.path("Actual Loops").asDouble());
+        // Rows a scan produced plus rows it read and threw away: what it really looked at. Postgres 18 reports both
+        // as an average per loop, with decimals (a parallel scan's workers are loops), so multiply before rounding.
+        long read = Math.round((node.path("Actual Rows").asDouble() + node.path("Rows Removed by Filter").asDouble()) * loops);
         nodes.add(new Node(node.get("Node Type").asString(), node.path("Relation Name").asString(null), read));
         for (var child : node.path("Plans")) walk(child, nodes);
     }

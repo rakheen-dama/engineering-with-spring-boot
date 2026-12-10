@@ -1,5 +1,7 @@
 package com.engineeringwithspringboot.datamodeling.snapshots;
 
+import com.engineeringwithspringboot.datamodeling.web.NotFound;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,8 +26,12 @@ class LivePrice implements Orders {
     @Transactional
     public long placeOrder(long productId, int quantity) {
         long order = jdbc.sql("INSERT INTO live_price.orders DEFAULT VALUES RETURNING id").query(Long.class).single();
-        jdbc.sql("INSERT INTO live_price.order_lines (order_id, product_id, quantity) VALUES (?, ?, ?)")
-                .params(order, productId, quantity).update();
+        try {
+            jdbc.sql("INSERT INTO live_price.order_lines (order_id, product_id, quantity) VALUES (?, ?, ?)")
+                    .params(order, productId, quantity).update();
+        } catch (DataIntegrityViolationException e) {
+            throw new NotFound("no product " + productId);     // the foreign key refused it; the order rolls back
+        }
         return order;
     }
 
@@ -37,10 +43,12 @@ class LivePrice implements Orders {
     @Override
     public long totalCents(long orderId) {
         return jdbc.sql("""
-                SELECT sum(l.quantity * p.price_cents)
-                FROM live_price.order_lines l JOIN live_price.products p ON p.id = l.product_id
-                WHERE l.order_id = ?
-                """).param(orderId).query(Long.class).single();
+                SELECT coalesce(sum(l.quantity * p.price_cents), 0)
+                FROM live_price.orders o
+                LEFT JOIN live_price.order_lines l ON l.order_id = o.id
+                LEFT JOIN live_price.products p ON p.id = l.product_id
+                WHERE o.id = ? GROUP BY o.id
+                """).param(orderId).query(Long.class).optional().orElseThrow(() -> new NotFound("no order " + orderId));
     }
 
     @Override

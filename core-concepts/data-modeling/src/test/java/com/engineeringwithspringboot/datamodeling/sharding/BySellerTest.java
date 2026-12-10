@@ -14,9 +14,10 @@ class BySellerTest extends ShardKeyContractTest {
     /** The trade-off by-seller makes, recorded rather than hidden: a query across sellers asks every shard. */
     @Test
     void newestListingsAnywhereAskEveryShard() {
+        long[] before = shards.readsSoFar();
         var newest = listings.newestAnywhere(20);
 
-        assertThat(newest.listings()).hasSize(20);
-        assertThat(newest.shardsAsked()).isEqualTo(Shards.COUNT);
+        assertThat(newest).hasSize(20);
+        assertThat(shardsReadSince(before)).isEqualTo(Shards.COUNT);
     }
 }

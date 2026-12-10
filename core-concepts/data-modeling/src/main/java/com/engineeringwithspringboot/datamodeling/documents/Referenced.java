@@ -1,6 +1,8 @@
 package com.engineeringwithspringboot.datamodeling.documents;
 
 import java.util.List;
+import com.engineeringwithspringboot.datamodeling.web.NotFound;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
@@ -25,16 +27,24 @@ class Referenced implements ListingReviews {
 
     @Override
     public void addReview(long listingId, Review review) {
-        jdbc.sql("INSERT INTO referenced.reviews (listing_id, author, rating, body) VALUES (?, ?, ?, ?)")
-                .params(listingId, review.author(), review.rating(), review.body()).update();
+        try {
+            jdbc.sql("INSERT INTO referenced.reviews (listing_id, author, rating, body) VALUES (?, ?, ?, ?)")
+                    .params(listingId, review.author(), review.rating(), review.body()).update();
+        } catch (DataIntegrityViolationException e) {
+            throw new NotFound("no listing " + listingId);     // the foreign key refused it
+        }
     }
 
     @Override
     public void importReviews(long listingId, List<Review> reviews) {
-        jdbc.sql("""
-                INSERT INTO referenced.reviews (listing_id, author, rating, body)
-                SELECT ?, author, rating, body FROM jsonb_to_recordset(?::jsonb) AS r (author text, rating smallint, body text)
-                """).params(listingId, JSON.writeValueAsString(reviews)).update();
+        try {
+            jdbc.sql("""
+                    INSERT INTO referenced.reviews (listing_id, author, rating, body)
+                    SELECT ?, author, rating, body FROM jsonb_to_recordset(?::jsonb) AS r (author text, rating smallint, body text)
+                    """).params(listingId, JSON.writeValueAsString(reviews)).update();
+        } catch (DataIntegrityViolationException e) {
+            throw new NotFound("no listing " + listingId);
+        }
     }
 
     @Override

@@ -16,10 +16,6 @@ public class ShardedListings {
     public record Listing(long id, long sellerId, String title, Instant createdAt) {
     }
 
-    /** The listings found, and how many shards were asked to find them. */
-    public record Answer(List<Listing> listings, int shardsAsked) {
-    }
-
     private final Shards shards;
 
     public ShardedListings(Shards shards) {
@@ -38,34 +34,33 @@ public class ShardedListings {
                 }));
     }
 
-    /** A seller's shop: all their listings, newest first. */
-    public Answer shop(ShardKey key, long sellerId) {
-        var asked = new TreeSet<>(key.shardsOf(sellerId));
+    /** A seller's shop: all their listings, newest first, from every shard the key says may hold them. */
+    public List<Listing> shop(ShardKey key, long sellerId) {
         var found = new ArrayList<Listing>();
-        for (int shard : asked) {
-            found.addAll(shards.jdbc(shard).query(
+        for (int shard : new TreeSet<>(key.shardsOf(sellerId))) {
+            found.addAll(shards.reader(shard).query(
                     "SELECT id, seller_id, title, created_at FROM listings WHERE seller_id = ? ORDER BY created_at DESC",
                     (rs, n) -> new Listing(rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getTimestamp(4).toInstant()),
                     sellerId));
         }
         found.sort(Comparator.comparing(Listing::createdAt).reversed());
-        return new Answer(found, asked.size());
+        return found;
     }
 
     /** The newest listings from any seller: every shard is asked for its newest, then they are merged. */
-    public Answer newestAnywhere(int limit) {
+    public List<Listing> newestAnywhere(int limit) {
         var found = new ArrayList<Listing>();
         for (int shard = 0; shard < Shards.COUNT; shard++) {
-            found.addAll(shards.jdbc(shard).query(
+            found.addAll(shards.reader(shard).query(
                     "SELECT id, seller_id, title, created_at FROM listings ORDER BY created_at DESC LIMIT ?",
                     (rs, n) -> new Listing(rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getTimestamp(4).toInstant()),
                     limit));
         }
         found.sort(Comparator.comparing(Listing::createdAt).reversed());
-        return new Answer(found.subList(0, Math.min(limit, found.size())), Shards.COUNT);
+        return List.copyOf(found.subList(0, Math.min(limit, found.size())));
     }
 
-    /** Listings created at or after {@code since}, per shard. */
+    /** Listings created at or after {@code since}, per shard. A measurement, so not counted as a read. */
     public long[] createdSince(Instant since) {
         var counts = new long[Shards.COUNT];
         for (int shard = 0; shard < Shards.COUNT; shard++) {

@@ -6,6 +6,9 @@ package com.engineeringwithspringboot.datamodeling.keys;
  */
 public interface UserKeys {
 
+    /** The shop's listing that users' reviews are about: V1__keys.sql inserts it first in each schema. */
+    long SHOP_LISTING = 1;
+
     /** A user with {@code listings} listings of their own and {@code reviews} reviews of the shop's listing. */
     void createUser(String email, String name, int listings, int reviews);
 

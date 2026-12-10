@@ -1,6 +1,7 @@
 package com.engineeringwithspringboot.datamodeling.copies;
 
 import com.engineeringwithspringboot.datamodeling.db.Cost;
+import com.engineeringwithspringboot.datamodeling.web.Params;
 import com.engineeringwithspringboot.datamodeling.web.Strategies;
 import java.util.List;
 import java.util.Map;
@@ -28,6 +29,7 @@ class SellerNamesController {
     Map<String, Long> seller(@RequestParam String strategy, @RequestParam String name,
                              @RequestParam(defaultValue = "500") int listings) {
         var names = Strategies.pick(options, strategy);
+        Params.seed("listings", listings);
         long id = names.createSeller(name);
         for (int i = 1; i <= listings; i++) names.createListing(id, "Listing " + i);
         return Map.of("id", id);

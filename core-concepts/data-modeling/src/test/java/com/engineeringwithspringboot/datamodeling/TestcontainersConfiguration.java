@@ -18,8 +18,10 @@ public class TestcontainersConfiguration {
         return new PostgreSQLContainer(POSTGRES)
                 .withDatabaseName("marketplace").withUsername("marketplace").withPassword("marketplace")
                 // Episode 5 counts the WAL one write produces. Background writers would add to it: autovacuum
-                // is off (migrations ANALYZE what they load), and a checkpoint, which makes the next change to
-                // each page log a full 8 kB page image, happens at most once an hour.
-                .withCommand("postgres", "-c", "autovacuum=off", "-c", "checkpoint_timeout=1h");
+                // is off (migrations ANALYZE what they load). A checkpoint makes the next change to each page log
+                // a full 8 kB page image; it comes after checkpoint_timeout or once about half of max_wal_size has
+                // been written, so both are set well beyond what a test run writes.
+                .withCommand("postgres", "-c", "autovacuum=off", "-c", "checkpoint_timeout=1h",
+                        "-c", "max_wal_size=10GB");
     }
 }

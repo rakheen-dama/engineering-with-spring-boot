@@ -25,10 +25,8 @@ class SurrogateKey implements UserKeys {
                 """).params(id, listings).update();
         jdbc.sql("""
                 INSERT INTO surrogate_key.reviews (listing_id, author_id, body)
-                SELECT (SELECT l.id FROM surrogate_key.listings l JOIN surrogate_key.users u ON u.id = l.seller_id
-                        WHERE u.email = 'shop@example.com'), ?, 'Review ' || n
-                FROM generate_series(1, ?) AS n
-                """).params(id, reviews).update();
+                SELECT ?, ?, 'Review ' || n FROM generate_series(1, ?) AS n
+                """).params(SHOP_LISTING, id, reviews).update();
     }
 
     @Override

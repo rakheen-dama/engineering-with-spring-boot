@@ -16,6 +16,9 @@ import org.springframework.transaction.support.TransactionTemplate;
  *   once a second, when idle), so the work is measured as the change from a reading taken at its start;</li>
  *   <li>bytes of write-ahead log, from the WAL insert position before and after the commit.</li>
  * </ul>
+ * The WAL position belongs to the whole server, so the figure also holds whatever other sessions wrote meanwhile
+ * (other requests, other databases, autovacuum). It is exact only on a quiet server: the tests run one thing at a
+ * time with autovacuum off; under {@code bootRun} treat it as approximate.
  */
 @Component
 public class Cost {

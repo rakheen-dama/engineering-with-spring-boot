@@ -32,7 +32,9 @@ every option against the same contract. ❌ options break the requirement on pur
     [`pg_stat_xact_user_tables`](https://www.postgresql.org/docs/18/monitoring-stats.html). That view also keeps
     the counts of the connection's earlier transactions until they are flushed, so `Cost` takes a reading at the
     start of the transaction and reports the difference. Foreign-key cascades count too: they run as ordinary updates.
-  - **bytes of WAL**, the difference in `pg_current_wal_insert_lsn()` across the commit.
+  - **bytes of WAL**, the difference in `pg_current_wal_insert_lsn()` across the commit. That position belongs to
+    the whole server, so the figure is exact only when nothing else writes: the tests run one thing at a time with
+    autovacuum off. The `walBytes` the endpoints return under `bootRun` are approximate.
 
   `db/Explain` runs a query under `EXPLAIN (ANALYZE, FORMAT JSON)` and reports the rows each scan read and whether
   there was a Sort.
@@ -41,12 +43,15 @@ every option against the same contract. ❌ options break the requirement on pur
   happens, then write" happens on every run instead of now and then. Both options in an episode wait at the same
   point.
 - **No timings.** Every contract asserts a count: rows, WAL bytes, plan nodes, shards asked.
-- **Test Postgres** runs with `autovacuum=off` and `checkpoint_timeout=1h`. Background writes would add to episode 5's
-  WAL count, and so would a checkpoint, which makes the next change to each page log a full 8 kB copy of it.
+- **Test Postgres** runs with `autovacuum=off`, `checkpoint_timeout=1h` and `max_wal_size=10GB`. Background writes
+  would add to episode 5's WAL count, and so would a checkpoint, which makes the next change to each page log a full
+  8 kB copy of it.
   Migrations `ANALYZE` what they load.
 - **Episode 6's shards** are four databases (`data_modeling_shard_0` to `_3`) on the same server, each with its own
-  pool and Flyway run (`db/shard`). The app creates them at startup, as scaling-writes does. Where rows land and how
-  many shards a query asks are real; the separate machines are not.
+  pool and Flyway run (`db/shard`). The app creates them at startup, as scaling-writes does. Every read a request
+  makes goes through `Shards.reader(shard)`, which counts it, so the contract counts the shards actually read rather
+  than the ones an option says it needs. Where rows land and how many shards a query reads are real; the separate
+  machines are not.
 
 ## Results
 
@@ -64,11 +69,11 @@ All numbers are counts, so they don't depend on the machine.
 | 3 | `seller-id` ❌ | Bitmap Index Scan finds the seller's **2,000 rows**, all read, all sorted, 20 returned |
 | 3 | `seller-id-created-at` | Index Scan on `(seller_id, created_at DESC)`: **20 rows**, no Sort |
 | 4 | `copied-name` ❌ | A rename wrote **501 rows** (153 kB of WAL). A listing that read the name before the rename committed was written with the old name; the rename's `UPDATE` could not see a row that didn't exist yet. Its transaction didn't help (READ COMMITTED: each statement sees what was committed when it started) |
-| 4 | `normalized` | **1 row**, 120 bytes of WAL; every card joins to the one name |
+| 4 | `normalized` | **1 row**, 120 bytes of WAL (via the endpoint on a quiet server); every card joins to the one name |
 | 4b | `live-price` ❌ | An order of 2 lamps at 25.00 totals **60.00** once the price is 30.00 |
 | 4b | `snapshot-price` | Still **50.00**; a new order is 60.00 |
 | 5 | `embedded` ❌ | WAL per added review: **5.0 kB** on a listing with 10 reviews, **160 kB** with 1,000. Each append writes a new version of the whole (TOASTed) document |
-| 5 | `referenced` | Under 2 kB either way (**352 bytes** for one review on a listing with 1,000, via the endpoint): one small row and two index entries |
+| 5 | `referenced` | Under 2 kB either way (**352 bytes** for one review on a listing with 1,000, via the endpoint on a quiet server): one small row and two index entries |
 | 6 | `by-time` ❌ | The last hour's writes per shard: **[0, 0, 0, 2000]**, 4.0× the average. A seller's shop asks **4** shards (their listings span every quarter) |
 | 6 | `by-seller` | **[534, 478, 489, 499]**, 1.07× the average. A seller's shop asks **1** shard. The trade-off, also tested: "newest listings anywhere" asks all **4** and merges |
 
@@ -85,10 +90,10 @@ All numbers are counts, so they don't depend on the machine.
   a copy goes stale and every rename rewrites it. The price on an order line is the price *at the time*: that copy is
   the fact, and the normalized model gets it wrong.
 - **An embedded list makes every append rewrite the list.** Postgres never changes a row in place, and a JSONB value
-  is stored as one piece, so the cost of adding a review grows with the reviews already there. Document databases
-  hit the same wall. MongoDB calls it the
+  is stored as one piece, so the cost of adding a review grows with the reviews already there (measured here in
+  Postgres only). MongoDB's own docs warn against the same shape, as the
   [unbounded array](https://www.mongodb.com/docs/manual/data-modeling/design-antipatterns/unbounded-arrays/)
-  anti-pattern, and caps a document at [16 MB](https://www.mongodb.com/docs/manual/reference/limits/). Embed what is
+  anti-pattern, and cap a document at [16 MB](https://www.mongodb.com/docs/manual/reference/limits/). Embed what is
   small and bounded; reference what grows.
 - **Shard by what the main query asks for.** Time ranges put all of today's writes on one shard and scatter each
   seller across all of them. A hash of the seller spreads the writes and keeps a seller's shop on one shard. The

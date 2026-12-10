@@ -34,6 +34,7 @@ public abstract class ShardKeyContractTest {
 
     @Autowired Map<String, ShardKey> options;
     @Autowired ShardedListings listings;
+    @Autowired Shards shards;
 
     List<Listing> written;
 
@@ -72,10 +73,19 @@ public abstract class ShardKeyContractTest {
         long seller = 77;
         long expected = written.stream().filter(l -> l.sellerId() == seller).count();
 
+        long[] before = shards.readsSoFar();
         var shop = listings.shop(options.get(strategy()), seller);
 
-        assertThat(shop.listings()).as("seller %d's listings", seller).hasSize((int) expected);
-        assertThat(shop.shardsAsked()).as("shards asked to show one seller's shop").isEqualTo(1);
+        assertThat(shop).as("seller %d's listings", seller).hasSize((int) expected);
+        assertThat(shardsReadSince(before)).as("shards asked to show one seller's shop").isEqualTo(1);
+    }
+
+    /** How many shards were read from since {@code before}, as counted by {@link Shards#reader(int)}. */
+    long shardsReadSince(long[] before) {
+        long[] after = shards.readsSoFar();
+        int asked = 0;
+        for (int shard = 0; shard < after.length; shard++) if (after[shard] > before[shard]) asked++;
+        return asked;
     }
 
     private Listing listing(long seller, Instant createdAt) {

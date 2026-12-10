@@ -1,6 +1,7 @@
 package com.engineeringwithspringboot.datamodeling.keys;
 
 import com.engineeringwithspringboot.datamodeling.db.Cost;
+import com.engineeringwithspringboot.datamodeling.web.Params;
 import com.engineeringwithspringboot.datamodeling.web.Strategies;
 import java.util.Map;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -24,7 +25,7 @@ class KeysController {
                              @RequestParam(defaultValue = "500") int listings,
                              @RequestParam(defaultValue = "200") int reviews) {
         var keys = Strategies.pick(options, strategy);
-        keys.createUser(email, email, listings, reviews);
+        keys.createUser(email, email, Params.seed("listings", listings), Params.seed("reviews", reviews));
         return keys.activity(email);
     }
 
