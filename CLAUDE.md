@@ -94,8 +94,11 @@ Built with the `concept-module` skill (`.claude/skills/concept-module/SKILL.md`)
 - Contracts assert counts and bounds (rows scanned, keys moved, round trips,
   bytes), never wall-clock times. Timing-based lessons (numbers to know) use a
   benchmark harness and record results in the README with the hardware.
-- **Overlap first:** anything an earlier module already teaches goes in a "Covered
-  elsewhere" table with links, not new code.
+- **Overlap first, and every module stands alone:** an idea an earlier module already
+  teaches still gets a small episode, sized to what this lesson says about it. The README's
+  "Covered elsewhere" table links the earlier module as the deeper treatment. The overlap
+  check keeps the episode small; it doesn't decide whether the idea gets one
+  (`tasks/lessons.md`, "Every module stands alone").
 - Infra only if needed. A module that uses Docker gets its own named
   `compose.yaml` (`name: ewsb-<concept>`), with the same rules as key-technology modules.
 - Folders are lowercase kebab-case (`data-modeling`, `numbers-to-know`).
