@@ -2,12 +2,13 @@
 
 A schema decides what a change costs, what can go wrong when two requests meet, and which queries stay cheap as the
 data grows. This module takes the schema choices a design makes (the key, the constraints, the indexes, whether to
-store a fact once or copy it, embed or reference, the shard key) and measures where each wrong option breaks a stated
-requirement.
+store a fact once or copy it, embed or reference, the shard key, a wide-column table's keys) and measures where each
+wrong option breaks a stated requirement.
 
 The scenario is a small marketplace in Postgres: users who sell and buy, listings, reviews, favourites and orders.
 Each option has its own Postgres schema (`email_key.users`, `surrogate_key.users`, ...), so the SQL on screen names
-the option it belongs to.
+the option it belongs to. Episodes 7 and 7b model the same listings in Cassandra, a wide-column store, with one
+keyspace per option in the same way.
 
 ## Episodes
 
@@ -24,6 +25,8 @@ every option against the same contract. ❌ options break the requirement on pur
 | 4b | Copy on purpose: snapshots | `live-price` ❌, `snapshot-price` | After a price change, an earlier order still totals **what the buyer paid** | ✅ |
 | 5 | Embed or reference | `embedded` ❌, `referenced` | Adding a review costs **≤ 2 kB of WAL** on a listing with 10 reviews and on one with 1,000 | ✅ |
 | 6 | Pick the shard key | `by-time` ❌, `by-seller` | The last hour's 2,000 new listings spread so the busiest of 4 shards takes **≤ 1.5×** the average, and a seller's shop asks **1 shard** | ✅ |
+| 7 | Wide-column: a table per query | `sql-shaped` ❌, `table-per-query` | In Cassandra, the shop page and the category page (20 newest of 10,000 listings) are each **one single-partition query reading ≤ 21 rows**, no scan | ✅ |
+| 7b | Wide-column: a partition that never stops growing | `seller-partition` ❌, `seller-month` | One seller posts 120,000 listings in a year: **no partition holds more than 20,000 rows**, and their shop page still reads **≤ 2 partitions** | ✅ |
 
 ## How it is built
 
@@ -52,6 +55,14 @@ every option against the same contract. ❌ options break the requirement on pur
   makes goes through `Shards.reader(shard)`, which counts it, so the contract counts the shards actually read rather
   than the ones an option says it needs. Where rows land and how many shards a query reads are real; the separate
   machines are not.
+- **Episodes 7 and 7b run on Cassandra 5.0** (one node), through the plain Java driver: Boot's `CqlSession`, no
+  Spring Data, so the CQL is on screen. There is no Flyway for Cassandra; `CassandraSchema` runs `cql/schema.cql` at
+  startup (every statement `IF NOT EXISTS`). Options run their CQL through `widecolumn/Cql`, whose `traced(...)`
+  turns on Cassandra's [query tracing](https://cassandra.apache.org/doc/5.0/cassandra/managing/tools/cqlsh.html#tracing)
+  for the statements a piece of work runs. The test helper `Trace` reads the events from `system_traces` and counts
+  what Cassandra did: "Executing single-partition query" (one partition), "Executing seq scan" (a scan over
+  partitions) and "Read N live rows". Episode 7b's partition sizes are `count(*)` per partition, also computed by
+  Cassandra. Tests start Postgres and Cassandra side by side; Cassandra takes about 50 s to accept CQL.
 
 ## Results
 
@@ -76,6 +87,10 @@ All numbers are counts, so they don't depend on the machine.
 | 5 | `referenced` | Under 2 kB either way (**352 bytes** for one review on a listing with 1,000, via the endpoint on a quiet server): one small row and two index entries |
 | 6 | `by-time` ❌ | The last hour's writes per shard: **[0, 0, 0, 2000]**, 4.0× the average. A seller's shop asks **4** shards (their listings span every quarter) |
 | 6 | `by-seller` | **[534, 478, 489, 499]**, 1.07× the average. A seller's shop asks **1** shard. The trade-off, also tested: "newest listings anywhere" asks all **4** and merges |
+| 7 | `sql-shaped` ❌ | Each page is a scan: "Executing seq scan" over every partition, **10,000 rows read** to find one seller's 50 (or one category's ~1,000), then sorted in Java. `ALLOW FILTERING` is the warning sign: Cassandra only finds rows by partition key |
+| 7 | `table-per-query` | Each page: **1** single-partition query, **20 rows** read, already in page order. The price: each listing is written to two tables (a logged batch) |
+| 7b | `seller-partition` ❌ | The bot's partition holds all **120,000 rows** (about 4.9 MB, `nodetool tablestats`). The shop page still reads one partition and 20 rows: the problem is the partition itself, which lives whole on one node, is compacted and repaired whole, and has nothing to stop it growing |
+| 7b | `seller-month` | **12** partitions, the largest **10,830 rows** (about 455 kB); December, 10 days in, 3,318. The shop page reads **1** partition (the current month has 20) |
 
 ### What the numbers say
 
@@ -98,12 +113,23 @@ All numbers are counts, so they don't depend on the machine.
 - **Shard by what the main query asks for.** Time ranges put all of today's writes on one shard and scatter each
   seller across all of them. A hash of the seller spreads the writes and keeps a seller's shop on one shard. The
   queries that cross sellers now ask every shard, which is the cost to accept knowingly.
+- **In a wide-column store, design the table from the query.** Cassandra finds rows by partition key and keeps a
+  partition's rows in clustering order, so a table whose key matches the question answers it by reading one
+  partition from the top. A table shaped like SQL answers the same question by scanning everything. Two questions
+  mean two tables and every write done twice: the copying episode 4 warned against is the normal design here.
+- **Then bound the partition.** A key that only names the owner (the seller) lets one busy owner grow one partition
+  forever. Cassandra's [hard limit](https://cassandra.apache.org/doc/5.0/cassandra/developing/data-modeling/data-modeling_refining.html)
+  is 2 billion cells per partition, and its docs warn performance suffers well before that; 5.0 also has a
+  [`partition_size_warn_threshold`](https://cassandra.apache.org/doc/5.0/cassandra/managing/configuration/cass_yaml_file.html#partition_size_warn_threshold)
+  guardrail, off by default. Adding a time bucket to the key (here the month) caps each partition at one bucket's
+  worth, and the page walks back through buckets only as far as it needs.
 
 ## Choosing the kind of database
 
 The lesson's advice is to start relational and move only when a requirement calls for it. This module stays in
-Postgres. It shows the document model through JSONB (episode 5) because that is where the modeling choice (embed or
-reference) shows up as a cost. The other kinds of store each have a module:
+Postgres for episodes 1–6. It shows the document model through JSONB (episode 5) because that is where the modeling
+choice (embed or reference) shows up as a cost, and the wide-column model in Cassandra (episodes 7 and 7b) because
+there the table is designed from the query. The other kinds of store each have a module:
 
 | Store | When it fits | Where it is in this repo |
 |---|---|---|
@@ -111,7 +137,7 @@ reference) shows up as a cost. The other kinds of store each have a module:
 | Search index | Text search and facets over a copy of the data | [elasticsearch](../../key-technologies/elasticsearch) |
 | Time-series / columnar | Append-mostly data queried by time ranges | [timescaledb](../../key-technologies/timescaledb) |
 | Vectors | Similarity search over embeddings | [vector-databases](../../key-technologies/vector-databases) |
-| Wide-column (partition key + sort key) | Very high write volume with known access patterns | DynamoDB module, planned |
+| Wide-column (partition key + sort key) | Very high write volume with known access patterns | Episodes 7 and 7b (Cassandra); a DynamoDB module is planned |
 | Graph | Deep traversals of relationships | Not built: most "graph" questions (followers, friends of friends) are joins on an edge table |
 
 ## Covered elsewhere
@@ -128,8 +154,16 @@ Every idea in the lesson has an episode here. These modules go deeper:
 | Choosing a shard key | Episode 6 (time vs seller) | [scaling-writes](../../engineering-patterns/scaling-writes) episodes 6–7 (by country, post, user; resharding live) |
 | Partitioning inside one database | Not here | [postgres](../../key-technologies/postgres) episode 8 (`PARTITION BY`, dropping a month) |
 | Hot keys on a shard | Not here | [scaling-writes](../../engineering-patterns/scaling-writes) episode 8; [redis](../../key-technologies/redis) episode 10 |
+| Bucketing data by time | Episode 7b (a month in the partition key) | [timescaledb](../../key-technologies/timescaledb) episodes 1 and 7 (time chunks made and dropped for you) |
 
 ## Known limits
+
+- Episodes 7 and 7b run one Cassandra node with one replica. A real cluster spreads partitions over nodes and
+  replicates each; that is what makes a hot or huge partition hurt one node more than the rest, and it isn't shown
+  here (scaling-writes and redis cover hot keys). Episode 7b's bound (20,000 rows) is scaled down so the test loads
+  in seconds.
+- Episode 7's `listings_by_category` has the same flaw as episode 7b's seller partition: a popular category grows
+  without bound. It would get the same fix (a time bucket in the key).
 
 - Episode 2's races are forced by `HeldGate`, which holds each request just before it writes. Without it, the same
   interleavings happen only now and then (more often under load). The gate shows the worst case, not how often it
@@ -152,9 +186,12 @@ Every idea in the lesson has an episode here. These modules go deeper:
 
 ```bash
 ./gradlew :core-concepts:data-modeling:test          # every ✅ option, plus the cost of a foreign key
-./gradlew :core-concepts:data-modeling:knownBroken   # the ❌ options fail (8 classes)
-./gradlew :core-concepts:data-modeling:bootRun       # starts compose.yaml (ewsb-data-modeling, Postgres on 5454)
+./gradlew :core-concepts:data-modeling:knownBroken   # the ❌ options fail (10 classes)
+./gradlew :core-concepts:data-modeling:bootRun       # starts compose.yaml (ewsb-data-modeling: Postgres on 5454, Cassandra on 9042)
 ```
+
+If the compose project is already running from before episode 7, Spring Boot sees running services and doesn't
+start the new Cassandra one. Start it once with `docker compose -f core-concepts/data-modeling/compose.yaml up -d`.
 
 With the app running:
 
@@ -181,7 +218,7 @@ curl -X POST -H 'Content-Type: application/json' -d '{"author":"bo","rating":5,"
   'localhost:8080/documents/listings/1/reviews?strategy=embedded'
 ```
 
-Episode 6 has no endpoint; its contract test is the demo. The ids above assume a fresh database
+Episodes 6, 7 and 7b have no endpoint; their contract tests are the demo. The ids above assume a fresh database
 (`docker compose -f core-concepts/data-modeling/compose.yaml down -v`).
 
 ## Further reading
@@ -194,5 +231,8 @@ Episode 6 has no endpoint; its contract test is the demo. The ids above assume a
   [transaction isolation](https://www.postgresql.org/docs/18/transaction-iso.html) (why episode 4's transaction
   doesn't prevent the stale copy), [cumulative statistics](https://www.postgresql.org/docs/18/monitoring-stats.html)
   (`pg_stat_xact_user_tables`), [table partitioning](https://www.postgresql.org/docs/18/ddl-partitioning.html).
+- Apache Cassandra 5.0: [evaluating and refining data models](https://cassandra.apache.org/doc/5.0/cassandra/developing/data-modeling/data-modeling_refining.html)
+  (partition size), [`ALLOW FILTERING`](https://cassandra.apache.org/doc/5.0/cassandra/developing/cql/dml.html#allow-filtering),
+  [tracing in cqlsh](https://cassandra.apache.org/doc/5.0/cassandra/managing/tools/cqlsh.html#tracing).
 - MongoDB, [unbounded arrays](https://www.mongodb.com/docs/manual/data-modeling/design-antipatterns/unbounded-arrays/)
   and [limits](https://www.mongodb.com/docs/manual/reference/limits/) (16 MB per document).

@@ -9,13 +9,14 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 
 /**
- * One shared context and one Postgres for every test, on a random HTTP port. Each test makes its own rows
+ * One shared context, one Postgres and one Cassandra for every test, on a random HTTP port. Each test makes its own rows
  * (fresh users, sellers, listings) instead of truncating; only episode 6's shard databases are cleared per test.
  */
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = "spring.docker.compose.enabled=false")
+        // Postgres and Cassandra start side by side: Cassandra alone takes about 50 s to accept CQL.
+        properties = {"spring.docker.compose.enabled=false", "spring.testcontainers.beans.startup=parallel"})
 @Import({TestcontainersConfiguration.class, TestSupport.class})
 public @interface DataModelingTest {
 }
