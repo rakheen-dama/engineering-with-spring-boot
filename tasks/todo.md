@@ -1,3 +1,37 @@
+# key-technologies/change-data-capture: build plan
+
+Status: **approved 2026-12-10** (Kafka Connect + Debezium, own compose project, episode "WAL retention" dropped).
+Lesson: Hello Interview "Change Data Capture" (read signed in; summarised in the session, not copied).
+
+Spike (2026-12-10, module compose): `quay.io/debezium/connect:3.7.1.Final` (Kafka 4.3.1 inside) streams
+`pgoutput` changes to `apache/kafka:4.4.0`; `GET /connectors/x/offsets` gives `lsn`; the bundled JDBC sink
+(`collection.name.format=${source.table}`, upsert, `delete.enabled`) copies into a second Postgres; incremental
+snapshots work with `signal.data.collection=public.debezium_signal` (schema.table, not db.schema.table).
+
+- [x] Skeleton: settings, build, compose (ewsb-change-data-capture: 5450, 5451, 9096, 8083, 9201, 6383), Testcontainers
+- [x] Ep 1 dual-write ❌ (IndexSyncContract)
+- [x] Ep 2 poll-updated-at ❌ (deletes, late commit)
+- [x] Ep 3 cdc ✅ (+ external version, connector pause/resume, rebuild by incremental snapshot)
+- [x] Ep 4 warehouse: batch-copy ❌ / cdc-history
+- [x] Ep 5 migration: copy-then-stream ❌ / stream-first (Debezium source + JDBC sink)
+- [x] Ep 6 shipping email: row-trigger ❌ / row-dedup ❌ / outbox
+- [x] Ep 7 profile cache: cdc-invalidate ❌ / write-invalidate / ttl (trade-off)
+- [x] Ep 8 reservation expiry: cdc-timer ❌ / durable-job
+- [x] Verify: build, knownBroken (8 classes: row-dedup is broken on purpose too), bootRun smoke
+- [x] Docs: module README, root README, CLAUDE.md, k6
+
+## Review (2026-12-10)
+
+- All 8 episodes built as planned. Module: 19 passing tests; `knownBroken` fails in exactly DualWrite, PollUpdatedAt,
+  BatchCopy, CopyThenStream, RowTrigger, RowDedup, CdcInvalidate, CdcTimer, each for its episode's reason.
+- Whole-repo `./gradlew build` green (other modules' tests from the build cache: their inputs are unchanged).
+- bootRun smoke: one request per strategy family against compose project `ewsb-change-data-capture`.
+- k6: dual-write p50 13 ms, poll (1 s) p50 616 ms, cdc p50 547 ms with Debezium's default `poll.interval.ms`
+  (500), 86 ms with 50 (now set in `ShopConnector`).
+- Deviations: none in scope. Findings worth keeping are in the module README ("Things worth knowing").
+
+---
+
 # multi-step-processes: follow-ups plan
 
 Status: **approved as recommended** (loyalty scenario, embedded Debezium episode, one k6 pass at the end).

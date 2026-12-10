@@ -1,0 +1,34 @@
+spring:
+  application:
+    name: change-data-capture
+  threads:
+    virtual:
+      enabled: true
+  docker:
+    compose:
+      file: compose.yaml        # this module's own compose project (ewsb-change-data-capture)
+      lifecycle-management: start-only
+  kafka:
+    bootstrap-servers: localhost:9096   # compose's HOST listener; tests use the Testcontainers broker
+    consumer:
+      auto-offset-reset: earliest       # a new consumer group starts from the first change on the topic
+
+cdc:
+  connect:
+    url: http://localhost:8083          # Kafka Connect REST API
+    register: true                      # register the `shop` Debezium connector at startup (idempotent PUT)
+    # How Kafka Connect, inside the compose network, reaches the two Postgres servers.
+    source-host: postgres
+    target-host: target
+  source:                               # the shop database, as Debezium logs in to it
+    database: shop
+    username: shop
+    password: shop
+  target:                               # the second Postgres server (warehouse + shop_v2), as the app reaches it
+    host: localhost
+    port: 5451
+    username: shop
+    password: shop
+  schedules-enabled: true               # pollers and job runners; tests drive them by hand
+  poll-interval: 1s                     # episodes 2 and 8
+  cache-ttl: 5s                         # episode 7's ttl strategy
