@@ -140,6 +140,15 @@ These are interfaces in `src/main`, implemented only by the test bean `Faults`:
 
 ## Known limits
 
+- `KafkaConnect` calls have no request timeout of their own. If Connect accepts a request and never answers,
+  startup waits past `awaitRunning`'s one-minute limit.
+- `ReservationExpiryContract` checks that the hold is still running just before `restart()`. The 6 s timer could
+  in principle fire in the moment between that check and the restart, and the test would then not exercise a
+  pending timer. A test-controlled timer would close the gap.
+- A restart is simulated by dropping in-memory state. `durable-job` has none, so its restart test does not restart
+  a process; restarting the shared Spring context mid-test is not done.
+- `load-tests/change-data-capture/measure.sh` removes every `sync-lag-*` file in its output folder and summarises
+  every `*.json` there. Point `OUT` only at a folder the script owns (the default, `results/`, is gitignored).
 - An external-version delete leaves a tombstone that Elasticsearch keeps for `index.gc_deletes` (60 s). An
   older version arriving after that would re-create the document.
 - The migration copies one table and stops at "caught up". Moving reads and then writes over, and checking
