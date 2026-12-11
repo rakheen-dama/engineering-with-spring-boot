@@ -63,6 +63,10 @@ Java base package: `com.engineeringwithspringboot.<module>`.
   `@Tag("known-broken")`.
 - `./gradlew build` excludes `known-broken`. `./gradlew knownBroken` runs only
   those and is expected to fail. CI fails if a known-broken test ever passes.
+- CI (`.github/workflows/ci.yml`): `build` for every module (the build cache skips unchanged ones). On a pull
+  request, `knownBroken` runs only for the modules it changes, or for all of them when it touches anything shared
+  (catalog, build-logic, settings, the workflow; `.github/scripts/known-broken-scope.sh`). Pushes to main, manual
+  runs and the nightly run (02:00 UTC, build cache off) run everything.
 
 ## Key-technology modules
 
