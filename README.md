@@ -36,7 +36,7 @@ Every module follows the same arc:
 | Key technologies | [Vector databases](key-technologies/vector-databases) (pgvector + Qdrant) | 🧪 10 episodes + 9b, build green, k6 measured |
 | Key technologies | [API gateway](key-technologies/api-gateway) (Spring Cloud Gateway + nginx) | 🧪 10 episodes + 9b, build green, k6 measured |
 | Key technologies | [DynamoDB](key-technologies/dynamodb) (DynamoDB Local) | 🧪 8 episodes, build green, k6 measured |
-| Key technologies | ZooKeeper | ⚪ planned |
+| Key technologies | Cassandra, ZooKeeper | ⚪ planned |
 
 ## Prerequisites
 
