@@ -32,13 +32,15 @@ public class StampedeNaiveStrategy implements ProductReadStrategy {
     private final JdbcClient jdbc;
     private final ObjectMapper mapper;
     private final ReadMetrics metrics;
+    private final CacheMissGate gate;
 
     StampedeNaiveStrategy(StringRedisTemplate redis, JdbcClient jdbc,
-                          ObjectMapper mapper, ReadMetrics metrics) {
+                          ObjectMapper mapper, ReadMetrics metrics, CacheMissGate gate) {
         this.redis = redis;
         this.jdbc = jdbc;
         this.mapper = mapper;
         this.metrics = metrics;
+        this.gate = gate;
     }
 
     @Override
@@ -49,6 +51,7 @@ public class StampedeNaiveStrategy implements ProductReadStrategy {
         if (cached != null) {
             return mapper.readValue(cached, ProductView.class);
         }
+        gate.afterMiss(key);
 
         metrics.recordDbRead();
         var view = jdbc.sql(PRODUCT_VIEW_SQL)

@@ -40,7 +40,7 @@ Each episode closes a gap the previous one left.
 | 5 | Cache (stale) | `stale-cache` | Cache-aside with Redis; no invalidation → stale | ❌ |
 | 6 | Cache (versioned) | `versioned-cache` | Evict on update → fresh reads from cache | |
 | 7a | Stampede (naive) | `stampede-naive` | Cold-cache thundering herd: N readers → N DB hits | ❌ |
-| 7b | Stampede (coalesced) | `coalesced` | In-flight request coalescing: N readers → 1 DB hit | |
+| 7b | Stampede (coalesced) | `coalesced` | In-flight request coalescing: N readers → 1 DB hit. A reader that wins the in-flight slot looks at the cache again before loading, for the reader that missed just before the previous load filled it | |
 | 8a | Hot key (naive) | `hotkey-naive` | All reads hit one Redis key | ❌ |
 | 8b | Hot key (fanout) | `fanout` | Reads spread across 8 replica keys | |
 
@@ -50,7 +50,13 @@ Each episode closes a gap the previous one left.
 |----------|---------|
 | `ProductReadContractTest` | Correct `ProductView` fields; `ProductNotFoundException` for unknown id |
 | `FreshnessContractTest` | After price update + `onProductUpdated`, reader sees new price; after new review, count and average update |
-| `StampedeContractTest` | 20 concurrent cold-cache reads hit the DB at most `maxDbReadsOnStampede()` times |
+| `StampedeContractTest` | 20 readers, held at `CacheMissGate` until all of them have missed the cold cache, hit the DB at most `maxDbReadsOnStampede()` times (naive: 20) |
+| `CoalescedCacheStrategyTest` (extra) | A reader held between its cache miss and the in-flight map while another reader loads, fills and leaves: 1 DB read in all |
+
+The stampede races go through `stampede/CacheMissGate`, called right after a cache miss: it does nothing in the app;
+the tests' `HeldMissGate` holds readers there. Without it the race depended on the scheduler: with one CPU (CI
+runners have four, shared by parallel suites), in 200 races of 20 readers `stampede-naive` made a single DB read 2
+times (the ❌ demo passed) and `coalesced` made 2 reads 2 times (the late reader above, now fixed).
 | `HotKeyContractTest` | 100 reads for one product use at least `minDistinctKeys()` distinct cache keys |
 
 ## Results

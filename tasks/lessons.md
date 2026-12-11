@@ -57,3 +57,21 @@ citing the rule above. The user said the lesson was wrong: if comments are poste
 - A comment on a line this PR didn't change is still assessed; fix it if it is true and small.
 - Teaching scope still applies to work nobody asked for: follow-ups and new episodes I propose
   myself (see "This repo teaches" above).
+
+## Reproduce a flaky race before choosing a fix, and check what the fix hides (2026-12-12)
+
+**What happened:** `scaling-reads`' known-broken stampede demo passed in CI (1 DB read instead of ~20). I explained it
+as "a busy runner" without reproducing it and proposed a 200 ms "slow database" knob. The user asked whether I was
+fixing the problem or hiding it. I was partly hiding it: the same contract guards the passing `coalesced` strategy,
+and a long fixed delay would have made its own race (a reader that misses just before the fill and arrives after the
+load has left) practically impossible to hit. Reproducing first (200 races, `-XX:ActiveProcessorCount=1`, CPU
+saturated) showed both: naive made 1 read in 2 races, coalesced made 2 reads in 2 races.
+
+**Rule:**
+- Reproduce a flaky test and measure its distribution before proposing a cause or a fix. Saying "probably" isn't
+  a diagnosis.
+- Prefer a gate that constructs the interleaving the lesson is about (hold every reader after its miss, release
+  together) over a delay that makes it likely. Then ask what the knob does to the *passing* strategy's test: if it
+  makes that strategy's own race less likely, it hides a bug.
+- A test that pins the passing strategy's edge case (here, the late reader) is worth writing whenever the gate
+  makes one constructible.
