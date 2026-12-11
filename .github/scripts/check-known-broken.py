@@ -22,7 +22,8 @@ import sys
 import xml.etree.ElementTree as ET
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-TAG = re.compile(r'@Tag\(\s*"known-broken"\s*\)')
+# @Tag("known-broken") or @Tag(value = "known-broken"), alone or inside @Tags({...})
+TAG = re.compile(r'@Tag\s*\(\s*(?:value\s*=\s*)?"known-broken"\s*\)')
 COMMENTS = re.compile(r'/\*.*?\*/|//[^\n]*', re.S)
 
 

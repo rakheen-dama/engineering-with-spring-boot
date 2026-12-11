@@ -44,7 +44,8 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           if [[ "$EVENT" == "pull_request" ]]; then
-            tasks=$(git diff --name-only "$BASE_SHA" HEAD | .github/scripts/known-broken-scope.sh | tr '\n' ' ')
+            # --no-renames: a file moved out of a module shows as a deletion there, so that module still counts
+            tasks=$(git diff --name-only --no-renames "$BASE_SHA" HEAD | .github/scripts/known-broken-scope.sh | tr '\n' ' ')
           else
             tasks=knownBroken
           fi
