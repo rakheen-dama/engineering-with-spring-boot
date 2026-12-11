@@ -205,6 +205,11 @@ Everything runs in small local containers, so absolute throughput isn't the stor
 
 - **`contention`** (episodes 1–9): build green. `knownBroken` fails in exactly
   five classes (Naive, SeatCounterOnly, BlockNoLock, LimitNaive, RedisLeaseCrash).
+  Tables live in schema `contention` (the compose Postgres is shared). `TransactionRetrier` counts
+  `contention.retries{strategy,reason}`; contracts print retries. `for-update` is the pessimistic twin of
+  `optimistic` (episode 5); `SerializableWriteSkewDemoTest` shows SSI catching write skew with no shared row
+  (the limit strategies' 40001s are all "concurrent update" on the event row). Results and the concurrency
+  sweep are in its README (`load-tests/contention/measure.sh`). Article series in `articles/engineering-patterns/contention/`.
 - **`scaling-reads`** (episodes 1–8): build green. `knownBroken` fails in exactly
   four classes (DenormalizedStale, StaleCache, StampedeNaive, HotKeyNaive).
   Strategies: naive → indexed → denormalized (stale/live) → cache (stale/versioned)

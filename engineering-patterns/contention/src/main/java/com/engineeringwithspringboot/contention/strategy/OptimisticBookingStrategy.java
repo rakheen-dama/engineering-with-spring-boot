@@ -47,7 +47,7 @@ public class OptimisticBookingStrategy implements BookingStrategy {
 
     @Override
     public BookingResult book(long eventId, String userId) {
-        return retrier.execute(TransactionDefinition.ISOLATION_READ_COMMITTED, MAX_ATTEMPTS,
+        return retrier.execute("optimistic", TransactionDefinition.ISOLATION_READ_COMMITTED, MAX_ATTEMPTS,
                 () -> attempt(eventId, userId));
     }
 

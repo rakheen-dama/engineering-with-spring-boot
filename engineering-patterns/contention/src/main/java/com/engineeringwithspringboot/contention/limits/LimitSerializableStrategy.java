@@ -30,7 +30,7 @@ public class LimitSerializableStrategy implements BookingStrategy {
 
     @Override
     public BookingResult book(long eventId, String userId) {
-        return retrier.execute(TransactionDefinition.ISOLATION_SERIALIZABLE, MAX_ATTEMPTS,
+        return retrier.execute("limit-serializable", TransactionDefinition.ISOLATION_SERIALIZABLE, MAX_ATTEMPTS,
                 () -> booking.run(eventId, userId));
     }
 }

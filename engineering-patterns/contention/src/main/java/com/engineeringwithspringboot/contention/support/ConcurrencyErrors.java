@@ -27,6 +27,22 @@ public final class ConcurrencyErrors {
         return false;
     }
 
+    /** Why a retryable error happened, for counting: {@code serialization-failure}, {@code deadlock} or {@code version-conflict}. */
+    public static String reason(Throwable error) {
+        for (Throwable cause = error; cause != null; cause = next(cause)) {
+            if (cause instanceof SQLException sql && SERIALIZATION_FAILURE.equals(sql.getSQLState())) {
+                return "serialization-failure";
+            }
+            if (cause instanceof SQLException sql && DEADLOCK_DETECTED.equals(sql.getSQLState())) {
+                return "deadlock";
+            }
+            if (cause instanceof VersionConflictException) {
+                return "version-conflict";
+            }
+        }
+        return "other";
+    }
+
     public static boolean isDeadlock(Throwable error) {
         for (Throwable cause = error; cause != null; cause = next(cause)) {
             if (cause instanceof SQLException sql && DEADLOCK_DETECTED.equals(sql.getSQLState())) {

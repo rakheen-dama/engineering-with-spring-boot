@@ -30,3 +30,15 @@ module is independent, so a lesson's idea is worth a small episode even when ano
   treatment instead of dropping the idea.
 - The overlap check still matters: it keeps the episode small and avoids rebuilding the other
   module's depth. It no longer decides whether the idea gets an episode at all.
+
+## Never `git checkout` a file to undo a temporary edit (2026-12-11)
+
+**What happened:** To capture serialization-failure messages, I added a temporary print to `TransactionRetrier`,
+then "reverted" it with `git checkout -- <file>`. The file also held uncommitted work from the same session (the new
+retry counter), so the checkout threw that away too. I noticed from the diff and re-applied it.
+
+**Rule:**
+- Undo a temporary diagnostic by removing exactly the lines you added (a targeted edit), not with `git checkout`,
+  unless `git diff <file>` shows the file had no other uncommitted changes.
+- Better still, put diagnostics in a test file the session hasn't otherwise touched, or read server logs instead
+  (the compose Postgres logs every serialization failure).

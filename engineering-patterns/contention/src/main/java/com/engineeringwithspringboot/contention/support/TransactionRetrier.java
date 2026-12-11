@@ -1,5 +1,6 @@
 package com.engineeringwithspringboot.contention.support;
 
+import io.micrometer.core.instrument.MeterRegistry;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Supplier;
 import org.springframework.stereotype.Component;
@@ -14,17 +15,25 @@ import org.springframework.transaction.support.TransactionTemplate;
  * transaction, never sit inside it, and an explicit loop makes that obvious on
  * screen. Spring Framework 7's {@code @Retryable} can do the same job if the
  * annotated method is on a different bean from the {@code @Transactional} one.
+ *
+ * <p>Every retry is counted as {@code contention.retries}, tagged with the strategy and the reason
+ * ({@code version-conflict}, {@code serialization-failure}, {@code deadlock}). Retries per booking is
+ * the hardware-independent cost of the optimistic and SERIALIZABLE strategies.
  */
 @Component
 public class TransactionRetrier {
 
-    private final PlatformTransactionManager transactionManager;
+    public static final String RETRIES = "contention.retries";
 
-    public TransactionRetrier(PlatformTransactionManager transactionManager) {
+    private final PlatformTransactionManager transactionManager;
+    private final MeterRegistry meters;
+
+    public TransactionRetrier(PlatformTransactionManager transactionManager, MeterRegistry meters) {
         this.transactionManager = transactionManager;
+        this.meters = meters;
     }
 
-    public <T> T execute(int isolationLevel, int maxAttempts, Supplier<T> work) {
+    public <T> T execute(String strategy, int isolationLevel, int maxAttempts, Supplier<T> work) {
         var template = new TransactionTemplate(transactionManager);
         template.setIsolationLevel(isolationLevel);
 
@@ -37,7 +46,10 @@ public class TransactionRetrier {
                     throw e;
                 }
                 lastFailure = e;
-                backOff(attempt);
+                if (attempt < maxAttempts) {   // only count (and wait for) a retry that will actually happen
+                    meters.counter(RETRIES, "strategy", strategy, "reason", ConcurrencyErrors.reason(e)).increment();
+                    backOff(attempt);
+                }
             }
         }
         throw new RetriesExhaustedException(maxAttempts, lastFailure);
