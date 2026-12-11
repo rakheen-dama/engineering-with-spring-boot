@@ -1,0 +1,24 @@
+server:
+  address: 127.0.0.1            # loopback only: a demo app with no auth
+
+spring:
+  application:
+    name: cassandra
+  threads:
+    virtual:
+      enabled: true
+  web:
+    error:
+      include-message: always   # a 400 says which strategies exist
+  cassandra:
+    # Every node announces 127.0.0.1 and its own CQL port (compose.yaml); the driver finds the other two from
+    # system.peers_v2. All three are listed so the app starts while any one of them is up.
+    contact-points: 127.0.0.1:9043,127.0.0.1:9044,127.0.0.1:9045
+    local-datacenter: dc1
+    request:
+      timeout: 10s              # episode 2's ALLOW FILTERING scan and episode 8's whole-event read
+      page-size: 5000
+  docker:
+    compose:
+      file: compose.yaml        # this module's own compose project (ewsb-cassandra)
+      lifecycle-management: start-only

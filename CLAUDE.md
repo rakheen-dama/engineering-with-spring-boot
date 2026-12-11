@@ -534,13 +534,28 @@ Everything runs in small local containers, so absolute throughput isn't the stor
   tables, and an iterator taken on an empty shard goes stale (`TrimmedDataAccessException`) once other tables'
   writes move them on; transactions report 1 WCU per item, not 2. k6 results in its README
   (`load-tests/dynamodb/measure.sh`).
+- **`key-technologies/cassandra`** (episodes 1–9 + 8b): build green. `knownBroken` fails in exactly ten classes
+  (TimestampKey, AllowFiltering, SimpleStrategyProfiles, One, ReadOne, ReadThenWrite, DeleteAndScan, EventPartition,
+  UnloggedBatchLoader, ChannelPartition). Compose project `ewsb-cassandra`: three real `cassandra:5.0.9` nodes, all
+  seeds, CQL on 9043–9045 (each node's own `native_transport_port`, `broadcast_rpc_address` 127.0.0.1, so the host
+  driver reaches all three from `system.peers_v2`), racks r1/r1/r2 (GossipingPropertyFileSnitch), 16 **given**
+  tokens each (`initial_token`, interleaved: seeds starting together sometimes chose clashing tokens and the ring never
+  converged), `dynamic_snitch=false`, `max_hint_window=20s` (via `-Dcassandra.settings.*` +
+  `allow_system_properties`). Services carry `org.springframework.boot.ignore`; `spring.cassandra.contact-points` lists
+  them. Tests: `CassandraCluster` (same three containers on a network; `pause`, `nodetool`, `exec`, `restore` probes the
+  driver until each node answers) and `PortMapTranslator` (a driver `AddressTranslator`, test only). Plain `CqlSession`
+  (driver 4.19.4), **protocol V4** pinned in `DriverConfig` (under V5 Cassandra adds a 2-byte contention count to CAS write
+  timeouts that native-protocol 1.5.2 doesn't read, so the next frame is misread: "Unexpected error on channel"). Contracts read traces (`support/Trace`, per-replica counts because
+  of speculative retry), the token map, `ExecutionInfo`, `nodetool tablestats` and the `hints` directory
+  (`pending_hints` doesn't list the open file). `system_traces` raised to RF 3 in `cql/schema.cql`. Strategies:
+  timestamp/timeuuid-key → allow-filtering/sai/by-author → simple-strategy/network-topology → one/quorum →
+  read-one/read-quorum (+ `HintedHandoffTest`) → read-then-write/lwt (CAS timeout = unknown outcome, settled by a
+  SERIAL read) → delete-and-scan/cursor → event-partition/section-summary → unlogged-batch/token-aware (8b) →
+  channel-partition/channel-bucket (Snowflake ids, 10-day buckets). k6 results in its README (`load-tests/cassandra/measure.sh`).
 - Never "fix" a failing contract test by weakening it. Fix the strategy, or document
   a real trade-off in the module README.
-- Next: key-technologies modules (Cassandra, then ZooKeeper), one per session, with the `tech-module` skill
-  (each with its own named compose project); core-concepts modules with the `concept-module` skill. README results tables still to fill from k6 runs.
-  Cassandra: a real three-node cluster (tunable consistency with a paused replica, hinted handoff and read repair,
-  tombstones, lightweight transactions, filtering and secondary indexes, multi-partition batches); keep the
-  query-driven table design that data-modeling 7/7b already teach to a small episode that links there.
+- Next: key-technologies module ZooKeeper, with the `tech-module` skill (its own named compose project);
+  core-concepts modules with the `concept-module` skill. README results tables still to fill from k6 runs.
 - Follow-ups noted: Kafka-partitioned `queue` (contention ep 8), MySQL comparison
   for the contention capstone (ep 9). Flink: `dedup-expiring` vs `dedup-forever` checkpoint
   bytes over a run long enough for RocksDB compaction; a real JobManager/TaskManager cluster with
