@@ -1,3 +1,46 @@
+# key-technologies/dynamodb (tech-module skill)
+
+Status: **approved 2026-12-11** (lesson: Hello Interview DynamoDB deep dive). Episode 5 (consistency) folded into
+1, 2 and 6; AWS SDK bumped 2.29.45 -> 2.60.4 (blob-storage re-tested); episode 8 syncs into a second DynamoDB table.
+Image `amazon/dynamodb-local:3.3.2`, compose project `ewsb-dynamodb`, host port 8000. Plain SDK v2 `DynamoDbClient`.
+
+- [x] Skeleton: folder rename, settings, build.gradle.kts, compose.yaml, application.yaml, Tables, test support; build green
+- [x] Ep 1 data model + sort key: timestamp-key ❌ / uuidv7-key; write-unit rounding, strong read = 2x eventual
+- [x] Ep 2 GSI: scan-filter ❌ / gsi-query; per-index write cost; GSI refuses ConsistentRead
+- [x] Ep 3 LSI: sort-in-app ❌ / lsi; LSI accepts ConsistentRead
+- [x] Ep 4 item size: embedded-reviews ❌ / separate-reviews (header RCU flat, append WCU flat, 400 KB limit)
+- [x] Ep 5 conditional writes: read-then-put ❌ / conditional
+- [x] Ep 6 transactions: two-writes ❌ / transact (+ confirmation item read strongly by key)
+- [x] Ep 7 hot key: single-counter ❌ / sharded-counter (max WCU per partition-key value <= 1,000 in a modelled 1 s burst)
+- [x] Ep 8 streams: dual-write ❌ / stream (projector, idempotent apply by sequence number, replay after crash)
+- [x] Verify: whole build, knownBroken exactly 8 classes, compose config, bootRun smoke test
+- [x] Docs: module README (fidelity table with sources), root README, CLAUDE.md, k6 + measure.sh
+
+## Review (2026-12-11)
+
+- Module `test` green five runs in a row; `knownBroken` fails in exactly TimestampKey, ScanFilter, SortInApp,
+  EmbeddedReviews, ReadThenPut, TwoWrites, SingleCounter, DualWrite (11 tests), each for its episode's reason.
+  Whole-repo build green with SDK 2.60.4 (blob-storage re-tested). bootRun starts `ewsb-dynamodb`; one curl per family.
+- Code review (feature-dev:code-reviewer), four findings, all true and fixed: flaky last-message assertion (UUIDv7
+  order inside a millisecond), replay test that could pass without replaying (now asserts restarts/refusals for
+  `stream`), projector failure loop without backoff and with a cached stream ARN, Javadoc overstating stream order.
+- The stricter replay assertion then caught a DynamoDB Local quirk (2 of 3 runs): sequence numbers are global across
+  tables, and an iterator taken on an empty shard throws TrimmedDataAccessException once other writes move them on.
+  Reproduced with the AWS CLI; the projector now treats stale/expired iterators as stale, not as a crash.
+- Deviations: ApacheHttpClient is deprecated in 2.60 -> apache5-client. Ticket/booking tables declared as static
+  @Bean methods on their store components rather than a separate *Schema class.
+- k6 sweep done (README Results). Neither view counter reached 2,000/s on one laptop; reported as such.
+- PR #27 CodeRabbit round (17 comments, all true, all fixed; replies not posted, per memory): 1 MB paging in the LSI
+  and review reads (`Queries.firstN`); conditional event open (409) and 404 for unknown events/businesses (ALL_OLD on a
+  failed seat condition); per-message markers replace the per-chat `last_seq` watermark (stream order is per item);
+  counter keys namespaced per strategy, shards 1-100; `timestamp-key` in its own table; GSI contract polls; `Race`
+  cancels on interrupt; k6 setups stop on failed writes and rates exclude setup (sweep rerun). The 10 new regression
+  tests were run against the pre-fix commit in a worktree: all 10 failed for their bug.
+- Second CodeRabbit pass (on f92e733), 4 comments, all true, fixed: marker table keyed like the log (a 2,048-byte
+  chat id made a 2,085-byte marker key and wedged the projector), negative seats are 400, README row names
+  `embedded-reviews`, and the k6 window (`gracefulStop: '0s'`; 16.6 reads/s had counted grace-period completions,
+  the window rate is 3.2). Sweep rerun.
+
 # engineering-patterns/contention: retry counts + measure.sh (for article Post 3)
 
 Status: **asked for 2026-12-11** ("build the retry counter and measure.sh, then draft post 3").

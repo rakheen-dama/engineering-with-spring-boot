@@ -35,7 +35,8 @@ Every module follows the same arc:
 | Key technologies | [Change data capture](key-technologies/change-data-capture) (Debezium + Kafka Connect) | 🧪 8 episodes, build green, k6 measured |
 | Key technologies | [Vector databases](key-technologies/vector-databases) (pgvector + Qdrant) | 🧪 10 episodes + 9b, build green, k6 measured |
 | Key technologies | [API gateway](key-technologies/api-gateway) (Spring Cloud Gateway + nginx) | 🧪 10 episodes + 9b, build green, k6 measured |
-| Key technologies | DynamoDB, ZooKeeper | ⚪ planned |
+| Key technologies | [DynamoDB](key-technologies/dynamodb) (DynamoDB Local) | 🧪 8 episodes, build green, k6 measured |
+| Key technologies | ZooKeeper | ⚪ planned |
 
 ## Prerequisites
 

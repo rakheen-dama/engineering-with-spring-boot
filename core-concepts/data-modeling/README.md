@@ -138,7 +138,7 @@ there the table is designed from the query. The other kinds of store each have a
 | Search index | Text search and facets over a copy of the data | [elasticsearch](../../key-technologies/elasticsearch) |
 | Time-series / columnar | Append-mostly data queried by time ranges | [timescaledb](../../key-technologies/timescaledb) |
 | Vectors | Similarity search over embeddings | [vector-databases](../../key-technologies/vector-databases) |
-| Wide-column (partition key + sort key) | Very high write volume with known access patterns | Episodes 7 and 7b (Cassandra); a DynamoDB module is planned |
+| Wide-column (partition key + sort key) | Very high write volume with known access patterns | Episodes 7 and 7b (Cassandra); [key-technologies/dynamodb](../../key-technologies/dynamodb) for DynamoDB |
 | Graph | Deep traversals of relationships | Not built: most "graph" questions (followers, friends of friends) are joins on an edge table |
 
 ## Covered elsewhere
