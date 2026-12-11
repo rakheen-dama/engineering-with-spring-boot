@@ -25,6 +25,9 @@ which nothing counts yet. The contention README results table is empty and the m
   the unlocked block strategy deadlocks too (`UPDATE ... IN` has no lock order).
 - Code review (feature-dev:code-reviewer): no high-confidence issues. Fixed its minor point: the retrier counted a
   booking's final abandoned attempt as a retry (test added); README notes the ≤0.05 effect on the published sweep.
+- PR #25 CodeRabbit round (agreed with Rakheen): retries/lag reworded as timing-sensitive (STYLE.md, CLAUDE.md, README);
+  plateau claim limited to `optimistic` 50-200 VUs; measure.sh stops on failed metric reads (404 = 0) and reports
+  successful bookings/s (limit-serializable ratios at 50/200 VUs recomputed from saved runs). Skipped: tracking skills.
 - Mistake: reverted a temporary diagnostic with `git checkout`, which dropped uncommitted work; re-applied. Lesson added.
 
 # core-concepts/api-design: build plan

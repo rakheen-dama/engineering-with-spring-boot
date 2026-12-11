@@ -98,7 +98,9 @@ pool-size buyers.
 
 **Concurrency sweep** (`load-tests/contention/measure.sh`): one event, capacity = buyers, 2,000 bookings per run,
 distinct customers; app (`bootRun`, pool 20), compose Postgres (no CPU/memory limits) and k6 on the same laptop.
-Retries per booking is hardware-independent; throughput is a ratio to `conditional-write` at the same VUs.
+Retries per successful booking depends less on the machine than throughput does, but it isn't hardware-independent:
+it depends on how transactions overlap in time and on the retrier's millisecond back-off, so read it as a count for this
+setup. Throughput is successful bookings/s as a ratio to `conditional-write` at the same VUs.
 Ranges over 3 sweeps (2 for `for-update`).
 
 | Strategy | VUs 1 | 5 | 20 | 50 | 200 |
@@ -108,7 +110,7 @@ Ranges over 3 sweeps (2 for `for-update`).
 | `optimistic` retries/booking | 0 | 1.30–1.37 | 4.13–4.20 | 6.67–6.81 | 6.64–6.70 |
 | `queue` throughput | 0.82–0.97× | 0.51–0.55× | 0.54–0.66× | 0.70–0.82× | 0.67–0.86× |
 | `limit-customer-counter` throughput | 0.76–0.98× | 0.82–0.91× | 0.60–0.70× | 0.70–0.84× | 0.71–0.89× |
-| `limit-serializable` throughput | 0.62–0.90× | 0.27–0.32× | 0.32–0.35× | 0.31–0.37× | 0.21–0.27× |
+| `limit-serializable` throughput | 0.62–0.90× | 0.27–0.32× | 0.32–0.35× | 0.31–0.36× | 0.20–0.26× |
 | `limit-serializable` retries/booking | 0 | 1.38–1.44 | 4.16–4.24 | 8.90–9.12 | 14.92–15.81 |
 | `limit-serializable` gave up (of 2,000) | 0 | 0 | 0–1 | 12–15 | 65–87 |
 
@@ -116,7 +118,8 @@ Ranges over 3 sweeps (2 for `for-update`).
 - Every `limit-serializable` failure in the server log was "could not serialize access due to concurrent update"
   (the shared event row), not the limit. `SerializableWriteSkewDemoTest` shows the read/write-dependency kind.
 - Absolute, this machine only: `conditional-write` ran at ~220–250 bookings/s with 1 VU, ~520–800 under concurrency.
-- Retries above 20 VUs level off because the pool caps database concurrency at 20.
+- `optimistic` retries level off between 50 and 200 VUs (6.6–6.8 per booking). The 20-connection pool, which caps
+  database concurrency, is a likely reason; that wasn't tested. `limit-serializable` keeps rising.
 - These sweeps ran before a fix that stopped counting a booking's final, abandoned attempt as a retry. Only
   `limit-serializable` at 50 and 200 VUs had abandoned bookings, so its retries/booking there read high by at most 0.05.
 

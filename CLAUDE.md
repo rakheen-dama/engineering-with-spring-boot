@@ -188,7 +188,8 @@ Docker must be running for tests (Testcontainers) and `bootRun` (compose).
 Everything runs in small local containers, so absolute throughput isn't the story.
 
 - **Contracts and headline results are hardware-independent counts:** oversold
-  items, keys moved, rows scanned, WAL bytes, retries, round trips, lag, recall.
+  items, keys moved, rows scanned, WAL bytes, round trips, recall. Counts that depend
+  on timing (retries, lag) are reported with their setup, like ratios.
 - **Timing measurements are sweeps, not single points.** Vary concurrency, added
   latency or data size, and report ratios between strategies and where curves
   bend or cross. A measurement script should output a table across the sweep.

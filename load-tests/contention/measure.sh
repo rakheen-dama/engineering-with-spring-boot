@@ -5,9 +5,10 @@
 # answered "sold out" early. Distinct buyers, so the per-customer limit (episode 6) never bites: the
 # limit-* rows show what enforcing the limit costs, not the limit itself.
 #
-# Reports, per strategy and VUs: bookings/s, p99, the ratio to conditional-write at the same VUs, and
-# retries per booking (read from /actuator/metrics/contention.retries before and after each run).
-# Retries per booking is the hardware-independent number; bookings/s and p99 depend on the machine.
+# Reports, per strategy and VUs: successful bookings/s, p99, the ratio to conditional-write at the same VUs,
+# and retries per successful booking (read from /actuator/metrics/contention.retries before and after each run).
+# Retries depend less on the machine than bookings/s and p99 do, but they still depend on how transactions
+# overlap in time (and on the retrier's millisecond back-off): report them with the setup.
 #
 #   ./gradlew :engineering-patterns:contention:bootRun     # in another terminal
 #   load-tests/contention/measure.sh
@@ -27,9 +28,18 @@ curl -sf "$BASE_URL/actuator/health" > /dev/null || { echo "The app isn't answer
 mkdir -p "$OUT"
 rm -f "$OUT"/*.json "$OUT"/*.log "$OUT"/*.retries
 
-retries() { # strategy -> retries counted so far (0 before the first one)
-  curl -sf "$BASE_URL/actuator/metrics/contention.retries?tag=strategy:$1" \
-    | jq '.measurements[] | select(.statistic == "COUNT") | .value' 2> /dev/null || echo 0
+retries() { # strategy -> retries counted so far. 0 only when the meter doesn't exist yet (404); any other
+            # failure stops the sweep rather than feeding a made-up count into the delta.
+  local body status
+  body=$(mktemp)
+  status=$(curl -s -o "$body" -w '%{http_code}' "$BASE_URL/actuator/metrics/contention.retries?tag=strategy:$1") || status=000
+  case "$status" in
+    200) jq -e '.measurements[] | select(.statistic == "COUNT") | .value' "$body" \
+           || { echo "unreadable contention.retries for $1" >&2; rm -f "$body"; exit 1; } ;;
+    404) echo 0 ;;
+    *) echo "reading contention.retries for $1 failed (HTTP $status)" >&2; rm -f "$body"; exit 1 ;;
+  esac
+  rm -f "$body"
 }
 
 for vus in $VUS_LIST; do
@@ -54,12 +64,13 @@ def row(strategy, vus):
     before, after = map(float, (out / f"{name}.retries").read_text().split())
     booked = m.get('bookings_created', {}).get('count', 0)
     duration = m['http_req_duration{name:book}']
-    # iterations/s over the whole run; every iteration is one booking attempt
-    return dict(rate=m['iterations']['rate'], p99=duration['p(99)'], booked=booked,
+    # successful bookings/s: iterations/s over the run, scaled by the share of attempts that booked
+    iterations = m['iterations']
+    return dict(rate=iterations['rate'] * booked / iterations['count'], p99=duration['p(99)'], booked=booked,
                 errors=m.get('bookings_errored', {}).get('count', 0),
                 retries=(after - before) / booked if booked else float('nan'))
 
-print(f"{'strategy':24} {'VUs':>4} {'booked':>7} {'errors':>6} {'req/s':>8} {'vs cond-write':>13} {'p99 ms':>8} {'retries/booking':>16}")
+print(f"{'strategy':24} {'VUs':>4} {'booked':>7} {'errors':>6} {'booked/s':>8} {'vs cond-write':>13} {'p99 ms':>8} {'retries/booking':>16}")
 for vus in vus_list:
     base = row('conditional-write', vus)['rate'] if 'conditional-write' in strategies else None
     for strategy in strategies:
