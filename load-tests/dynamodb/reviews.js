@@ -23,10 +23,12 @@ export const options = {
 
 export function setup() {
   const json = { headers: { 'Content-Type': 'application/json' }, tags: { name: 'setup' } };
-  http.put(`${BASE}/businesses/${ID}?strategy=${STRATEGY}`, JSON.stringify({ name: 'Taqueria Sol', city: 'Cape Town' }), json);
+  const created = http.put(`${BASE}/businesses/${ID}?strategy=${STRATEGY}`, JSON.stringify({ name: 'Taqueria Sol', city: 'Cape Town' }), json);
+  if (created.status !== 200) throw new Error(`creating ${ID} failed: ${created.status} ${created.body}`);
   const text = 'Great tacos, slow service. '.repeat(75);
   for (let i = 0; i < REVIEWS; i++) {   // one at a time: the embedded list is appended in place
-    http.post(`${BASE}/businesses/${ID}/reviews?strategy=${STRATEGY}`, JSON.stringify({ author: `r${i}`, stars: 4, text }), json);
+    const r = http.post(`${BASE}/businesses/${ID}/reviews?strategy=${STRATEGY}`, JSON.stringify({ author: `r${i}`, stars: 4, text }), json);
+    if (r.status !== 200) throw new Error(`review ${i} of ${REVIEWS} failed: ${r.status} ${r.body}`);   // the fixture must be what the label says
   }
   return { id: ID };
 }

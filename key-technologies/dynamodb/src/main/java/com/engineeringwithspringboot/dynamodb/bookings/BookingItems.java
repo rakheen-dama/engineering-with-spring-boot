@@ -24,6 +24,11 @@ final class BookingItems {
 
     static final String TAKE_SEAT = "SET seats_left = seats_left - :one";
     static final String SEAT_LEFT = "seats_left > :zero";
+    /** On a failed seat condition, DynamoDB returns the event as it was: none at all means it was never opened. */
+    static boolean noSuchEvent(Map<String, AttributeValue> eventAsSeen) {
+        return eventAsSeen == null || eventAsSeen.isEmpty();
+    }
+
     static final Map<String, AttributeValue> SEAT_VALUES =
             Map.of(":one", AttributeValue.fromN("1"), ":zero", AttributeValue.fromN("0"));
 

@@ -3,6 +3,7 @@ package com.engineeringwithspringboot.dynamodb.tickets;
 import static com.engineeringwithspringboot.dynamodb.tickets.TicketEvents.TABLE;
 import static com.engineeringwithspringboot.dynamodb.tickets.TicketEvents.key;
 
+import com.engineeringwithspringboot.dynamodb.support.NotFound;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -27,6 +28,7 @@ class ReadThenPut implements TicketSales {
     @Override
     public boolean buy(String eventId, String buyerId) {
         var event = dynamoDb.getItem(b -> b.tableName(TABLE).key(key(eventId)).consistentRead(true)).item();
+        if (event == null || event.isEmpty()) throw new NotFound("event " + eventId);
         int seatsLeft = Integer.parseInt(event.get("seats_left").n());
         if (seatsLeft <= 0) return false;
 

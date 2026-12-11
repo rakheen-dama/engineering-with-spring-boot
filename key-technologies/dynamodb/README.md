@@ -7,13 +7,13 @@ Everything else (which queries are cheap, what a read costs, how hot one item ca
 Each episode below takes one property of DynamoDB, shows the natural way to get it wrong (❌, a test tagged
 `known-broken`), and the way to get it right. The proof is what DynamoDB itself reports: `ConsumedCapacity`
 (`ReturnConsumedCapacity` `TOTAL` and `INDEXES`), `Count` vs `ScannedCount`, `ConditionalCheckFailed`,
-`CancellationReasons`, stream records and their sequence numbers, and its own refusals.
+`CancellationReasons`, stream records, and its own refusals.
 
 ## The data model
 
 | Term | What it is | Here |
 |---|---|---|
-| Table | A set of items with one primary key; no other schema | `messages`, `reviews`, `ticket-events`, ... (13 tables, created at startup by `Tables`) |
+| Table | A set of items with one primary key; no other schema | `messages`, `reviews`, `ticket-events`, ... (15 tables, created at startup by `Tables`) |
 | Item | Up to 400 KB of attributes (string, number, set, list, map) | a message, a business, a review, a counter |
 | Partition key | Hashed to choose the partition the item lives in | `chat_id`, `business_id`, `event_id`, `pk` (episode 7) |
 | Sort key | Orders the items that share a partition key; `Query` reads a range of it | `message_id` (a UUIDv7), `review_id`, `buyer_id` |
@@ -33,7 +33,7 @@ Each episode below takes one property of DynamoDB, shows the natural way to get 
 | 5 | Conditional writes | `read-then-put` ❌, `conditional` | 50 buyers race for 10 seats. GetItem (strongly consistent) then PutItem: **50** told yes, **1** buyer stored, `seats_left` 9. One `UpdateItem ... SET seats_left = seats_left - 1 ADD buyers :b` with `ConditionExpression seats_left > 0`: 10 yes, 10 stored, 0 left | ✅ |
 | 6 | Transactions | `two-writes` ❌, `transact` | Seat, booking and confirmation code as three requests: a crash after the seat leaves **3** seats taken for **2** bookings, and a repeat booking costs a seat. One `TransactWriteItems` applies all three or none; `CancellationReasons` says which condition failed (sold out or already booked). The confirmation code is the key of its own item, so the confirmation page can read it strongly consistent right after booking, which a GSI could not | ✅ |
 | 7 | Hot partition: write sharding | `single-counter` ❌, `sharded-counter` | 5,000 views of one video, treated as one second's burst. One item: **5,000** write units on one partition key, against DynamoDB's documented 1,000 per partition per second. Ten keys (`video#0..9`, picked at random): each takes about 500. The count then costs one read per shard (10 × 0.5) | ✅ |
-| 8 | Streams (change data capture) | `dual-write` ❌, `stream` | A chat summary (message count, last message) kept in a second table. Writing message then summary, a crash in between leaves the summary at **4** for 5 logged messages. Writing only the message and projecting the table's stream catches up; when the projector itself crashes after applying a record and before checkpointing, the re-read record fails a condition on its sequence number instead of being counted twice | ✅ |
+| 8 | Streams (change data capture) | `dual-write` ❌, `stream` | A chat summary (message count, last message) kept in a second table. Writing message then summary, a crash in between leaves the summary at **4** for 5 logged messages. Writing only the message and projecting the table's stream catches up; when the projector itself crashes after applying a record and before checkpointing, the re-read record finds the marker its first pass wrote (in the same transaction as the count) and is not counted twice | ✅ |
 
 Not built: DAX and Global Tables (no local equivalent), TTL (DynamoDB Local accepts it but did not delete an
 expired item), point-in-time recovery (not supported locally), and the internals (Multi-Paxos replication,
@@ -51,12 +51,17 @@ read and where DynamoDB refuses one.
 | `GlobalIndexTest` | `INDEXES` breakdown: table 1, `by-user` 1, `by-attachments` 1; a message without attachments is not in the LSI (sparse); `ConsistentRead` on the GSI throws `ValidationException` | — |
 | `MostAttachedContractTest` | The top 3 by attachments (39, 38, 37) with `ScannedCount` ≤ 3 | sort-in-app ❌, lsi |
 | `LocalIndexTest` | A strongly consistent Query on the LSI is accepted and costs 2 × the eventual one | — |
+| `LsiQueryTest` (extra) | A top 130 of 150 messages of 9 KB (more than one 1 MB response) still returns 130, reading 130 | lsi |
 | `BusinessesContractTest` | With 50 reviews the header read costs ≤ 0.5 read units; the 50th review costs ≤ 3 write units; 250 reviews can be added | embedded-reviews ❌, separate-reviews |
 | `TicketSalesContractTest` | After 50 racing buyers: buyers stored = buyers told yes = 10, `seats_left` = 0 (read back strongly consistent) | read-then-put ❌, conditional |
 | `BookingsContractTest` | After a crash between seat and booking: seats taken = bookings stored; a repeat booking takes no seat; sold out says so; 30 racers for 10 seats leave 10 bookings and 0 seats; the confirmation reads strongly right after booking, at 2 × the eventual price | two-writes ❌, transact |
 | `ViewCounterContractTest` | 5,000 views counted; no partition key took more than 1,000 write units of the burst | single-counter ❌, sharded-counter |
+| `SeparateReviewsTest` (extra) | 600 reviews of ~2 KB (more than one 1 MB response) all come back | separate-reviews |
 | `ShardedCounterTest` (extra) | Reading the count costs 0.5 read units per shard | sharded-counter |
-| `ChatLogContractTest` | After a crash between log and summary, and after a projector crash between apply and checkpoint: summary `message_count` = messages in the log (`Select=COUNT`, strongly consistent), last message = the last one posted. For `stream`, the projector restarted once and refused at least one replayed record | dual-write ❌, stream |
+| `CounterKeysTest` | The two counters never share a partition key (a single-counter video named `demo#0` is not shard 0 of `demo`); the shard count is 1–100, what one BatchGetItem takes | — |
+| `ChatLogContractTest` | After a crash between log and summary, and after a projector crash between apply and checkpoint: summary `message_count` = messages in the log (`Select=COUNT`, strongly consistent), last message = the log's newest. For `stream`, the projector restarted once and refused at least one replayed record | dual-write ❌, stream |
+| `ChatSummariesTest` | A newer message applied before an older one (sibling shards after a split): both counted, the newer stays last; the same record again is refused | — |
+| `RequestsTest` | `k < 1` and negative attachments are 400; opening an open event is 409 and keeps its seats; an event never opened, or a review for a business that doesn't exist, is 404 (and creates nothing) | — |
 
 `./gradlew :key-technologies:dynamodb:knownBroken` fails in exactly these classes: `TimestampKeyTest`,
 `ScanFilterTest`, `SortInAppTest`, `EmbeddedReviewsTest`, `ReadThenPutTest`, `TwoWritesTest`,
@@ -87,7 +92,12 @@ SQLite underneath, one process. Rows marked *probed* were checked against the im
 - `PutItem` is an upsert. A sort key that can collide (a timestamp) loses data without an error; nothing in the
   response says an item was replaced unless you ask for `ReturnValues=ALL_OLD`.
 - Mixing id formats in one partition breaks the order: a millisecond timestamp `1796993990171` sorts after a
-  UUIDv7 `01a26530-...` because `'1' > '0'`. Pick one sort-key format per item type.
+  UUIDv7 `01a26530-...` because `'1' > '0'`. Pick one sort-key format per item type (`timestamp-key` has a table
+  of its own, `messages-timestamp-key`, for that reason).
+- `PutItem` and `UpdateItem` create what isn't there. Opening an event twice would reset its seats and keep its
+  bookings, and a review for a business that doesn't exist would create a business with no name; a condition
+  (`attribute_not_exists` / `attribute_exists`) refuses both. `ReturnValuesOnConditionCheckFailure=ALL_OLD`
+  tells "sold out" from "no such event" without another read.
 - A strongly consistent read does not make read-then-write safe. In episode 5 all 50 buyers read `seats_left = 10`
   before any of them wrote; consistency is about seeing the latest write, not about stopping the next one.
 - Every index is a second write. With a GSI and an LSI, a 100-byte message costs 3 write units, not 1, and an
@@ -95,8 +105,12 @@ SQLite underneath, one process. Rows marked *probed* were checked against the im
   index and costs it nothing (a sparse index).
 - `UpdateItem` is charged on the whole item. Appending a 2 KB review to a 100 KB business costs 103 write units.
 - Sharding a counter moves the cost to the read. Ten shards: ten times the write ceiling, ten items per count.
-- A stream is at-least-once. The projector's checkpoint comes after its write, so a crash in between replays a
-  record; only the condition on the sequence number keeps the count right.
+- A stream is at-least-once, and ordered per item only. The projector's checkpoint comes after its write, so a
+  crash in between replays a record; and after a partition split, two messages of one chat can arrive newest
+  first from sibling shards. A marker item per message, written in the same transaction as the count, handles
+  both; the last message moves forward only (`last_message_id < :id`), so arrival order doesn't matter.
+- One response stops at 1 MB read. A Query for "the top 130" or "1,000 reviews" must follow `LastEvaluatedKey`,
+  asking each time only for what is still missing.
 
 ## Run it
 
@@ -142,12 +156,12 @@ curl "localhost:8080/chat-summaries/c9"
 
 | Endpoint | Episode |
 |---|---|
-| `POST /chats/{chatId}/messages?strategy=` (body `userId`, `text`, `attachments`), `GET /chats/{chatId}/messages?limit=` | 1 |
+| `POST /chats/{chatId}/messages?strategy=` (body `userId`, `text`, `attachments` ≥ 0), `GET /chats/{chatId}/messages?strategy=&limit=` | 1 |
 | `GET /users/{userId}/messages?strategy=` | 2 |
-| `GET /chats/{chatId}/most-attached?strategy=&k=` | 3 |
+| `GET /chats/{chatId}/most-attached?strategy=&k=` (k ≥ 1) | 3 |
 | `PUT /businesses/{id}?strategy=` (body `name`, `city`), `POST /businesses/{id}/reviews?strategy=`, `GET /businesses/{id}?strategy=`, `GET /businesses/{id}/reviews?strategy=&limit=` | 4 |
-| `PUT /ticket-events/{id}?seats=`, `POST /ticket-events/{id}/tickets?strategy=&buyer=`, `GET /ticket-events/{id}` | 5 |
-| `PUT /booking-events/{id}?seats=`, `POST /booking-events/{id}/bookings?strategy=&buyer=`, `GET /confirmations/{code}` | 6 |
+| `PUT /ticket-events/{id}?seats=` (409 if already open), `POST /ticket-events/{id}/tickets?strategy=&buyer=`, `GET /ticket-events/{id}` | 5 |
+| `PUT /booking-events/{id}?seats=` (409 if already open), `POST /booking-events/{id}/bookings?strategy=&buyer=`, `GET /confirmations/{code}` | 6 |
 | `POST /videos/{id}/views?strategy=`, `GET /videos/{id}/views?strategy=` | 7 |
 | `POST /chat-log/{chatId}/messages?strategy=`, `GET /chat-summaries/{chatId}`, `GET /stream-projector` | 8 |
 
@@ -157,56 +171,57 @@ k6 scripts are in [`load-tests/dynamodb`](../../load-tests/dynamodb): `reads.js`
 `views.js` (7). `measure.sh` runs the three sweeps and prints one table each; every cost column is what DynamoDB
 reported (`ConsumedCapacity`, `ScannedCount`), passed through by the app in response headers.
 
-Measured 2026-12-11 with `measure.sh` (20 s per run) against `bootRun` and the compose project, on an Apple M1 Pro
-(10 cores, 32 GB), macOS 26.5.2, Docker Desktop with 10 CPUs and 12.7 GB, JDK 25.0.1, k6 2.4.0, DynamoDB Local
-3.3.2. App, DynamoDB Local and k6 share the one machine. Every k6 check passed in every run.
+Measured 2026-12-11 with `measure.sh` (20 s per run) against `bootRun` and a fresh compose project, on an Apple M1
+Pro (10 cores, 32 GB), macOS 26.5.2, Docker Desktop with 10 CPUs and 12.7 GB, JDK 25.0.1, k6 2.4.0, DynamoDB Local
+3.3.2. App, DynamoDB Local and k6 share the one machine. Every k6 check passed in every run, and every setup wrote
+its whole fixture (the scripts stop on a failed write). The rate columns are requests completed ÷ the 20 s
+scenario: k6's own rate divides by the whole run, setup (seeding, adding reviews) included.
 
 **Episode 2**: "the 5 messages user k6-reader sent", 50 reads/s, as the table grows.
 
 | Table size | Strategy | reads/s | p50 ms | p99 ms | Items read per request | Read units per request |
 |---|---|---|---|---|---|---|
-| ~1,000 | `scan-filter` ❌ | 47.7 | 6.9 | 14.9 | 1,007 | 23.0 |
-| ~1,000 | `gsi-query` | 50.0 | 4.5 | 18.9 | 5 | 0.5 |
-| ~4,000 | `scan-filter` ❌ | 46.0 | 14.6 | 29.5 | 4,007 | 90.5 |
-| ~4,000 | `gsi-query` | 50.0 | 5.1 | 17.4 | 5 | 0.5 |
-| ~16,000 | `scan-filter` ❌ | **3.3** | **34,465** | 44,842 | 16,007 | **361.0** |
-| ~16,000 | `gsi-query` | 36.1 | 4.5 | 2,576.9 | 5 | 0.5 |
+| ~1,000 | `scan-filter` ❌ | 50.0 | 7.2 | 38.5 | 1,005 | 23.0 |
+| ~1,000 | `gsi-query` | 50.0 | 3.9 | 46.6 | 5 | 0.5 |
+| ~4,000 | `scan-filter` ❌ | 50.0 | 14.6 | 46.2 | 4,005 | 90.5 |
+| ~4,000 | `gsi-query` | 50.0 | 4.4 | 28.8 | 5 | 0.5 |
+| ~16,000 | `scan-filter` ❌ | **16.6** | **34,752** | 43,011 | 16,005 | **361.0** |
+| ~16,000 | `gsi-query` | 49.4 | 5.2 | 1,347.2 | 5 | 0.5 |
 
 The scan's cost grows with the table (≈ 0.0226 read units per item: 100-byte messages, summed and rounded per
-4 KB, halved for eventual consistency) and the GSI's doesn't. At 16,000 items each scan is two 1 MB pages, the
-app could serve 3.3 a second, and requests queued for half a minute. The GSI run right after it had a p99 of
-2.6 s while that backlog drained (its p50 stayed at 4.5 ms).
+4 KB, halved for eventual consistency) and the GSI's doesn't. At 16,000 items each scan is two 1 MB pages; the app
+finished 16.6 a second of the 50 asked for, and requests queued for over half a minute (some of the 333 finished
+in k6's grace period after the 20 s). The GSI run right after it had a p99 of 1.3 s while that backlog drained
+(its p50 stayed at 5.2 ms).
 
 **Episode 4**: read a business's name and city, 200 reads/s, as reviews (~2 KB each) are added.
 
 | Reviews | Strategy | reads/s | p50 ms | p99 ms | Read units per header read |
 |---|---|---|---|---|---|
-| 10 | `embedded-reviews` ❌ | 199.1 | 2.4 | 26.0 | 3.0 |
-| 10 | `separate-reviews` | 199.2 | 2.3 | 13.6 | 0.5 |
-| 50 | `embedded-reviews` ❌ | 197.6 | 2.6 | 11.2 | 13.0 |
-| 50 | `separate-reviews` | 196.7 | 2.6 | 418.1 | 0.5 |
-| 150 | `embedded-reviews` ❌ | 190.8 | 3.1 | 28.1 | **38.5** |
-| 150 | `separate-reviews` | 194.3 | 2.5 | 16.6 | 0.5 |
+| 10 | `embedded-reviews` ❌ | 200.0 | 2.6 | 14.4 | 3.0 |
+| 10 | `separate-reviews` | 200.0 | 2.4 | 21.7 | 0.5 |
+| 50 | `embedded-reviews` ❌ | 200.0 | 2.7 | 15.0 | 13.0 |
+| 50 | `separate-reviews` | 200.1 | 2.4 | 14.3 | 0.5 |
+| 150 | `embedded-reviews` ❌ | 200.0 | 2.9 | 21.4 | **38.5** |
+| 150 | `separate-reviews` | 200.0 | 2.3 | 13.7 | 0.5 |
 
 The bill grows linearly with the reviews (one more read unit per ~8 KB of them, eventual) while the latency on
 DynamoDB Local barely moves: locally, reading 300 KB is cheap. On AWS the read units are what you pay for and what
-counts against the partition's 3,000 per second. The 418 ms p99 of the 50-review `separate-reviews` run is a stall
-somewhere on the shared machine (p50 2.6 ms, p95 37 ms, max 638 ms); its read units, the thing the strategy
-controls, stay at 0.5.
+counts against the partition's 3,000 per second.
 
 **Episode 7**: views of one video at a target of 2,000/s; the most write units any one partition key took in any
 one wall-clock second.
 
 | Strategy | views/s | p50 ms | p99 ms | Partition keys | Max write units on one key in one second | Views counted |
 |---|---|---|---|---|---|---|
-| `single-counter` ❌ | 1,520.8 | 1,011.6 | 2,201.9 | 1 | **2,161** | 31,637 |
-| `sharded-counter` | 1,844.5 | 326.2 | 858.6 | 10 | 263 | 37,858 |
+| `single-counter` ❌ | 1,918.9 | 231.0 | 839.2 | 1 | **2,219** | 38,378 |
+| `sharded-counter` | 1,949.9 | 26.6 | 600.9 | 10 | 254 | 38,998 |
 
-On AWS the single item would be throttled past 1,000 write units a second; here it peaked at 2,161 and kept going,
-because DynamoDB Local doesn't throttle. Ten shards kept every key near a tenth of the load. Neither run reached
-2,000 views/s: one laptop running the app, DynamoDB Local and k6 is the bottleneck, and k6 dropped what it couldn't
-start. That the one-item counter was also slower and laggier locally is DynamoDB Local's own per-item locking, not
-evidence about the service.
+On AWS the single item would be throttled past 1,000 write units a second; here it peaked at 2,219 and kept going,
+because DynamoDB Local doesn't throttle. Ten shards kept every key near a tenth of the load. Neither run quite
+reached 2,000 views/s: one laptop running the app, DynamoDB Local and k6 is the bottleneck, and k6 dropped what it
+couldn't start. The one-item counter's higher latency is DynamoDB Local's own per-item locking, not evidence about
+the service; across two sweeps its p50 ranged from 231 ms to 1,012 ms, so read the latency columns loosely.
 
 ## Used in / links to the pattern modules
 
@@ -231,10 +246,11 @@ evidence about the service.
   capacity (and splitting a hot partition by sort key) are not modelled.
 - `transact`'s `TransactionConflict` retry never runs locally, and Local under-reports transaction capacity.
 - The projector is one instance: no shard leases, so two app instances would both project the stream (the
-  condition on `last_seq` keeps the counts right, at the cost of double reads).
-- Its per-chat `last_seq` check relies on one chat's records reaching it in sequence-number order. DynamoDB
-  promises order per item; a chat's messages share a partition key and so, in practice, a shard lineage, which
-  the projector reads in order, parents first. Deduplicating per message id would need nothing but at-least-once.
+  per-message markers keep the counts right, at the cost of double reads).
+- The markers (`chat-summaries-applied`) are never deleted. On AWS a TTL attribute would expire them after the
+  stream's 24 hours; DynamoDB Local didn't delete an expired item (fidelity), so the module leaves them.
+- `separate-reviews` accepts a review for a business that doesn't exist (an item no header points to);
+  refusing it would need a read or a transaction per review, which is the cost episode 4 is measuring.
 - `awaitDrained` (a test barrier) relies on DynamoDB Local writing the stream record with the item.
 - A projector down for more than 24 hours loses stream records; it logs this and carries on from the oldest left.
   A rebuild from the table is not built.

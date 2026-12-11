@@ -22,9 +22,15 @@ public abstract class ChatMessages {
     }
 
     protected final DynamoDbClient dynamoDb;
+    private final String table;
 
-    protected ChatMessages(DynamoDbClient dynamoDb) {
+    protected ChatMessages(DynamoDbClient dynamoDb, String table) {
         this.dynamoDb = dynamoDb;
+        this.table = table;
+    }
+
+    public String table() {
+        return table;
     }
 
     protected abstract String nextMessageId();
@@ -33,7 +39,7 @@ public abstract class ChatMessages {
     public Posted post(String chatId, String userId, String text, int attachments) {
         var message = new Message(chatId, nextMessageId(), userId, text, attachments);
         var response = dynamoDb.putItem(b -> b
-                .tableName(TABLE)
+                .tableName(table)
                 .item(item(message))
                 .returnConsumedCapacity(ReturnConsumedCapacity.INDEXES));
         return new Posted(message, response.consumedCapacity());
@@ -42,7 +48,7 @@ public abstract class ChatMessages {
     /** One Query: the chat's partition, read backwards along the sort key. */
     public Read<List<Message>> newest(String chatId, int limit) {
         var response = dynamoDb.query(b -> b
-                .tableName(TABLE)
+                .tableName(table)
                 .keyConditionExpression("chat_id = :chat")
                 .expressionAttributeValues(Map.of(":chat", s(chatId)))
                 .scanIndexForward(false)
@@ -55,7 +61,7 @@ public abstract class ChatMessages {
     /** GetItem by the full key. Consistency is chosen per request: strong costs twice the read units. */
     public Read<Optional<Message>> get(String chatId, String messageId, boolean consistent) {
         var response = dynamoDb.getItem(b -> b
-                .tableName(TABLE)
+                .tableName(table)
                 .key(key(chatId, messageId))
                 .consistentRead(consistent)
                 .returnConsumedCapacity(ReturnConsumedCapacity.TOTAL));

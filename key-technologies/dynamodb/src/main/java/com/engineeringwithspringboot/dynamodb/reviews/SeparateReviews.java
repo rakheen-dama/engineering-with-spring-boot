@@ -5,6 +5,7 @@ import static com.engineeringwithspringboot.dynamodb.reviews.ReviewsSchema.BUSIN
 import static com.engineeringwithspringboot.dynamodb.reviews.ReviewsSchema.REVIEWS;
 
 import com.engineeringwithspringboot.dynamodb.support.Capacity;
+import com.engineeringwithspringboot.dynamodb.support.Queries;
 import com.engineeringwithspringboot.dynamodb.support.Read;
 import com.engineeringwithspringboot.dynamodb.support.UuidV7;
 import java.time.InstantSource;
@@ -14,6 +15,7 @@ import java.util.Map;
 import java.util.Optional;
 import org.springframework.stereotype.Component;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
+import software.amazon.awssdk.services.dynamodb.model.QueryRequest;
 import software.amazon.awssdk.services.dynamodb.model.ReturnConsumedCapacity;
 
 /**
@@ -61,14 +63,12 @@ class SeparateReviews implements Businesses {
 
     @Override
     public Read<List<Review>> reviews(String businessId, int limit) {
-        var response = dynamoDb.query(b -> b
+        var query = QueryRequest.builder()
                 .tableName(REVIEWS)
                 .keyConditionExpression("business_id = :business")
                 .expressionAttributeValues(Map.of(":business", s(businessId)))
                 .scanIndexForward(false)
-                .limit(limit)
-                .returnConsumedCapacity(ReturnConsumedCapacity.TOTAL));
-        var reviews = response.items().stream().map(ReviewItems::review).toList();
-        return new Read<>(reviews, response.count(), response.scannedCount(), Capacity.units(response.consumedCapacity()));
+                .build();
+        return Queries.firstN(dynamoDb, query, limit).map(items -> items.stream().map(ReviewItems::review).toList());
     }
 }

@@ -27,7 +27,12 @@ public final class Race {
                     return null;
                 }));
             }
-            ready.await();
+            try {
+                ready.await();
+            } catch (InterruptedException e) {
+                executor.shutdownNow();   // the workers wait on `go`; closing the executor would wait for them forever
+                throw e;
+            }
             go.countDown();
             for (var f : futures) f.get();
         }

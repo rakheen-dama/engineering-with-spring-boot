@@ -31,10 +31,14 @@ export function setup() {
         JSON.stringify({ userId: `k6-user-${j % 50}`, text: `message ${j} `.padEnd(100, '.'), attachments: 0 }),
         { headers: { 'Content-Type': 'application/json' }, tags: { name: 'seed' } }]);
     }
-    http.batch(batch);
+    const failed = http.batch(batch).filter((r) => r.status !== 200);
+    if (failed.length > 0) throw new Error(`${failed.length} seed messages failed, e.g. ${failed[0].status} ${failed[0].body}`);
   }
   if (get('/users/k6-reader/messages?strategy=gsi-query', 'setup').json().length === 0) {
-    for (let i = 0; i < 5; i++) postJson('/chats/k6-chat-0/messages', { userId: 'k6-reader', text: `mine ${i}`, attachments: 0 }, 'seed');
+    for (let i = 0; i < 5; i++) {
+      const r = postJson('/chats/k6-chat-0/messages', { userId: 'k6-reader', text: `mine ${i}`, attachments: 0 }, 'seed');
+      if (r.status !== 200) throw new Error(`k6-reader message ${i} failed: ${r.status} ${r.body}`);
+    }
   }
 }
 

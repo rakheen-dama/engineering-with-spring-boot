@@ -16,6 +16,11 @@ import software.amazon.awssdk.services.dynamodb.model.*;
 class MessagesSchema {
 
     @Bean
+    CreateTableRequest messagesTimestampKeyTable() {
+        return compositeTable(TIMESTAMP_TABLE, "chat_id", "message_id");
+    }
+
+    @Bean
     CreateTableRequest messagesTable() {
         return CreateTableRequest.builder()
                 .tableName(TABLE)

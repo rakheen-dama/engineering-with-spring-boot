@@ -4,6 +4,7 @@ import static com.engineeringwithspringboot.dynamodb.reviews.ReviewItems.s;
 import static com.engineeringwithspringboot.dynamodb.reviews.ReviewsSchema.EMBEDDED;
 
 import com.engineeringwithspringboot.dynamodb.support.Capacity;
+import com.engineeringwithspringboot.dynamodb.support.NotFound;
 import com.engineeringwithspringboot.dynamodb.support.Read;
 import com.engineeringwithspringboot.dynamodb.support.UuidV7;
 import java.time.InstantSource;
@@ -13,7 +14,9 @@ import java.util.Optional;
 import org.springframework.stereotype.Component;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
+import software.amazon.awssdk.services.dynamodb.model.ConditionalCheckFailedException;
 import software.amazon.awssdk.services.dynamodb.model.ReturnConsumedCapacity;
+import software.amazon.awssdk.services.dynamodb.model.UpdateItemResponse;
 
 /**
  * Episode 4 ❌: the reviews live inside the business item, in a list. One GetItem shows the whole page, which
@@ -39,14 +42,20 @@ class EmbeddedReviews implements Businesses {
     @Override
     public double addReview(String businessId, String author, int stars, String text) {
         var review = new Review(UuidV7.next(clock), author, stars, text);
-        var response = dynamoDb.updateItem(b -> b
-                .tableName(EMBEDDED)
-                .key(Map.of("business_id", s(businessId)))
-                .updateExpression("SET reviews = list_append(if_not_exists(reviews, :none), :review)")
-                .expressionAttributeValues(Map.of(
-                        ":none", AttributeValue.fromL(List.of()),
-                        ":review", AttributeValue.fromL(List.of(AttributeValue.fromM(ReviewItems.review(review))))))
-                .returnConsumedCapacity(ReturnConsumedCapacity.TOTAL));
+        UpdateItemResponse response;
+        try {
+            response = dynamoDb.updateItem(b -> b
+                    .tableName(EMBEDDED)
+                    .key(Map.of("business_id", s(businessId)))
+                    .updateExpression("SET reviews = list_append(if_not_exists(reviews, :none), :review)")
+                    .conditionExpression("attribute_exists(business_id)")   // UpdateItem would otherwise create the item
+                    .expressionAttributeValues(Map.of(
+                            ":none", AttributeValue.fromL(List.of()),
+                            ":review", AttributeValue.fromL(List.of(AttributeValue.fromM(ReviewItems.review(review))))))
+                    .returnConsumedCapacity(ReturnConsumedCapacity.TOTAL));
+        } catch (ConditionalCheckFailedException noBusiness) {
+            throw new NotFound("business " + businessId);
+        }
         return Capacity.units(response.consumedCapacity());
     }
 

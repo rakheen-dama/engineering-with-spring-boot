@@ -18,6 +18,8 @@ class SummariesSchema {
     /** dual-write: the same log, no stream. */
     static final String LOG_DUAL_WRITE = "chat-log-dual-write";
     static final String SUMMARIES = "chat-summaries";
+    /** stream: one marker per message counted, so a record read twice is counted once. */
+    static final String APPLIED = "chat-summaries-applied";
     /** The projector's position in each stream shard. */
     static final String CHECKPOINTS = "stream-checkpoints";
 
@@ -40,6 +42,11 @@ class SummariesSchema {
     @Bean
     CreateTableRequest chatSummariesTable() {
         return simpleTable(SUMMARIES, "chat_id");
+    }
+
+    @Bean
+    CreateTableRequest chatSummariesAppliedTable() {
+        return simpleTable(APPLIED, "message_key");
     }
 
     @Bean

@@ -13,6 +13,6 @@ class StreamProjectionTest extends ChatLogContractTest {
     protected void replayed(StreamProjector.Stats before, StreamProjector.Stats after) {
         assertThat(after.restarts() - before.restarts()).as("projector restarts during the test").isEqualTo(1);
         assertThat(after.replaysRefused() - before.replaysRefused())
-                .as("records read again and refused by the last_seq condition").isGreaterThanOrEqualTo(1);
+                .as("records read again and refused by their message marker").isGreaterThanOrEqualTo(1);
     }
 }

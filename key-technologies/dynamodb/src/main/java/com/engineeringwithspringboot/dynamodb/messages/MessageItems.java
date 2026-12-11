@@ -12,6 +12,11 @@ import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
 public final class MessageItems {
 
     public static final String TABLE = "messages";
+    /**
+     * timestamp-key's own copy of the same shape, no indexes. Its decimal-millisecond ids ("1796993990171") and
+     * UUIDv7 ids ("01a26530-...") don't sort together, so the two strategies never share a chat.
+     */
+    public static final String TIMESTAMP_TABLE = "messages-timestamp-key";
     /** Episode 2: partition key {@code user_id}, sort key {@code message_id}. */
     public static final String BY_USER = "by-user";
     /** Episode 3: same partition key, sort key {@code attachments}. */

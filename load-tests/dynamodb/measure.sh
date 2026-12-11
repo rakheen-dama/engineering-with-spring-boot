@@ -43,9 +43,15 @@ for s in single-counter sharded-counter; do
   run "views-$s" views.js -e STRATEGY=$s --out "json=$OUT/views-$s.ndjson"
 done
 
-python3 - "$OUT" <<'PY'
+python3 - "$OUT" "$DURATION" <<'PY'
 import collections, json, pathlib, re, sys
 out = pathlib.Path(sys.argv[1])
+unit = {'ms': 0.001, 's': 1, 'm': 60, 'h': 3600}
+seconds = sum(int(n) * unit[u] for n, u in re.findall(r'(\d+)(ms|s|m|h)', sys.argv[2]))   # the scenario's own duration
+
+def rate(m):
+    # k6's own rate divides by the whole run, setup included (seeding, adding reviews); use the scenario only.
+    return m['iterations']['count'] / seconds
 
 def summary(name):
     return json.loads((out / f'{name}.json').read_text())['metrics']
@@ -61,13 +67,13 @@ print('\nEpisode 2: the messages one user sent (5 of them), as the table grows')
 print(f"{'run':34} {'reads/s':>8} {'p50 ms':>8} {'p99 ms':>9} {'items read':>11} {'read units':>11}")
 for f in sorted(out.glob('reads-*.json'), key=by_size):
     m = summary(f.stem); p50, p99 = latency(m, 'read')
-    print(f"{f.stem:34} {m['iterations']['rate']:8.1f} {p50:8.1f} {p99:9.1f} {m['items_read']['avg']:11.0f} {m['read_units']['avg']:11.1f}")
+    print(f"{f.stem:34} {rate(m):8.1f} {p50:8.1f} {p99:9.1f} {m['items_read']['avg']:11.0f} {m['read_units']['avg']:11.1f}")
 
 print('\nEpisode 4: read a business header (name, city)')
 print(f"{'run':34} {'reads/s':>8} {'p50 ms':>8} {'p99 ms':>9} {'read units':>11}")
 for f in sorted(out.glob('reviews-*.json'), key=by_size):
     m = summary(f.stem); p50, p99 = latency(m, 'header')
-    print(f"{f.stem:34} {m['iterations']['rate']:8.1f} {p50:8.1f} {p99:9.1f} {m['read_units']['avg']:11.1f}")
+    print(f"{f.stem:34} {rate(m):8.1f} {p50:8.1f} {p99:9.1f} {m['read_units']['avg']:11.1f}")
 
 print('\nEpisode 7: views of one video; most write units on one partition key in any one second (limit 1,000)')
 print(f"{'run':34} {'views/s':>8} {'p50 ms':>8} {'p99 ms':>9} {'keys':>5} {'max WCU/key/s':>14}  counted")
@@ -82,5 +88,5 @@ for f in sorted(out.glob('views-*.ndjson')):
     m = summary(f.stem); p50, p99 = latency(m, 'view')
     keys = len({pk for _, pk in per})
     counted = re.search(r'views_counted=(\d+)', (out / f'{f.stem}.log').read_text())
-    print(f"{f.stem:34} {m['iterations']['rate']:8.1f} {p50:8.1f} {p99:9.1f} {keys:5d} {max(per.values()):14.0f}  {counted.group(1) if counted else '?'}")
+    print(f"{f.stem:34} {rate(m):8.1f} {p50:8.1f} {p99:9.1f} {keys:5d} {max(per.values()):14.0f}  {counted.group(1) if counted else '?'}")
 PY

@@ -3,8 +3,10 @@ package com.engineeringwithspringboot.dynamodb.bookings;
 import static com.engineeringwithspringboot.dynamodb.bookings.BookingItems.*;
 import static com.engineeringwithspringboot.dynamodb.bookings.BookingStore.*;
 
+import com.engineeringwithspringboot.dynamodb.support.NotFound;
 import org.springframework.stereotype.Component;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
+import software.amazon.awssdk.services.dynamodb.model.ReturnValuesOnConditionCheckFailure;
 import software.amazon.awssdk.services.dynamodb.model.TransactWriteItem;
 import software.amazon.awssdk.services.dynamodb.model.TransactionCanceledException;
 
@@ -32,7 +34,8 @@ class Transact implements Bookings {
     public Outcome book(String eventId, String buyerId) {
         var code = newCode();
         var seat = TransactWriteItem.builder().update(u -> u.tableName(EVENTS).key(eventKey(eventId))
-                .updateExpression(TAKE_SEAT).conditionExpression(SEAT_LEFT).expressionAttributeValues(SEAT_VALUES)).build();
+                .updateExpression(TAKE_SEAT).conditionExpression(SEAT_LEFT).expressionAttributeValues(SEAT_VALUES)
+                .returnValuesOnConditionCheckFailure(ReturnValuesOnConditionCheckFailure.ALL_OLD)).build();
         hook.afterSeat(eventId, buyerId);   // the seat write is only built, not sent: a crash here changes nothing
         var booking = TransactWriteItem.builder().put(p -> p.tableName(BOOKINGS)
                 .item(booking(eventId, buyerId, code)).conditionExpression(NEW_ITEM)).build();
@@ -46,7 +49,10 @@ class Transact implements Bookings {
             } catch (TransactionCanceledException cancelled) {
                 var reasons = cancelled.cancellationReasons();   // one per item: seat, booking, confirmation
                 if ("ConditionalCheckFailed".equals(reasons.get(1).code())) return new Outcome.AlreadyBooked();
-                if ("ConditionalCheckFailed".equals(reasons.get(0).code())) return new Outcome.SoldOut();
+                if ("ConditionalCheckFailed".equals(reasons.get(0).code())) {
+                    if (noSuchEvent(reasons.get(0).item())) throw new NotFound("event " + eventId);
+                    return new Outcome.SoldOut();
+                }
                 boolean conflict = reasons.stream().anyMatch(r -> "TransactionConflict".equals(r.code()));
                 if (!conflict || attempt == ATTEMPTS) throw cancelled;
             }

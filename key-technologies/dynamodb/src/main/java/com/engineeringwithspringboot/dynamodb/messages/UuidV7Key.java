@@ -15,7 +15,7 @@ class UuidV7Key extends ChatMessages {
     private final InstantSource clock;
 
     UuidV7Key(DynamoDbClient dynamoDb, InstantSource clock) {
-        super(dynamoDb);
+        super(dynamoDb, MessageItems.TABLE);
         this.clock = clock;
     }
 

@@ -15,7 +15,7 @@ class TimestampKey extends ChatMessages {
     private final InstantSource clock;
 
     TimestampKey(DynamoDbClient dynamoDb, InstantSource clock) {
-        super(dynamoDb);
+        super(dynamoDb, MessageItems.TIMESTAMP_TABLE);
         this.clock = clock;
     }
 

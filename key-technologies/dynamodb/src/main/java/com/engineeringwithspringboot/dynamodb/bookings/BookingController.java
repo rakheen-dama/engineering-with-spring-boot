@@ -5,8 +5,10 @@ import static com.engineeringwithspringboot.dynamodb.web.Strategies.pick;
 import com.engineeringwithspringboot.dynamodb.bookings.BookingStore.Confirmation;
 import com.engineeringwithspringboot.dynamodb.web.CostHeaders;
 import java.util.Map;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 class BookingController {
@@ -24,7 +26,7 @@ class BookingController {
 
     @PutMapping("/booking-events/{eventId}")
     void open(@PathVariable String eventId, @RequestParam int seats) {
-        store.open(eventId, seats);
+        if (!store.open(eventId, seats)) throw new ResponseStatusException(HttpStatus.CONFLICT, "event " + eventId + " is already open");
     }
 
     @PostMapping("/booking-events/{eventId}/bookings")

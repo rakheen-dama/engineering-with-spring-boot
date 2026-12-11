@@ -3,12 +3,14 @@ package com.engineeringwithspringboot.dynamodb.tickets;
 import static com.engineeringwithspringboot.dynamodb.tickets.TicketEvents.TABLE;
 import static com.engineeringwithspringboot.dynamodb.tickets.TicketEvents.key;
 
+import com.engineeringwithspringboot.dynamodb.support.NotFound;
 import java.util.List;
 import java.util.Map;
 import org.springframework.stereotype.Component;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
 import software.amazon.awssdk.services.dynamodb.model.ConditionalCheckFailedException;
+import software.amazon.awssdk.services.dynamodb.model.ReturnValuesOnConditionCheckFailure;
 
 /**
  * Episode 5 ✅: one UpdateItem that checks and changes in the same step. DynamoDB evaluates the condition
@@ -36,10 +38,13 @@ class ConditionalSale implements TicketSales {
                             ":one", AttributeValue.fromN("1"),
                             ":zero", AttributeValue.fromN("0"),
                             ":buyer", AttributeValue.fromSs(List.of(buyerId)),
-                            ":buyerId", AttributeValue.fromS(buyerId))));
+                            ":buyerId", AttributeValue.fromS(buyerId)))
+                    .returnValuesOnConditionCheckFailure(ReturnValuesOnConditionCheckFailure.ALL_OLD));
             return true;
-        } catch (ConditionalCheckFailedException soldOutOrAlreadyIn) {
-            return false;
+        } catch (ConditionalCheckFailedException refused) {
+            // ALL_OLD hands back the item the condition saw: none at all means the event was never opened.
+            if (!refused.hasItem() || refused.item().isEmpty()) throw new NotFound("event " + eventId);
+            return false;   // sold out, or this buyer already has a seat
         }
     }
 }

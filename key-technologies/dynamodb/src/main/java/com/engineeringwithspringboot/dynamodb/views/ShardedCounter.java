@@ -16,7 +16,7 @@ import software.amazon.awssdk.services.dynamodb.model.KeysAndAttributes;
 import software.amazon.awssdk.services.dynamodb.model.ReturnConsumedCapacity;
 
 /**
- * Episode 7 ✅: write sharding. Each view goes to one of N items, {@code <video>#0} to {@code <video>#N-1},
+ * Episode 7 ✅: write sharding. Each view goes to one of N items, {@code sharded/<video>#0} to {@code #N-1},
  * picked at random, so the writes spread over N partition keys that DynamoDB can place on different partitions.
  * The price moves to the read: the count is a BatchGetItem of all N items, summed.
  */
@@ -33,7 +33,7 @@ class ShardedCounter implements ViewCounter {
 
     @Override
     public Counted view(String videoId) {
-        var pk = videoId + "#" + ThreadLocalRandom.current().nextInt(shards);
+        var pk = shardKey(videoId, ThreadLocalRandom.current().nextInt(shards));
         var response = dynamoDb.updateItem(b -> b
                 .tableName(TABLE)
                 .key(Map.of("pk", AttributeValue.fromS(pk)))
@@ -44,10 +44,14 @@ class ShardedCounter implements ViewCounter {
         return new Counted(pk, Capacity.units(response.consumedCapacity()));
     }
 
+    private static String shardKey(String videoId, int shard) {
+        return "sharded/" + videoId + "#" + shard;
+    }
+
     @Override
     public Read<Long> count(String videoId) {
         List<Map<String, AttributeValue>> keys = IntStream.range(0, shards)
-                .mapToObj(i -> Map.of("pk", AttributeValue.fromS(videoId + "#" + i)))
+                .mapToObj(i -> Map.of("pk", AttributeValue.fromS(shardKey(videoId, i))))
                 .toList();
         Map<String, KeysAndAttributes> pending = Map.of(TABLE, KeysAndAttributes.builder().keys(keys).build());
         long views = 0;

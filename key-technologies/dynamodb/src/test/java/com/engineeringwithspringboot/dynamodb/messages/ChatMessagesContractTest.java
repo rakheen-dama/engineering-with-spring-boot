@@ -62,7 +62,7 @@ public abstract class ChatMessagesContractTest {
 
     int storedIn(String chat) {
         return dynamoDb.query(b -> b
-                .tableName(MessageItems.TABLE)
+                .tableName(messages().table())
                 .keyConditionExpression("chat_id = :chat")
                 .expressionAttributeValues(Map.of(":chat", AttributeValue.fromS(chat)))
                 .consistentRead(true)

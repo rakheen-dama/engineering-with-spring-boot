@@ -32,7 +32,8 @@ import software.amazon.awssdk.services.dynamodb.streams.DynamoDbStreamsClient;
  *   <li>GetRecords returns records in order; each is applied, then its sequence number is checkpointed.</li>
  * </ol>
  * A crash between applying and checkpointing means the record is read again: delivery is at least once, so
- * applying is made idempotent ({@link ChatSummaries#addOnce}). One instance: there is no lease per shard.
+ * applying is made idempotent ({@link ChatSummaries#addOnce}: a marker per message). One instance: there is no
+ * lease per shard.
  */
 @Component
 public class StreamProjector implements SmartLifecycle {
@@ -167,7 +168,7 @@ public class StreamProjector implements SmartLifecycle {
         var image = record.dynamodb().newImage();
         var chatId = image.get("chat_id").s();
         var seq = record.dynamodb().sequenceNumber();
-        if (summaries.addOnce(chatId, image.get("message_id").s(), image.get("text").s(), seq)) applied.incrementAndGet();
+        if (summaries.addOnce(chatId, image.get("message_id").s(), image.get("text").s())) applied.incrementAndGet();
         else replaysRefused.incrementAndGet();
         hook.afterApply(chatId, seq);
     }

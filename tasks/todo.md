@@ -30,6 +30,12 @@ Image `amazon/dynamodb-local:3.3.2`, compose project `ewsb-dynamodb`, host port 
 - Deviations: ApacheHttpClient is deprecated in 2.60 -> apache5-client. Ticket/booking tables declared as static
   @Bean methods on their store components rather than a separate *Schema class.
 - k6 sweep done (README Results). Neither view counter reached 2,000/s on one laptop; reported as such.
+- PR #27 CodeRabbit round (17 comments, all true, all fixed; replies not posted, per memory): 1 MB paging in the LSI
+  and review reads (`Queries.firstN`); conditional event open (409) and 404 for unknown events/businesses (ALL_OLD on a
+  failed seat condition); per-message markers replace the per-chat `last_seq` watermark (stream order is per item);
+  counter keys namespaced per strategy, shards 1-100; `timestamp-key` in its own table; GSI contract polls; `Race`
+  cancels on interrupt; k6 setups stop on failed writes and rates exclude setup (sweep rerun). The 10 new regression
+  tests were run against the pre-fix commit in a worktree: all 10 failed for their bug.
 
 # engineering-patterns/contention: retry counts + measure.sh (for article Post 3)
 

@@ -3,9 +3,11 @@ package com.engineeringwithspringboot.dynamodb.bookings;
 import static com.engineeringwithspringboot.dynamodb.bookings.BookingItems.*;
 import static com.engineeringwithspringboot.dynamodb.bookings.BookingStore.*;
 
+import com.engineeringwithspringboot.dynamodb.support.NotFound;
 import org.springframework.stereotype.Component;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 import software.amazon.awssdk.services.dynamodb.model.ConditionalCheckFailedException;
+import software.amazon.awssdk.services.dynamodb.model.ReturnValuesOnConditionCheckFailure;
 
 /**
  * Episode 6 ❌: episode 5's conditional seat update, then the booking, then the confirmation: three separate
@@ -27,8 +29,10 @@ class TwoWrites implements Bookings {
     public Outcome book(String eventId, String buyerId) {
         try {
             dynamoDb.updateItem(b -> b.tableName(EVENTS).key(eventKey(eventId))
-                    .updateExpression(TAKE_SEAT).conditionExpression(SEAT_LEFT).expressionAttributeValues(SEAT_VALUES));
+                    .updateExpression(TAKE_SEAT).conditionExpression(SEAT_LEFT).expressionAttributeValues(SEAT_VALUES)
+                    .returnValuesOnConditionCheckFailure(ReturnValuesOnConditionCheckFailure.ALL_OLD));
         } catch (ConditionalCheckFailedException noSeat) {
+            if (noSuchEvent(noSeat.item())) throw new NotFound("event " + eventId);
             return new Outcome.SoldOut();
         }
         hook.afterSeat(eventId, buyerId);

@@ -1,24 +1,28 @@
 package com.engineeringwithspringboot.dynamodb.summaries;
 
+import static com.engineeringwithspringboot.dynamodb.summaries.SummariesSchema.APPLIED;
 import static com.engineeringwithspringboot.dynamodb.summaries.SummariesSchema.SUMMARIES;
 
-import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import org.springframework.stereotype.Component;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
 import software.amazon.awssdk.services.dynamodb.model.ConditionalCheckFailedException;
+import software.amazon.awssdk.services.dynamodb.model.TransactWriteItem;
+import software.amazon.awssdk.services.dynamodb.model.TransactionCanceledException;
 
-/** The {@code chat-summaries} table: one item per chat with its message count and last message. */
+/**
+ * The {@code chat-summaries} table: one item per chat with its message count and last message. The last message
+ * is the one with the greatest id; ids are UUIDv7s, so that is the newest, whatever order updates arrive in.
+ */
 @Component
 public class ChatSummaries {
 
     public record Summary(String chatId, long messageCount, String lastMessageId, String lastText) {
     }
 
-    private static final String COUNT_AND_LAST =
-            "SET message_count = if_not_exists(message_count, :zero) + :one, last_message_id = :id, last_text = :text";
+    private static final Map<String, AttributeValue> ONE = Map.of(":one", AttributeValue.fromN("1"));
 
     private final DynamoDbClient dynamoDb;
 
@@ -29,48 +33,57 @@ public class ChatSummaries {
     /** dual-write: count the message, whatever came before. */
     void add(String chatId, String messageId, String text) {
         dynamoDb.updateItem(b -> b.tableName(SUMMARIES).key(key(chatId))
-                .updateExpression(COUNT_AND_LAST)
-                .expressionAttributeValues(values(messageId, text)));
+                .updateExpression("ADD message_count :one").expressionAttributeValues(ONE));
+        setLastIfNewer(chatId, messageId, text);
     }
 
     /**
-     * stream: count the message only if this stream record is newer than the last one applied to this chat, so
-     * a record read again after a crash (delivery is at least once) fails the condition instead of being counted
-     * twice. Sequence numbers are compared as zero-padded strings, which orders them like the numbers they are.
-     * <p>
-     * DynamoDB promises stream order per item, and every message is its own item. Comparing per chat relies on
-     * more: that one chat's records reach the projector in sequence-number order. They share a partition key,
-     * so in practice they share a shard lineage, which the projector reads in order, parents first (README,
-     * known limits). Deduplicating on the message id instead would rely on nothing but at-least-once delivery.
+     * stream: count the message once, however many times its stream record is read. Records reach a reader at least
+     * once (a crash between applying and checkpointing reads one again), so the count goes up in a transaction with a
+     * marker item for this message, written only if it doesn't exist yet. A record read again finds its marker and
+     * the transaction is cancelled. This relies on nothing but at-least-once delivery: not on the order records
+     * arrive in, which DynamoDB promises only per item. Returns false for a record already counted.
      */
-    boolean addOnce(String chatId, String messageId, String text, String sequenceNumber) {
-        var seq = "%40s".formatted(sequenceNumber).replace(' ', '0');
-        var values = new HashMap<>(values(messageId, text));
-        values.put(":seq", AttributeValue.fromS(seq));
+    boolean addOnce(String chatId, String messageId, String text) {
+        var marker = TransactWriteItem.builder().put(p -> p.tableName(APPLIED)
+                .item(Map.of("message_key", AttributeValue.fromS(chatId + "/" + messageId)))
+                .conditionExpression("attribute_not_exists(message_key)")).build();
+        var count = TransactWriteItem.builder().update(u -> u.tableName(SUMMARIES).key(key(chatId))
+                .updateExpression("ADD message_count :one").expressionAttributeValues(ONE)).build();
+        boolean counted;
+        try {
+            dynamoDb.transactWriteItems(b -> b.transactItems(marker, count));
+            counted = true;
+        } catch (TransactionCanceledException cancelled) {
+            if (!"ConditionalCheckFailed".equals(cancelled.cancellationReasons().getFirst().code())) throw cancelled;
+            counted = false;   // the marker exists: this message was counted before
+        }
+        setLastIfNewer(chatId, messageId, text);   // idempotent, so a replay also finishes what a crash cut short
+        return counted;
+    }
+
+    /** Move the last message forward only: a write that is older than the current last one changes nothing. */
+    private void setLastIfNewer(String chatId, String messageId, String text) {
         try {
             dynamoDb.updateItem(b -> b.tableName(SUMMARIES).key(key(chatId))
-                    .updateExpression(COUNT_AND_LAST + ", last_seq = :seq")
-                    .conditionExpression("attribute_not_exists(last_seq) OR last_seq < :seq")
-                    .expressionAttributeValues(values));
-            return true;
-        } catch (ConditionalCheckFailedException alreadyApplied) {
-            return false;
+                    .updateExpression("SET last_message_id = :id, last_text = :text")
+                    .conditionExpression("attribute_not_exists(last_message_id) OR last_message_id < :id")
+                    .expressionAttributeValues(Map.of(":id", AttributeValue.fromS(messageId), ":text", AttributeValue.fromS(text))));
+        } catch (ConditionalCheckFailedException olderThanCurrent) {
+            // a newer message is already the last one
         }
     }
 
     public Optional<Summary> summary(String chatId) {
         var item = dynamoDb.getItem(b -> b.tableName(SUMMARIES).key(key(chatId)).consistentRead(true)).item();
         if (item == null || item.isEmpty()) return Optional.empty();
-        return Optional.of(new Summary(chatId, Long.parseLong(item.get("message_count").n()),
-                item.get("last_message_id").s(), item.get("last_text").s()));
+        return Optional.of(new Summary(chatId,
+                item.containsKey("message_count") ? Long.parseLong(item.get("message_count").n()) : 0,
+                item.containsKey("last_message_id") ? item.get("last_message_id").s() : null,
+                item.containsKey("last_text") ? item.get("last_text").s() : null));
     }
 
     private static Map<String, AttributeValue> key(String chatId) {
         return Map.of("chat_id", AttributeValue.fromS(chatId));
-    }
-
-    private static Map<String, AttributeValue> values(String messageId, String text) {
-        return Map.of(":zero", AttributeValue.fromN("0"), ":one", AttributeValue.fromN("1"),
-                ":id", AttributeValue.fromS(messageId), ":text", AttributeValue.fromS(text));
     }
 }

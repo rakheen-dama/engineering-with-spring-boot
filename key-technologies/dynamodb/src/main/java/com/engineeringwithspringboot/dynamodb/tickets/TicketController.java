@@ -3,7 +3,9 @@ package com.engineeringwithspringboot.dynamodb.tickets;
 import static com.engineeringwithspringboot.dynamodb.web.Strategies.pick;
 
 import java.util.Map;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/ticket-events/{eventId}")
@@ -22,7 +24,7 @@ class TicketController {
 
     @PutMapping
     void open(@PathVariable String eventId, @RequestParam int seats) {
-        events.open(eventId, seats);
+        if (!events.open(eventId, seats)) throw new ResponseStatusException(HttpStatus.CONFLICT, "event " + eventId + " is already open");
     }
 
     @PostMapping("/tickets")

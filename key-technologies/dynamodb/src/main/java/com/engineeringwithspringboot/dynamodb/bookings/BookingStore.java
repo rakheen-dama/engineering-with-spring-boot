@@ -4,6 +4,7 @@ import static com.engineeringwithspringboot.dynamodb.support.Keys.compositeTable
 import static com.engineeringwithspringboot.dynamodb.support.Keys.simpleTable;
 
 import com.engineeringwithspringboot.dynamodb.support.Capacity;
+import com.engineeringwithspringboot.dynamodb.support.NotFound;
 import com.engineeringwithspringboot.dynamodb.support.Read;
 import java.util.Map;
 import java.util.Optional;
@@ -11,6 +12,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.stereotype.Component;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
+import software.amazon.awssdk.services.dynamodb.model.ConditionalCheckFailedException;
 import software.amazon.awssdk.services.dynamodb.model.CreateTableRequest;
 import software.amazon.awssdk.services.dynamodb.model.ReturnConsumedCapacity;
 import software.amazon.awssdk.services.dynamodb.model.Select;
@@ -57,13 +59,21 @@ public class BookingStore {
         return BookingHook.NONE;
     }
 
-    public void open(String eventId, int seats) {
-        dynamoDb.putItem(b -> b.tableName(EVENTS).item(Map.of(
-                "event_id", s(eventId), "seats_left", AttributeValue.fromN(Integer.toString(seats)))));
+    /** False if the event is already open: a second PutItem would reset {@code seats_left} and keep the bookings. */
+    public boolean open(String eventId, int seats) {
+        try {
+            dynamoDb.putItem(b -> b.tableName(EVENTS).item(Map.of(
+                            "event_id", s(eventId), "seats_left", AttributeValue.fromN(Integer.toString(seats))))
+                    .conditionExpression("attribute_not_exists(event_id)"));
+            return true;
+        } catch (ConditionalCheckFailedException alreadyOpen) {
+            return false;
+        }
     }
 
     public int seatsLeft(String eventId) {
         var item = dynamoDb.getItem(b -> b.tableName(EVENTS).key(Map.of("event_id", s(eventId))).consistentRead(true)).item();
+        if (item == null || item.isEmpty()) throw new NotFound("event " + eventId);
         return Integer.parseInt(item.get("seats_left").n());
     }
 

@@ -5,6 +5,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.engineeringwithspringboot.dynamodb.DynamoDbIntegrationTest;
 import com.engineeringwithspringboot.dynamodb.messages.ChatMessages;
 import com.engineeringwithspringboot.dynamodb.messages.Message;
+import static org.awaitility.Awaitility.await;
+
+import java.time.Duration;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -32,7 +35,9 @@ public abstract class SentMessagesContractTest {
             for (int i = 0; i < 10; i++) messages.post("chat-%s-%d".formatted(run, chat), "ben-" + run, "reply " + i, 0);
         }
 
-        var read = strategies.get(strategy()).sentBy(ana);
+        // A GSI is updated asynchronously: poll until the index has caught up, then judge the read that saw it all.
+        var read = await().atMost(Duration.ofSeconds(5)).pollInterval(Duration.ofMillis(50))
+                .until(() -> strategies.get(strategy()).sentBy(ana), r -> r.returned() == 3);
 
         assertThat(read.value()).extracting(Message::text)
                 .containsExactlyInAnyOrder("hello from ana 0", "hello from ana 1", "hello from ana 2");

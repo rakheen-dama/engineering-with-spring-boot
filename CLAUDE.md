@@ -521,7 +521,10 @@ Everything runs in small local containers, so absolute throughput isn't the stor
   sort-in-app/lsi → embedded-reviews/separate-reviews → read-then-put/conditional → two-writes/transact →
   single-counter/sharded-counter (`ewsb.views.shards`, 10; contract sums WCU per partition key against 1,000/s:
   Local doesn't throttle) → dual-write/stream (`StreamProjector`: raw Streams API, checkpoints in
-  `stream-checkpoints`, idempotent apply on zero-padded `last_seq`). The lesson's consistency episode is folded into
+  `stream-checkpoints`; idempotent apply by a marker item per message in `chat-summaries-applied`, written in one
+  transaction with the count; last message moves forward only by UUIDv7 id). `timestamp-key` has its own table
+  (`messages-timestamp-key`): its ids don't sort with UUIDv7s. Opening an event is conditional (409 if open); unknown
+  events/businesses are 404 (`support/NotFound`; ALL_OLD on a failed seat condition tells "no event"). The lesson's consistency episode is folded into
   1, 2, 3 and 6 (Local can't serve a stale read). Local quirks found: stream sequence numbers are global across
   tables, and an iterator taken on an empty shard goes stale (`TrimmedDataAccessException`) once other tables'
   writes move them on; transactions report 1 WCU per item, not 2. k6 results in its README

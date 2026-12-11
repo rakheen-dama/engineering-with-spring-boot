@@ -26,21 +26,22 @@ class SingleCounter implements ViewCounter {
 
     @Override
     public Counted view(String videoId) {
+        var pk = "single/" + videoId;
         var response = dynamoDb.updateItem(b -> b
                 .tableName(TABLE)
-                .key(Map.of("pk", AttributeValue.fromS(videoId)))
+                .key(Map.of("pk", AttributeValue.fromS(pk)))
                 .updateExpression("ADD #views :one")
                 .expressionAttributeNames(Map.of("#views", "views"))
                 .expressionAttributeValues(Map.of(":one", AttributeValue.fromN("1")))
                 .returnConsumedCapacity(ReturnConsumedCapacity.TOTAL));
-        return new Counted(videoId, Capacity.units(response.consumedCapacity()));
+        return new Counted(pk, Capacity.units(response.consumedCapacity()));
     }
 
     @Override
     public Read<Long> count(String videoId) {
         var response = dynamoDb.getItem(b -> b
                 .tableName(TABLE)
-                .key(Map.of("pk", AttributeValue.fromS(videoId)))
+                .key(Map.of("pk", AttributeValue.fromS("single/" + videoId)))
                 .returnConsumedCapacity(ReturnConsumedCapacity.TOTAL));
         var views = response.hasItem() && response.item().containsKey("views")
                 ? Long.parseLong(response.item().get("views").n()) : 0L;
