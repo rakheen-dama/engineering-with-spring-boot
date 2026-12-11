@@ -481,7 +481,8 @@ Everything runs in small local containers, so absolute throughput isn't the stor
   (Boot 4.2: Apache driver 4.19.4 + `CqlSession`, no Spring Data); one keyspace per option, created by `CassandraSchema`
   from `cql/schema.cql` (an ApplicationRunner; it logs "Cassandra schema ready"). `Cql.traced` turns on query tracing;
   test `Trace` reads `system_traces` (waits until events settle) and counts single-partition queries, seq scans and
-  "Read N live rows". Strategies: sql-shaped/table-per-query → seller-partition/seller-month. Tests start Postgres and
+  "Read N live rows". Strategies: sql-shaped/table-per-query → seller-partition/seller-month (`seller_months` set per seller, written in
+  the same logged batch; the page reads it, then only months that have rows). Tests start Postgres and
   Cassandra in parallel (`spring.testcontainers.beans.startup=parallel`); Cassandra takes about 50 s. Boot skips
   `docker compose up` when any service of the project is already running, so an old Postgres-only project needs
   `up -d` once to gain Cassandra.
