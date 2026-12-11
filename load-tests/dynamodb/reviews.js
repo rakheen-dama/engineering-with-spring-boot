@@ -15,7 +15,7 @@ export const options = {
   setupTimeout: '5m',
   scenarios: {
     readers: { executor: 'constant-arrival-rate', rate: parseInt(__ENV.RATE || '200', 10), timeUnit: '1s',
-               duration: DURATION, preAllocatedVUs: 50, maxVUs: 500 },
+               duration: DURATION, gracefulStop: '0s', preAllocatedVUs: 50, maxVUs: 500 },
   },
   summaryTrendStats: ['avg', ...SUMMARY],
   thresholds: { 'http_req_duration{name:header}': ['max>=0'], checks: ['rate==1'] },

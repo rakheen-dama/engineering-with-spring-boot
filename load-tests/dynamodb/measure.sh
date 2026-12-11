@@ -50,7 +50,8 @@ unit = {'ms': 0.001, 's': 1, 'm': 60, 'h': 3600}
 seconds = sum(int(n) * unit[u] for n, u in re.findall(r'(\d+)(ms|s|m|h)', sys.argv[2]))   # the scenario's own duration
 
 def rate(m):
-    # k6's own rate divides by the whole run, setup included (seeding, adding reviews); use the scenario only.
+    # Requests completed inside the scenario's window. k6's own rate divides by the whole run, setup included
+    # (seeding, adding reviews); and the scripts set gracefulStop: '0s', so nothing completes after the window.
     return m['iterations']['count'] / seconds
 
 def summary(name):

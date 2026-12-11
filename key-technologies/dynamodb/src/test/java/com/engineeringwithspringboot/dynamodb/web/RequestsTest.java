@@ -35,6 +35,15 @@ class RequestsTest {
     }
 
     @Test
+    void aNegativeSeatCountIsRefusedAndTheEventCanStillBeOpened() {
+        for (var path : new String[] {"/ticket-events/{e}", "/booking-events/{e}"}) {
+            var event = fresh("event");
+            assertThat(mvc.put().uri(path + "?seats=-1", event)).hasStatus(HttpStatus.BAD_REQUEST);
+            assertThat(mvc.put().uri(path + "?seats=5", event)).hasStatusOk();
+        }
+    }
+
+    @Test
     void openingAnOpenEventIsAConflictAndKeepsItsSeats() {
         for (var path : new String[] {"/ticket-events/{e}", "/booking-events/{e}"}) {
             var event = fresh("event");

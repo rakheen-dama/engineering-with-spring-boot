@@ -34,4 +34,14 @@ class ChatSummariesTest {
         assertThat(summary.lastMessageId()).isEqualTo(newer);
         assertThat(summary.lastText()).isEqualTo("second");
     }
+
+    /** A partition key can be 2,048 bytes; the marker for a message in such a chat must fit too. */
+    @Test
+    void aChatIdAsLongAsTheLogAllowsCanBeCounted() {
+        var chat = "c".repeat(2_048 - 36) + UUID.randomUUID();   // 2,048 bytes
+        var message = UuidV7.next(InstantSource.system());
+
+        assertThat(summaries.addOnce(chat, message, "hello")).isTrue();
+        assertThat(summaries.summary(chat).orElseThrow().messageCount()).isEqualTo(1);
+    }
 }

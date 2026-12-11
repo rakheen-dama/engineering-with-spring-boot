@@ -36,6 +36,10 @@ Image `amazon/dynamodb-local:3.3.2`, compose project `ewsb-dynamodb`, host port 
   counter keys namespaced per strategy, shards 1-100; `timestamp-key` in its own table; GSI contract polls; `Race`
   cancels on interrupt; k6 setups stop on failed writes and rates exclude setup (sweep rerun). The 10 new regression
   tests were run against the pre-fix commit in a worktree: all 10 failed for their bug.
+- Second CodeRabbit pass (on f92e733), 4 comments, all true, fixed: marker table keyed like the log (a 2,048-byte
+  chat id made a 2,085-byte marker key and wedged the projector), negative seats are 400, README row names
+  `embedded-reviews`, and the k6 window (`gracefulStop: '0s'`; 16.6 reads/s had counted grace-period completions,
+  the window rate is 3.2). Sweep rerun.
 
 # engineering-patterns/contention: retry counts + measure.sh (for article Post 3)
 

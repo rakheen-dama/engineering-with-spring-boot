@@ -46,8 +46,8 @@ public class ChatSummaries {
      */
     boolean addOnce(String chatId, String messageId, String text) {
         var marker = TransactWriteItem.builder().put(p -> p.tableName(APPLIED)
-                .item(Map.of("message_key", AttributeValue.fromS(chatId + "/" + messageId)))
-                .conditionExpression("attribute_not_exists(message_key)")).build();
+                .item(Map.of("chat_id", AttributeValue.fromS(chatId), "message_id", AttributeValue.fromS(messageId)))
+                .conditionExpression("attribute_not_exists(chat_id)")).build();
         var count = TransactWriteItem.builder().update(u -> u.tableName(SUMMARIES).key(key(chatId))
                 .updateExpression("ADD message_count :one").expressionAttributeValues(ONE)).build();
         boolean counted;

@@ -24,6 +24,7 @@ class TicketController {
 
     @PutMapping
     void open(@PathVariable String eventId, @RequestParam int seats) {
+        if (seats < 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "seats can't be negative");
         if (!events.open(eventId, seats)) throw new ResponseStatusException(HttpStatus.CONFLICT, "event " + eventId + " is already open");
     }
 

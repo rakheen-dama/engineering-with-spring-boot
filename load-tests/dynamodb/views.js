@@ -13,7 +13,7 @@ const writeUnits = new Counter('write_units');
 export const options = {
   scenarios: {
     viewers: { executor: 'constant-arrival-rate', rate: parseInt(__ENV.RATE || '2000', 10), timeUnit: '1s',
-               duration: DURATION, preAllocatedVUs: 200, maxVUs: 2000 },
+               duration: DURATION, gracefulStop: '0s', preAllocatedVUs: 200, maxVUs: 2000 },
   },
   summaryTrendStats: SUMMARY,
   thresholds: { 'http_req_duration{name:view}': ['max>=0'], checks: ['rate==1'] },

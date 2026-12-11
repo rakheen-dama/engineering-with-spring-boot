@@ -60,8 +60,8 @@ read and where DynamoDB refuses one.
 | `ShardedCounterTest` (extra) | Reading the count costs 0.5 read units per shard | sharded-counter |
 | `CounterKeysTest` | The two counters never share a partition key (a single-counter video named `demo#0` is not shard 0 of `demo`); the shard count is 1–100, what one BatchGetItem takes | — |
 | `ChatLogContractTest` | After a crash between log and summary, and after a projector crash between apply and checkpoint: summary `message_count` = messages in the log (`Select=COUNT`, strongly consistent), last message = the log's newest. For `stream`, the projector restarted once and refused at least one replayed record | dual-write ❌, stream |
-| `ChatSummariesTest` | A newer message applied before an older one (sibling shards after a split): both counted, the newer stays last; the same record again is refused | — |
-| `RequestsTest` | `k < 1` and negative attachments are 400; opening an open event is 409 and keeps its seats; an event never opened, or a review for a business that doesn't exist, is 404 (and creates nothing) | — |
+| `ChatSummariesTest` | A newer message applied before an older one (sibling shards after a split): both counted, the newer stays last; the same record again is refused. A chat id of 2,048 bytes (the partition-key limit) can still be counted | — |
+| `RequestsTest` | `k < 1` and negative attachments are 400; negative seats are 400; opening an open event is 409 and keeps its seats; an event never opened is 404; under `embedded-reviews`, a review for a business that doesn't exist is 404 and creates nothing (`separate-reviews` accepts it, see known limits) | — |
 
 `./gradlew :key-technologies:dynamodb:knownBroken` fails in exactly these classes: `TimestampKeyTest`,
 `ScanFilterTest`, `SortInAppTest`, `EmbeddedReviewsTest`, `ReadThenPutTest`, `TwoWritesTest`,
@@ -160,8 +160,8 @@ curl "localhost:8080/chat-summaries/c9"
 | `GET /users/{userId}/messages?strategy=` | 2 |
 | `GET /chats/{chatId}/most-attached?strategy=&k=` (k ≥ 1) | 3 |
 | `PUT /businesses/{id}?strategy=` (body `name`, `city`), `POST /businesses/{id}/reviews?strategy=`, `GET /businesses/{id}?strategy=`, `GET /businesses/{id}/reviews?strategy=&limit=` | 4 |
-| `PUT /ticket-events/{id}?seats=` (409 if already open), `POST /ticket-events/{id}/tickets?strategy=&buyer=`, `GET /ticket-events/{id}` | 5 |
-| `PUT /booking-events/{id}?seats=` (409 if already open), `POST /booking-events/{id}/bookings?strategy=&buyer=`, `GET /confirmations/{code}` | 6 |
+| `PUT /ticket-events/{id}?seats=` (seats ≥ 0; 409 if already open), `POST /ticket-events/{id}/tickets?strategy=&buyer=`, `GET /ticket-events/{id}` | 5 |
+| `PUT /booking-events/{id}?seats=` (seats ≥ 0; 409 if already open), `POST /booking-events/{id}/bookings?strategy=&buyer=`, `GET /confirmations/{code}` | 6 |
 | `POST /videos/{id}/views?strategy=`, `GET /videos/{id}/views?strategy=` | 7 |
 | `POST /chat-log/{chatId}/messages?strategy=`, `GET /chat-summaries/{chatId}`, `GET /stream-projector` | 8 |
 
@@ -174,36 +174,38 @@ reported (`ConsumedCapacity`, `ScannedCount`), passed through by the app in resp
 Measured 2026-12-11 with `measure.sh` (20 s per run) against `bootRun` and a fresh compose project, on an Apple M1
 Pro (10 cores, 32 GB), macOS 26.5.2, Docker Desktop with 10 CPUs and 12.7 GB, JDK 25.0.1, k6 2.4.0, DynamoDB Local
 3.3.2. App, DynamoDB Local and k6 share the one machine. Every k6 check passed in every run, and every setup wrote
-its whole fixture (the scripts stop on a failed write). The rate columns are requests completed ÷ the 20 s
-scenario: k6's own rate divides by the whole run, setup (seeding, adding reviews) included.
+its whole fixture (the scripts stop on a failed write). The rate columns are requests completed inside the 20 s
+window ÷ 20 s: the scenarios stop at the window (`gracefulStop: '0s'`), and k6's own rate would divide by the
+whole run, setup (seeding, adding reviews) included. The cost columns are the stable result; the latency and rate
+columns move from sweep to sweep on a shared laptop.
 
 **Episode 2**: "the 5 messages user k6-reader sent", 50 reads/s, as the table grows.
 
 | Table size | Strategy | reads/s | p50 ms | p99 ms | Items read per request | Read units per request |
 |---|---|---|---|---|---|---|
-| ~1,000 | `scan-filter` ❌ | 50.0 | 7.2 | 38.5 | 1,005 | 23.0 |
-| ~1,000 | `gsi-query` | 50.0 | 3.9 | 46.6 | 5 | 0.5 |
-| ~4,000 | `scan-filter` ❌ | 50.0 | 14.6 | 46.2 | 4,005 | 90.5 |
-| ~4,000 | `gsi-query` | 50.0 | 4.4 | 28.8 | 5 | 0.5 |
-| ~16,000 | `scan-filter` ❌ | **16.6** | **34,752** | 43,011 | 16,005 | **361.0** |
-| ~16,000 | `gsi-query` | 49.4 | 5.2 | 1,347.2 | 5 | 0.5 |
+| ~1,000 | `scan-filter` ❌ | 50.0 | 6.8 | 21.4 | 1,005 | 23.0 |
+| ~1,000 | `gsi-query` | 50.0 | 4.3 | 17.8 | 5 | 0.5 |
+| ~4,000 | `scan-filter` ❌ | 50.0 | 14.1 | 29.6 | 4,005 | 90.5 |
+| ~4,000 | `gsi-query` | 50.0 | 4.3 | 79.1 | 5 | 0.5 |
+| ~16,000 | `scan-filter` ❌ | **3.2** | **13,663** | 18,304 | 16,005 | **361.0** |
+| ~16,000 | `gsi-query` | 38.9 | 2,953 | 12,647 | 5 | 0.5 |
 
 The scan's cost grows with the table (≈ 0.0226 read units per item: 100-byte messages, summed and rounded per
-4 KB, halved for eventual consistency) and the GSI's doesn't. At 16,000 items each scan is two 1 MB pages; the app
-finished 16.6 a second of the 50 asked for, and requests queued for over half a minute (some of the 333 finished
-in k6's grace period after the 20 s). The GSI run right after it had a p99 of 1.3 s while that backlog drained
-(its p50 stayed at 5.2 ms).
+4 KB, halved for eventual consistency) and the GSI's doesn't. At 16,000 items each scan is two 1 MB pages: the app
+completed 65 in the 20 s window (3.2 a second of the 50 asked for) and k6 never started 444. The GSI run that
+followed is slow for a reason that isn't the GSI: the scans k6 stopped waiting for at the window's end were still
+running in the app, and every GSI read queued behind them. Its read units stayed at 0.5.
 
 **Episode 4**: read a business's name and city, 200 reads/s, as reviews (~2 KB each) are added.
 
 | Reviews | Strategy | reads/s | p50 ms | p99 ms | Read units per header read |
 |---|---|---|---|---|---|
-| 10 | `embedded-reviews` ❌ | 200.0 | 2.6 | 14.4 | 3.0 |
-| 10 | `separate-reviews` | 200.0 | 2.4 | 21.7 | 0.5 |
-| 50 | `embedded-reviews` ❌ | 200.0 | 2.7 | 15.0 | 13.0 |
-| 50 | `separate-reviews` | 200.1 | 2.4 | 14.3 | 0.5 |
-| 150 | `embedded-reviews` ❌ | 200.0 | 2.9 | 21.4 | **38.5** |
-| 150 | `separate-reviews` | 200.0 | 2.3 | 13.7 | 0.5 |
+| 10 | `embedded-reviews` ❌ | 200.0 | 2.5 | 13.0 | 3.0 |
+| 10 | `separate-reviews` | 200.0 | 2.4 | 37.2 | 0.5 |
+| 50 | `embedded-reviews` ❌ | 200.0 | 2.8 | 20.3 | 13.0 |
+| 50 | `separate-reviews` | 200.0 | 2.3 | 12.3 | 0.5 |
+| 150 | `embedded-reviews` ❌ | 199.2 | 3.0 | 82.2 | **38.5** |
+| 150 | `separate-reviews` | 200.0 | 2.3 | 14.2 | 0.5 |
 
 The bill grows linearly with the reviews (one more read unit per ~8 KB of them, eventual) while the latency on
 DynamoDB Local barely moves: locally, reading 300 KB is cheap. On AWS the read units are what you pay for and what
@@ -214,14 +216,16 @@ one wall-clock second.
 
 | Strategy | views/s | p50 ms | p99 ms | Partition keys | Max write units on one key in one second | Views counted |
 |---|---|---|---|---|---|---|
-| `single-counter` ❌ | 1,918.9 | 231.0 | 839.2 | 1 | **2,219** | 38,378 |
-| `sharded-counter` | 1,949.9 | 26.6 | 600.9 | 10 | 254 | 38,998 |
+| `single-counter` ❌ | 1,476.1 | 1,096.9 | 1,912.1 | 1 | **1,955** | 31,256 |
+| `sharded-counter` | 1,382.8 | 423.4 | 3,347.7 | 10 | 228 | 29,467 |
 
-On AWS the single item would be throttled past 1,000 write units a second; here it peaked at 2,219 and kept going,
-because DynamoDB Local doesn't throttle. Ten shards kept every key near a tenth of the load. Neither run quite
-reached 2,000 views/s: one laptop running the app, DynamoDB Local and k6 is the bottleneck, and k6 dropped what it
-couldn't start. The one-item counter's higher latency is DynamoDB Local's own per-item locking, not evidence about
-the service; across two sweeps its p50 ranged from 231 ms to 1,012 ms, so read the latency columns loosely.
+On AWS the single item would be throttled past 1,000 write units a second; here it peaked at 1,955 and kept going,
+because DynamoDB Local doesn't throttle. Ten shards kept every key near a tenth of the load. Neither run reached
+2,000 views/s: one laptop running the app, DynamoDB Local and k6 is the bottleneck, and k6 dropped what it couldn't
+start (8,492 and 10,349 views). "Views counted" (the counter's own total) is above the completed requests because
+the app finished views k6 had stopped waiting for at the window's end. Across three sweeps the views/s ranged from
+1,383 to 1,950 and the one-item counter's p50 from 231 ms to 1,097 ms, so read those columns loosely; the per-key
+write units are the result.
 
 ## Used in / links to the pattern modules
 
