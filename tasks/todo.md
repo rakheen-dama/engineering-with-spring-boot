@@ -1,3 +1,35 @@
+# engineering-patterns/contention: retry counts + measure.sh (for article Post 3)
+
+Status: **asked for 2026-12-11** ("build the retry counter and measure.sh, then draft post 3").
+Why: Post 3 compares lock vs optimistic vs SERIALIZABLE; the hardware-independent cost is retries per booking,
+which nothing counts yet. The contention README results table is empty and the module has no measure.sh.
+
+- [x] Test first: `TransactionRetrierTest` (retries counted per strategy and reason; non-retryable errors not counted)
+- [x] `TransactionRetrier.execute(strategy, ...)` records `contention.retries{strategy,reason}`; callers pass their key
+- [x] Contract tests print retries for strategies that retry (separate line; existing summary lines unchanged)
+- [x] Own schema `contention` (Hikari `schema` + `flyway.schemas`), like scaling-writes: the compose Postgres is shared
+- [x] k6 `book-tickets.js`: p99 in the summary, fix the comment naming a non-existent `pessimistic` booking strategy
+- [x] `load-tests/contention/measure.sh`: sweep VUs x {conditional-write, for-update, optimistic, queue, limit-customer-counter,
+      limit-serializable}; table of bookings/s, ratio to conditional-write, p99, retries per booking (from actuator)
+- [x] Added (not in the first plan): `for-update` counter strategy (the fair pessimistic comparison for episode 5) and
+      `SerializableWriteSkewDemoTest` (SSI catching write skew with no shared row)
+- [x] Verify: `test` green, `knownBroken` still exactly five classes, bootRun + measure.sh run
+- [x] Docs: README results table + pool-size sweep + hardware; CLAUDE.md current state
+
+## Review (2026-12-11)
+
+- `test`: 16 classes, 40 tests green; `knownBroken` fails in exactly Naive, SeatCounterOnly, BlockNoLock, LimitNaive,
+  RedisLeaseCrash. Sweep run three times (twice with `for-update`), results in the module README.
+- Surprises: on one hot row optimistic never beat the lock (1.7–2.8x slower above 1 VU); every `limit-serializable`
+  abort was "concurrent update" on the event row, so the read-tracking (SSI) never did the catching in that strategy;
+  the unlocked block strategy deadlocks too (`UPDATE ... IN` has no lock order).
+- Code review (feature-dev:code-reviewer): no high-confidence issues. Fixed its minor point: the retrier counted a
+  booking's final abandoned attempt as a retry (test added); README notes the ≤0.05 effect on the published sweep.
+- PR #25 CodeRabbit round (agreed with Rakheen): retries/lag reworded as timing-sensitive (STYLE.md, CLAUDE.md, README);
+  plateau claim limited to `optimistic` 50-200 VUs; measure.sh stops on failed metric reads (404 = 0) and reports
+  successful bookings/s (limit-serializable ratios at 50/200 VUs recomputed from saved runs). Skipped: tracking skills.
+- Mistake: reverted a temporary diagnostic with `git checkout`, which dropped uncommitted work; re-applied. Lesson added.
+
 # core-concepts/api-design: build plan
 
 Status: **approved 2026-12-10**, with gRPC (ep 4), idempotency keys (ep 5), RBAC on Keycloak (ep 8), and episodes 9

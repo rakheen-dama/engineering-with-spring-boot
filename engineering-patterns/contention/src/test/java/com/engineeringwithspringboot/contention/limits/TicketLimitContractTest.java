@@ -9,6 +9,8 @@ import com.engineeringwithspringboot.contention.ContentionIntegrationTest;
 import com.engineeringwithspringboot.contention.Event;
 import com.engineeringwithspringboot.contention.EventRepository;
 import com.engineeringwithspringboot.contention.Race;
+import com.engineeringwithspringboot.contention.Retries;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -24,6 +26,9 @@ abstract class TicketLimitContractTest {
     BookingService bookingService;
 
     @Autowired
+    MeterRegistry meters;
+
+    @Autowired
     EventRepository events;
 
     @Autowired
@@ -35,12 +40,17 @@ abstract class TicketLimitContractTest {
     void oneCustomerManyTabsStillGetsAtMostFour() throws Exception {
         long eventId = events.save(new Event("limited", 1_000)).getId();
 
+        var retriesBefore = Retries.byReason(meters, strategy());
         var outcomes = Race.run(50, i -> bookingService.book(strategy(), eventId, "greedy"));
 
         long owned = bookings.countByEventIdAndUserId(eventId, "greedy");
         int available = events.findById(eventId).orElseThrow().getAvailableSeats();
         System.out.printf("[%s] greedy owns=%d availableSeats=%d failures=%d%n",
                 strategy(), owned, available, Race.failures(outcomes));
+        var retried = Retries.since(retriesBefore, Retries.byReason(meters, strategy()));
+        if (!retried.isEmpty()) {
+            System.out.printf("[%s] retries: %s%n", strategy(), retried);
+        }
 
         SoftAssertions.assertSoftly(softly -> {
             softly.assertThat(owned).as("tickets owned by one customer").isEqualTo(TicketLimit.MAX_TICKETS_PER_CUSTOMER);
