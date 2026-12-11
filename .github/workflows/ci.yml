@@ -4,12 +4,19 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Nightly, everything from scratch: every module's tests without the build cache, and every known-broken
+  # suite. Catches what a targeted pull request run can't, e.g. a pinned image that changed upstream.
+  schedule:
+    - cron: "0 2 * * *"   # 02:00 UTC
+  workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # a pull request's base commit, to see which files it changes
 
       - uses: actions/setup-java@v6
         with:
@@ -19,16 +26,42 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
 
       # Testcontainers uses the Docker daemon that GitHub's ubuntu runners provide.
+      # The build cache skips the tests of modules whose inputs didn't change; the nightly run turns it off
+      # so that every test really runs.
       - name: Build and test
-        run: ./gradlew build
+        env:
+          NO_CACHE: ${{ github.event_name == 'schedule' && '--no-build-cache' || '' }}
+        run: ./gradlew build ${NO_CACHE:+"$NO_CACHE"}
+
+      # Known-broken suites never come from the cache (they are meant to fail), so they are the slow part.
+      # A pull request that changes only module code runs only those modules' suites; one that changes anything
+      # shared (version catalog, build-logic, settings, this workflow) runs them all, as do pushes to main, the
+      # nightly run and manual runs. See .github/scripts/known-broken-scope.sh.
+      - name: Choose known-broken suites
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [[ "$EVENT" == "pull_request" ]]; then
+            # --no-renames: a file moved out of a module shows as a deletion there, so that module still counts
+            tasks=$(git diff --name-only --no-renames "$BASE_SHA" HEAD | .github/scripts/known-broken-scope.sh | tr '\n' ' ')
+          else
+            tasks=knownBroken
+          fi
+          echo "tasks=${tasks% }" >> "$GITHUB_OUTPUT"
+          echo "Known-broken suites to run: ${tasks:-none (no module code or shared file changed)}"
 
       # The naive implementations are SUPPOSED to fail. This step keeps them
-      # honest: if a "known-broken" test starts passing, the demo is no longer
-      # demonstrating anything and we want to know.
+      # honest: if a "known-broken" class stops failing, the demo is no longer
+      # demonstrating anything and we want to know. Gradle's exit code can't tell
+      # (one failing module hides another that passes), so the checker reads the
+      # test results class by class: each tagged class must run and fail at least once.
       - name: Known-broken demos still fail
+        if: steps.scope.outputs.tasks != ''
+        env:
+          TASKS: ${{ steps.scope.outputs.tasks }}
         run: |
-          if ./gradlew knownBroken --continue; then
-            echo "::error::A known-broken test passed - the race no longer reproduces."
-            exit 1
-          fi
-          echo "Known-broken tests failed as expected."
+          read -ra tasks <<< "$TASKS"
+          ./gradlew "${tasks[@]}" --continue || true   # failures are expected; the checker judges them
+          .github/scripts/check-known-broken.py "${tasks[@]}"
