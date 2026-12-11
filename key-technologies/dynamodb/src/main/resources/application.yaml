@@ -1,0 +1,21 @@
+spring:
+  application:
+    name: dynamodb
+  threads:
+    virtual:
+      enabled: true
+  docker:
+    compose:
+      file: compose.yaml        # this module's own compose project (ewsb-dynamodb)
+      lifecycle-management: start-only
+
+ewsb:
+  dynamodb:
+    endpoint: http://localhost:8000   # compose service `dynamodb`
+    region: us-east-1                 # signs requests; DynamoDB Local ignores it with -sharedDb
+    access-key: local                 # DynamoDB Local accepts any key made of letters and digits
+    secret-key: local
+  views:
+    shards: 10                  # episode 7: partition-key suffixes per video
+  stream:
+    poll-interval: 50ms         # episode 8: how often the projector asks the stream for new records

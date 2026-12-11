@@ -508,9 +508,27 @@ Everything runs in small local containers, so absolute throughput isn't the stor
   name `node-3` at node-6's server and repairs with `DUMP`/`RESTORE`. `simulate` task (tag `simulation`, no Docker):
   200,000-key sweep tables in its README, with predictions (N/(N+1), 1/(N+1), √((N−1)/(N·v+1)), (v−1)/(N·v−1)). No k6:
   every lesson is a count.
+- **`key-technologies/dynamodb`** (episodes 1–8): build green. `knownBroken` fails in exactly eight classes
+  (TimestampKey, ScanFilter, SortInApp, EmbeddedReviews, ReadThenPut, TwoWrites, SingleCounter, DualWrite). Compose
+  project `ewsb-dynamodb`: `amazon/dynamodb-local:3.3.2` (`-inMemory -sharedDb -disableTelemetry`) on 8000. Low-level
+  AWS SDK v2 `DynamoDbClient` (catalog `aws-sdk` 2.60.4, shared with blob-storage; Apache 5 HTTP client, pool 256), no
+  Enhanced Client or Spring Cloud AWS. No service connection: `ewsb.dynamodb.*`, a `DynamicPropertyRegistrar` in tests.
+  Tables are `CreateTableRequest` beans created by `support/Tables` (a `SmartInitializingSingleton`, so before the
+  episode 8 projector starts). Tests share one context and one DynamoDB and never empty tables: each uses fresh
+  partition keys. Contracts read `ConsumedCapacity` (`TOTAL`/`INDEXES`), `Count`/`ScannedCount`, conditional failures,
+  `CancellationReasons`, stream stats; test-only seams are `TestClock` (`@Primary InstantSource`) and `Faults`
+  (`BookingHook`, `ChatLogHook`, `ProjectorHook`). Strategies: timestamp-key/uuidv7-key → scan-filter/gsi-query →
+  sort-in-app/lsi → embedded-reviews/separate-reviews → read-then-put/conditional → two-writes/transact →
+  single-counter/sharded-counter (`ewsb.views.shards`, 10; contract sums WCU per partition key against 1,000/s:
+  Local doesn't throttle) → dual-write/stream (`StreamProjector`: raw Streams API, checkpoints in
+  `stream-checkpoints`, idempotent apply on zero-padded `last_seq`). The lesson's consistency episode is folded into
+  1, 2, 3 and 6 (Local can't serve a stale read). Local quirks found: stream sequence numbers are global across
+  tables, and an iterator taken on an empty shard goes stale (`TrimmedDataAccessException`) once other tables'
+  writes move them on; transactions report 1 WCU per item, not 2. k6 results in its README
+  (`load-tests/dynamodb/measure.sh`).
 - Never "fix" a failing contract test by weakening it. Fix the strategy, or document
   a real trade-off in the module README.
-- Next: key-technologies modules (DynamoDB, ZooKeeper), one per session, with the `tech-module` skill
+- Next: key-technologies modules (ZooKeeper), one per session, with the `tech-module` skill
   (each with its own named compose project); core-concepts modules with the `concept-module` skill. README results tables still to fill from k6 runs.
 - Follow-ups noted: Kafka-partitioned `queue` (contention ep 8), MySQL comparison
   for the contention capstone (ep 9). Flink: `dedup-expiring` vs `dedup-forever` checkpoint

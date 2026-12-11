@@ -1,0 +1,23 @@
+# Local infrastructure for the dynamodb module only.
+#   docker compose -f key-technologies/dynamodb/compose.yaml up -d
+#   docker compose -f key-technologies/dynamodb/compose.yaml down -v
+# `./gradlew :key-technologies:dynamodb:bootRun` starts it automatically.
+# Tests do NOT use this file - they use Testcontainers with the same image tag.
+name: ewsb-dynamodb
+
+services:
+  dynamodb:
+    # DynamoDB Local: the same API as the service, on one machine. No partitions, no throttling, reads that
+    # look strongly consistent; the module README's fidelity table lists what it does differently.
+    image: amazon/dynamodb-local:3.3.2
+    # -sharedDb: one database whatever access key/region the client sends. -inMemory: nothing survives a restart;
+    # the app creates its tables at startup.
+    command: ["-jar", "DynamoDBLocal.jar", "-inMemory", "-sharedDb", "-disableTelemetry"]
+    ports:
+      - "127.0.0.1:8000:8000"   # DynamoDB Local's default port; no other compose file in this repo uses 8000
+    healthcheck:
+      # Any HTTP answer (DynamoDB Local replies 400 to a bare GET) means it is listening.
+      test: ["CMD-SHELL", "curl -s -o /dev/null http://localhost:8000"]
+      interval: 2s
+      timeout: 3s
+      retries: 15

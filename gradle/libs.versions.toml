@@ -1,7 +1,7 @@
 [versions]
 # Single place to bump versions. Dependabot opens PRs against this file.
 spring-boot = "4.2.0"
-aws-sdk = "2.29.45"
+aws-sdk = "2.60.4"
 temporal = "1.42.0"
 dbos = "1.4.0"
 debezium = "3.7.1.Final"
