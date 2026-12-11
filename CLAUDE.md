@@ -536,8 +536,11 @@ Everything runs in small local containers, so absolute throughput isn't the stor
   (`load-tests/dynamodb/measure.sh`).
 - Never "fix" a failing contract test by weakening it. Fix the strategy, or document
   a real trade-off in the module README.
-- Next: key-technologies modules (ZooKeeper), one per session, with the `tech-module` skill
+- Next: key-technologies modules (Cassandra, then ZooKeeper), one per session, with the `tech-module` skill
   (each with its own named compose project); core-concepts modules with the `concept-module` skill. README results tables still to fill from k6 runs.
+  Cassandra: a real three-node cluster (tunable consistency with a paused replica, hinted handoff and read repair,
+  tombstones, lightweight transactions, filtering and secondary indexes, multi-partition batches); keep the
+  query-driven table design that data-modeling 7/7b already teach to a small episode that links there.
 - Follow-ups noted: Kafka-partitioned `queue` (contention ep 8), MySQL comparison
   for the contention capstone (ep 9). Flink: `dedup-expiring` vs `dedup-forever` checkpoint
   bytes over a run long enough for RocksDB compaction; a real JobManager/TaskManager cluster with
