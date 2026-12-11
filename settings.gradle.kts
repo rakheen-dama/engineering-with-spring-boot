@@ -23,6 +23,7 @@ rootProject.name = "engineering-with-spring-boot"
 // ── Core concepts ────────────────────────────────────────────────────
 include(":core-concepts:api-design")
 include(":core-concepts:data-modeling")
+include(":core-concepts:consistent-hashing")
 
 // ── Engineering patterns ─────────────────────────────────────────────
 include(":engineering-patterns:contention")

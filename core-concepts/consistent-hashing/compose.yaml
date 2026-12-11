@@ -1,0 +1,40 @@
+# Local infrastructure for the consistent-hashing module only.
+#   docker compose -f core-concepts/consistent-hashing/compose.yaml up -d
+#   docker compose -f core-concepts/consistent-hashing/compose.yaml down
+# `./gradlew :core-concepts:consistent-hashing:bootRun` starts it automatically.
+# Tests do NOT use this file - they use Testcontainers with the same image tag.
+#
+# Six standalone Redis servers: the cache nodes. They know nothing about each other; the app decides which
+# node holds which key. A cache, so nothing is persisted (no RDB, no AOF).
+name: ewsb-consistent-hashing
+
+x-node: &node
+  image: redis:8.12.1-alpine
+  command: ["redis-server", "--save", "", "--appendonly", "no"]
+  healthcheck:
+    test: ["CMD", "redis-cli", "ping"]
+    interval: 2s
+    timeout: 3s
+    retries: 15
+
+services:
+  # Host ports 6391-6396: 6379 is the root compose.yaml's, 6381-6384 belong to other modules.
+  node-1:
+    <<: *node
+    ports: ["127.0.0.1:6391:6379"]
+  node-2:
+    <<: *node
+    ports: ["127.0.0.1:6392:6379"]
+  node-3:
+    <<: *node
+    ports: ["127.0.0.1:6393:6379"]
+  node-4:
+    <<: *node
+    ports: ["127.0.0.1:6394:6379"]
+  node-5:
+    <<: *node
+    ports: ["127.0.0.1:6395:6379"]
+  node-6:
+    # The spare: episode 5 replaces a dead node with it.
+    <<: *node
+    ports: ["127.0.0.1:6396:6379"]
