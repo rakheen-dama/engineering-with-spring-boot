@@ -1,0 +1,31 @@
+server:
+  address: 127.0.0.1            # loopback only: these endpoints flush and reconfigure the cache nodes
+
+spring:
+  application:
+    name: consistent-hashing
+  threads:
+    virtual:
+      enabled: true
+  web:
+    error:
+      include-message: always   # loopback demo: a 400 says which strategies exist
+  docker:
+    compose:
+      file: compose.yaml        # this module's own compose project (ewsb-consistent-hashing)
+      lifecycle-management: start-only
+
+ewsb:
+  nodes:                        # the cache nodes, named node-1..node-6 in this order
+    - redis://localhost:6391
+    - redis://localhost:6392
+    - redis://localhost:6393
+    - redis://localhost:6394
+    - redis://localhost:6395
+    - redis://localhost:6396
+  members: [node-1, node-2, node-3, node-4]   # the demo's starting membership (POST /cluster/members changes it)
+  command-timeout: 2s           # a node that stops answering fails a command after this long, then counts as down
+  hot:
+    keys: [likes:headliner]     # episode 4: keys known to be hot
+    copies: 3                   # hot-replicas: copies of each hot key, on distinct nodes
+    salts: 16                   # hot-salted: sub-keys each hot counter is split into

@@ -144,7 +144,8 @@ Each finished module gets a blog series, built with the `module-article` skill.
   rather than an onslaught, real linked stories, analogies that say where they
   break. Update its feedback log when the user's feedback applies beyond one post.
 - Backend mechanics (SQL, Redis commands, Kafka config) first; Java only when
-  unavoidable. Every number comes from this repo.
+  unavoidable. Every number of ours comes from this repo; numbers from published case
+  studies are labelled, linked and kept apart from ours (`articles/STYLE.md`).
 - Published on the personal site first (canonical URL), then imported to Medium.
 
 ## Commands
@@ -187,9 +188,9 @@ Docker must be running for tests (Testcontainers) and `bootRun` (compose).
 
 Everything runs in small local containers, so absolute throughput isn't the story.
 
-- **Contracts and headline results are hardware-independent counts:** oversold
-  items, keys moved, rows scanned, WAL bytes, round trips, recall. Counts that depend
-  on timing (retries, lag) are reported with their setup, like ratios.
+- **Contracts and headline results are hardware-independent counts:** keys moved,
+  rows scanned, WAL bytes, round trips, recall. Counts that depend on timing
+  (oversold items, retries, lag) are reported with their setup, like ratios.
 - **Timing measurements are sweeps, not single points.** Vary concurrency, added
   latency or data size, and report ratios between strategies and where curves
   bend or cross. A measurement script should output a table across the sweep.
@@ -492,6 +493,21 @@ Everything runs in small local containers, so absolute throughput isn't the stor
   Cassandra in parallel (`spring.testcontainers.beans.startup=parallel`); Cassandra takes about 50 s. Boot skips
   `docker compose up` when any service of the project is already running, so an old Postgres-only project needs
   `up -d` once to gain Cassandra.
+- **`core-concepts/consistent-hashing`** (episodes 1–5): build green. `knownBroken` fails in exactly eight classes
+  (ModuloMovement, RingBalance, RingVnodesExactBalance, PlainHotReads, PlainHotWrites, HotReplicasWrites, HotSaltedReads,
+  NextPointsReplication). Compose project `ewsb-consistent-hashing`: six standalone `redis:8.12.1-alpine` nodes
+  (no persistence) on 6391–6396, named `node-1`..`node-6` by order in `ewsb.nodes`; Testcontainers starts the same six
+  in parallel (`CacheNodeContainers`, a `Startable`). Plain Lettuce, one client per node (`CacheNodes`; sync timeout
+  from `ewsb.command-timeout`, `REJECT_COMMANDS` when disconnected); the app is the router, no Redis Cluster.
+  `Placement` beans (`modulo`, `ring` = 1 point, `ring-vnodes` = 128 points, `slots` = 16,384-entry table with Redis's
+  CRC16 via Lettuce `SlotHash`) return a `Layout`; hashes are the first 8 bytes of MD5 (`Hashes`). Contracts count what
+  each node reports: `keyspace_misses` after a cache-aside `MGET` read of every key (keys that changed owner), `DBSIZE`,
+  `INFO commandstats`; each prints its numbers (`Report.line`). Episode 4 (`Counters`: `plain`, `hot-replicas`,
+  `hot-salted`; hot keys from `ewsb.hot.keys`) bounds commands per node against client requests, so read/write
+  amplification fails. Episode 5 (`Replication`: `next-points`, `distinct-nodes`) `docker pause`s node-3, then points the
+  name `node-3` at node-6's server and repairs with `DUMP`/`RESTORE`. `simulate` task (tag `simulation`, no Docker):
+  200,000-key sweep tables in its README, with predictions (N/(N+1), 1/(N+1), √((N−1)/(N·v+1)), (v−1)/(N·v−1)). No k6:
+  every lesson is a count.
 - Never "fix" a failing contract test by weakening it. Fix the strategy, or document
   a real trade-off in the module README.
 - Next: key-technologies modules (DynamoDB, ZooKeeper), one per session, with the `tech-module` skill
