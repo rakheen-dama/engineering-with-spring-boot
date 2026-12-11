@@ -144,7 +144,8 @@ Each finished module gets a blog series, built with the `module-article` skill.
   rather than an onslaught, real linked stories, analogies that say where they
   break. Update its feedback log when the user's feedback applies beyond one post.
 - Backend mechanics (SQL, Redis commands, Kafka config) first; Java only when
-  unavoidable. Every number comes from this repo.
+  unavoidable. Every number of ours comes from this repo; numbers from published case
+  studies are labelled, linked and kept apart from ours (`articles/STYLE.md`).
 - Published on the personal site first (canonical URL), then imported to Medium.
 
 ## Commands
@@ -187,9 +188,9 @@ Docker must be running for tests (Testcontainers) and `bootRun` (compose).
 
 Everything runs in small local containers, so absolute throughput isn't the story.
 
-- **Contracts and headline results are hardware-independent counts:** oversold
-  items, keys moved, rows scanned, WAL bytes, round trips, recall. Counts that depend
-  on timing (retries, lag) are reported with their setup, like ratios.
+- **Contracts and headline results are hardware-independent counts:** keys moved,
+  rows scanned, WAL bytes, round trips, recall. Counts that depend on timing
+  (oversold items, retries, lag) are reported with their setup, like ratios.
 - **Timing measurements are sweeps, not single points.** Vary concurrency, added
   latency or data size, and report ratios between strategies and where curves
   bend or cross. A measurement script should output a table across the sweep.

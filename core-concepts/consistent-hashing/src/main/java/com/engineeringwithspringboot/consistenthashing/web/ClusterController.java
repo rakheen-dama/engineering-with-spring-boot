@@ -68,9 +68,10 @@ class ClusterController {
     @PostMapping("/read-all")
     ReadAll readAll(@RequestParam(defaultValue = "ring-vnodes") String strategy, @RequestParam(defaultValue = "20000") int keys) {
         var layout = state.layout(strategy);
+        var toRead = keys(keys);
         nodes.resetStats();
-        long misses = cache.readThrough(layout, keys(keys), ClusterController::page);
-        return new ReadAll(strategy, keys, misses, view(strategy, layout));
+        long misses = cache.readThrough(layout, toRead, ClusterController::page);
+        return new ReadAll(strategy, toRead.size(), misses, view(strategy, layout));
     }
 
     private ClusterView view(String strategy, Layout layout) {

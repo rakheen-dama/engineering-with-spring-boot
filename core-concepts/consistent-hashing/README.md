@@ -151,9 +151,11 @@ given node, so losing one node loses about 4% of all keys: episode 5's 942 of 20
   gives away only its own. Nothing else changes owner, whatever the cluster size.
 - **One point per node gives you the property but not the balance.** The arcs are random, so one node can own 55% of
   the ring and another 1.4%. When a node leaves, its whole arc goes to the one node clockwise of it.
-- **Virtual nodes shrink the spread by roughly 1/√v.** 128 points leave about ±8%, and a leaving node's keys spread
-  over every survivor. Going from ±8% to ±2.6% takes 1,024 points per node, and every extra point is one more range
-  to track (Cassandra's docs discuss this cost when choosing `num_tokens`).
+- **Virtual nodes shrink the spread by roughly 1/√v.** The spread is a standard deviation (relative to the mean), not a
+  bound: at 128 points it is about 7–8%, and single nodes land further out (episode 3's node-4 is 12.9% short). A
+  leaving node's keys spread over every survivor. Bringing the spread down to 2.6% (measured; 2.8% predicted) takes
+  1,024 points per node, and every extra point is one more range to track (Cassandra's docs discuss this cost when
+  choosing `num_tokens`).
 - **A slot table makes balance a decision, not a probability.** The price is state: a ring is derived from a list of
   names, while a slot table is 16,384 entries that every client and server must hold and agree on, and must update in
   step when a slot moves. Redis Cluster keeps that table in every node and redirects clients that are behind

@@ -59,12 +59,13 @@ sharper over time. Newest notes go at the bottom under "Feedback log".
 Everything is measured in small local containers. That's fine, as long as the
 article never pretends otherwise. In order of preference:
 
-1. **Lead with counts that don't depend on hardware:** tickets oversold, keys
-   moved, rows scanned, WAL bytes, round trips per request, a leak gap,
-   recall@k. These are the headline numbers. They'd be the same on a 64-core
-   server. Counts that depend on how operations overlap in time (retries per
-   success, consumer lag) depend on the machine less than throughput does, but
-   not zero: give them with the setup, like a ratio.
+1. **Lead with counts that don't depend on hardware:** keys moved, rows
+   scanned, WAL bytes, round trips per request, a leak gap, recall@k. These are
+   the headline numbers. They'd be the same on a 64-core server. Counts that a
+   race decides, that depend on how operations overlap in time (tickets
+   oversold, retries per success, consumer lag), depend on the machine less
+   than throughput does, but not zero: they are still good headlines, given
+   with the setup, like a ratio.
 2. **Present timings as ratios and curves, not absolute throughput.** "4× faster
    at low contention, 3× slower at high contention, crossing over at ~N
    concurrent buyers" teaches more than an absolute number. Ratios and crossover

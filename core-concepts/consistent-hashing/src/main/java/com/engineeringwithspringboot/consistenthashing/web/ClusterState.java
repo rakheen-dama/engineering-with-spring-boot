@@ -5,6 +5,7 @@ import com.engineeringwithspringboot.consistenthashing.nodes.NodeSettings;
 import com.engineeringwithspringboot.consistenthashing.placement.Layout;
 import com.engineeringwithspringboot.consistenthashing.placement.Placement;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
@@ -32,8 +33,9 @@ class ClusterState {
     }
 
     synchronized Layout resize(String strategy, List<String> members) {
-        if (members.isEmpty() || !nodes.names().containsAll(members)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "members must be a non-empty subset of " + nodes.names());
+        if (members.isEmpty() || !nodes.names().containsAll(members) || new HashSet<>(members).size() != members.size()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "members must be distinct names from " + nodes.names() + ", at least one");
         }
         var resized = Strategies.pick(placements, strategy).resize(layout(strategy), members);
         layouts.put(strategy, resized);

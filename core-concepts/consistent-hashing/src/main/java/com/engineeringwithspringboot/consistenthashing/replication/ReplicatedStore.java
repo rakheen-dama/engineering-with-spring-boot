@@ -6,6 +6,7 @@ import io.lettuce.core.RedisException;
 import io.lettuce.core.ScanArgs;
 import io.lettuce.core.ScanCursor;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -68,7 +69,7 @@ public class ReplicatedStore {
      * Returns the number of keys copied.
      */
     public long repair(HashRing ring, Replication replication, int copies, String replacement) {
-        long copied = 0;
+        var restored = new HashSet<String>();  // SCAN may return a key more than once
         for (var source : ring.members()) {
             if (source.equals(replacement) || nodes.isDown(source)) continue;
             var redis = nodes.redis(source);
@@ -78,13 +79,12 @@ public class ReplicatedStore {
                 for (var key : scan.getKeys()) {
                     List<String> replicas = replication.replicas(ring, key, copies);
                     if (!replicas.contains(replacement) || !source.equals(firstLiveCopy(replicas, replacement))) continue;
-                    nodes.redis(replacement).restore(key, 0, redis.dump(key));
-                    copied++;
+                    if (restored.add(key)) nodes.redis(replacement).restore(key, 0, redis.dump(key));
                 }
                 cursor = scan;
             } while (!cursor.isFinished());
         }
-        return copied;
+        return restored.size();
     }
 
     private String firstLiveCopy(List<String> replicas, String replacement) {

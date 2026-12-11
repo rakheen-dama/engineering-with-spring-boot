@@ -2,6 +2,7 @@ package com.engineeringwithspringboot.consistenthashing.nodes;
 
 import io.lettuce.core.ClientOptions;
 import io.lettuce.core.RedisClient;
+import io.lettuce.core.RedisException;
 import io.lettuce.core.RedisURI;
 import io.lettuce.core.api.StatefulRedisConnection;
 import io.lettuce.core.api.sync.RedisCommands;
@@ -12,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.stereotype.Component;
 
@@ -71,27 +73,44 @@ public class CacheNodes implements DisposableBean {
         return down.contains(node);
     }
 
-    /** Empties every live node and resets the counters it reports. */
+    /** Empties every live node and resets the counters it reports. A node that fails is marked down. */
     public void flushAll() {
-        for (var node : names) {
-            if (isDown(node)) continue;
+        forEachLive(node -> {
             redis(node).flushall();
             redis(node).configResetstat();
-        }
+        });
     }
 
-    /** {@code CONFIG RESETSTAT} on every live node, so the next counts start from zero. */
+    /** {@code CONFIG RESETSTAT} on every live node, so the next counts start from zero. A node that fails is marked down. */
     public void resetStats() {
-        for (var node : names) if (!isDown(node)) redis(node).configResetstat();
+        forEachLive(node -> redis(node).configResetstat());
     }
 
     public RedisInfo info(String node, String section) {
         return RedisInfo.read(redis(node), section);
     }
 
+    /** What the node reports, or {@link NodeStats#unavailable} if it is down or fails to answer (it is then marked down). */
     public NodeStats stats(String node) {
-        var stats = info(node, "stats");
-        return new NodeStats(node, redis(node).dbsize(), stats.number("keyspace_hits"), stats.number("keyspace_misses"));
+        if (isDown(node)) return NodeStats.unavailable(node);
+        try {
+            var stats = info(node, "stats");
+            return new NodeStats(node, true, redis(node).dbsize(), stats.number("keyspace_hits"), stats.number("keyspace_misses"));
+        } catch (RedisException e) {
+            markDown(node);
+            return NodeStats.unavailable(node);
+        }
+    }
+
+    private void forEachLive(Consumer<String> action) {
+        for (var node : names) {
+            if (isDown(node)) continue;
+            try {
+                action.accept(node);
+            } catch (RedisException e) {
+                markDown(node);
+            }
+        }
     }
 
     private Connected connect(String node, String uri) {
@@ -101,7 +120,14 @@ public class CacheNodes implements DisposableBean {
         client.setOptions(ClientOptions.builder()
                 .disconnectedBehavior(ClientOptions.DisconnectedBehavior.REJECT_COMMANDS)
                 .build());
-        return nodes.put(node, new Connected(uri, client, client.connect()));
+        StatefulRedisConnection<String, String> connection;
+        try {
+            connection = client.connect();
+        } catch (RuntimeException e) {
+            client.shutdown();  // every RedisClient must be shut down, connected or not
+            throw e;
+        }
+        return nodes.put(node, new Connected(uri, client, connection));
     }
 
     private static void close(Connected connected) {

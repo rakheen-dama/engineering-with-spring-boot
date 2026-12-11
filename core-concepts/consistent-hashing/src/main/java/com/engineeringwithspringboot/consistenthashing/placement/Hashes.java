@@ -7,7 +7,8 @@ import java.security.NoSuchAlgorithmException;
 
 /**
  * The hash every placement uses: the first 8 bytes of MD5, as ketama (the memcached client that made the hash
- * ring popular) does. Well mixed, and the same in every JVM, unlike {@link String#hashCode()}.
+ * ring popular) does. 64 bits and well mixed: similar names ({@code node-1#0}, {@code node-1#1}) land far apart.
+ * {@link String#hashCode()} is the same in every JVM too, but it has 32 bits and gives similar strings similar values.
  */
 public final class Hashes {
 
