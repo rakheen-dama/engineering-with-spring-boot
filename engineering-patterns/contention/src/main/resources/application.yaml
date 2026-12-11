@@ -17,6 +17,11 @@ spring:
       # Deliberately modest: contention behaviour depends on how many
       # transactions can be in flight at once. Change it and re-measure.
       maximum-pool-size: 20
+      # The compose Postgres is shared by every module; this one keeps its tables (and its Flyway
+      # history) in its own schema.
+      schema: contention
+  flyway:
+    schemas: contention
 
 management:
   endpoints:

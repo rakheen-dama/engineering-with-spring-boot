@@ -51,3 +51,9 @@ CREATE TABLE IF NOT EXISTS seller_month.listings (
     title      text,
     PRIMARY KEY ((seller_id, month), created_at, id)
 ) WITH CLUSTERING ORDER BY (created_at DESC, id DESC);
+-- The months each seller has listings in, so a page can step back past empty months straight to the next one that
+-- has rows. Adding to a set is idempotent and order-free, so concurrent writes need no read first.
+CREATE TABLE IF NOT EXISTS seller_month.seller_months (
+    seller_id bigint PRIMARY KEY,
+    months    set<int>
+);

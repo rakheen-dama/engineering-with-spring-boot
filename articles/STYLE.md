@@ -60,14 +60,18 @@ Everything is measured in small local containers. That's fine, as long as the
 article never pretends otherwise. In order of preference:
 
 1. **Lead with counts that don't depend on hardware:** tickets oversold, keys
-   moved, rows scanned, WAL bytes, retries per success, round trips per request,
-   a leak gap, recall@k. These are the headline numbers. They'd be the same on a
-   64-core server.
+   moved, rows scanned, WAL bytes, round trips per request, a leak gap,
+   recall@k. These are the headline numbers. They'd be the same on a 64-core
+   server. Counts that depend on how operations overlap in time (retries per
+   success, consumer lag) depend on the machine less than throughput does, but
+   not zero: give them with the setup, like a ratio.
 2. **Present timings as ratios and curves, not absolute throughput.** "4× faster
    at low contention, 3× slower at high contention, crossing over at ~N
-   concurrent buyers" teaches something that holds on any machine. Prefer a chart
-   or table across a range (concurrency, added latency, data size) to a single
-   point. Absolute req/s go in a small "on my machine" note.
+   concurrent buyers" teaches more than an absolute number. Ratios and crossover
+   points can still shift with the relative cost of CPU, database and network,
+   so name the setup they came from. Prefer a chart or table across a range
+   (concurrency, added latency, data size) to a single point. Absolute req/s go
+   in a small "on my machine" note.
 3. **Name the setup, and say it's deliberately small.** CPU and memory limits,
    pool size, injected latency. Constraining resources so a bottleneck shows up
    clearly is a teaching choice, so say so.
@@ -97,3 +101,6 @@ article never pretends otherwise. In order of preference:
 ## Feedback log
 
 <!-- Date - what Rakheen said - what changed in this guide -->
+
+- 2026-12-11 - Agreed a PR #25 review point: retries and lag are timing-sensitive, not hardware-independent - "Numbers
+  from a laptop" items 1 and 2 now say so, and ask for the setup next to ratios and crossovers.

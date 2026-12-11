@@ -188,7 +188,8 @@ Docker must be running for tests (Testcontainers) and `bootRun` (compose).
 Everything runs in small local containers, so absolute throughput isn't the story.
 
 - **Contracts and headline results are hardware-independent counts:** oversold
-  items, keys moved, rows scanned, WAL bytes, retries, round trips, lag, recall.
+  items, keys moved, rows scanned, WAL bytes, round trips, recall. Counts that depend
+  on timing (retries, lag) are reported with their setup, like ratios.
 - **Timing measurements are sweeps, not single points.** Vary concurrency, added
   latency or data size, and report ratios between strategies and where curves
   bend or cross. A measurement script should output a table across the sweep.
@@ -205,6 +206,11 @@ Everything runs in small local containers, so absolute throughput isn't the stor
 
 - **`contention`** (episodes 1–9): build green. `knownBroken` fails in exactly
   five classes (Naive, SeatCounterOnly, BlockNoLock, LimitNaive, RedisLeaseCrash).
+  Tables live in schema `contention` (the compose Postgres is shared). `TransactionRetrier` counts
+  `contention.retries{strategy,reason}`; contracts print retries. `for-update` is the pessimistic twin of
+  `optimistic` (episode 5); `SerializableWriteSkewDemoTest` shows SSI catching write skew with no shared row
+  (the limit strategies' 40001s are all "concurrent update" on the event row). Results and the concurrency
+  sweep are in its README (`load-tests/contention/measure.sh`). Article series in `articles/engineering-patterns/contention/`.
 - **`scaling-reads`** (episodes 1–8): build green. `knownBroken` fails in exactly
   four classes (DenormalizedStale, StaleCache, StampedeNaive, HotKeyNaive).
   Strategies: naive → indexed → denormalized (stale/live) → cache (stale/versioned)
@@ -481,7 +487,8 @@ Everything runs in small local containers, so absolute throughput isn't the stor
   (Boot 4.2: Apache driver 4.19.4 + `CqlSession`, no Spring Data); one keyspace per option, created by `CassandraSchema`
   from `cql/schema.cql` (an ApplicationRunner; it logs "Cassandra schema ready"). `Cql.traced` turns on query tracing;
   test `Trace` reads `system_traces` (waits until events settle) and counts single-partition queries, seq scans and
-  "Read N live rows". Strategies: sql-shaped/table-per-query → seller-partition/seller-month. Tests start Postgres and
+  "Read N live rows". Strategies: sql-shaped/table-per-query → seller-partition/seller-month (`seller_months` set per seller, written in
+  the same logged batch; the page reads it, then only months that have rows). Tests start Postgres and
   Cassandra in parallel (`spring.testcontainers.beans.startup=parallel`); Cassandra takes about 50 s. Boot skips
   `docker compose up` when any service of the project is already running, so an old Postgres-only project needs
   `up -d` once to gain Cassandra.

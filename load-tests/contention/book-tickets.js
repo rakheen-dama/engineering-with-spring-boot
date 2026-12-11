@@ -2,7 +2,8 @@
 //
 //   ./gradlew :engineering-patterns:contention:bootRun     (in another terminal)
 //   k6 run load-tests/contention/book-tickets.js
-//   k6 run -e STRATEGY=pessimistic -e CAPACITY=500 -e BUYERS=5000 load-tests/contention/book-tickets.js
+//   k6 run -e STRATEGY=optimistic -e CAPACITY=500 -e BUYERS=5000 load-tests/contention/book-tickets.js
+//   load-tests/contention/measure.sh      (the concurrency sweep for the README)
 //
 // setup() creates a fresh event, the VUs hammer it, teardown() prints the
 // numbers that go on screen: capacity, sold, oversoldBy.
@@ -32,7 +33,10 @@ export const options = {
   },
   thresholds: {
     bookings_errored: ['count==0'],
+    // Listed so the summary export carries the booking requests' own timings (not setup/teardown).
+    'http_req_duration{name:book}': ['max>=0'],
   },
+  summaryTrendStats: ['avg', 'med', 'p(95)', 'p(99)', 'max'],
 };
 
 const JSON_HEADERS = { headers: { 'Content-Type': 'application/json' } };
@@ -51,7 +55,7 @@ export default function (data) {
   const res = http.post(
     `${BASE_URL}/api/events/${data.eventId}/bookings?strategy=${STRATEGY}`,
     JSON.stringify({ userId: `vu${__VU}-it${__ITER}` }),
-    JSON_HEADERS,
+    { ...JSON_HEADERS, tags: { name: 'book' } },
   );
   if (res.status === 201) booked.add(1);
   else if (res.status === 409) soldOut.add(1);

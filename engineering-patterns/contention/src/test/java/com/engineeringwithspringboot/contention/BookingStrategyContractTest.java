@@ -2,6 +2,7 @@ package com.engineeringwithspringboot.contention;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.micrometer.core.instrument.MeterRegistry;
 import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -27,6 +28,9 @@ abstract class BookingStrategyContractTest {
 
     @Autowired
     BookingRepository bookings;
+
+    @Autowired
+    MeterRegistry meters;
 
     /** Bean name of the strategy under test, e.g. {@code "naive"}. */
     protected abstract String strategy();
@@ -62,6 +66,7 @@ abstract class BookingStrategyContractTest {
     void neverOversellsUnderConcurrentLoad() throws Exception {
         long eventId = events.save(new Event("hot concert", CAPACITY)).getId();
 
+        var retriesBefore = Retries.byReason(meters, strategy());
         var outcomes = Race.run(CONCURRENT_BUYERS, i -> bookingService.book(strategy(), eventId, "user-" + i));
 
         long sold = bookings.countByEventId(eventId);
@@ -71,6 +76,10 @@ abstract class BookingStrategyContractTest {
 
         System.out.printf("[%s] capacity=%d sold=%d availableSeats=%d reportedBooked=%d failures=%d%n",
                 strategy(), CAPACITY, sold, available, reportedBooked, failures);
+        var retried = Retries.since(retriesBefore, Retries.byReason(meters, strategy()));
+        if (!retried.isEmpty()) {
+            System.out.printf("[%s] retries: %s%n", strategy(), retried);
+        }
 
         SoftAssertions.assertSoftly(softly -> {
             softly.assertThat(sold)
