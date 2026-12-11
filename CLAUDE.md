@@ -62,7 +62,8 @@ Java base package: `com.engineeringwithspringboot.<module>`.
   gets a tiny subclass. A strategy that is wrong on purpose gets
   `@Tag("known-broken")`.
 - `./gradlew build` excludes `known-broken`. `./gradlew knownBroken` runs only
-  those and is expected to fail. CI fails if a known-broken test ever passes.
+  those and is expected to fail. CI fails if a known-broken class ever stops failing: every class tagged
+  `known-broken` must run and fail at least one test (`.github/scripts/check-known-broken.py`).
 - CI (`.github/workflows/ci.yml`): `build` for every module (the build cache skips unchanged ones). On a pull
   request, `knownBroken` runs only for the modules it changes, or for all of them when it touches anything shared
   (catalog, build-logic, settings, the workflow; `.github/scripts/known-broken-scope.sh`). Pushes to main, manual

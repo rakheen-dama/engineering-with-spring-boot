@@ -52,16 +52,15 @@ jobs:
           echo "Known-broken suites to run: ${tasks:-none (no module code or shared file changed)}"
 
       # The naive implementations are SUPPOSED to fail. This step keeps them
-      # honest: if a "known-broken" test starts passing, the demo is no longer
-      # demonstrating anything and we want to know.
+      # honest: if a "known-broken" class stops failing, the demo is no longer
+      # demonstrating anything and we want to know. Gradle's exit code can't tell
+      # (one failing module hides another that passes), so the checker reads the
+      # test results class by class: each tagged class must run and fail at least once.
       - name: Known-broken demos still fail
         if: steps.scope.outputs.tasks != ''
         env:
           TASKS: ${{ steps.scope.outputs.tasks }}
         run: |
           read -ra tasks <<< "$TASKS"
-          if ./gradlew "${tasks[@]}" --continue; then
-            echo "::error::A known-broken test passed - the race no longer reproduces."
-            exit 1
-          fi
-          echo "Known-broken tests failed as expected."
+          ./gradlew "${tasks[@]}" --continue || true   # failures are expected; the checker judges them
+          .github/scripts/check-known-broken.py "${tasks[@]}"
