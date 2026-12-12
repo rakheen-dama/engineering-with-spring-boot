@@ -179,81 +179,85 @@ k6 scripts are in [`load-tests/cassandra`](../../load-tests/cassandra): `consist
 `jobs.js` (7), `load.js` (8b), `channels.js` (9). `measure.sh` runs the sweeps and prints one table each; partition
 sizes are what `nodetool tablestats` reports after a flush.
 
-Measured 2026-12-11 with `measure.sh` (20 s per run) against `bootRun` and a fresh compose project, on an Apple M1
+Measured 2026-12-12 with `measure.sh` (20 s per run) against `bootRun` and a fresh compose project, on an Apple M1
 Pro (10 cores, 32 GB), macOS 26.5.2, Docker Desktop with 10 CPUs and 12.7 GB, JDK 25.0.1, k6 2.4.0. Three Cassandra
-nodes with 512 MB heaps, the app and k6 all share the machine, so read ratios and trends, not absolute numbers.
+nodes with 512 MB heaps, the app and k6 all share the machine, so read ratios and trends, not absolute numbers. The
+1-minute load average was 6.8 when the sweep started; other apps were running, and absolute throughput was
+20–35% lower than in two sweeps the evening before (earlier scripts, quieter machine), whose ratios agreed with these
+(noted per table). A sweep at load average 47 disagreed with both and isn't used.
 
 **Episode 4: rename, then read straight back, every node up** (closed loop; a cycle is one write and one read)
 
 | users | strategy | cycles/s | vs `one` | write p50 / p99 ms | read p50 / p99 ms | stale reads |
 |---:|---|---:|---:|---:|---:|---:|
-| 8 | `one` | 1,272 | 1.00 | 2.4 / 11.8 | 2.4 / 12.4 | 397 (**1.56%**) |
-| 8 | `quorum` | 951 | 0.75 | 3.5 / 12.7 | 3.8 / 13.5 | 0 |
-| 32 | `one` | 4,618 | 1.00 | 2.9 / 12.7 | 3.0 / 13.0 | 1,085 (**1.17%**) |
-| 32 | `quorum` | 3,595 | 0.78 | 3.6 / 16.6 | 3.9 / 17.8 | 0 |
-| 128 | `one` | 7,715 | 1.00 | 6.9 / 30.9 | 7.0 / 30.6 | 1,429 (**0.93%**) |
-| 128 | `quorum` | 5,638 | 0.73 | 8.7 / 45.7 | 9.6 / 49.6 | 0 |
+| 8 | `one` | 932 | 1.00 | 3.2 / 17.9 | 3.5 / 18.1 | 325 (**1.74%**) |
+| 8 | `quorum` | 878 | 0.94 | 3.8 / 13.8 | 4.1 / 15.3 | 0 |
+| 32 | `one` | 2,642 | 1.00 | 4.4 / 33.1 | 4.5 / 32.8 | 821 (**1.55%**) |
+| 32 | `quorum` | 2,229 | 0.84 | 5.2 / 29.6 | 5.7 / 33.8 | 0 |
+| 128 | `one` | 5,132 | 1.00 | 10.2 / 43.9 | 10.2 / 44.9 | 1,042 (**1.02%**) |
+| 128 | `quorum` | 4,147 | 0.81 | 11.9 / 56.3 | 13.1 / 68.1 | 0 |
 
 No node was down. At ONE/ONE about one read in a hundred still missed the write the same user had just made
-(0.9–1.6% in two sweeps): the write was acknowledged by one replica, and the read went to another before the
-mutation reached it. QUORUM/QUORUM never did, for 22–27% less throughput.
+(0.9–1.7% over three sweeps): the write was acknowledged by one replica, and the read went to another before the
+mutation reached it. QUORUM/QUORUM never did, for 6–42% less throughput (0.58–0.94 of `one` over the three sweeps;
+noisy at 8 users, 0.73–0.84 at 32 and 128).
 
-**Episode 6: hold a fresh seat** (no contention: every hold is a new partition; three sweeps)
+**Episode 6: hold a fresh seat** (no contention: every hold is a new partition)
 
 | users | `read-then-write` holds/s | `lwt` holds/s | `lwt` ÷ `read-then-write` | `lwt` p50 / p99 ms |
 |---:|---:|---:|---:|---:|
-| 8 | 1,022 · 961 · 1,082 | 740 · 698 · 759 | 0.70–0.73 | 9.8 / 28.5 |
-| 32 | 4,309 · 4,075 · 4,261 | 3,038 · 3,309 · 3,254 | 0.71–0.81 | 8.6 / 42.7 |
-| 128 | 7,740 · 8,086 · 7,986 | 5,429 · 5,410 · 5,022 | 0.63–0.70 | 20.0 / 87.0 |
+| 8 | 922 | 634 | 0.69 | 10.9 / 43.0 |
+| 32 | 3,352 | 2,291 | 0.68 | 12.0 / 44.2 |
+| 128 | 5,254 | 2,884 | 0.55 | 36.8 / 149.2 |
 
-An uncontended LWT costs about a third of the throughput. Its trace shows why: four exchanges between the replicas
-(prepare/promise, the read for the condition, propose/accept, commit) where `read-then-write` has two requests. On one
-machine those exchanges are cheap (~0.1 ms), so most of each request is the app and the client round trip; across real
-networks the gap would widen. (A first sweep had one outlier, `read-then-write` at 2,306/s for 32 users; the two
-repeats didn't reproduce it.)
+An uncontended LWT costs a third to nearly half of the throughput (0.55–0.81 over four sweeps, the gap widest at 128
+users). Its trace shows why: four exchanges between the replicas (prepare/promise, the read for the condition,
+propose/accept, commit) where `read-then-write` has two requests. On one machine those exchanges are cheap (~0.1 ms),
+so most of each request is the app and the client round trip; across real networks the gap would widen.
 
 **Episode 7: one consumer takes 5,000 jobs** (take p50 in ms, by jobs already taken)
 
 | strategy | 0–1k | 1k–2k | 2k–3k | 3k–4k | 4k–5k |
 |---|---:|---:|---:|---:|---:|
-| `delete-and-scan` | 9.3 | 10.9 | 11.4 | 12.1 | 13.0 |
-| `cursor` | 17.2 | 18.2 | 18.3 | 17.6 | 18.0 |
+| `delete-and-scan` | 10.2 | 11.8 | 12.5 | 13.1 | 14.4 |
+| `cursor` | 18.5 | 18.9 | 18.5 | 18.4 | 18.8 |
 
-`delete-and-scan` slows by about 0.9 ms per 1,000 tombstones behind the head; `cursor` stays flat. At this size the
+`delete-and-scan` slows by about 1 ms per 1,000 tombstones behind the head; `cursor` stays flat. At this size the
 cursor is still slower: it makes four requests per take (read cursor, read job, move cursor, delete) to the other's
-two. The lines cross at about 9,000 jobs taken (from the slope), and from 100,000 tombstones
+two. From the slope the lines cross at about 8,000–9,000 jobs taken, and from 100,000 tombstones
 (`tombstone_failure_threshold`) Cassandra refuses `delete-and-scan`'s read outright, until compaction drops the
-tombstones after `gc_grace_seconds` (10 days).
+tombstones after `gc_grace_seconds` (10 days). (The cursor also waits out its 5 s settle time before a job can be
+taken; the script lets the queue settle before it starts taking.)
 
 **Episode 8b: load a 10,000-ticket venue into a fresh event**
 
 | loaders | strategy | rows/s | request p50 / p99 ms | warnings |
 |---:|---|---:|---:|---:|
-| 1 | `unlogged-batch` | 109,500 | 71 / 292 | 43,800 (every batch) |
-| 1 | `token-aware` | **173,000** | 43 / 230 | 0 |
-| 4 | `unlogged-batch` | 127,000 | 277 / 725 | 50,800 |
-| 4 | `token-aware` | **218,500** | 132 / 589 | 0 |
+| 1 | `unlogged-batch` | 96,500 | 83 / 301 | 38,600 (every batch) |
+| 1 | `token-aware` | **160,500** | 49 / 134 | 0 |
+| 4 | `unlogged-batch` | 117,000 | 324 / 530 | 46,800 |
+| 4 | `token-aware` | **213,000** | 167 / 329 | 0 |
 
 Batching itself is fast here (a first version of `token-aware` sent one insert per row and loaded only 24,500–36,000
-rows/s). What matters is what is in the batch: grouped by partition, batches load **1.6–1.7×** faster than the same
-batches cut across partitions, with nothing forwarded and no warnings.
+rows/s). What matters is what is in the batch: grouped by partition, batches load **1.7–1.8×** faster than the same
+batches cut across partitions (1.6–1.7× the evening before), with nothing forwarded and no warnings.
 
 **Episode 9: the latest page of 50, as the channel ages** (250 messages a day, 8 users)
 
 | channel age | strategy | pages/s | p50 / p99 ms | largest partition |
 |---:|---|---:|---:|---:|
-| 10 days | `channel-partition` | 1,684 | 3.9 / 19.5 | 444 KiB |
-| 10 days | `channel-bucket` | 1,819 | 3.8 / 14.0 | 308 KiB |
-| 40 days | `channel-partition` | 1,681 | 3.9 / 16.9 | 1,592 KiB |
-| 40 days | `channel-bucket` | 1,711 | 3.9 / 17.8 | 444 KiB |
-| 160 days | `channel-partition` | 1,792 | 3.9 / 14.7 | **6,843 KiB** |
-| 160 days | `channel-bucket` | 1,704 | 3.9 / 17.6 | **444 KiB** |
+| 10 days | `channel-partition` | 1,368 | 4.7 / 21.4 | 444 KiB |
+| 10 days | `channel-bucket` | 1,570 | 4.3 / 16.5 | 308 KiB |
+| 40 days | `channel-partition` | 1,546 | 4.3 / 18.0 | 1,592 KiB |
+| 40 days | `channel-bucket` | 1,526 | 4.3 / 19.2 | 444 KiB |
+| 160 days | `channel-partition` | 1,564 | 4.2 / 17.4 | **6,843 KiB** |
+| 160 days | `channel-bucket` | 1,533 | 4.3 / 20.2 | **444 KiB** |
 
 The latest page costs the same either way: a slice from the top of a partition reads 50 rows however big the
 partition is. What grows is the partition: one per channel grows with the channel's age (6.8 MB at 160 days, and on
 without end), while a 10-day bucket stops at ten days of messages. The cost of a big partition shows up in
 compaction, repair, streaming and heap, none of which a page read measures; Discord hit them at hundreds of
-megabytes. (Sizes are `nodetool tablestats` histogram buckets, so they move in steps.)
+megabytes. (Sizes are `nodetool tablestats` histogram buckets after a major compaction, so they move in steps.)
 
 ## Used in / links to the pattern modules
 
