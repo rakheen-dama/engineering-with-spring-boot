@@ -38,6 +38,15 @@ public abstract class StampedeContractTest extends FreshnessContractTest {
         gate.disarm();
     }
 
+    /** Waits up to 30 s for background readers to finish, ignoring how they ended; the test asserts on that itself. */
+    protected static void awaitQuietly(CompletableFuture<?> work) {
+        try {
+            work.get(30, TimeUnit.SECONDS);
+        } catch (Exception ignored) {
+            // the caller is already failing, or reads the outcome itself
+        }
+    }
+
     @Test
     void concurrentColdCacheReads_dbHitCount() throws Exception {
         redis.getConnectionFactory().getConnection().serverCommands().flushAll();
@@ -51,8 +60,12 @@ public abstract class StampedeContractTest extends FreshnessContractTest {
                 throw new CompletionException(e);
             }
         });
-        held.awaitArrivals();   // every reader has found the cache empty
-        held.open();
+        try {
+            held.awaitArrivals();   // every reader has found the cache empty
+        } finally {
+            held.open();
+            awaitQuietly(race);     // no reader outlives the test, even if the arrivals never came
+        }
         List<Race.Outcome<ProductView>> outcomes = race.get(30, TimeUnit.SECONDS);
 
         var views = Race.values(outcomes);

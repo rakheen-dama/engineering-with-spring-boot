@@ -50,7 +50,7 @@ Each episode closes a gap the previous one left.
 |----------|---------|
 | `ProductReadContractTest` | Correct `ProductView` fields; `ProductNotFoundException` for unknown id |
 | `FreshnessContractTest` | After price update + `onProductUpdated`, reader sees new price; after new review, count and average update |
-| `StampedeContractTest` | 20 readers, held at `CacheMissGate` until all of them have missed the cold cache, hit the DB at most `maxDbReadsOnStampede()` times (naive: 20) |
+| `StampedeContractTest` | 20 readers, held at `CacheMissGate` until all of them have missed the cold cache, hit the DB at most `maxDbReadsOnStampede()` times (1 for both; `stampede-naive` makes 20) |
 | `CoalescedCacheStrategyTest` (extra) | A reader held between its cache miss and the in-flight map while another reader loads, fills and leaves: 1 DB read in all |
 
 The stampede races go through `stampede/CacheMissGate`, called right after a cache miss: it does nothing in the app;

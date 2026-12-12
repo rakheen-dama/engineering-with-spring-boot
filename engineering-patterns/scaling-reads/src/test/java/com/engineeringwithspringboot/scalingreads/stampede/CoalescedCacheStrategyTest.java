@@ -2,6 +2,7 @@ package com.engineeringwithspringboot.scalingreads.stampede;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.engineeringwithspringboot.scalingreads.ProductView;
 import com.engineeringwithspringboot.scalingreads.StampedeContractTest;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -34,10 +35,14 @@ class CoalescedCacheStrategyTest extends StampedeContractTest {
         readMetrics.reset();
         var held = gate.hold(1);
         var late = CompletableFuture.supplyAsync(() -> strategy(strategy()).getProduct(productId));
-        held.awaitArrivals();   // the late reader has missed and is held
-
-        var first = strategy(strategy()).getProduct(productId);   // misses, loads, fills, leaves
-        held.open();
+        ProductView first;
+        try {
+            held.awaitArrivals();   // the late reader has missed and is held
+            first = strategy(strategy()).getProduct(productId);   // misses, loads, fills, leaves
+        } finally {
+            held.open();
+            awaitQuietly(late);     // the late reader never outlives the test
+        }
 
         assertThat(late.get(10, TimeUnit.SECONDS)).isEqualTo(first);
         assertThat(readMetrics.dbReadCount())
