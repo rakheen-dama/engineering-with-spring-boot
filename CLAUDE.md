@@ -220,7 +220,9 @@ Everything runs in small local containers, so absolute throughput isn't the stor
 - **`scaling-reads`** (episodes 1–8): build green. `knownBroken` fails in exactly
   four classes (DenormalizedStale, StaleCache, StampedeNaive, HotKeyNaive).
   Strategies: naive → indexed → denormalized (stale/live) → cache (stale/versioned)
-  → stampede (naive/coalesced) → hot-key (naive/fanout).
+  → stampede (naive/coalesced) → hot-key (naive/fanout). Stampede races go through `stampede/CacheMissGate`
+  (no-op in the app; test `HeldMissGate` holds readers after their miss); without it the race depended on the
+  scheduler and the ❌ demo sometimes passed in CI.
 - **`blob-storage`** (episodes 1–6): build green. `knownBroken` fails in exactly
   one class (`DirectNaiveServerLearnsOfUploadTest`, both tests: the record stays
   PENDING). `UploadContractTest` checks database state and accepts `Completed` or
