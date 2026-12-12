@@ -53,6 +53,7 @@ public abstract class JobQueueContractTest {
         var early = Uuids.timeBased();
         var later = Uuids.timeBased();
         var taken = new ArrayList<String>();
+        clock.freeze(Instant.now());   // the moment both are minted: neither has had time to land, however slow this test
 
         queue().enqueue(queueId, later, "later");
         queue().take(queueId).ifPresent(job -> taken.add(job.payload()));

@@ -3,7 +3,7 @@
 //
 //   k6 run -e STRATEGY=channel-bucket -e AGE=40 load-tests/cassandra/channels.js
 import { check } from 'k6';
-import { STRATEGY, SUMMARY, closedLoop, get, post } from './lib.js';
+import { STRATEGY, SUMMARY, closedLoop, doneInWindow, get, inWindow, post } from './lib.js';
 
 const AGE = parseInt(__ENV.AGE || '10', 10);
 
@@ -23,4 +23,5 @@ export function setup() {
 export default function (data) {
   const res = get(`/channels/${data.channel}/history?strategy=${STRATEGY}&limit=50`, 'latest');
   check(res, { 'a full page': (r) => r.status === 200 && r.json().length === 50 });
+  if (inWindow()) doneInWindow.add(1);
 }

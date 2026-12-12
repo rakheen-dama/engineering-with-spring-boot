@@ -5,9 +5,9 @@
 //   k6 run -e STRATEGY=token-aware -e VUS=2 load-tests/cassandra/load.js
 import { check } from 'k6';
 import { Counter } from 'k6/metrics';
-import { STRATEGY, SUMMARY, closedLoop, freshId, postJson } from './lib.js';
+import { STRATEGY, SUMMARY, closedLoop, freshId, inWindow, postJson } from './lib.js';
 
-const rows = new Counter('rows_loaded');
+const rows = new Counter('rows_loaded');           // rows of loads that finished inside DURATION
 const warned = new Counter('requests_warned');
 
 const tickets = [];
@@ -23,7 +23,7 @@ export const options = {
 
 export default function () {
   const res = postJson(`/events/${freshId()}/load?strategy=${STRATEGY}`, tickets, 'load', '120s');
-  if (check(res, { loaded: (r) => r.status === 200 })) {
+  if (check(res, { loaded: (r) => r.status === 200 }) && inWindow()) {
     const loaded = res.json();
     rows.add(loaded.rows);
     warned.add(loaded.warned);

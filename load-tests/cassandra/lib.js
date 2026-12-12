@@ -1,4 +1,6 @@
 import http from 'k6/http';
+import exec from 'k6/execution';
+import { Counter } from 'k6/metrics';
 
 export const BASE = __ENV.BASE_URL || 'http://localhost:8080';
 export const DURATION = __ENV.DURATION || '20s';
@@ -38,4 +40,15 @@ export function freshId() {
  */
 export function closedLoop() {
   return { load: { executor: 'constant-vus', vus: VUS, duration: DURATION, gracefulStop: '120s' } };
+}
+
+const UNIT = { ms: 1, s: 1000, m: 60000, h: 3600000 };
+const WINDOW_MS = [...DURATION.matchAll(/(\d+)(ms|s|m|h)/g)].reduce((t, [, n, u]) => t + n * UNIT[u], 0);
+
+/** Work that completed inside DURATION; measure.sh divides these, not k6's iterations, by DURATION. */
+export const doneInWindow = new Counter('done_in_window');
+
+/** True while the scenario's DURATION hasn't ended: what finishes during the drain isn't counted as throughput. */
+export function inWindow() {
+  return Date.now() <= exec.scenario.startTime + WINDOW_MS;
 }

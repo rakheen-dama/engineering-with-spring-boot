@@ -3,7 +3,7 @@
 //
 //   k6 run -e STRATEGY=lwt -e VUS=8 load-tests/cassandra/seats.js
 import { check } from 'k6';
-import { STRATEGY, SUMMARY, closedLoop, freshId, postJson } from './lib.js';
+import { STRATEGY, SUMMARY, closedLoop, doneInWindow, freshId, inWindow, postJson } from './lib.js';
 
 export const options = {
   scenarios: closedLoop(),
@@ -14,4 +14,5 @@ export const options = {
 export default function () {
   const res = postJson(`/events/${freshId()}/seats/A-1/hold?strategy=${STRATEGY}`, { buyer: 1 }, 'hold');
   check(res, { held: (r) => r.status === 201 });
+  if (inWindow()) doneInWindow.add(1);
 }

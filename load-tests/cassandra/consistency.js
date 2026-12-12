@@ -5,7 +5,7 @@
 //   k6 run -e STRATEGY=quorum -e VUS=32 load-tests/cassandra/consistency.js
 import { check } from 'k6';
 import { Rate } from 'k6/metrics';
-import { STRATEGY, SUMMARY, closedLoop, freshId, get, putText } from './lib.js';
+import { STRATEGY, SUMMARY, closedLoop, doneInWindow, freshId, get, inWindow, putText } from './lib.js';
 
 const staleReads = new Rate('stale_reads');
 
@@ -25,4 +25,5 @@ export default function () {
   const read = get(path, 'read');
   check(read, { answered: (r) => r.status === 200 || r.status === 404 });
   staleReads.add(!(read.status === 200 && read.body === `user ${user}`));
+  if (inWindow()) doneInWindow.add(1);
 }
