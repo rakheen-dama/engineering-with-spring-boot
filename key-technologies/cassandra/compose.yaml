@@ -1,0 +1,83 @@
+# Local infrastructure for the cassandra module only.
+#   docker compose -f key-technologies/cassandra/compose.yaml up -d
+#   docker compose -f key-technologies/cassandra/compose.yaml down -v
+# `./gradlew :key-technologies:cassandra:bootRun` starts it automatically.
+# Tests do NOT use this file - they use Testcontainers with the same image tag and settings (CassandraCluster).
+#
+# Three real nodes in one datacenter, dc1. Racks: cassandra-1 and cassandra-2 in r1, cassandra-3 in r2 (episode 3).
+# All three are seeds, so none of them bootstraps and they can start at the same time on an empty cluster.
+# Each node serves CQL on its own port and announces 127.0.0.1 as its address (broadcast_rpc_address), so a
+# driver on the host learns 127.0.0.1:9043, :9044 and :9045 from system.peers_v2 and can reach every node.
+name: ewsb-cassandra
+
+x-node: &node
+  image: cassandra:5.0.9
+  labels:
+    # Three Cassandra services would give Boot three service connections; the app sets spring.cassandra.* itself.
+    org.springframework.boot.ignore: "true"
+  healthcheck:
+    test: ["CMD-SHELL", "[ $$(nodetool status | grep -c '^UN') -eq 3 ]"]
+    interval: 10s
+    timeout: 20s
+    retries: 30
+    start_period: 30s
+
+x-env: &env
+  CASSANDRA_CLUSTER_NAME: ewsb
+  CASSANDRA_SEEDS: cassandra-1,cassandra-2,cassandra-3
+  CASSANDRA_ENDPOINT_SNITCH: GossipingPropertyFileSnitch   # reads dc/rack below; SimpleSnitch would ignore racks
+  CASSANDRA_DC: dc1
+  CASSANDRA_NUM_TOKENS: "16"
+  CASSANDRA_BROADCAST_RPC_ADDRESS: 127.0.0.1
+  MAX_HEAP_SIZE: 512M
+  HEAP_NEWSIZE: 128M
+
+# JVM_EXTRA_OPTS, the same on every node except native_transport_port and initial_token (YAML can't join
+# anchored strings):
+#   initial_token                      the node's 16 vnode tokens, given rather than chosen. Token j of 48 is
+#                                      -2^63 + j * (2^64 / 48); node i takes j = i, i+3, i+6, ... Three seeds
+#                                      starting at once with the same view of the ring can otherwise choose the same
+#                                      tokens, and Cassandra then ignores one of the nodes. Each node owns a third.
+#   skip_wait_for_gossip_to_settle=0   start serving without the gossip-settle wait
+#   config.allow_system_properties     lets -Dcassandra.settings.<key> override cassandra.yaml
+#   dynamic_snitch=false               a coordinator that is a replica reads its own copy first (episodes 4-5)
+#   max_hint_window=20s                hints stop 20 s into an outage (default 3h; episode 5)
+
+services:
+  cassandra-1:
+    <<: *node
+    environment:
+      <<: *env
+      CASSANDRA_RACK: r1
+      JVM_EXTRA_OPTS: "-Dcassandra.native_transport_port=9043 -Dcassandra.initial_token=-9223372036854775808,-8070450532247928833,-6917529027641081858,-5764607523034234883,-4611686018427387908,-3458764513820540933,-2305843009213693958,-1152921504606846983,-8,1152921504606846967,2305843009213693942,3458764513820540917,4611686018427387892,5764607523034234867,6917529027641081842,8070450532247928817 -Dcassandra.skip_wait_for_gossip_to_settle=0 -Dcassandra.config.allow_system_properties=true -Dcassandra.settings.dynamic_snitch=false -Dcassandra.settings.max_hint_window=20s"
+    ports:
+      - "127.0.0.1:9043:9043"   # CQL of cassandra-1; 9042 is the data-modeling module's
+    volumes:
+      - cassandra-1:/var/lib/cassandra
+
+  cassandra-2:
+    <<: *node
+    environment:
+      <<: *env
+      CASSANDRA_RACK: r1
+      JVM_EXTRA_OPTS: "-Dcassandra.native_transport_port=9044 -Dcassandra.initial_token=-8839064868652493483,-7686143364045646508,-6533221859438799533,-5380300354831952558,-4227378850225105583,-3074457345618258608,-1921535841011411633,-768614336404564658,384307168202282317,1537228672809129292,2690150177415976267,3843071682022823242,4995993186629670217,6148914691236517192,7301836195843364167,8454757700450211142 -Dcassandra.skip_wait_for_gossip_to_settle=0 -Dcassandra.config.allow_system_properties=true -Dcassandra.settings.dynamic_snitch=false -Dcassandra.settings.max_hint_window=20s"
+    ports:
+      - "127.0.0.1:9044:9044"   # CQL of cassandra-2
+    volumes:
+      - cassandra-2:/var/lib/cassandra
+
+  cassandra-3:
+    <<: *node
+    environment:
+      <<: *env
+      CASSANDRA_RACK: r2
+      JVM_EXTRA_OPTS: "-Dcassandra.native_transport_port=9045 -Dcassandra.initial_token=-8454757700450211158,-7301836195843364183,-6148914691236517208,-4995993186629670233,-3843071682022823258,-2690150177415976283,-1537228672809129308,-384307168202282333,768614336404564642,1921535841011411617,3074457345618258592,4227378850225105567,5380300354831952542,6533221859438799517,7686143364045646492,8839064868652493467 -Dcassandra.skip_wait_for_gossip_to_settle=0 -Dcassandra.config.allow_system_properties=true -Dcassandra.settings.dynamic_snitch=false -Dcassandra.settings.max_hint_window=20s"
+    ports:
+      - "127.0.0.1:9045:9045"   # CQL of cassandra-3
+    volumes:
+      - cassandra-3:/var/lib/cassandra
+
+volumes:
+  cassandra-1:
+  cassandra-2:
+  cassandra-3:

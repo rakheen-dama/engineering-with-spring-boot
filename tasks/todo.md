@@ -542,3 +542,45 @@ Plan agreed in chat (tech-module skill): 9 episodes, parcel-tracking scenario, c
   the bootstrap list hung new clients → `KafkaCluster.bootstrapServers()` skips paused nodes; `acks-1` sometimes
   lost nothing because a fetch parked at the leader delivered the records into the paused follower's socket
   buffer → the test waits out `replica.fetch.wait.max.ms` after pausing (5/5 runs then lost 100 of 100).
+
+---
+
+# key-technologies/cassandra (2026-12-11)
+
+Plan agreed in chat (tech-module skill): 9 episodes + 8b, chat (Discord) and tickets (Ticketmaster) scenarios,
+compose project `ewsb-cassandra` (three `cassandra:5.0.9` nodes, all seeds, CQL on 9043-9045, racks r1/r1/r2),
+plain `CqlSession`, ~3.5 GB Docker memory approved. Branch `key-technologies/cassandra`.
+
+- [x] Skeleton: module, compose (prove the parallel all-seed start), `CassandraCluster` test support with an
+      `AddressTranslator`, `@CassandraIntegrationTest`, `Trace`
+- [x] Ep 1 keys: `timestamp-key` ❌ / `timeuuid-key`
+- [x] Ep 2 query-first: `allow-filtering` ❌ / `sai` / `by-author`
+- [x] Ep 3 placement: `simple-strategy` ❌ / `network-topology`
+- [x] Ep 4 consistency: `one` ❌ / `quorum`
+- [x] Ep 5 hints + read repair: `read-one` ❌ / `read-quorum`
+- [x] Ep 6 LWT: `read-then-write` ❌ / `lwt`
+- [x] Ep 7 tombstones: `delete-and-scan` ❌ / `cursor`
+- [x] Ep 8 Ticketmaster: `event-partition` ❌ / `section-summary`
+- [x] Ep 8b batches: `unlogged-batch` ❌ / `token-aware`
+- [x] Ep 9 Discord capstone: `channel-partition` ❌ / `channel-bucket`
+- [x] Verify: whole-repo build, knownBroken (exactly the 10 ❌ classes), compose config, bootRun smoke
+- [x] k6 + measure.sh sweeps
+- [x] Docs: module README (fidelity table), root README, CLAUDE.md
+
+## Review
+
+- Verified: `./gradlew build` green (whole repo); `./gradlew knownBroken` fails in 204 classes repo-wide, none passes;
+  cassandra exactly the ten planned (`check-known-broken.py` agrees); `compose config` valid; bootRun started
+  project `ewsb-cassandra` and every strategy family answered over HTTP; k6 sweeps in the module README.
+- Deviations: tokens are given (`initial_token`, interleaved), because three seeds starting at once chose clashing
+  tokens in about one start in six. The driver is pinned to protocol V4: under V5, Cassandra 5.0 appends a contention
+  count to CAS write timeouts that native-protocol 1.5.2 doesn't read, and the next frame is misread. `token-aware`
+  (8b) batches per partition, as the plan said, after a first version with one insert per row measured slower than
+  the ❌ cross-partition batches.
+- Found while building: speculative retry (`99p`) makes summed trace counts vary, so contracts count per replica;
+  `pending_hints` doesn't list the hint file being written (tests read the `hints` directory); a SERIAL read times out
+  as a CAS write in its prepare phase, and a commit-phase LWT timeout is `SIMPLE` under V5, so `lwt` settles any
+  timeout with a SERIAL read; at ONE/ONE about 1% of read-your-writes were stale with every node up (k6).
+- Code review (feature-dev:code-reviewer): one real bug (the commit-phase timeout above), fixed; README wording on
+  episode 2's 800 rows and the 48 ranges clarified; same-millisecond timeuuid tie-break fixed.
+
