@@ -33,14 +33,16 @@ public class CoalescedCacheStrategy implements ProductReadStrategy {
     private final JdbcClient jdbc;
     private final ObjectMapper mapper;
     private final ReadMetrics metrics;
+    private final CacheMissGate gate;
     private final ConcurrentHashMap<String, CompletableFuture<ProductView>> inflight = new ConcurrentHashMap<>();
 
     CoalescedCacheStrategy(StringRedisTemplate redis, JdbcClient jdbc,
-                           ObjectMapper mapper, ReadMetrics metrics) {
+                           ObjectMapper mapper, ReadMetrics metrics, CacheMissGate gate) {
         this.redis = redis;
         this.jdbc = jdbc;
         this.mapper = mapper;
         this.metrics = metrics;
+        this.gate = gate;
     }
 
     @Override
@@ -50,6 +52,7 @@ public class CoalescedCacheStrategy implements ProductReadStrategy {
         if (cached != null) {
             return mapper.readValue(cached, ProductView.class);
         }
+        gate.afterMiss(key);
 
         var promise = new CompletableFuture<ProductView>();
         var existing = inflight.putIfAbsent(key, promise);
@@ -58,8 +61,17 @@ public class CoalescedCacheStrategy implements ProductReadStrategy {
         }
 
         try {
-            var view = fetchFromDb(productId);
-            redis.opsForValue().set(key, mapper.writeValueAsString(view), TTL);
+            // Look again before loading: a reader that missed just before the previous load filled the cache can get
+            // here after that load has finished and left the in-flight map. The fill happened before the leave, so the
+            // cache has the view by now.
+            String filled = redis.opsForValue().get(key);
+            ProductView view;
+            if (filled != null) {
+                view = mapper.readValue(filled, ProductView.class);
+            } else {
+                view = fetchFromDb(productId);
+                redis.opsForValue().set(key, mapper.writeValueAsString(view), TTL);
+            }
             promise.complete(view);
             return view;
         } catch (Exception e) {
