@@ -214,7 +214,8 @@ at 8 users the machine's noise is as large as the difference (0.58–1.00).
 An uncontended LWT costs a fifth to nearly half of the throughput (0.55–0.81 over five sweeps, the gap widest at 128
 users). Its trace shows why: four exchanges between the replicas (prepare/promise, the read for the condition,
 propose/accept, commit) where `read-then-write` has two requests. On one machine those exchanges are cheap (~0.1 ms),
-so most of each request is the app and the client round trip; across real networks the gap would widen.
+so most of each request is the app and the client round trip. How the ratio moves with real network latency between
+the replicas isn't measured here (added latency with Toxiproxy or `tc` would be the way to find out).
 
 **Episode 7: one consumer takes 5,000 jobs** (take p50 in ms, by jobs already taken)
 

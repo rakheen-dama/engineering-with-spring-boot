@@ -44,8 +44,12 @@ public abstract class JobQueueContractTest {
     }
 
     /**
-     * Two producers mint ids in order (early, then later), but the later job's insert lands first and is taken
-     * before the early one is in. Every job must still be taken, exactly once.
+     * Two producers mint ids in order (early, then later), but the later job's insert lands first. Every job must
+     * still be taken, exactly once. A strategy may take "later" before "early" is in ({@code delete-and-scan} does,
+     * reading from the head), or wait until both have landed ({@code cursor} does: it reads only ids older than its
+     * settle time, and the clock is frozen at the moment both are minted). A cursor that took "later" first would move
+     * past "early" and never take it. A job that lands more than the settle time after its id was minted is outside
+     * {@code cursor}'s contract (see its javadoc).
      */
     @Test
     void aJobThatLandsAfterALaterOneWasTakenIsStillTaken() {

@@ -77,6 +77,13 @@ seconds = sum(int(n) * unit[u] for n, u in re.findall(r'(\d+)(ms|s|m|h)', sys.ar
 def summary(name):
     return json.loads((out / f'{name}.json').read_text())['metrics']
 
+def done(m):
+    # Requests that finished inside DURATION; k6 leaves the counter out when nothing did (e.g. a very short DURATION).
+    return m.get('done_in_window', {}).get('count', 0)
+
+def ratio(value, base):
+    return f"{value / base:7.2f}" if base else '      -'
+
 def lat(m, tag):
     d = m[f'http_req_duration{{name:{tag}}}']
     return d['med'], d['p(99)']
@@ -91,11 +98,12 @@ for vus in (8, 32, 128):
     base = None
     for s in ('one', 'quorum'):
         m = summary(f'consistency-{vus}-{s}'); w50, w99 = lat(m, 'rename'); r50, r99 = lat(m, 'read')
-        rate = m['done_in_window']['count'] / seconds
-        base = base or rate
-        stale = m['stale_reads']
-        rows.append(f"{vus:>5} {s:8} {rate:10.0f} {rate / base:7.2f} {w50:8.1f} {w99:8.1f} {r50:8.1f} {r99:8.1f}"
-                    f" {stale['passes']:>7} {stale['passes'] / (stale['passes'] + stale['fails']):8.2%}")
+        rate = done(m) / seconds
+        base = base if base is not None else rate
+        stale = m.get('stale_reads', {'passes': 0, 'fails': 0})
+        reads = stale['passes'] + stale['fails']
+        rows.append(f"{vus:>5} {s:8} {rate:10.0f} {ratio(rate, base)} {w50:8.1f} {w99:8.1f} {r50:8.1f} {r99:8.1f}"
+                    f" {stale['passes']:>7} " + (f"{stale['passes'] / reads:8.2%}" if reads else '       -'))
 table('Episode 4: rename + read straight back, all nodes up (one cycle = one write and one read)',
       f"{'users':>5} {'strategy':8} {'cycles/s':>10} {'vs one':>7} {'w p50':>8} {'w p99':>8} {'r p50':>8} {'r p99':>8}"
       f" {'stale':>7} {'stale %':>8}", rows)
@@ -105,9 +113,9 @@ for vus in (8, 32, 128):
     base = None
     for s in ('read-then-write', 'lwt'):
         m = summary(f'seats-{vus}-{s}'); p50, p99 = lat(m, 'hold')
-        rate = m['done_in_window']['count'] / seconds
-        base = base or rate
-        rows.append(f"{vus:>5} {s:16} {rate:9.0f} {rate / base:9.2f} {p50:8.1f} {p99:8.1f}")
+        rate = done(m) / seconds
+        base = base if base is not None else rate
+        rows.append(f"{vus:>5} {s:16} {rate:9.0f} {ratio(rate, base):>9} {p50:8.1f} {p99:8.1f}")
 table('Episode 6: hold a fresh seat (no contention)',
       f"{'users':>5} {'strategy':16} {'holds/s':>9} {'vs r-t-w':>9} {'p50 ms':>8} {'p99 ms':>8}", rows)
 
@@ -137,7 +145,7 @@ for age in (10, 40, 160):
     for s in ('channel-partition', 'channel-bucket'):
         m = summary(f'channels-{age}-{s}'); p50, p99 = lat(m, 'latest')
         largest = int((out / f'channels-{age}-{s}.txt').read_text().strip() or 0)
-        rows.append(f"{age:>5} {s:18} {m['done_in_window']['count'] / seconds:9.0f} {p50:8.1f} {p99:8.1f} {largest / 1024:14.0f}")
+        rows.append(f"{age:>5} {s:18} {done(m) / seconds:9.0f} {p50:8.1f} {p99:8.1f} {largest / 1024:14.0f}")
 table('Episode 9: latest page of 50 (8 users); largest partition in the table so far',
       f"{'days':>5} {'strategy':18} {'pages/s':>9} {'p50 ms':>8} {'p99 ms':>8} {'largest KiB':>14}", rows)
 PY
