@@ -13,6 +13,9 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # A normal run takes 20-30 minutes. Without a limit, a runner that dies mid-step leaves the job "in progress"
+    # until GitHub gives up on it (an hour, on 2026-12-11).
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
         with:
@@ -35,17 +38,23 @@ jobs:
 
       # Known-broken suites never come from the cache (they are meant to fail), so they are the slow part.
       # A pull request that changes only module code runs only those modules' suites; one that changes anything
-      # shared (version catalog, build-logic, settings, this workflow) runs them all, as do pushes to main, the
-      # nightly run and manual runs. See .github/scripts/known-broken-scope.sh.
+      # shared (version catalog, build-logic, settings, this workflow) runs them all. A push to main runs them all,
+      # unless nothing it changes can reach a test (docs, articles, tasks, load tests: the scope script prints
+      # nothing); with no usable previous commit (a force-push, a new branch) it runs them all too. The nightly
+      # run and manual runs always run them all. See .github/scripts/known-broken-scope.sh.
       - name: Choose known-broken suites
         id: scope
         env:
           EVENT: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
         run: |
           if [[ "$EVENT" == "pull_request" ]]; then
             # --no-renames: a file moved out of a module shows as a deletion there, so that module still counts
             tasks=$(git diff --name-only --no-renames "$BASE_SHA" HEAD | .github/scripts/known-broken-scope.sh | tr '\n' ' ')
+          elif [[ "$EVENT" == "push" ]] && git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+            reaches_tests=$(git diff --name-only --no-renames "$BEFORE" HEAD | .github/scripts/known-broken-scope.sh)
+            tasks=${reaches_tests:+knownBroken}
           else
             tasks=knownBroken
           fi
@@ -62,6 +71,27 @@ jobs:
         env:
           TASKS: ${{ steps.scope.outputs.tasks }}
         run: |
+          # Diagnostics: the runner's memory and the number of containers every 30 s, to see how close this step runs
+          # to the runner's limits (on 2026-12-11 a run lost its runner here, possibly starved of memory). A runner
+          # that dies may take its log with it; runs that finish still show the headroom (next step).
+          ( while true; do
+              echo "$(date -u +%T) mem_used_mb=$(free -m | awk '/^Mem:/{print $3}') mem_available_mb=$(free -m | awk '/^Mem:/{print $7}') containers=$(docker ps -q | wc -l)"
+              sleep 30
+            done ) >> "$RUNNER_TEMP/resources.log" &
+          sampler=$!
+          trap 'kill $sampler 2>/dev/null || true' EXIT
+
           read -ra tasks <<< "$TASKS"
           ./gradlew "${tasks[@]}" --continue || true   # failures are expected; the checker judges them
           .github/scripts/check-known-broken.py "${tasks[@]}"
+
+      - name: Resources during the known-broken suites
+        if: always() && steps.scope.outputs.tasks != ''
+        run: |
+          f="$RUNNER_TEMP/resources.log"
+          if [[ ! -s "$f" ]]; then echo "No samples."; exit 0; fi
+          cat "$f"
+          awk '{ for (i = 2; i <= NF; i++) { split($i, kv, "="); k = kv[1]; v = kv[2] + 0
+                   if (!(k in hi) || v > hi[k]) hi[k] = v; if (!(k in lo) || v < lo[k]) lo[k] = v } }
+               END { printf "Peak memory used %d MB, least available %d MB, most containers %d\n",
+                     hi["mem_used_mb"], lo["mem_available_mb"], hi["containers"] }' "$f" | tee -a "$GITHUB_STEP_SUMMARY"

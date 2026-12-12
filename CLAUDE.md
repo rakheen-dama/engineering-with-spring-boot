@@ -66,8 +66,10 @@ Java base package: `com.engineeringwithspringboot.<module>`.
   `known-broken` must run and fail at least one test (`.github/scripts/check-known-broken.py`).
 - CI (`.github/workflows/ci.yml`): `build` for every module (the build cache skips unchanged ones). On a pull
   request, `knownBroken` runs only for the modules it changes, or for all of them when it touches anything shared
-  (catalog, build-logic, settings, the workflow; `.github/scripts/known-broken-scope.sh`). Pushes to main, manual
-  runs and the nightly run (02:00 UTC, build cache off) run everything.
+  (catalog, build-logic, settings, the workflow; `.github/scripts/known-broken-scope.sh`). Pushes to main run
+  everything unless they change only files no test reads (docs, articles, tasks, load tests); manual runs and the
+  nightly run (02:00 UTC, build cache off) always run everything. The job times out after 60 minutes, and the
+  known-broken step logs memory and container counts (summary in the next step) to show the runner's headroom.
 
 ## Key-technology modules
 
