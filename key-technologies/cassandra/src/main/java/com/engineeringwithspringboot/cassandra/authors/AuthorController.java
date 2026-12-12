@@ -3,6 +3,7 @@ package com.engineeringwithspringboot.cassandra.authors;
 import static com.engineeringwithspringboot.cassandra.web.Strategies.pick;
 
 import com.engineeringwithspringboot.cassandra.messages.Message;
+import com.engineeringwithspringboot.cassandra.web.Limits;
 import java.util.List;
 import java.util.Map;
 import org.springframework.web.bind.annotation.*;
@@ -29,6 +30,6 @@ class AuthorController {
     @GetMapping("/authors/{authorId}/posts")
     List<Message> latest(@PathVariable long authorId, @RequestParam(defaultValue = "by-author") String strategy,
                          @RequestParam(defaultValue = "10") int limit) {
-        return pick(strategies, strategy).latest(authorId, limit);
+        return pick(strategies, strategy).latest(authorId, Limits.page(limit));
     }
 }

@@ -22,3 +22,7 @@ spring:
     compose:
       file: compose.yaml        # this module's own compose project (ewsb-cassandra)
       lifecycle-management: start-only
+
+ewsb:
+  jobs:
+    settle: 5s                  # episode 7: the cursor reads only job ids older than this (see Cursor)

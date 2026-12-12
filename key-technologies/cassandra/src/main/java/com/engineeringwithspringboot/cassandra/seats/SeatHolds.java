@@ -9,7 +9,7 @@ import java.util.OptionalLong;
  */
 public interface SeatHolds {
 
-    /** True if this buyer now holds the seat; false if someone else already did. */
+    /** True if this buyer now holds the seat (also when they already did); false if someone else does. */
     boolean hold(long eventId, String seat, long buyer);
 
     OptionalLong holder(long eventId, String seat);

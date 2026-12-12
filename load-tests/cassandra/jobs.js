@@ -6,7 +6,10 @@
 import { check } from 'k6';
 import exec from 'k6/execution';
 import http from 'k6/http';
+import { sleep } from 'k6';
 import { BASE, STRATEGY, SUMMARY } from './lib.js';
+
+const SETTLE_SECONDS = parseInt(__ENV.SETTLE_SECONDS || '6', 10);   // > ewsb.jobs.settle (5 s): `cursor` waits that long
 
 const JOBS = parseInt(__ENV.JOBS || '5000', 10);
 
@@ -29,6 +32,7 @@ export function setup() {
     }
     http.batch(batch);
   }
+  sleep(SETTLE_SECONDS);   // `cursor` only takes jobs older than its settle time
   return { queue };
 }
 

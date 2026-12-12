@@ -1,15 +1,16 @@
 package com.engineeringwithspringboot.cassandra.jobs;
 
+import static com.datastax.oss.driver.api.core.DefaultConsistencyLevel.ALL;
 import static com.datastax.oss.driver.api.core.DefaultConsistencyLevel.ONE;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.datastax.oss.driver.api.core.cql.SimpleStatement;
+import com.datastax.oss.driver.api.core.uuid.Uuids;
 import com.engineeringwithspringboot.cassandra.CassandraIntegrationTest;
 import com.engineeringwithspringboot.cassandra.support.CassandraCluster;
 import com.engineeringwithspringboot.cassandra.support.Cql;
 import com.engineeringwithspringboot.cassandra.support.Nodes;
 import com.engineeringwithspringboot.cassandra.support.Trace;
-import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,18 +23,21 @@ import org.springframework.beans.factory.annotation.Autowired;
 @CassandraIntegrationTest
 class DeletesAreWritesTest {
 
-    @Autowired Map<String, JobQueue> strategies;
     @Autowired Cql cql;
     @Autowired Nodes nodes;
     @Autowired CassandraCluster cluster;
 
     @Test
     void aDeleteIsAnotherSstableThatTheReadMerges() {
+        // Written at ALL, not through a strategy: every replica has applied each write before its flush, so the insert
+        // and the delete end up in separate SSTables on every node.
         var queueId = "q-" + UUID.randomUUID();
-        var queue = strategies.get("delete-and-scan");
-        queue.enqueue(queueId, "job 0");
+        var jobId = Uuids.timeBased();
+        cql.execute(SimpleStatement.newInstance("INSERT INTO jobs.queue (queue_id, job_id, payload) VALUES (?, ?, ?)",
+                queueId, jobId, "job 0").setConsistencyLevel(ALL));
         Nodes.names().forEach(n -> cluster.nodetool(n, "flush", "jobs", "queue"));
-        assertThat(queue.take(queueId)).isPresent();
+        cql.execute(SimpleStatement.newInstance("DELETE FROM jobs.queue WHERE queue_id = ? AND job_id = ?", queueId, jobId)
+                .setConsistencyLevel(ALL));
         Nodes.names().forEach(n -> cluster.nodetool(n, "flush", "jobs", "queue"));
 
         var traced = cql.traced(() -> cql.execute(SimpleStatement.newInstance(

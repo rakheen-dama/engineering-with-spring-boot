@@ -38,14 +38,11 @@ public abstract class TunableConsistencyContractTest {
         long user = Ids.fresh();
         names().rename(user, "Ada", nodes.named("cassandra-1"));
 
-        Nodes.names().forEach(node -> cluster.nodetool(node, "disablehandoff"));
         try {
-            cluster.pause("cassandra-3");
-            try {
+            Nodes.names().forEach(node -> cluster.nodetool(node, "disablehandoff"));
+            try (var _ = cluster.outage(cql.session(), "cassandra-3")) {
                 cluster.awaitSeenDown("cassandra-1", "cassandra-3");
                 names().rename(user, "Ada Lovelace", nodes.named("cassandra-1"));
-            } finally {
-                cluster.restore(cql.session(), "cassandra-3");
             }
 
             var read = new LinkedHashMap<String, Optional<String>>();

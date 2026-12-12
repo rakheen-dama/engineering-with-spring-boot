@@ -18,9 +18,10 @@ import java.util.stream.Collectors;
 
 /**
  * What Cassandra's query trace says some statements did, read from {@code system_traces.events}. Every node that
- * worked on a request (the coordinator and each replica it asked) writes its own events, in the background, so
- * each session is read until it is finished and its events stop changing. Traces are read at QUORUM (the schema
- * gives {@code system_traces} three copies), so one node may be paused.
+ * worked on a request (the coordinator and each replica it asked) writes its own events, in the background. A session
+ * is read until it is complete: the coordinator has set its duration (its own events are written by then), and every
+ * replica it sent a read to ("Sending READ_REQ/RANGE_REQ message to ...") has written its "Read N live rows" line.
+ * Traces are read at QUORUM (the schema gives {@code system_traces} three copies), so one node may be paused.
  */
 public record Trace(List<Event> events) {
 
@@ -30,6 +31,7 @@ public record Trace(List<Event> events) {
 
     private static final Pattern LIVE_ROWS = Pattern.compile("Read (\\d+) live rows and (\\d+) tombstone cells");
     private static final Pattern SSTABLES = Pattern.compile("Merged data from memtables and (\\d+) sstables");
+    private static final Pattern READ_SENT = Pattern.compile("Sending (?:READ|RANGE)_REQ message to (?:[^/\\s]*/)?([0-9.]+):");
 
     public static Trace of(CqlSession session, List<ExecutionInfo> executions) {
         var events = new ArrayList<Event>();
@@ -41,19 +43,34 @@ public record Trace(List<Event> events) {
     }
 
     private static List<Event> settled(CqlSession session, UUID id) {
-        var last = new AtomicReference<List<Event>>();
-        await().atMost(Duration.ofSeconds(15)).pollInterval(Duration.ofMillis(200)).until(() -> {
-            var done = session.execute(SimpleStatement.newInstance(
-                    "SELECT duration FROM system_traces.sessions WHERE session_id = ?", id).setConsistencyLevel(QUORUM)).one();
-            var now = session.execute(SimpleStatement.newInstance(
-                            "SELECT activity, source FROM system_traces.events WHERE session_id = ?", id)
-                    .setConsistencyLevel(QUORUM)).all().stream()
-                    .map(r -> new Event(r.getString("activity"), r.getInetAddress("source"))).toList();
-            boolean settled = done != null && !done.isNull("duration") && now.equals(last.get());
-            last.set(now);
-            return settled;
-        });
+        var last = new AtomicReference<List<Event>>(List.of());
+        await().atMost(Duration.ofSeconds(15)).pollInterval(Duration.ofMillis(100))
+                .alias("trace " + id + " complete")
+                .until(() -> {
+                    var done = session.execute(SimpleStatement.newInstance(
+                                    "SELECT duration FROM system_traces.sessions WHERE session_id = ?", id)
+                            .setConsistencyLevel(QUORUM)).one();
+                    var now = session.execute(SimpleStatement.newInstance(
+                                    "SELECT activity, source FROM system_traces.events WHERE session_id = ?", id)
+                            .setConsistencyLevel(QUORUM)).all().stream()
+                            .map(r -> new Event(r.getString("activity"), r.getInetAddress("source"))).toList();
+                    last.set(now);
+                    return done != null && !done.isNull("duration") && everyReadAnswered(now);
+                });
         return last.get();
+    }
+
+    /** Every replica sent a read has written as many "Read N live rows" lines as reads it was sent. */
+    private static boolean everyReadAnswered(List<Event> events) {
+        var sent = new java.util.HashMap<String, Integer>();
+        for (var e : events) {
+            var m = READ_SENT.matcher(e.activity());
+            if (m.find()) sent.merge(m.group(1), 1, Integer::sum);
+        }
+        return sent.entrySet().stream().allMatch(target -> events.stream()
+                .filter(e -> e.source().getHostAddress().equals(target.getKey()))
+                .filter(e -> LIVE_ROWS.matcher(e.activity()).find())
+                .count() >= target.getValue());
     }
 
     /** Events whose activity starts with {@code prefix}. */
@@ -98,6 +115,10 @@ public record Trace(List<Event> events) {
     }
 
     private long mostByOneReplica(int group) {
+        if (events.stream().noneMatch(e -> LIVE_ROWS.matcher(e.activity()).find())) {
+            // Zero would pass any upper bound: a trace with no replica reads is a broken measurement, not a cheap read.
+            throw new IllegalStateException("the trace has no \"Read N live rows\" line from any replica: " + this);
+        }
         return events.stream().map(e -> java.util.Map.entry(e.source(), LIVE_ROWS.matcher(e.activity())))
                 .filter(e -> e.getValue().find())
                 .collect(Collectors.groupingBy(java.util.Map.Entry::getKey,

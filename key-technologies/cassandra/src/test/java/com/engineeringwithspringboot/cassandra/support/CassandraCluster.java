@@ -154,6 +154,37 @@ public class CassandraCluster implements Startable {
         }
     }
 
+    /** Nodes paused for a test; closing it restores every one that was paused, even if a later pause failed. */
+    public final class Outage implements AutoCloseable {
+
+        private final CqlSession session;
+        private final List<String> paused = new ArrayList<>();
+
+        private Outage(CqlSession session) {
+            this.session = session;
+        }
+
+        @Override
+        public void close() {
+            restore(session, paused.toArray(String[]::new));
+        }
+    }
+
+    /** Pauses the nodes one by one; use it in try-with-resources so the cluster is whole again afterwards. */
+    public Outage outage(CqlSession session, String... names) {
+        var outage = new Outage(session);
+        try {
+            for (var name : names) {
+                pause(name);
+                outage.paused.add(name);
+            }
+        } catch (RuntimeException e) {
+            outage.close();
+            throw e;
+        }
+        return outage;
+    }
+
     /**
      * Ends an outage: unpauses the nodes, then waits until every node sees every node up and the driver answers
      * through each node, three times in a row, so the next test starts whole. A connection opened before the pause

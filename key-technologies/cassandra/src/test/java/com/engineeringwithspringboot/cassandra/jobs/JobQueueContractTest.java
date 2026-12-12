@@ -7,7 +7,12 @@ import com.engineeringwithspringboot.cassandra.support.Cql;
 import com.engineeringwithspringboot.cassandra.support.Trace;
 import java.util.ArrayList;
 import java.util.Map;
+import com.datastax.oss.driver.api.core.uuid.Uuids;
+import com.engineeringwithspringboot.cassandra.TestClock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -22,6 +27,15 @@ public abstract class JobQueueContractTest {
 
     @Autowired Map<String, JobQueue> strategies;
     @Autowired Cql cql;
+    @Autowired TestClock clock;
+
+    /** Further ahead than any queue's settle time, so every job enqueued so far counts as landed. */
+    static final Duration SETTLED = Duration.ofMinutes(1);
+
+    @AfterEach
+    void releaseClock() {
+        clock.release();
+    }
 
     protected abstract String strategy();
 
@@ -29,11 +43,32 @@ public abstract class JobQueueContractTest {
         return strategies.get(strategy());
     }
 
+    /**
+     * Two producers mint ids in order (early, then later), but the later job's insert lands first and is taken
+     * before the early one is in. Every job must still be taken, exactly once.
+     */
+    @Test
+    void aJobThatLandsAfterALaterOneWasTakenIsStillTaken() {
+        var queueId = "q-" + UUID.randomUUID();
+        var early = Uuids.timeBased();
+        var later = Uuids.timeBased();
+        var taken = new ArrayList<String>();
+
+        queue().enqueue(queueId, later, "later");
+        queue().take(queueId).ifPresent(job -> taken.add(job.payload()));
+        queue().enqueue(queueId, early, "early");
+        clock.freeze(Instant.now().plus(SETTLED));   // long after both inserts
+        for (var job = queue().take(queueId); job.isPresent(); job = queue().take(queueId)) taken.add(job.get().payload());
+
+        assertThat(taken).as("jobs taken, in the order taken").containsExactlyInAnyOrder("early", "later");
+    }
+
     @Test
     void takingTheNextJobReadsAlmostNoTombstones() {
         var queueId = "q-" + UUID.randomUUID();
         var enqueued = new ArrayList<Job>();
         for (int i = 0; i < ENQUEUED; i++) enqueued.add(queue().enqueue(queueId, "job " + i));
+        clock.freeze(Instant.now().plus(SETTLED));
         for (int i = 0; i < TAKEN; i++) {
             assertThat(queue().take(queueId)).as("take #%d", i).map(Job::payload).contains("job " + i);
         }

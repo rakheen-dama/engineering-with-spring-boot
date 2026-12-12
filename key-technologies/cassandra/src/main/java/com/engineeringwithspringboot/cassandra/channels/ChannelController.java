@@ -2,6 +2,7 @@ package com.engineeringwithspringboot.cassandra.channels;
 
 import static com.engineeringwithspringboot.cassandra.web.Strategies.pick;
 
+import com.engineeringwithspringboot.cassandra.web.Limits;
 import java.time.InstantSource;
 import java.util.List;
 import java.util.Map;
@@ -52,6 +53,6 @@ class ChannelController {
     @GetMapping("/{channelId}/history")
     List<ChannelMessage> page(@PathVariable long channelId, @RequestParam(defaultValue = "channel-bucket") String strategy,
                               @RequestParam(required = false) Long before, @RequestParam(defaultValue = "50") int limit) {
-        return pick(strategies, strategy).page(channelId, before, limit);
+        return pick(strategies, strategy).page(channelId, before, Limits.page(limit));
     }
 }

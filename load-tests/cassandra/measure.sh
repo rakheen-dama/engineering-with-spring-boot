@@ -25,11 +25,13 @@ run() { # name script k6-args...
   k6 run -q -e DURATION="$DURATION" "$@" --summary-export "$OUT/$name.json" "$script" > "$OUT/$name.log" 2>&1
 }
 
-# The largest partition of chat.<table> on any node, after a flush.
+# The largest partition of chat.<table> on any node, after a flush and a major compaction: tablestats sizes partitions
+# per SSTable, so a partition split over several SSTables would show as fragments.
 largest_partition() { # table
   local max=0 n
   for node in cassandra-1 cassandra-2 cassandra-3; do
     $COMPOSE exec -T "$node" nodetool flush chat "$1" > /dev/null
+    $COMPOSE exec -T "$node" nodetool compact chat "$1" > /dev/null
     n=$($COMPOSE exec -T "$node" nodetool tablestats "chat.$1" | awk -F': ' '/Compacted partition maximum bytes/ {print $2}')
     (( n > max )) && max=$n
   done

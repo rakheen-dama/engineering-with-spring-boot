@@ -88,6 +88,10 @@ CREATE TABLE IF NOT EXISTS accounts.display_names (
     user_id bigint PRIMARY KEY,
     name    text
 );
+-- No speculative retry here (the default is '99p'): when one replica is slower than usual, a read would also ask
+-- another and take the first answer. Episodes 4 and 5 read "through cassandra-3" to see cassandra-3's own copy; a
+-- speculated answer from a fresher replica would hide a stale copy. A separate statement so an existing table gets it.
+ALTER TABLE accounts.display_names WITH speculative_retry = 'NONE';
 
 -- Episodes 6, 8 and 8b: the ticketing app. Two copies of every partition (in different racks), so on three nodes
 -- a partition lives on two of them: episode 8b counts writes that arrive at a node holding no copy.

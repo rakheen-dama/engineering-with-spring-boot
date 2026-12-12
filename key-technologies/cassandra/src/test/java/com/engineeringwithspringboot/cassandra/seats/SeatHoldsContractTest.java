@@ -28,6 +28,15 @@ public abstract class SeatHoldsContractTest {
     }
 
     @Test
+    void theHolderAskingAgainStillHoldsItAndNobodyElseGetsIt() {
+        long event = Ids.fresh();
+        assertThat(holds().hold(event, "B-7", 7)).as("buyer 7, first ask").isTrue();
+        assertThat(holds().hold(event, "B-7", 7)).as("buyer 7 asks again").isTrue();
+        assertThat(holds().hold(event, "B-7", 8)).as("buyer 8").isFalse();
+        assertThat(holds().holder(event, "B-7")).hasValue(7);
+    }
+
+    @Test
     void exactlyOneBuyerHoldsTheSeat() throws Exception {
         long event = Ids.fresh();
         var toldYes = new CopyOnWriteArrayList<Long>();

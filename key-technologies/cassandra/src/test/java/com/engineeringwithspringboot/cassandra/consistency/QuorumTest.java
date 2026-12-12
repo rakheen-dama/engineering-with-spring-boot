@@ -19,9 +19,7 @@ class QuorumTest extends TunableConsistencyContractTest {
     void refusesWithTwoOfThreeNodesDown() {
         long user = Ids.fresh();
         names().rename(user, "Grace", nodes.named("cassandra-1"));
-        cluster.pause("cassandra-2");
-        cluster.pause("cassandra-3");
-        try {
+        try (var _ = cluster.outage(cql.session(), "cassandra-2", "cassandra-3")) {
             cluster.awaitSeenDown("cassandra-1", "cassandra-2");
             cluster.awaitSeenDown("cassandra-1", "cassandra-3");
             var survivor = nodes.named("cassandra-1");
@@ -30,8 +28,6 @@ class QuorumTest extends TunableConsistencyContractTest {
                     .isInstanceOf(AllNodesFailedException.class)
                     .hasMessageContaining("Not enough replicas available for query at consistency QUORUM (2 required but only 1 alive)");
             assertThat(strategies.get("one").name(user, survivor)).as("the same read at ONE").contains("Grace");
-        } finally {
-            cluster.restore(cql.session(), "cassandra-2", "cassandra-3");
         }
     }
 }

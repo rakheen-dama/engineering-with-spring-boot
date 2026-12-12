@@ -38,16 +38,22 @@ class LightweightTransaction implements SeatHolds {
 
     @Override
     public boolean hold(long eventId, String seat, long buyer) {
-        try {
-            return cql.execute(insert.bind(eventId, seat, buyer)
-                            .setSerialConsistencyLevel(SERIAL)  // the Paxos round: a majority of the replicas
-                            .setConsistencyLevel(QUORUM))       // the commit that follows it
-                    .wasApplied();
-        } catch (WriteTimeoutException e) {
-            // Any timeout during the round, not only WriteType.CAS: a timeout in the commit phase (the winner is
-            // already decided) is reported as SIMPLE under protocol V5 (StorageProxy.commitPaxos).
-            var holder = holder(eventId, seat);
-            return holder.isPresent() && holder.getAsLong() == buyer;
+        for (int attempt = 1; ; attempt++) {
+            try {
+                var row = cql.execute(insert.bind(eventId, seat, buyer)
+                                .setSerialConsistencyLevel(SERIAL)  // the Paxos round: a majority of the replicas
+                                .setConsistencyLevel(QUORUM))       // the commit that follows it
+                        .one();
+                // Not applied: the row was there, and Cassandra returns it. The holder may be asking again.
+                return row.getBoolean("[applied]") || row.getLong("holder") == buyer;
+            } catch (WriteTimeoutException e) {
+                // Any timeout during the round, not only WriteType.CAS: a timeout in the commit phase (the winner is
+                // already decided) is reported as SIMPLE under protocol V5 (StorageProxy.commitPaxos).
+                var holder = holder(eventId, seat);
+                if (holder.isPresent()) return holder.getAsLong() == buyer;
+                // Nobody holds it: the round timed out before proposing anything (prepare). Ask again.
+                if (attempt == 3) throw e;
+            }
         }
     }
 

@@ -2,6 +2,7 @@ package com.engineeringwithspringboot.cassandra.messages;
 
 import static com.engineeringwithspringboot.cassandra.web.Strategies.pick;
 
+import com.engineeringwithspringboot.cassandra.web.Limits;
 import java.util.List;
 import java.util.Map;
 import org.springframework.web.bind.annotation.*;
@@ -28,6 +29,6 @@ class MessageController {
     @GetMapping
     List<Message> latest(@PathVariable long channelId, @RequestParam(defaultValue = "timeuuid-key") String strategy,
                          @RequestParam(defaultValue = "20") int limit) {
-        return pick(strategies, strategy).latest(channelId, limit);
+        return pick(strategies, strategy).latest(channelId, Limits.page(limit));
     }
 }

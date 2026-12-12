@@ -6,24 +6,27 @@ import com.datastax.oss.driver.api.core.cql.PreparedStatement;
 import com.datastax.oss.driver.api.core.uuid.Uuids;
 import com.engineeringwithspringboot.cassandra.support.Cql;
 import java.time.Instant;
+import java.time.InstantSource;
 import java.util.List;
 import org.springframework.stereotype.Component;
 
 /**
  * Episode 1: messages keyed by a {@code timeuuid}, a version-1 UUID that carries its time. It sorts by time like
- * the timestamp did, but the driver's {@link Uuids#timeBased()} never hands out the same one twice: within one
- * millisecond it counts up, and its node and clock-sequence bits differ from other clients'. Discord used Snowflake
- * ids for the same reason (episode 9).
+ * the timestamp did, but it never repeats: within one millisecond it counts up in 100 ns ticks, and its node and
+ * clock-sequence bits differ from other clients' ({@link TimeUuids}). Discord used Snowflake ids for the same reason
+ * (episode 9).
  */
 @Component("timeuuid-key")
 class TimeuuidKey implements ChatMessages {
 
     private final Cql cql;
+    private final TimeUuids ids;
     private final PreparedStatement insert;
     private final PreparedStatement latest;
 
-    TimeuuidKey(Cql cql) {
+    TimeuuidKey(Cql cql, InstantSource clock) {
         this.cql = cql;
+        this.ids = new TimeUuids(clock);
         this.insert = cql.prepare(
                 "INSERT INTO chat.messages (channel_id, message_id, author_id, content) VALUES (?, ?, ?, ?)");
         this.latest = cql.prepare(
@@ -37,7 +40,7 @@ class TimeuuidKey implements ChatMessages {
 
     @Override
     public Message post(long channelId, long authorId, String content) {
-        var messageId = Uuids.timeBased();
+        var messageId = ids.next();
         cql.execute(insert.bind(channelId, messageId, authorId, content).setConsistencyLevel(QUORUM));
         return new Message(channelId, messageId.toString(), authorId, content,
                 Instant.ofEpochMilli(Uuids.unixTimestamp(messageId)));

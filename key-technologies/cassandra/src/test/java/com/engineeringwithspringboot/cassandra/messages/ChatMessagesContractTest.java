@@ -37,12 +37,27 @@ public abstract class ChatMessagesContractTest {
         clock.release();
     }
 
+    private static final java.util.concurrent.atomic.AtomicInteger DAYS_AHEAD = new java.util.concurrent.atomic.AtomicInteger();
+
+    /**
+     * A millisecond a day further ahead than the last test's. Time ids never go backwards ({@code TimeUuids} keeps
+     * counting from the latest it issued), so each test freezes the clock later than any time used before it.
+     */
+    static Instant ahead() {
+        return Instant.now().plus(java.time.Duration.ofDays(DAYS_AHEAD.incrementAndGet()))
+                .truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+    }
+
     @Test
     void fiftyMessagesInOneMillisecondAreFiftyRows() throws Exception {
         long channel = Ids.fresh();
-        clock.freeze(Instant.parse("2026-12-11T09:00:00.123Z"));
+        var instant = ahead();
+        clock.freeze(instant);
 
-        Race.run(POSTS, author -> messages().post(channel, author, "message from " + author));
+        var posted = new java.util.concurrent.CopyOnWriteArrayList<Message>();
+        Race.run(POSTS, author -> posted.add(messages().post(channel, author, "message from " + author)));
+        assertThat(posted).as("precondition: every post's key carries the same millisecond")
+                .extracting(Message::sentAt).containsOnly(instant);
 
         var rows = cql.execute(SimpleStatement.newInstance(
                         "SELECT content, WRITETIME(content) AS written FROM " + messages().table() + " WHERE channel_id = ?",
@@ -59,8 +74,9 @@ public abstract class ChatMessagesContractTest {
     @Test
     void theLatestPageComesFromOnePartitionNewestFirst() {
         long channel = Ids.fresh();
+        var start = ahead();
         for (int i = 0; i < 5; i++) {
-            clock.freeze(Instant.parse("2026-12-11T09:00:00Z").plusSeconds(i));
+            clock.freeze(start.plusSeconds(i));
             messages().post(channel, 7, "message " + i);
         }
 

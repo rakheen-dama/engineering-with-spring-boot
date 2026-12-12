@@ -27,9 +27,16 @@ public abstract class JobQueue {
     }
 
     public Job enqueue(String queueId, String payload) {
-        var id = Uuids.timeBased();
-        cql.execute(insert.bind(queueId, id, payload).setConsistencyLevel(QUORUM));
-        return new Job(queueId, id.toString(), payload);
+        return enqueue(queueId, Uuids.timeBased(), payload);
+    }
+
+    /**
+     * Inserts a job whose id was minted earlier. Ids are minted before the insert, so with several producers (or
+     * one producer and a slow write) jobs can land out of id order: a job can appear after one with a later id.
+     */
+    public Job enqueue(String queueId, java.util.UUID jobId, String payload) {
+        cql.execute(insert.bind(queueId, jobId, payload).setConsistencyLevel(QUORUM));
+        return new Job(queueId, jobId.toString(), payload);
     }
 
     /** The oldest job not yet taken, now taken (deleted); empty if there is none. */

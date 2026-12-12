@@ -30,7 +30,12 @@ export function freshId() {
   return Math.floor(Math.random() * 2 ** 52) + 1;
 }
 
-/** A closed-loop scenario: VUS virtual users, each sending its next request as soon as the last is answered. */
+/**
+ * A closed-loop scenario: VUS virtual users, each sending its next request as soon as the last is answered. When
+ * DURATION ends, requests in flight may finish (up to 120 s, the longest request timeout here): an interrupted
+ * request would go on running in the app and overlap the next run. Those last requests count, so a run's
+ * iterations can exceed what fit in DURATION by at most one per user.
+ */
 export function closedLoop() {
-  return { load: { executor: 'constant-vus', vus: VUS, duration: DURATION, gracefulStop: '0s' } };
+  return { load: { executor: 'constant-vus', vus: VUS, duration: DURATION, gracefulStop: '120s' } };
 }

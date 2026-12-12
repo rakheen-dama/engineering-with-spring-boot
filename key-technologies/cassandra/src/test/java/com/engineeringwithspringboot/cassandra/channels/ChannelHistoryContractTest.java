@@ -75,14 +75,17 @@ public abstract class ChannelHistoryContractTest {
     @Test
     void noPartitionOutgrowsTheBudget() {
         channel(60, 250);
+        // Flush, then compact: tablestats sizes partitions per SSTable, so a partition split over several SSTables
+        // would show as fragments. One major compaction leaves one SSTable per node with every partition whole.
         Nodes.names().forEach(node -> cluster.nodetool(node, "flush", "chat", history().table()));
+        Nodes.names().forEach(node -> cluster.nodetool(node, "compact", "chat", history().table()));
 
         long largest = Nodes.names().stream().mapToLong(this::largestPartitionBytes).max().orElseThrow();
         System.out.printf("%s: largest partition of chat.%s is %,d bytes%n", strategy(), history().table(), largest);
 
         assertThat(largest)
-                .as("the largest partition of chat.%s, as nodetool tablestats reports it (Compacted partition"
-                        + " maximum bytes), for a 60-day channel with 250 messages a day", history().table())
+                .as("the largest partition of chat.%s, as nodetool tablestats reports it after a major compaction"
+                        + " (Compacted partition maximum bytes), for a 60-day channel with 250 messages a day", history().table())
                 .isLessThanOrEqualTo(PARTITION_BUDGET_BYTES);
     }
 

@@ -33,15 +33,12 @@ class HintedHandoffTest {
         long user = Ids.fresh();
         names.rename(user, "Ada", nodes.named("cassandra-1"));
 
-        cluster.pause("cassandra-3");
-        try {
+        try (var _ = cluster.outage(cql.session(), "cassandra-3")) {
             cluster.awaitDown("cassandra-3");
             names.rename(user, "Ada Lovelace", nodes.named("cassandra-1"));
             // The coordinator writes the hint to a file named after the target node.
             await("cassandra-1 holds a hint for cassandra-3").atMost(Duration.ofSeconds(30))
                     .until(() -> hints.filesFor("cassandra-1", "cassandra-3") > 0);
-        } finally {
-            cluster.restore(cql.session(), "cassandra-3");
         }
 
         await("cassandra-1 has delivered its hints").atMost(Duration.ofSeconds(60))

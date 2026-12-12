@@ -28,7 +28,8 @@ class ReadThenWrite implements SeatHolds {
 
     @Override
     public boolean hold(long eventId, String seat, long buyer) {
-        if (cql.execute(select.bind(eventId, seat).setConsistencyLevel(QUORUM)).one() != null) return false;
+        var held = cql.execute(select.bind(eventId, seat).setConsistencyLevel(QUORUM)).one();
+        if (held != null) return held.getLong("holder") == buyer;
         cql.execute(insert.bind(eventId, seat, buyer).setConsistencyLevel(QUORUM));
         return true;
     }

@@ -544,15 +544,16 @@ Everything runs in small local containers, so absolute throughput isn't the stor
   tokens each (`initial_token`, interleaved: seeds starting together sometimes chose clashing tokens and the ring never
   converged), `dynamic_snitch=false`, `max_hint_window=20s` (via `-Dcassandra.settings.*` +
   `allow_system_properties`). Services carry `org.springframework.boot.ignore`; `spring.cassandra.contact-points` lists
-  them. Tests: `CassandraCluster` (same three containers on a network; `pause`, `nodetool`, `exec`, `restore` probes the
-  driver until each node answers) and `PortMapTranslator` (a driver `AddressTranslator`, test only). Plain `CqlSession`
+  them. Tests: `CassandraCluster` (same three containers on a network; `outage(...)` in try-with-resources
+  pauses and restores, probing the driver until each node answers; `nodetool`, `exec`) and `PortMapTranslator` (a driver `AddressTranslator`, test only). Plain `CqlSession`
   (driver 4.19.4), **protocol V4** pinned in `DriverConfig` (under V5 Cassandra adds a 2-byte contention count to CAS write
-  timeouts that native-protocol 1.5.2 doesn't read, so the next frame is misread: "Unexpected error on channel"). Contracts read traces (`support/Trace`, per-replica counts because
-  of speculative retry), the token map, `ExecutionInfo`, `nodetool tablestats` and the `hints` directory
+  timeouts that native-protocol 1.5.2 doesn't read, so the next frame is misread: "Unexpected error on channel"). Contracts read traces (`support/Trace`: complete once every replica sent a
+  read has logged it; per-replica counts because of speculative retry), the token map, `ExecutionInfo`, `nodetool tablestats` and the `hints` directory
   (`pending_hints` doesn't list the open file). `system_traces` raised to RF 3 in `cql/schema.cql`. Strategies:
   timestamp/timeuuid-key → allow-filtering/sai/by-author → simple-strategy/network-topology → one/quorum →
-  read-one/read-quorum (+ `HintedHandoffTest`) → read-then-write/lwt (CAS timeout = unknown outcome, settled by a
-  SERIAL read) → delete-and-scan/cursor → event-partition/section-summary → unlogged-batch/token-aware (8b) →
+  read-one/read-quorum (+ `HintedHandoffTest`; `accounts.display_names` has `speculative_retry = 'NONE'`) →
+  read-then-write/lwt (CAS timeout = unknown outcome, settled by a SERIAL read) → delete-and-scan/cursor (cursor reads
+  only ids older than `ewsb.jobs.settle`, 5 s, so a late insert isn't skipped) → event-partition/section-summary → unlogged-batch/token-aware (8b) →
   channel-partition/channel-bucket (Snowflake ids, 10-day buckets). k6 results in its README (`load-tests/cassandra/measure.sh`).
 - Never "fix" a failing contract test by weakening it. Fix the strategy, or document
   a real trade-off in the module README.

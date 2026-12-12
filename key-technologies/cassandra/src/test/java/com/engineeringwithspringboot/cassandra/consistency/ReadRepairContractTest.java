@@ -44,8 +44,7 @@ public abstract class ReadRepairContractTest {
         long user = Ids.fresh();
         names().rename(user, "Ada", nodes.named("cassandra-1"));
 
-        cluster.pause("cassandra-3");
-        try {
+        try (var _ = cluster.outage(cql.session(), "cassandra-3")) {
             cluster.awaitDown("cassandra-3");
             var convicted = Instant.now();
             // Past the hint window: the coordinator now writes no hint for cassandra-3.
@@ -55,8 +54,6 @@ public abstract class ReadRepairContractTest {
                     .as("hint files cassandra-1 holds for cassandra-3, %s after the others convicted it",
                             Duration.between(convicted, Instant.now()))
                     .isZero();
-        } finally {
-            cluster.restore(cql.session(), "cassandra-3");
         }
 
         var read = new LinkedHashMap<String, Optional<String>>();

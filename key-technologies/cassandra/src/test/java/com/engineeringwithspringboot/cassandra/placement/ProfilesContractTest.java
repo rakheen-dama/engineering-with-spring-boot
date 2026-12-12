@@ -63,9 +63,7 @@ public abstract class ProfilesContractTest {
     void everyProfileIsReadableWithRackR1Down() {
         var users = saveUsers();
         var unreadable = new ArrayList<String>();
-        cluster.pause("cassandra-1");
-        cluster.pause("cassandra-2");
-        try {
+        try (var _ = cluster.outage(cql.session(), "cassandra-1", "cassandra-2")) {
             cluster.awaitSeenDown("cassandra-3", "cassandra-1");
             cluster.awaitSeenDown("cassandra-3", "cassandra-2");
             var survivor = nodes.named("cassandra-3");
@@ -77,8 +75,6 @@ public abstract class ProfilesContractTest {
                     unreadable.add(e.getAllErrors().values().iterator().next().getFirst().getMessage());
                 }
             }
-        } finally {
-            cluster.restore(cql.session(), "cassandra-1", "cassandra-2");
         }
         assertThat(unreadable.size())
                 .as("profiles that couldn't be read at ONE through cassandra-3 with rack r1 (cassandra-1, cassandra-2)"
