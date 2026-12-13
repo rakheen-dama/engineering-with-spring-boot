@@ -76,6 +76,18 @@ saturated) showed both: naive made 1 read in 2 races, coalesced made 2 reads in 
 - A test that pins the passing strategy's edge case (here, the late reader) is worth writing whenever the gate
   makes one constructible.
 
+## Check that an action's tag exists before pinning it (2026-12-13)
+
+**What happened:** Adding uv to CI for the first ML module, I wrote `astral-sh/setup-uv@v10` to match how the other
+actions are pinned (`actions/checkout@v7`). setup-uv stopped publishing moving major tags after v7, so GitHub couldn't
+resolve the action and the PR's CI failed at "Set up job", before any code ran.
+
+**Rule:**
+- Before adding or bumping a `uses:` line, list the action's tags
+  (`gh api repos/<owner>/<action>/git/matching-refs/tags/<prefix>`) and pin one that exists. Don't infer the
+  convention from other actions.
+- Workflow changes can't be tested locally: after pushing one, watch the run until it gets past "Set up job".
+
 ## Read review comments before merging, never in the same command (2026-12-14)
 
 **What happened:** Merging the CI fixes for the user, I ran one command that printed how many review comments PR #39
