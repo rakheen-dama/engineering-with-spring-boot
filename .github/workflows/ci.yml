@@ -38,6 +38,9 @@ jobs:
           distribution: temurin
           java-version: "25"
 
+      # ML modules (ml-system-design/) train and test their Python half with uv; their Gradle tasks call it.
+      - uses: astral-sh/setup-uv@v10
+
       - uses: gradle/actions/setup-gradle@v6
 
       # Testcontainers uses the Docker daemon that GitHub's ubuntu runners provide.

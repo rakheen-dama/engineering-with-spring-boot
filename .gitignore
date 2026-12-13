@@ -4,6 +4,11 @@ build/
 !gradle/wrapper/gradle-wrapper.jar
 .kotlin/
 
+# Python (ML modules; build/ml/ is under build/ above)
+.venv/
+__pycache__/
+.pytest_cache/
+
 # IDE
 .idea/
 *.iml

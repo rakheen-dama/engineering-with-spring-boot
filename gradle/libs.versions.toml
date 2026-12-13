@@ -26,6 +26,8 @@ boot-grpc = "1.84.1"
 spring-cloud = "2026.0.0"
 # The Bucket4j version Spring Cloud Gateway 5.1.0 itself depends on.
 bucket4j = "8.22.0"
+# ML system design modules serve their exported models in the JVM (Python trains with onnxruntime 1.32.0 too).
+onnxruntime = "1.32.0"
 
 [libraries]
 flink-streaming-java = { module = "org.apache.flink:flink-streaming-java", version.ref = "flink" }
@@ -53,6 +55,7 @@ bucket4j-lettuce = { module = "com.bucket4j:bucket4j_jdk17-lettuce", version.ref
 protobuf-protoc = { module = "com.google.protobuf:protoc", version.ref = "boot-protobuf" }
 grpc-codegen = { module = "io.grpc:protoc-gen-grpc-java", version.ref = "boot-grpc" }
 qdrant-client = { module = "io.qdrant:client", version.ref = "qdrant-client" }
+onnxruntime = { module = "com.microsoft.onnxruntime:onnxruntime", version.ref = "onnxruntime" }
 
 [plugins]
 protobuf = { id = "com.google.protobuf", version.ref = "protobuf-plugin" }

@@ -610,10 +610,32 @@ Everything runs in small local containers, so absolute throughput isn't the stor
   read-then-write/lwt (CAS timeout = unknown outcome, settled by a SERIAL read) → delete-and-scan/cursor (cursor reads
   only ids older than `ewsb.jobs.settle`, 5 s, so a late insert isn't skipped) → event-partition/section-summary → unlogged-batch/token-aware (8b) →
   channel-partition/channel-bucket (Snowflake ids, 10-day buckets). k6 results in its README (`load-tests/cassandra/measure.sh`).
+- **`ml-system-design/feature-engineering`** (episodes 1–10): module build green (Java + Python). `knownBroken` fails in
+  exactly three Java classes (DailyBatch, Duplicated, Unguarded) and eight Python tests (test_ep02_scalars.test_raw,
+  test_ep02_scalars.test_log_standardized, test_ep03_rates.test_raw_rate, test_ep04_sparse_ids.test_vocab,
+  test_ep05_leakage.test_all_time, test_ep07_cold_start.test_mean_impute, test_ep09_feedback.test_reviewed_only,
+  test_ep10_adversarial.test_content_only). First ML module: it added the `ewsb.python-ml` convention plugin
+  (`pythonSync`, cacheable `train` -> `build/ml/{main,test}` onto the classpath under `ml/`, `pythonTest` in `check`,
+  `pythonKnownBroken` finalizes `knownBroken`; uv's absolute path is resolved from the build's PATH, `__pycache__`
+  excluded from inputs), `astral-sh/setup-uv` in CI, and the Python half of `check-known-broken.py` (pytest JUnit XML,
+  module-level functions only). Compose project `ewsb-ml-feature-engineering`: `redis:8.12.1-alpine` on 6385 (online
+  store). World: "will this post be taken down?", decision 1 h after upload; synthetic, numpy only (`data.py`, seed 7
+  in tests). `features.yaml` (module root) is the shared spec: Python `features.inputs_as_of`/`columns`, Java
+  `OnlineStore.read` (ZCOUNT windows, Lua decayed counter) + `Vectorizer`; `train` copies it next to `model.onnx`
+  (logistic regression, skl2onnx, `zipmap` off) and `feature_params.json`, and exports `golden.json` (200 parity
+  cases, some with events on the window edges) and `traffic.json` (episode 8). Java strategies: `?source=`
+  streaming/daily-batch (ep 1), `?features=` shared-spec/duplicated (ep 6), `?guard=` unguarded/guarded (ep 8, PSI
+  over the last 300 values of `content_score`; tripped input served as missing, which the model learned via
+  `train_dropout`). Python episodes are modules with `OPTIONS` (`encodings`, `rates`, `hashing`, `leakage`,
+  `coldstart`, `feedback`, `adversarial`); each has a passing "the pitfall is real" gap test. Thresholds come from
+  `evaluate.py` over seeds 0–4 and 7 (README). Python 3.14.5, numpy 2.5.5, scikit-learn 1.10.0, skl2onnx 1.21.0
+  (works with 1.10; it warns about an experimental import), onnxruntime 1.32.0 (Python and Java). The whole-repo
+  `build`/`knownBroken` has not been run since this module was added (only the module's own suites, and `assemble
+  testClasses` for every module).
 - Never "fix" a failing contract test by weakening it. Fix the strategy, or document
   a real trade-off in the module README.
 - Next: key-technologies module ZooKeeper, with the `tech-module` skill (its own named compose project);
-  core-concepts modules with the `concept-module` skill. README results tables still to fill from k6 runs.
+  core-concepts modules with the `concept-module` skill; ML modules (embeddings next) with the `ml-module` skill. README results tables still to fill from k6 runs.
 - Follow-ups noted: Kafka-partitioned `queue` (contention ep 8), MySQL comparison
   for the contention capstone (ep 9). Flink: `dedup-expiring` vs `dedup-forever` checkpoint
   bytes over a run long enough for RocksDB compaction; a real JobManager/TaskManager cluster with

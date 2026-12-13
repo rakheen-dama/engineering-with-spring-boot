@@ -1,0 +1,85 @@
+# The one definition of every feature the takedown model uses (episode 6: the fix for training/serving skew).
+#
+# Python reads it to build training rows from the event log (offline, point-in-time).
+# Java reads it to build the same row from the Redis online store at request time.
+# `train` copies this file next to the model, so Java always serves the spec the model was trained with.
+#
+# Two sections:
+#   inputs    what the online store reads for a post at time T (the decision point). Counts over windows and
+#             decayed counts are parameterised here, so both sides count the same events.
+#   features  how inputs become the model's columns, in this order. Fitted numbers (means, standard deviations,
+#             smoothing priors) are not written here: `train` fits them on the training rows and exports them in
+#             feature_params.json.
+#
+# Conventions both sides follow:
+#   - time is epoch seconds; a window of W seconds at time T holds events with T - W < ts <= T
+#   - a decayed count at T is the sum over events with ts <= T of 2^(-(T - ts) / half_life)
+#   - upload_hour is the UTC hour of the upload time: (uploaded_at / 3600) mod 24
+#   - account_age_days is (T - created_at) / 86400, fractional
+#   - log1p(x) = ln(1 + x); log(x) = ln(x)
+#   - standardize: (x - mean) / std, with mean and std fitted on the training rows after the transform
+#   - smoothed rate: (numerator + prior * pseudo_count) / (denominator + pseudo_count), prior fitted in training
+#   - buckets: one-hot over len(edges) + 1 columns; a value v goes to column count(edges <= v)
+#   - an input is absent when the store has no value for it; a rate is absent when its denominator is 0
+#   - missing (indicator): when the input is absent, the value column is 0 (the training mean, standardized)
+#     and an extra column `<name>_missing` is 1; otherwise that column is 0
+
+decision_delay_seconds: 3600       # the model scores a post one hour after upload
+
+inputs:
+  followers:         { field: creator.followers }
+  account_age_days:  { age_days_of: creator.created_at }
+  upload_hour:       { utc_hour_of: post.uploaded_at }
+  content_score:     { field: post.content_score }          # an upstream classifier's output, in [0, 1]
+  views_1h:          { count: view, window_seconds: 3600 }
+  reports_1h:        { count: report, window_seconds: 3600 }
+  reports_decayed:   { decayed: report, half_life_seconds: 600 }
+  creator_decided:   { creator_decisions: decided }         # the creator's earlier posts decided by T
+  creator_removed:   { creator_decisions: removed }         # ...and how many of those were taken down
+  device_creators:   { device_creators: true }              # accounts registered on the creator's device by T
+
+features:
+  - name: followers
+    input: followers
+    transform: log1p
+    standardize: true
+
+  - name: account_age
+    input: account_age_days
+    transform: log1p
+    standardize: true
+
+  - name: upload_hour
+    input: upload_hour
+    buckets: [4, 8, 12, 16, 20]
+
+  - name: content_score
+    input: content_score
+    standardize: true
+    missing: indicator
+    train_dropout: 0.05            # synthetic missing rows in training, so the model learns the indicator (ep 7, 8)
+
+  - name: views_1h
+    input: views_1h
+    transform: log1p
+    standardize: true
+
+  - name: report_rate_1h
+    rate: { numerator: reports_1h, denominator: views_1h, pseudo_count: 50 }
+    transform: log
+    standardize: true
+
+  - name: reports_decayed
+    input: reports_decayed
+    transform: log1p
+    standardize: true
+
+  - name: creator_removal_rate
+    rate: { numerator: creator_removed, denominator: creator_decided, pseudo_count: 5 }
+    standardize: true
+    missing: indicator             # missing when the creator has no decided post yet (cold start, ep 7)
+
+  - name: device_creators
+    input: device_creators
+    transform: log1p
+    standardize: true

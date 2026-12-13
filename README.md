@@ -38,12 +38,16 @@ Every module follows the same arc:
 | Key technologies | [DynamoDB](key-technologies/dynamodb) (DynamoDB Local) | 🧪 8 episodes, build green, k6 measured |
 | Key technologies | [Cassandra](key-technologies/cassandra) (three-node cluster) | 🧪 9 episodes + 8b, build green, k6 measured |
 | Key technologies | ZooKeeper | ⚪ planned |
+| ML system design | [Feature engineering](ml-system-design/feature-engineering) (freshness, encodings, leakage, skew, cold start, drift, feedback loops; Python + Spring Boot + ONNX Runtime) | 🧪 10 episodes, module build green, measured (6 seeds) |
+| ML system design | Embeddings, generalization, evaluation, problem breakdowns | ⚪ planned |
 
 ## Prerequisites
 
 - Docker (for Testcontainers and local infrastructure)
 - JDK 17+ to launch Gradle (Java 25 recommended). The build compiles with a **Java 25 toolchain**
   and downloads one automatically if it is missing.
+- [uv](https://docs.astral.sh/uv/getting-started/installation/) for the ML modules' Python half (`ml-system-design/`); it
+  installs the Python version a module pins
 - Optional: [k6](https://k6.io) for load tests
 
 ## Quick start
@@ -57,4 +61,5 @@ Every module follows the same arc:
 ## Stack
 
 Spring Boot 4 · Spring Framework 7 · Java 25 (virtual threads) · PostgreSQL 18 ·
-Redis 8 · Kafka 4 · Flyway · Testcontainers · Gradle Kotlin DSL · k6
+Redis 8 · Kafka 4 · Flyway · Testcontainers · Gradle Kotlin DSL · k6 ·
+ML modules: Python 3.14 (uv) · numpy · scikit-learn · skl2onnx · ONNX Runtime (in the JVM)

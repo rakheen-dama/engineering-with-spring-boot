@@ -14,7 +14,11 @@ in a known-broken class pass on purpose (the bug is elsewhere), so one failure p
 Gradle's own exit code can't do this: with several modules in one run it fails if any class fails, so a demo
 that started passing would hide behind the others.
 
-Java only: an ML module's Python known-broken tests (pytest marker) are not checked here.
+An ML module (ml-system-design/) also has a Python half: every test function marked @pytest.mark.known_broken
+in python/tests must have run and failed, according to the JUnit XML pytest wrote to
+build/test-results/pythonKnownBroken/pytest.xml (task pythonKnownBroken, which runs after knownBroken). The marker is
+recognised on module-level test functions, at the start of a line, above single-line decorators: mark each
+known-broken test that way (not a class or a module-wide pytestmark), or this script won't expect it.
 """
 import pathlib
 import re
@@ -25,6 +29,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 # @Tag("known-broken") or @Tag(value = "known-broken"), alone or inside @Tags({...})
 TAG = re.compile(r'@Tag\s*\(\s*(?:value\s*=\s*)?"known-broken"\s*\)')
 COMMENTS = re.compile(r'/\*.*?\*/|//[^\n]*', re.S)
+# @pytest.mark.known_broken directly above a test function, possibly among other decorators
+PY_MARKED = re.compile(r'^@pytest\.mark\.known_broken\b[^\n]*\n(?:@[^\n]*\n)*def (test_\w+)', re.M)
 
 
 def modules(tasks):
@@ -55,10 +61,52 @@ def results(module):
     return out
 
 
+def marked_python_tests(module):
+    """'<file stem>.<function>' for every test function marked known_broken."""
+    found = set()
+    for source in sorted((module / 'python/tests').rglob('test_*.py')):
+        for function in PY_MARKED.findall(source.read_text()):
+            found.add(f'{source.stem}.{function}')
+    return found
+
+
+def python_results(module):
+    """'<file stem>.<function>' -> (runs, failing runs); a parametrized test counts each parameter as a run."""
+    out = {}
+    report = module / 'build/test-results/pythonKnownBroken/pytest.xml'
+    if not report.exists():
+        return out
+    for case in ET.parse(report).getroot().iter('testcase'):
+        key = f"{case.get('classname', '').rsplit('.', 1)[-1]}.{case.get('name', '').split('[', 1)[0]}"
+        runs, failing = out.get(key, (0, 0))
+        failed = case.find('failure') is not None or case.find('error') is not None
+        skipped = case.find('skipped') is not None
+        out[key] = (runs + (0 if skipped else 1), failing + (1 if failed else 0))
+    return out
+
+
+def check_python(module, name, problems):
+    expected = marked_python_tests(module)
+    if not expected:
+        return
+    ran = python_results(module)
+    failing = []
+    for test in sorted(expected):
+        runs, failed = ran.get(test, (0, 0))
+        if runs == 0:
+            problems.append(f'{name}: python {test} is marked known_broken but did not run')
+        elif failed == 0:
+            problems.append(f'{name}: python {test} passed; the demo no longer demonstrates its pitfall')
+        else:
+            failing.append(test)
+    print(f'{name}: {len(failing)} of {len(expected)} known-broken Python tests fail as expected: {", ".join(failing)}')
+
+
 def main(tasks):
     problems = []
     for module in modules(tasks):
         name = str(module.relative_to(ROOT))
+        check_python(module, name, problems)
         expected = tagged_classes(module)
         if not expected:
             continue
