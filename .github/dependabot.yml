@@ -7,6 +7,12 @@ updates:
     groups:
       spring-boot:
         patterns: ["org.springframework.boot*"]
+    ignore:
+      # The api-design module's code generators must match the protobuf-java and grpc-java runtimes Spring Boot
+      # manages (catalog: boot-protobuf, boot-grpc). Bumped on their own, protoc 4.37.0 generated code that 4.36.2
+      # can't compile (PR #35). They move when Spring Boot does.
+      - dependency-name: "com.google.protobuf:protoc"
+      - dependency-name: "io.grpc:protoc-gen-grpc-java"
 
   - package-ecosystem: github-actions
     directory: "/"
