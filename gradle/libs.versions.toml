@@ -21,7 +21,7 @@ qdrant-client = "1.20.0"
 protobuf-plugin = "0.10.1"
 # Spring Boot 4.2.0's protobuf-java.version and grpc-java.version: the code generators must match the runtime jars.
 boot-protobuf = "4.36.2"
-boot-grpc = "1.84.1"
+boot-grpc = "1.86.0"
 # The api-gateway module: Spring Cloud 2026.0.x is built against Boot 4.2.0 (Gateway 5.1.0).
 spring-cloud = "2026.0.0"
 # The Bucket4j version Spring Cloud Gateway 5.1.0 itself depends on.
