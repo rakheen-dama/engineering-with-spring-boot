@@ -94,5 +94,5 @@ someone else's uncommitted edit to it (a "System-design modules" section), and i
 **Rule:**
 - Before `git add` on a file that isn't new, run `git diff <file>` and check every hunk is from this session. If some
   aren't, stage with `git add -p` (or leave the file and ask).
-- Before every commit, read `git diff --cached --stat` and the diff of shared files (CLAUDE.md, README.md,
-  tasks/*, workflows): a line you didn't write means stop.
+- Before every commit, read `git diff --cached` for every staged file: an added (`+`) or removed (`-`) line you
+  didn't write means stop. Unchanged context lines don't count.
