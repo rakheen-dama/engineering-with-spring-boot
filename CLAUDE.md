@@ -64,7 +64,10 @@ Java base package: `com.engineeringwithspringboot.<module>`.
 - `./gradlew build` excludes `known-broken`. `./gradlew knownBroken` runs only
   those and is expected to fail. CI fails if a known-broken class ever stops failing: every class tagged
   `known-broken` must run and fail at least one test (`.github/scripts/check-known-broken.py`).
-- CI (`.github/workflows/ci.yml`): `build` for every module (the build cache skips unchanged ones). On a pull
+- CI (`.github/workflows/ci.yml`): `build --max-workers=2 --continue` for every module (the build cache skips unchanged
+  ones). Two test tasks at a time: four, each with its own containers, starved the 4-core runner when every module
+  ran (2026-12-12 to 12-14). Containers that are slow to start under load get an explicit startup timeout
+  (Elasticsearch: 3 min). On a pull
   request, `knownBroken` runs only for the modules it changes, or for all of them when it touches anything shared
   (catalog, build-logic, settings, the workflow; `.github/scripts/known-broken-scope.sh`). Pushes to main run
   everything unless they change only files no test reads (docs, articles, tasks, load tests); manual runs and the
