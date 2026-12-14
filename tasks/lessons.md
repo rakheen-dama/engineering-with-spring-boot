@@ -85,3 +85,14 @@ them. The comment was right (the new timing step was skipped after any earlier f
 **Rule:**
 - Read every comment on a PR, and settle it (fixed, or answered with the reason it doesn't apply), before merging.
 - A check and the action it guards never go in one command: look at the result, then decide.
+
+## Stage only your own changes, and read the staged diff before committing (2026-12-15)
+
+**What happened:** Committing PR #39 (timing tests), I staged CLAUDE.md whole with `git add`. The working tree also held
+someone else's uncommitted edit to it (a "System-design modules" section), and it went to main inside a CI commit.
+
+**Rule:**
+- Before `git add` on a file that isn't new, run `git diff <file>` and check every hunk is from this session. If some
+  aren't, stage with `git add -p` (or leave the file and ask).
+- Before every commit, read `git diff --cached --stat` and the diff of shared files (CLAUDE.md, README.md,
+  tasks/*, workflows): a line you didn't write means stop.
