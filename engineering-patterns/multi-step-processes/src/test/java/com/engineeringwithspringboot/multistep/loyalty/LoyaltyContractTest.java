@@ -102,15 +102,18 @@ public abstract class LoyaltyContractTest {
         });
         long expectedPoints = LongStream.rangeClosed(1, 100).sum();
 
-        await().atMost(Duration.ofSeconds(45)).pollInterval(Duration.ofMillis(250)).untilAsserted(() ->
-                assertThat(accounts.get(customer).points())
-                        .as(() -> "points credited (signals rejected: %d; runs: %s)"
-                                .formatted(Race.failures(outcomes), describeRuns(workflowId)))
-                        .isEqualTo(expectedPoints));
-
-        var account = accounts.get(customer);
-        assertThat(account.ordersCredited()).as("orders credited").isEqualTo(100);
-        assertThat(account.tier()).isEqualTo(Tier.GOLD);
+        // The end state, all of it: the tier is written by its own activity (changeTier), a workflow task after the
+        // credit that crosses 5,000 points, and that credit is always one of the last few (the total is 5,050).
+        // Reading the tier as soon as the points add up raced that activity.
+        await().atMost(Duration.ofSeconds(45)).pollInterval(Duration.ofMillis(250)).untilAsserted(() -> {
+            var account = accounts.get(customer);
+            assertThat(account.points())
+                    .as(() -> "points credited (signals rejected: %d; runs: %s)"
+                            .formatted(Race.failures(outcomes), describeRuns(workflowId)))
+                    .isEqualTo(expectedPoints);
+            assertThat(account.ordersCredited()).as("orders credited").isEqualTo(100);
+            assertThat(account.tier()).as("tier").isEqualTo(Tier.GOLD);
+        });
         assertThat(Race.failures(outcomes)).as("signals rejected").isZero();
 
         // The run list comes from Temporal's visibility store, which can lag a moment behind.
