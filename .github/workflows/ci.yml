@@ -31,10 +31,14 @@ jobs:
       # Testcontainers uses the Docker daemon that GitHub's ubuntu runners provide.
       # The build cache skips the tests of modules whose inputs didn't change; the nightly run turns it off
       # so that every test really runs.
+      # --max-workers=2: when every module's tests run (the nightly, or a change to anything shared), four at a time,
+      # each with its own containers, starved the 4-core runner: Elasticsearch missed its startup wait, a latency
+      # contract missed its p99, a test race widened (2026-12-12 to 12-14, four of five full builds red, each on a
+      # different test). --continue: one failing module no longer hides every module after it.
       - name: Build and test
         env:
           NO_CACHE: ${{ github.event_name == 'schedule' && '--no-build-cache' || '' }}
-        run: ./gradlew build ${NO_CACHE:+"$NO_CACHE"}
+        run: ./gradlew build --max-workers=2 --continue ${NO_CACHE:+"$NO_CACHE"}
 
       # Known-broken suites never come from the cache (they are meant to fail), so they are the slow part.
       # A pull request that changes only module code runs only those modules' suites; one that changes anything

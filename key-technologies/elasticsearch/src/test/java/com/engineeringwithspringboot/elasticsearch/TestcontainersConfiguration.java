@@ -1,5 +1,6 @@
 package com.engineeringwithspringboot.elasticsearch;
 
+import java.time.Duration;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
@@ -18,7 +19,10 @@ public class TestcontainersConfiguration {
                 .withEnv("xpack.security.enabled", "false")
                 // Above 90% disk use Elasticsearch refuses to place new shards; a laptop's Docker disk gets there.
                 .withEnv("cluster.routing.allocation.disk.threshold_enabled", "false")
-                .withEnv("ES_JAVA_OPTS", "-Xms512m -Xmx512m");
+                .withEnv("ES_JAVA_OPTS", "-Xms512m -Xmx512m")
+                // Elasticsearch can take over a minute to log "started" when other modules' containers boot beside it
+                // (CI full builds, 2026-12-12 and 12-14); Testcontainers' default wait is 60 s.
+                .withStartupTimeout(Duration.ofMinutes(3));
     }
 
     @Bean
