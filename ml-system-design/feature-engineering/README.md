@@ -43,7 +43,7 @@ purpose: their tests are tagged `known-broken` in Java and marked `known_broken`
 | 5 | Leakage | Python | `all-time` ❌, `point-in-time` | Offline test AUC within **0.02** of the same model's AUC on inputs as the server sees them at T | ✅ |
 | 6 | Training/serving skew | both | `duplicated` ❌, `shared-spec` | 200 golden cases exported by Python, replayed into Redis and scored through the online path and ONNX: every score within **1e-5** of Python's | ✅ |
 | 7 | Cold start | both | `mean-impute` ❌, `missing-sentinel` | On posts whose creator has no decided post yet, predicted takedown rate within **10%** (relative) of the observed rate. Java serves a newcomer as missing, like training did | ✅ |
-| 8 | Drift | Java | `unguarded` ❌, `guarded` | Halfway through a test week of traffic, the upstream classifier starts reporting percentages (31.0 for 0.31). Afterwards the flag rate stays within **1.5×** of before; the guard trips within **100** values of the change and never on clean traffic | ✅ |
+| 8 | Drift | Java | `unguarded` ❌, `guarded` | Halfway through a test week of traffic, the upstream classifier starts reporting percentages (31.0 for 0.31). Afterwards the flag rate stays within **1.5×** of before; the guard trips within **100** values of the change and never on clean traffic. Checked on six traffic sets: the served model's world (seed 7) and five others (seeds 0–4) | ✅ |
 | 9 | Feedback loop | Python | `reviewed-only` ❌, `explore-ipw` | After 5 rounds of retraining on its own moderators' reviews, the model flags **≥ 35%** of a new topic's harmful posts | ✅ |
 | 10 | Features an attacker controls | Python | `content-only` ❌, `mixed-groups` | When the spam ring makes its content score look benign, test AUC drops by at most **0.08** | ✅ |
 
@@ -122,17 +122,18 @@ Episode 4's table size against AUC (seeds 0, 1, 2; AUC minus the one-row-per-dev
 |---|---|---|---|---|---|---|---|
 | AUC − vocab | −0.072 – −0.082 | −0.044 – −0.052 | −0.033 – −0.034 | −0.021 – −0.025 | −0.013 – −0.016 | −0.007 – −0.008 | −0.003 – −0.004 |
 
-The Java episodes are deterministic (fixed traffic, simulated clock), so one run is the result:
+The Java episodes are deterministic (fixed traffic, simulated clock), so one run is the result. Episode 8 runs on
+six traffic sets, the served model's own world (seed 7) and five others (seeds 0–4, `traffic-sweep.json`):
 
 | Episode | Option | Result |
 |---|---|---|
 | 1 freshness | `streaming` | flagged 10 minutes after the first report: **10** views served after it |
 | 1 freshness | `daily-batch` ❌ | never flagged in 24 h: **1,200** views served after the first report |
 | 6 skew | `shared-spec` | max \|Java − Python\| **0.0** over 200 cases; Redis inputs equal Python's to 1e-9 |
-| 6 skew | `duplicated` ❌ | worst case off by **0.78**; **24 of 200** flag decisions flip |
+| 6 skew | `duplicated` ❌ | worst case off by **0.64**; **17 of 200** flag decisions flip |
 | 7 cold start | `shared-spec` | all 40+ newcomer cases served with the missing indicator set, scores within 1e-5 |
-| 8 drift | `unguarded` ❌ | flagged **8.6%** of posts before the unit change, **99.9%** after |
-| 8 drift | `guarded` | **8.6%** before, **8.4%** after; tripped 70 values after the change (PSI 8.3 against a 0.25 threshold), never on clean traffic |
+| 8 drift | `unguarded` ❌ | seed 7: flagged **8.6%** of posts before the unit change, **99.9%** after; across the six sets 99.7–100% after, **10.7–13.4×** before |
+| 8 drift | `guarded` | seed 7: **8.6%** before, **8.4%** after. Across the six sets the ratio after/before is **0.84–1.16×** (bound 1.5×); the guard tripped **55–70** values after the change (bound 100; PSI 8.3 against a 0.25 threshold), never on clean traffic |
 
 Runtime on the same machine: `train` 2.5 s, the Python suite 1.7 s, the Java suite about 12 s (one Redis container).
 
@@ -189,8 +190,10 @@ Every idea the lesson teaches that can be shown has an episode here. These modul
 - `daily-batch` snapshots every post on each run; a real batch tier would partition and write incrementally.
 - The drift guard watches one input and latches until reset. A production guard would watch every input, alert,
   and recover when the input comes back.
-- Creator decisions are counters, not a time-indexed log, so the online store can only answer "as of now". That is
-  all serving needs; the offline side has the full log.
+- The online store answers some inputs as of T and some as of now. As of T: event windows, decayed counts and
+  accounts per device (a sorted set scored by registration time). As of now: the creator's followers (the world keeps
+  them constant) and their decided/removed counters (counters, not a log). Serving scores at "now", where the two agree;
+  `GET /posts/{id}/score?at=` with a past T is exact only for the first group. The offline side has the full log.
 - Episode 9's propensities are known exactly because the review policy is written down here. In production they have
   to be logged with every decision.
 

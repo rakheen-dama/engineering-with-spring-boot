@@ -75,7 +75,9 @@ public class FeatureEndpoints {
     @PostMapping("/posts/{id}/events")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void event(@PathVariable String id, @RequestBody EventIn in) {
-        if (!KINDS.contains(in.kind())) throw new IllegalArgumentException("kind is one of " + KINDS);
+        if (in.kind() == null || !KINDS.contains(in.kind())) {   // Set.of(...).contains(null) throws
+            throw new IllegalArgumentException("kind is one of " + KINDS);
+        }
         store.recordEvent(id, in.kind(), in.at() == null ? now() : in.at(), UUID.randomUUID().toString());
     }
 

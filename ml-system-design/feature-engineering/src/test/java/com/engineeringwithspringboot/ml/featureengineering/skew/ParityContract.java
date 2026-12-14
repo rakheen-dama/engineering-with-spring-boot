@@ -43,6 +43,8 @@ abstract class ParityContract {
             Golden.replay(c, store, redis);
             Scorer.Score s = scorer.scoreWith(features(), c.post(), c.at());
             double diff = Math.abs(s.probability() - c.score());
+            assertThat(Double.isFinite(diff)).as("%s: %s scored %s (python %s)", features(), c.post(), s.probability(), c.score())
+                    .isTrue();
             if (s.flagged() != c.flagged()) flips++;
             if (diff > worst) {
                 worst = diff;

@@ -623,15 +623,16 @@ Everything runs in small local containers, so absolute throughput isn't the stor
   in tests). `features.yaml` (module root) is the shared spec: Python `features.inputs_as_of`/`columns`, Java
   `OnlineStore.read` (ZCOUNT windows, Lua decayed counter) + `Vectorizer`; `train` copies it next to `model.onnx`
   (logistic regression, skl2onnx, `zipmap` off) and `feature_params.json`, and exports `golden.json` (200 parity
-  cases, some with events on the window edges) and `traffic.json` (episode 8). Java strategies: `?source=`
+  cases, some with events on the window edges) and `traffic.json` + `traffic-sweep.json` (episode 8, run on the
+  served model's world and five others). Java strategies: `?source=`
   streaming/daily-batch (ep 1), `?features=` shared-spec/duplicated (ep 6), `?guard=` unguarded/guarded (ep 8, PSI
   over the last 300 values of `content_score`; tripped input served as missing, which the model learned via
   `train_dropout`). Python episodes are modules with `OPTIONS` (`encodings`, `rates`, `hashing`, `leakage`,
   `coldstart`, `feedback`, `adversarial`); each has a passing "the pitfall is real" gap test. Thresholds come from
   `evaluate.py` over seeds 0–4 and 7 (README). Python 3.14.5, numpy 2.5.5, scikit-learn 1.10.0, skl2onnx 1.21.0
-  (works with 1.10; it warns about an experimental import), onnxruntime 1.32.0 (Python and Java). The whole-repo
-  `build`/`knownBroken` has not been run since this module was added (only the module's own suites, and `assemble
-  testClasses` for every module).
+  (works with 1.10; it warns about an experimental import), onnxruntime 1.32.0 (Python and Java). Device membership
+  in the online store is a sorted set scored by registration time (read as of T); followers and creator decisions are
+  current values (README "Known limits").
 - Never "fix" a failing contract test by weakening it. Fix the strategy, or document
   a real trade-off in the module README.
 - Next: key-technologies module ZooKeeper, with the `tech-module` skill (its own named compose project);

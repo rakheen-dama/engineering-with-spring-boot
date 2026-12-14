@@ -9,6 +9,7 @@ build/ml/main/ (served, on the app's classpath under ml/):
 build/ml/test/ (Java tests' classpath under ml/):
   golden.json           cases (raw log -> inputs -> columns -> score) for the parity contract (episode 6)
   traffic.json          inputs and scores of test-week posts, for the drift contract (episode 8)
+  traffic-sweep.json    the same from worlds with seeds 0-4, scored by this model (episode 8 across seeds)
 """
 
 import argparse
@@ -28,6 +29,7 @@ from .metrics import auc
 FLAG_SHARE = 0.10              # the operating point: moderators review the top 10% of scores
 GOLDEN_CASES = 200
 TRAFFIC_POSTS = 4_000
+SWEEP_SEEDS = (0, 1, 2, 3, 4)  # traffic-sweep.json: other worlds' test weeks, for episode 8's bounds
 DRIFT_FEATURE = "content_score"
 
 
@@ -98,6 +100,7 @@ def export(world: World, served: Served, out: Path) -> dict:
     golden = golden_cases(world, served, model_bytes)
     (test / "golden.json").write_text(json.dumps(golden))
     (test / "traffic.json").write_text(json.dumps(traffic(world, served, model_bytes)))
+    (test / "traffic-sweep.json").write_text(json.dumps(traffic_sweep(served, model_bytes)))
     return {"golden_cases": len(golden["cases"])}
 
 
@@ -106,6 +109,20 @@ def traffic(world: World, served: Served, model_bytes: bytes) -> dict:
     index = np.flatnonzero(world.test)[:TRAFFIC_POSTS]
     scores = onnx_scores(model_bytes, served.X[index])
     return {"inputs": {k: v[index].tolist() for k, v in served.inputs.items()}, "scores": scores.tolist()}
+
+
+def traffic_sweep(served: Served, model_bytes: bytes) -> dict:
+    """The same served model on the test week of other worlds (episode 8's bounds, checked on more than one seed)."""
+    out = {}
+    for seed in SWEEP_SEEDS:
+        world = generate(Config(seed=seed))
+        log = fx.Log.of(world)
+        inputs = fx.inputs_as_of(served.spec, log, fx.decision_times(served.spec, log))
+        index = np.flatnonzero(world.test)[:TRAFFIC_POSTS]
+        X = fx.columns(served.spec, {k: v[index] for k, v in inputs.items()}, served.params)
+        out[str(seed)] = {"inputs": {k: v[index].tolist() for k, v in inputs.items()},
+                          "scores": onnx_scores(model_bytes, X).tolist()}
+    return out
 
 
 def golden_cases(world: World, served: Served, model_bytes: bytes) -> dict:
@@ -120,9 +137,12 @@ def golden_cases(world: World, served: Served, model_bytes: bytes) -> dict:
     small = test[np.bincount(log.event_post, minlength=len(at))[test] <= 300]
     cold = small[inputs["creator_decided"][small] == 0]
     ring = small[inputs["device_creators"][small] > 1]
+    # Category quotas first (cold, ring overlap: a post can count for both), then the rest from posts not chosen yet,
+    # so there are always exactly GOLDEN_CASES.
     chosen = list(dict.fromkeys(np.concatenate([
-        rng.choice(cold, 40, replace=False), rng.choice(ring, 30, replace=False),
-        rng.choice(small, 130, replace=False)]).tolist()))[:GOLDEN_CASES]
+        rng.choice(cold, 40, replace=False), rng.choice(ring, 30, replace=False)]).tolist()))
+    rest = np.setdiff1d(small, chosen)
+    chosen += rng.choice(rest, GOLDEN_CASES - len(chosen), replace=False).tolist()
     edged = set(chosen[-30:])
 
     # Extra events on the window edges, then recompute those posts' inputs from the amended log.

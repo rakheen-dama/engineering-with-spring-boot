@@ -54,7 +54,7 @@ public class DuplicatedFeatures implements OnlineFeatures {
         double removalRate = decided == 0 ? 0 : (double) removed / decided;
         out[13] = (float) ((removalRate - 0.18) / 0.10);
         out[14] = 0f;
-        out[15] = (float) ((Math.log1p(redis.scard("fe:device:" + c.get("device") + ":creators")) - 0.1) / 0.4);
+        out[15] = (float) ((Math.log1p(redis.zcard("fe:device:" + c.get("device") + ":creators")) - 0.1) / 0.4);
         return out;
     }
 }

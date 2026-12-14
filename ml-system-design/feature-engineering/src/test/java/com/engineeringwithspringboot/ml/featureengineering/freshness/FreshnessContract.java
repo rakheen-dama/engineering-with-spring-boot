@@ -50,7 +50,7 @@ abstract class FreshnessContract {
 
         boolean batchRan = false;
         int viewsAfterBurst = 0;
-        Long flaggedAt = null;
+        Long flaggedAt = null, firstReportAt = null;
         for (long t = UPLOAD + 30; t < HORIZON; t += 60) {
             if (!batchRan && t >= MIDNIGHT) {
                 dailyBatch.run(MIDNIGHT);
@@ -62,12 +62,15 @@ abstract class FreshnessContract {
             }
             store.recordEvent("clip", "view", t, "v" + t);
             if (t >= BURST) viewsAfterBurst++;
-            if (t >= BURST && t < BURST_END) store.recordEvent("clip", "report", t + 10, "r" + t);
+            if (t >= BURST && t < BURST_END) {
+                store.recordEvent("clip", "report", t + 10, "r" + t);
+                if (firstReportAt == null) firstReportAt = t + 10;
+            }
         }
 
         System.out.printf("%s: %d views served after the reports started; flagged %s%n", source(), viewsAfterBurst,
                 flaggedAt == null ? "never (24 h)" : (flaggedAt - BURST) / 60 + " min after the first report");
-        assertThat(flaggedAt == null || flaggedAt >= BURST)
+        assertThat(flaggedAt == null || (firstReportAt != null && flaggedAt > firstReportAt))
                 .as("flagged before any report, at %s", flaggedAt == null ? null : Instant.ofEpochSecond(flaggedAt))
                 .isTrue();
         assertThat(viewsAfterBurst)

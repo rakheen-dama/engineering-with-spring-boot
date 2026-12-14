@@ -71,17 +71,22 @@ def marked_python_tests(module):
 
 
 def python_results(module):
-    """'<file stem>.<function>' -> (runs, failing runs); a parametrized test counts each parameter as a run."""
+    """'<file stem>.<function>' -> (runs, failed runs, errored runs); each parameter of a parametrized test is a run.
+
+    pytest writes <failure> for an assertion or an exception in the test body, and <error> for one in setup or
+    teardown (a fixture that raised). Only a failure shows the pitfall: an errored demo never reached its assertion.
+    """
     out = {}
     report = module / 'build/test-results/pythonKnownBroken/pytest.xml'
     if not report.exists():
         return out
     for case in ET.parse(report).getroot().iter('testcase'):
         key = f"{case.get('classname', '').rsplit('.', 1)[-1]}.{case.get('name', '').split('[', 1)[0]}"
-        runs, failing = out.get(key, (0, 0))
-        failed = case.find('failure') is not None or case.find('error') is not None
+        runs, failed, errored = out.get(key, (0, 0, 0))
         skipped = case.find('skipped') is not None
-        out[key] = (runs + (0 if skipped else 1), failing + (1 if failed else 0))
+        out[key] = (runs + (0 if skipped else 1),
+                    failed + (1 if case.find('failure') is not None else 0),
+                    errored + (1 if case.find('error') is not None else 0))
     return out
 
 
@@ -92,13 +97,15 @@ def check_python(module, name, problems):
     ran = python_results(module)
     failing = []
     for test in sorted(expected):
-        runs, failed = ran.get(test, (0, 0))
+        runs, failed, errored = ran.get(test, (0, 0, 0))
         if runs == 0:
             problems.append(f'{name}: python {test} is marked known_broken but did not run')
-        elif failed == 0:
-            problems.append(f'{name}: python {test} passed; the demo no longer demonstrates its pitfall')
-        else:
+        elif failed > 0:
             failing.append(test)
+        elif errored > 0:
+            problems.append(f'{name}: python {test} errored in setup or teardown and never reached its assertion')
+        else:
+            problems.append(f'{name}: python {test} passed; the demo no longer demonstrates its pitfall')
     print(f'{name}: {len(failing)} of {len(expected)} known-broken Python tests fail as expected: {", ".join(failing)}')
 
 

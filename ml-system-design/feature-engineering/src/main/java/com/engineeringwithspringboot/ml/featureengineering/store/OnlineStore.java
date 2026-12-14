@@ -22,9 +22,13 @@ import org.springframework.stereotype.Component;
  * a report, a moderator decision); {@link #read} assembles a post's inputs as of T, with the windows and half-lives
  * the spec names, so they are the numbers training saw.
  *
+ * <p>As of T: event windows, decayed counts and accounts per device. As of now: the creator's followers and their
+ * decided/removed counters (the world keeps followers constant; decisions are counters, not a log). Scoring at a T
+ * in the past is exact only for the former; serving scores at "now", where the two agree.
+ *
  * <pre>
  * fe:creator:{c}              hash   followers, created_at, device, decided, removed
- * fe:device:{d}:creators      set    accounts registered on the device
+ * fe:device:{d}:creators      zset   accounts registered on the device, scored by registration time
  * fe:post:{p}                 hash   creator, uploaded_at, content_score (absent if the classifier gave none)
  * fe:posts                    set    every post (the daily batch walks it)
  * fe:post:{p}:{kind}          zset   events of a kind, scored by time (window counts: ZCOUNT)
@@ -62,7 +66,7 @@ public class OnlineStore {
     public void registerCreator(String creator, long followers, long createdAt, String device) {
         redis.hset(creatorKey(creator), Map.of("followers", Long.toString(followers),
                 "created_at", Long.toString(createdAt), "device", device));
-        redis.sadd(deviceKey(device), creator);
+        redis.zadd(deviceKey(device), createdAt, creator);
     }
 
     public void uploadPost(String post, String creator, long uploadedAt, Double contentScore) {
@@ -117,7 +121,8 @@ public class OnlineStore {
                     Double n = number(c.get(which));
                     yield n == null ? 0.0 : n;
                 }
-                case DeviceCreators() -> (double) redis.scard(deviceKey(c.get("device")));
+                case DeviceCreators() -> (double) redis.zcount(deviceKey(c.get("device")),
+                        Range.from(Range.Boundary.unbounded(), Range.Boundary.including(at)));
             };
             if (value != null) values.put(name, value);
         });

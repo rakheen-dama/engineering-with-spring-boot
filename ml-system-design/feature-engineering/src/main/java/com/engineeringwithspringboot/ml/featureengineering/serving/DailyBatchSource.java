@@ -34,8 +34,12 @@ public class DailyBatchSource implements FeatureSource {
         for (String post : store.posts()) {
             var snapshot = new HashMap<String, String>();
             store.read(post, at).values().forEach((name, value) -> snapshot.put(name, Double.toString(value)));
-            redis.del(snapshotKey(post));
-            redis.hset(snapshotKey(post), snapshot);
+            // Written aside, then swapped in with RENAME (atomic, replaces the old one): a read never sees the key
+            // missing between the two, and a failed write leaves the previous snapshot in place.
+            String next = snapshotKey(post) + ":next";
+            redis.del(next);
+            redis.hset(next, snapshot);
+            redis.rename(next, snapshotKey(post));
             posts++;
         }
         return posts;
