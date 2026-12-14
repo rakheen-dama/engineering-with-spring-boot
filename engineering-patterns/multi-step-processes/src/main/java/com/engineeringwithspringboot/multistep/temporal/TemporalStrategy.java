@@ -34,6 +34,11 @@ public class TemporalStrategy implements FulfillmentStrategy, Recoverable {
 
     @Override
     public void start(long orderId) {
+        start(orderId, properties.pickDeadline());
+    }
+
+    /** As {@link #start(long)}, with the pick deadline given: the workflow takes it as input, not from config. */
+    public void start(long orderId, java.time.Duration pickDeadline) {
         var order = store.get(orderId);
         var workflow = client.newWorkflowStub(OrderWorkflow.class, WorkflowOptions.newBuilder()
                 .setTaskQueue(properties.temporal().taskQueue())
@@ -41,7 +46,7 @@ public class TemporalStrategy implements FulfillmentStrategy, Recoverable {
                 .build());
         try {
             WorkflowClient.start(workflow::fulfil,
-                    new FulfilmentInput(orderId, order.pickRequired(), properties.pickDeadline().toMillis()));
+                    new FulfilmentInput(orderId, order.pickRequired(), pickDeadline.toMillis()));
         } catch (WorkflowExecutionAlreadyStarted startedBefore) {
             // An earlier attempt got as far as Temporal. Nothing left but to record the hand-off.
         }
