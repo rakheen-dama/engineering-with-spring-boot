@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import javax.sql.DataSource;
 import org.assertj.core.api.SoftAssertions;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -22,7 +23,12 @@ import org.springframework.beans.factory.annotation.Autowired;
  *       (almost) nothing.</li>
  * </ol>
  * Polling can pass either rule by choosing its interval, never both.
+ *
+ * <p>Tagged {@code timing}: rule 1 is a wall-clock bound, so it runs in {@code timingTest}, on its own in CI. Under
+ * CPU contention a stalled JVM misses it for every client at once (2 CPUs with all cores busy: p99 34-370 ms over
+ * 30 rounds, against 15-61 ms on a quiet machine).
  */
+@Tag("timing")
 public abstract class LatencyContractTest extends RoomContractSupport {
 
     static final int CLIENTS = 50;
