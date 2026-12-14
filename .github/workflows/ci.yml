@@ -15,6 +15,13 @@ on:
         type: boolean
         default: false
 
+# A new push to a pull request cancels that pull request's older run: only the latest commit's result matters, and
+# a superseded run still holds a runner for 40 minutes. Everything else (pushes to main, the nightly, manual runs) gets
+# a group of its own, so it is never cancelled or collapsed: a group keeps only one pending run.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('ci-pr-{0}', github.event.pull_request.number) || format('ci-run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -49,7 +56,10 @@ jobs:
       # nothing else on the runner: inside the parallel build they competed with other modules' tests for the CPU,
       # and a stalled JVM missed the bound (nightly 2026-12-14: p99 534 ms against 250 ms). They come from the
       # build cache like any test when nothing they read changed.
+      # !cancelled(): the steps below run even when an earlier one failed (a step's default is success() only), so
+      # one failing module doesn't hide the timing contracts or the known-broken suites; the job stays red.
       - name: Timing contracts, on their own
+        if: ${{ !cancelled() }}
         env:
           NO_CACHE: ${{ (github.event_name == 'schedule' || inputs.no_cache) && '--no-build-cache' || '' }}
         run: ./gradlew timingTest --no-parallel ${NO_CACHE:+"$NO_CACHE"}
@@ -62,6 +72,7 @@ jobs:
       # run and manual runs always run them all. See .github/scripts/known-broken-scope.sh.
       - name: Choose known-broken suites
         id: scope
+        if: ${{ !cancelled() }}
         env:
           EVENT: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -85,7 +96,7 @@ jobs:
       # (one failing module hides another that passes), so the checker reads the
       # test results class by class: each tagged class must run and fail at least once.
       - name: Known-broken demos still fail
-        if: steps.scope.outputs.tasks != ''
+        if: ${{ !cancelled() && steps.scope.outputs.tasks != '' }}
         env:
           TASKS: ${{ steps.scope.outputs.tasks }}
         run: |
