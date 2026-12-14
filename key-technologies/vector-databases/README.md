@@ -61,7 +61,7 @@ and the episodes about meaning use the real catalogue. Every recall figure here 
 | 6 | Hybrid search | `semantic` ❌, `hybrid-rrf` | Typing a model number from the box: semantic search puts the item in the top 5 for **7 of 24** codes. Keyword + vector merged with Reciprocal Rank Fusion: **24 of 24**, and the synonym queries keep precision ≥ 0.8. | ✅ |
 | 7 | Writes: drift and the hot/cold index | `ivf-in-place` ❌, `hot-cold` | An IVF index trained on clusters 0-89, then 10,000 points of 10 new kinds inserted. In place, "more like this new item" finds **0.85** of the true neighbours: the new kinds are filed under old centroids. In a hot table searched exactly and merged with the cold index: ≥ 0.95 at once, and after compaction (copy, `REINDEX CONCURRENTLY`, then forget). | ✅ |
 | 8 | Changing the embedding model | `in-place` ❌, `versioned` | Halfway through re-embedding in place, the 12 kinds already migrated drop to precision **0.0**: old-model queries against new-model vectors, and `vector(384)` accepted both without a word. One column per model, cut over when the backfill is complete: relevant throughout. | ✅ |
-| 9 | Two-stage retrieval (memory) | `binary-only` ❌, `binary-rerank` | One bit per dimension: the HNSW index over bits is **< 1/4** the size of the float one. Ranked by Hamming distance alone, recall **0.60**. The bits propose 100 candidates and the full vectors re-rank them: ≥ 0.95. | ✅ |
+| 9 | Two-stage retrieval (memory) | `binary-only` ❌, `binary-rerank` | One bit per dimension: the HNSW index over bits is **< 1/4** the size of the float one. Ranked by Hamming distance alone, recall **0.60**. The bits propose 100 candidates (searched with `hnsw.ef_search` = 200, twice the candidates) and the full vectors re-rank them: ≥ 0.95. | ✅ |
 | 9b | Near-duplicate detection | `threshold-in-where` ❌, `materialized-cte` | "Anything within 0.05 of this new listing?" Usually nothing is. With the limit in `WHERE`, pgvector 1.0's iterative scan keeps walking to prove it: **44,000 pages**. The k nearest in a materialized CTE, then the limit: ~700. Same rows. | ✅ |
 | 10 | A purpose-built engine: Qdrant | `qdrant-unindexed-filter` ❌, `qdrant-payload-index` | Episode 5's question in Qdrant. Both return the right 10 points: Qdrant filters inside the engine, no B-tree needed. Without a payload index it reads **3.3 MB** of payloads per query (every point's) to evaluate `seller = s`; with one, under 1 KB. Qdrant's `indexed_vectors_count` shows its built-in hot index: in one test run the newest 5,000 points sat in a segment under `indexing_threshold`, searched exhaustively (episode 7's pattern, built in). | ✅ |
 
@@ -222,7 +222,7 @@ every virtual user was still waiting; failed is requests that timed out (k6's 30
 | filtered `hnsw-only` ❌ | **36.3** | **1,425** | 5 | **7,144** | **28,979** | 44,000 pages per search to return a few rows: the worst run here |
 | filtered `filter-index` | 100.0 | 0 | 0 | 6.7 | 16.6 | ~100 pages |
 | compact `binary-only` ❌ | 100.0 | 0 | 0 | 6.7 | 21.9 | fast, and 0.60 recall |
-| compact `binary-rerank` | 100.0 | 0 | 0 | 7.0 | 27.4 | re-ranking 100 full vectors: no measurable difference at this load |
+| compact `binary-rerank` | 100.0 | 0 | 0 | 7.0 | 27.4 | re-ranking 100 full vectors: no measurable difference at this load (measured with the default beam of 40) |
 | duplicates `threshold-in-where` ❌ | **36.1** | **1,438** | 15 | **7,235** | **30,004** | proving "no duplicate" walks to `max_scan_tuples` every time |
 | duplicates `materialized-cte` | 100.0 | 0 | 0 | 6.9 | 23.1 | ~700 pages |
 | qdrant `qdrant-unindexed-filter` ❌ | 99.9 | 1 | 0 | **35.7** | **463.6** | right answers, 3.3 MB of payloads read per search: 4× the median, 16× the tail |
@@ -235,7 +235,7 @@ Recall@10 over the 100 query vectors (`measure.sh`, the same run):
 | HNSW `hnsw.ef_search` (index built with `ef_construction = 128`) | 10 → 0.942; 20 → 0.969; **40 (default) → 0.980** (worst 0); 100 → 0.990 (worst 0); 200 → 1.000 |
 | IVFFlat `ivfflat.probes`, 100 lists built after loading | 1 → 0.972 (worst 0.2); 3 → 1.000; **10 (1.0's default, sqrt(lists)) → 1.000**; 30 → 1.000 |
 | IVFFlat built before loading, probes 10 | 0.861 (worst 0.4) |
-| Binary quantization, Hamming only / with 10× re-rank | 0.597 / 0.987 |
+| Binary quantization, Hamming only / with 10× re-rank | 0.597 / 0.987 (beam 40, one build). Over 18 builds of the bit index, re-rank recall with the default beam of 40 was 0.917–0.998 (below 0.95 in 4 builds: Hamming ties strand 0–8 whole queries); with a beam of 200, 0.998 in every build. `binary-rerank` now searches with 200 |
 
 Index sizes: the HNSW graph over full vectors **204.8 MB**, the one over bits **34.9 MB** (1/5.9; the graph's links
 don't shrink with the vectors). The table itself is 156 MB.
