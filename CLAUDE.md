@@ -31,6 +31,7 @@ core-concepts/<concept>/        api-design, data-modeling, consistent-hashing, .
 ml-system-design/<topic>/       feature-engineering, embeddings, ..., bot-detection (ml-module skill; Java + Python)
 engineering-patterns/<pattern>/ contention, scaling-reads, real-time-updates, ...
 key-technologies/<tech>/        dynamodb, redis, kafka, ... (lowercase; each has its own compose.yaml)
+system-designs/<design>/        ticketmaster, webhooks, ... (design-module skill; several services per design)
 load-tests/<module>/            k6 scripts
 articles/<area>/<module>/       blog series per module (module-article skill; voice in articles/STYLE.md)
 build-logic/                    Gradle convention plugin(s)
@@ -64,10 +65,13 @@ Java base package: `com.engineeringwithspringboot.<module>`.
 - `./gradlew build` excludes `known-broken`. `./gradlew knownBroken` runs only
   those and is expected to fail. CI fails if a known-broken class ever stops failing: every class tagged
   `known-broken` must run and fail at least one test (`.github/scripts/check-known-broken.py`).
-- CI (`.github/workflows/ci.yml`): `build --max-workers=2 --continue` for every module (the build cache skips unchanged
-  ones). Two test tasks at a time: four, each with its own containers, starved the 4-core runner when every module
-  ran (2026-12-12 to 12-14). Containers that are slow to start under load get an explicit startup timeout
-  (Elasticsearch: 3 min). On a pull
+- Contracts with a wall-clock bound (a p99 latency) are tagged `timing`: `test` leaves them out, `timingTest` runs
+  them, and `check` includes it, so `./gradlew build` still runs everything. Prefer counts; use `timing` only when
+  the time is the lesson.
+- CI (`.github/workflows/ci.yml`): `build -x timingTest --max-workers=2 --continue` for every module (the build cache
+  skips unchanged ones), then `timingTest --no-parallel` on its own. Two test tasks at a time: four, each with its own
+  containers, starved the 4-core runner when every module ran (2026-12-12 to 12-14). Containers that are slow to start
+  under load get an explicit startup timeout (Elasticsearch: 3 min). On a pull
   request, `knownBroken` runs only for the modules it changes, or for all of them when it touches anything shared
   (catalog, build-logic, settings, the workflow; `.github/scripts/known-broken-scope.sh`). Pushes to main run
   everything unless they change only files no test reads (docs, articles, tasks, load tests); manual runs and the
@@ -141,6 +145,51 @@ not model architecture. Models stay small and simple.
 - Own named `compose.yaml` (`name: ewsb-ml-<topic>`) only if needed, with the
   key-technology rules.
 
+## System-design modules
+
+Full designs (Hello Interview problem breakdowns such as Ticketmaster, or other
+sources such as a webhook-delivery write-up), built with the `design-module` skill
+(`.claude/skills/design-module/SKILL.md`). A design is **several Spring Boot
+services**, not one app.
+
+- **Layout:** `system-designs/<design>/` holds:
+  - `gateway/` (Spring Cloud Gateway);
+  - one subproject per service (`ewsb.spring-boot-module`);
+  - `contracts/` (OpenAPI / JSON Schema files, not shared Java classes);
+  - `system-tests/` (`ewsb.java-library`);
+  - one named `compose.yaml` (`name: ewsb-<design>`).
+- **Every split has a written reason** (different data, scaling, failure isolation
+  or ownership). Usually 2–5 services plus the gateway; merge what has no reason
+  to be separate.
+- **One database per service, enforced:** one Postgres container with a database
+  and a user per service, each user allowed into its own database only. Data
+  another service needs is copied by events, an outbox or CDC, with its staleness
+  stated.
+- **Every sync call has a timeout;** retries are bounded. No service reads another's database.
+- **Config per service:** each service names its config file after itself
+  (`spring.config.name=booking-service`), so several services can run in one test JVM.
+- **Episode 1 is the baseline:** the high-level design working end to end. Later
+  episodes are the deep dives, each a ❌ / fix pair chosen by a configuration
+  property on the service it changes, with contracts in `system-tests/` that
+  assert state across services.
+- **System tests** start each service as its own Spring context on a random port
+  in one JVM (as real-time-updates does for multiple instances), with
+  Testcontainers infra, and can stop or restart one service mid-test.
+- **Compose:**
+  - `docker compose up` starts infra and the trace viewer;
+  - `docker compose --profile app up` adds the services, built with `bootBuildImage`;
+  - every container has `mem_limit`, and every JVM an `-Xmx`;
+  - only the gateway's port is published.
+- **Memory budget:** planned per design and measured with `docker stats`. It
+  must fit on a laptop that is also running an IDE. Heavy infra (Elasticsearch,
+  Kafka) only where an episode needs it.
+- **Tracing:** every service and the gateway export OpenTelemetry traces to a
+  local viewer in the design's compose file. The first design records the Spring
+  Boot starter and properties used here.
+- For sources that aren't primary (blogs, course write-ups), technical claims are
+  checked against RFCs, official docs or the engineering blogs of companies that
+  run such systems before the build relies on them.
+
 ## Articles
 
 Each finished module gets a blog series, built with the `module-article` skill.
@@ -164,6 +213,7 @@ Each finished module gets a blog series, built with the `module-article` skill.
 ./gradlew build                                        # compile + all passing tests
 ./gradlew :engineering-patterns:contention:test        # one module
 ./gradlew :engineering-patterns:contention:knownBroken # watch the naive version fail
+./gradlew timingTest --no-parallel                     # wall-clock contracts (tag `timing`), on an idle machine
 ./gradlew :engineering-patterns:contention:bootRun     # starts compose.yaml automatically
 k6 run load-tests/contention/book-tickets.js           # load test (app must be running)
 ```

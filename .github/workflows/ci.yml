@@ -43,7 +43,16 @@ jobs:
       - name: Build and test
         env:
           NO_CACHE: ${{ (github.event_name == 'schedule' || inputs.no_cache) && '--no-build-cache' || '' }}
-        run: ./gradlew build --max-workers=2 --continue ${NO_CACHE:+"$NO_CACHE"}
+        run: ./gradlew build -x timingTest --max-workers=2 --continue ${NO_CACHE:+"$NO_CACHE"}
+
+      # Wall-clock contracts (tag `timing`, e.g. real-time-updates' p99 latency) run here, one task at a time, with
+      # nothing else on the runner: inside the parallel build they competed with other modules' tests for the CPU,
+      # and a stalled JVM missed the bound (nightly 2026-12-14: p99 534 ms against 250 ms). They come from the
+      # build cache like any test when nothing they read changed.
+      - name: Timing contracts, on their own
+        env:
+          NO_CACHE: ${{ (github.event_name == 'schedule' || inputs.no_cache) && '--no-build-cache' || '' }}
+        run: ./gradlew timingTest --no-parallel ${NO_CACHE:+"$NO_CACHE"}
 
       # Known-broken suites never come from the cache (they are meant to fail), so they are the slow part.
       # A pull request that changes only module code runs only those modules' suites; one that changes anything
