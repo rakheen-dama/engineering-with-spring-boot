@@ -75,3 +75,13 @@ saturated) showed both: naive made 1 read in 2 races, coalesced made 2 reads in 
   makes that strategy's own race less likely, it hides a bug.
 - A test that pins the passing strategy's edge case (here, the late reader) is worth writing whenever the gate
   makes one constructible.
+
+## Read review comments before merging, never in the same command (2026-12-14)
+
+**What happened:** Merging the CI fixes for the user, I ran one command that printed how many review comments PR #39
+had and then merged it. It reported one inline comment and one review, and the merge went through before I had read
+them. The comment was right (the new timing step was skipped after any earlier failure); it became a follow-up PR.
+
+**Rule:**
+- Read every comment on a PR, and settle it (fixed, or answered with the reason it doesn't apply), before merging.
+- A check and the action it guards never go in one command: look at the result, then decide.
