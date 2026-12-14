@@ -46,20 +46,44 @@ public class ClickProducer implements DisposableBean {
         awaitLeaders(topic);
     }
 
-    /** createTopics returns before every partition has a leader; wait, so nothing reads or writes a leaderless one. */
+    /**
+     * createTopics returns once the controller has recorded the topic, before the broker serves it. A producer that
+     * writes in that gap gets NOT_LEADER_OR_FOLLOWER, and the idempotent producer (on by default with acks=all) can then
+     * stay stuck until its delivery timeout: CI, 2026-12-14, "Expiring 16 record(s) ... 120000 ms" on a busy runner.
+     * Wait until every partition names a leader and that leader answers ListOffsets, which only a serving leader does
+     * (the same wait as the kafka module's Topics.create).
+     */
     private void awaitLeaders(String topic) {
-        long deadline = System.nanoTime() + java.time.Duration.ofSeconds(10).toNanos();
+        long deadline = System.nanoTime() + java.time.Duration.ofSeconds(30).toNanos();
+        Object last = null;
         while (true) {
             try {
                 var partitions = admin.describeTopics(List.of(topic)).allTopicNames().get().get(topic).partitions();
-                if (partitions.stream().allMatch(p -> p.leader() != null && !p.leader().isEmpty())) return;
-                if (System.nanoTime() > deadline) throw new IllegalStateException("no leader for every partition of " + topic);
-                Thread.sleep(50);   // polling the broker
+                last = partitions;
+                if (partitions.stream().allMatch(p -> p.leader() != null && !p.leader().isEmpty())) {
+                    admin.listOffsets(partitions.stream().collect(java.util.stream.Collectors.toMap(
+                            p -> new org.apache.kafka.common.TopicPartition(topic, p.partition()),
+                            p -> org.apache.kafka.clients.admin.OffsetSpec.latest()))).all().get();
+                    return;   // every leader serves its partition
+                }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw new IllegalStateException(e);
             } catch (ExecutionException e) {
-                if (System.nanoTime() > deadline) throw new IllegalStateException(e.getCause());
+                // Not in this broker's metadata yet, or a leader not serving its partition yet: try again.
+                if (!(e.getCause() instanceof org.apache.kafka.common.errors.RetriableException)) {
+                    throw new IllegalStateException(e.getCause());
+                }
+                last = e.getCause();
+            }
+            if (System.nanoTime() > deadline) {
+                throw new IllegalStateException("no serving leader for every partition of " + topic + ": " + last);
+            }
+            try {
+                Thread.sleep(50);   // polling the broker
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(e);
             }
         }
     }
