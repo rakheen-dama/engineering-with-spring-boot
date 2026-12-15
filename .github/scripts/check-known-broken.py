@@ -1,7 +1,13 @@
 #!/usr/bin/env python3
 """Checks that every known-broken demo still fails, class by class.
 
-Run after `./gradlew <tasks> --continue`, with the same task arguments:
+Two ways to run it. Gradle's verifyKnownBroken task (one module, results from knownBrokenResults; CI runs this, and the
+build cache skips modules whose inputs didn't change):
+
+    .github/scripts/check-known-broken.py --module key-technologies/redis \\
+        --java-results key-technologies/redis/build/test-results/knownBrokenResults --out <verdict file>
+
+Or after `./gradlew <tasks> --continue`, with the same task arguments (reads the knownBroken results):
 
     .github/scripts/check-known-broken.py knownBroken                      # every module
     .github/scripts/check-known-broken.py :key-technologies:dynamodb:knownBroken
@@ -50,10 +56,10 @@ def tagged_classes(module):
     return found
 
 
-def results(module):
+def results(module, java_results=None):
     """Class name -> (tests, failing tests) from Gradle's JUnit XML."""
     out = {}
-    for report in (module / 'build/test-results/knownBroken').glob('TEST-*.xml'):
+    for report in (java_results or module / 'build/test-results/knownBroken').glob('TEST-*.xml'):
         suite = ET.parse(report).getroot()
         out[suite.get('name')] = (int(suite.get('tests', 0)), int(suite.get('failures', 0)) + int(suite.get('errors', 0)))
     return out
@@ -91,14 +97,14 @@ def marked_python_tests(module):
     return found
 
 
-def python_results(module):
+def python_results(module, report=None):
     """'<file stem>.<function>' -> (runs, failed runs, errored runs); each parameter of a parametrized test is a run.
 
     pytest writes <failure> for an assertion or an exception in the test body, and <error> for one in setup or
     teardown (a fixture that raised). Only a failure shows the pitfall: an errored demo never reached its assertion.
     """
     out = {}
-    report = module / 'build/test-results/pythonKnownBroken/pytest.xml'
+    report = report or module / 'build/test-results/pythonKnownBroken/pytest.xml'
     if not report.exists():
         return out
     for case in ET.parse(report).getroot().iter('testcase'):
@@ -111,11 +117,11 @@ def python_results(module):
     return out
 
 
-def check_python(module, name, problems):
+def check_python(module, name, problems, report=None):
     expected = marked_python_tests(module)
     if not expected:
         return
-    ran = python_results(module)
+    ran = python_results(module, report)
     failing = []
     for test in sorted(expected):
         runs, failed, errored = ran.get(test, (0, 0, 0))
@@ -130,15 +136,16 @@ def check_python(module, name, problems):
     print(f'{name}: {len(failing)} of {len(expected)} known-broken Python tests fail as expected: {", ".join(failing)}')
 
 
-def main(tasks):
-    problems = []
-    for module in modules(tasks):
-        name = str(module.relative_to(ROOT))
-        check_python(module, name, problems)
-        expected = tagged_classes(module)
-        if not expected:
-            continue
-        ran = results(module)
+def check_module(module, problems, java_results=None, python_report=None):
+    """Checks one module's Java and Python known-broken demos; returns the summary lines."""
+    name = str(module.relative_to(ROOT))
+    lines = []
+    python_problems = []
+    check_python(module, name, python_problems, python_report)
+    problems += python_problems
+    expected = tagged_classes(module)
+    if expected:
+        ran = results(module, java_results)
         failing = []
         for cls in sorted(expected):
             short = cls.rsplit('.', 1)[-1]
@@ -148,13 +155,44 @@ def main(tasks):
                 problems.append(f'{name}: {short} passed all {ran[cls][0]} tests; the demo no longer demonstrates its bug')
             else:
                 failing.append(short)
-        print(f'{name}: {len(failing)} of {len(expected)} known-broken classes fail as expected: {", ".join(failing)}')
+        lines.append(f'{name}: {len(failing)} of {len(expected)} known-broken classes fail as expected: {", ".join(failing)}')
+    return lines
+
+
+def main(tasks):
+    problems = []
+    for module in modules(tasks):
+        for line in check_module(module, problems):
+            print(line)
     for problem in problems:
         print(f'::error::{problem}')
     return 1 if problems else 0
 
 
+def main_module(argv):
+    """One module, results from given places; writes the verdict to --out (Gradle's verifyKnownBroken task)."""
+    import argparse
+    parser = argparse.ArgumentParser(prog='check-known-broken.py --module')
+    parser.add_argument('--module', type=pathlib.Path, required=True)
+    parser.add_argument('--java-results', type=pathlib.Path)
+    parser.add_argument('--python-results', type=pathlib.Path)
+    parser.add_argument('--out', type=pathlib.Path, required=True)
+    args = parser.parse_args(argv)
+    problems = []
+    lines = check_module(args.module.resolve(), problems, args.java_results, args.python_results)
+    for line in lines:
+        print(line)
+    for problem in problems:
+        print(f'::error::{problem}')
+    if problems:
+        return 1
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text('\n'.join(lines) + '\n')
+    return 0
+
+
 if __name__ == '__main__':
     if len(sys.argv) < 2:
-        sys.exit('usage: check-known-broken.py knownBroken | :<area>:<module>:knownBroken ...')
-    sys.exit(main(sys.argv[1:]))
+        sys.exit('usage: check-known-broken.py knownBroken | :<area>:<module>:knownBroken ...\n'
+                 '       check-known-broken.py --module <dir> [--java-results <dir>] [--python-results <xml>] --out <file>')
+    sys.exit(main_module(sys.argv[1:]) if sys.argv[1].startswith('--') else main(sys.argv[1:]))
