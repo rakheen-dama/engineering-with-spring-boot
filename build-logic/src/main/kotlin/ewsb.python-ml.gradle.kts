@@ -99,6 +99,9 @@ val pythonKnownBroken = tasks.register<Exec>("pythonKnownBroken") {
     args("run", "--frozen", "--no-sync", "pytest", "-p", "no:cacheprovider",
         "-m", "known_broken", "--junitxml=../build/test-results/pythonKnownBroken/pytest.xml")
     outputs.upToDateWhen { false }
+    // If pytest dies before writing its report, an older one must not be read as this run's verdict.
+    val report = layout.buildDirectory.file("test-results/pythonKnownBroken/pytest.xml")
+    doFirst { report.get().asFile.delete() }
 }
 
 tasks.named("check") { dependsOn(pythonTest) }

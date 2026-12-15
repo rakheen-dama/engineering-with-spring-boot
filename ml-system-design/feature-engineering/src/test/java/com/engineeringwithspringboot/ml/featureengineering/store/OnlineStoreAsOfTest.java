@@ -61,6 +61,14 @@ class OnlineStoreAsOfTest {
     }
 
     @Test
+    void aDecisionRecordedBeforeRegistrationDoesNotMakeACreator() {
+        store.recordDecision("ghost", true);   // counters only: no created_at, followers or device
+        store.uploadPost("orphan", "ghost", T0, 0.3);
+        assertThatThrownBy(() -> store.read("orphan", T0 + 10))
+                .isInstanceOf(NoSuchElementException.class).hasMessageContaining("ghost");
+    }
+
+    @Test
     void theNightlyBatchSkipsABadPostAndSnapshotsTheRest() {
         store.uploadPost("orphan", "ghost", T0, 0.3);
         assertThat(dailyBatch.run(T0 + 3_600)).as("posts snapshotted").isEqualTo(1);

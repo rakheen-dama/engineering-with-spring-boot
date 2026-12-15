@@ -16,10 +16,10 @@ that started passing would hide behind the others.
 
 An ML module (ml-system-design/) also has a Python half: every test function marked @pytest.mark.known_broken
 in python/tests must have run and failed, according to the JUnit XML pytest wrote to
-build/test-results/pythonKnownBroken/pytest.xml (task pythonKnownBroken, which runs after knownBroken). The marker is
-recognised on module-level test functions, at the start of a line, above single-line decorators: mark each
-known-broken test that way (not a class or a module-wide pytestmark), or this script won't expect it.
+build/test-results/pythonKnownBroken/pytest.xml (task pythonKnownBroken, which runs after knownBroken). Tests are
+found by parsing the source (ast): the marker on a test function, on a test class, or in a module's `pytestmark`.
 """
+import ast
 import pathlib
 import re
 import sys
@@ -29,8 +29,6 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 # @Tag("known-broken") or @Tag(value = "known-broken"), alone or inside @Tags({...})
 TAG = re.compile(r'@Tag\s*\(\s*(?:value\s*=\s*)?"known-broken"\s*\)')
 COMMENTS = re.compile(r'/\*.*?\*/|//[^\n]*', re.S)
-# @pytest.mark.known_broken directly above a test function, possibly among other decorators
-PY_MARKED = re.compile(r'^@pytest\.mark\.known_broken\b[^\n]*\n(?:@[^\n]*\n)*def (test_\w+)', re.M)
 
 
 def modules(tasks):
@@ -61,12 +59,35 @@ def results(module):
     return out
 
 
+def _known_broken(expression):
+    """True for pytest.mark.known_broken, called or not, alone or in a list/tuple (as in pytestmark = [...])."""
+    if isinstance(expression, (ast.List, ast.Tuple)):
+        return any(_known_broken(e) for e in expression.elts)
+    target = expression.func if isinstance(expression, ast.Call) else expression
+    return isinstance(target, ast.Attribute) and target.attr == 'known_broken'
+
+
+def _marked(node):
+    return any(_known_broken(d) for d in node.decorator_list)
+
+
 def marked_python_tests(module):
-    """'<file stem>.<function>' for every test function marked known_broken."""
+    """Every test marked known_broken, keyed as pytest's JUnit XML names it: '<file stem>.<function>', or
+    '<Class>.<method>' for a test in a class."""
     found = set()
     for source in sorted((module / 'python/tests').rglob('test_*.py')):
-        for function in PY_MARKED.findall(source.read_text()):
-            found.add(f'{source.stem}.{function}')
+        tree = ast.parse(source.read_text())
+        whole_module = any(isinstance(n, ast.Assign) and any(getattr(t, 'id', None) == 'pytestmark' for t in n.targets)
+                           and _known_broken(n.value) for n in tree.body)
+        for node in tree.body:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith('test'):
+                if whole_module or _marked(node):
+                    found.add(f'{source.stem}.{node.name}')
+            elif isinstance(node, ast.ClassDef) and node.name.startswith('Test'):
+                for method in node.body:
+                    if (isinstance(method, (ast.FunctionDef, ast.AsyncFunctionDef)) and method.name.startswith('test')
+                            and (whole_module or _marked(node) or _marked(method))):
+                        found.add(f'{node.name}.{method.name}')
     return found
 
 

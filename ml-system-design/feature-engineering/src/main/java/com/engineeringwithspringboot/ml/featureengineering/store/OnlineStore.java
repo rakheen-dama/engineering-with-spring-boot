@@ -106,7 +106,10 @@ public class OnlineStore {
         Map<String, String> p = redis.hgetall(postKey(post));
         if (p.isEmpty()) throw new NoSuchElementException("no post " + post);
         Map<String, String> c = redis.hgetall(creatorKey(p.get("creator")));
-        if (c.isEmpty()) throw new NoSuchElementException("no creator " + p.get("creator") + " for post " + post);
+        // Registration writes created_at; a decision recorded for an unknown creator leaves a hash with counters only.
+        if (!c.containsKey("created_at")) {
+            throw new NoSuchElementException("no creator " + p.get("creator") + " for post " + post);
+        }
         var values = new HashMap<String, Double>();
         spec.inputs().forEach((name, input) -> {
             Double value = switch (input) {
