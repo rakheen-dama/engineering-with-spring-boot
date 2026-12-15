@@ -63,8 +63,11 @@ Java base package: `com.engineeringwithspringboot.<module>`.
   gets a tiny subclass. A strategy that is wrong on purpose gets
   `@Tag("known-broken")`.
 - `./gradlew build` excludes `known-broken`. `./gradlew knownBroken` runs only
-  those and is expected to fail. CI fails if a known-broken class ever stops failing: every class tagged
-  `known-broken` must run and fail at least one test (`.github/scripts/check-known-broken.py`).
+  those and is expected to fail (for people and videos: watch the naive version fail). CI runs `verifyKnownBroken`
+  instead: `knownBrokenResults` runs the same tests and records their failures without failing, then the verify task
+  checks that every class tagged `known-broken` ran and failed at least one test (and in ML modules every marked
+  Python test failed; `.github/scripts/check-known-broken.py`). Both are cached, so only affected modules rerun; a demo
+  that stops failing fails its module's `verifyKnownBroken`.
 - Contracts with a wall-clock bound (a p99 latency) are tagged `timing`: `test` leaves them out, `timingTest` runs
   them, and `check` includes it, so `./gradlew build` still runs everything. Prefer counts; use `timing` only when
   the time is the lesson.
@@ -72,12 +75,10 @@ Java base package: `com.engineeringwithspringboot.<module>`.
   a full run took 47 of its 60 minutes). `build`: `build -x timingTest --max-workers=2 --continue` for every module
   (the build cache skips unchanged ones), then `timingTest --no-parallel` on its own. Two test tasks at a time: four,
   each with its own containers, starved the 4-core runner when every module ran (2026-12-12 to 12-14). Containers
-  that are slow to start under load get an explicit startup timeout (Elasticsearch: 3 min). `known-broken`: the
-  known-broken suites, compiled in their own job. On a pull
-  request, `knownBroken` runs only for the modules it changes, or for all of them when it touches anything shared
-  (catalog, build-logic, settings, the workflow; `.github/scripts/known-broken-scope.sh`). Pushes to main run
-  everything unless they change only files no test reads (docs, articles, tasks, load tests); manual runs and the
-  nightly run (02:00 UTC, build cache off) always run everything. Each job times out after 60 minutes, and the
+  that are slow to start under load get an explicit startup timeout (Elasticsearch: 3 min). `known-broken`:
+  `verifyKnownBroken --continue` for every module, in its own job; the build cache reruns only the modules a change can
+  affect (code, dependencies, declared test inputs). The nightly run (02:00 UTC) and manual runs with `no_cache` turn
+  the build cache off, so every test and every known-broken suite really runs. Each job times out after 60 minutes, and the
   known-broken step logs memory and container counts (summary in the next step) to show the runner's headroom.
 
 ## Key-technology modules
@@ -215,6 +216,7 @@ Each finished module gets a blog series, built with the `module-article` skill.
 ./gradlew build                                        # compile + all passing tests
 ./gradlew :engineering-patterns:contention:test        # one module
 ./gradlew :engineering-patterns:contention:knownBroken # watch the naive version fail
+./gradlew verifyKnownBroken --continue                 # CI's check: every demo still fails (cached per module)
 ./gradlew timingTest --no-parallel                     # wall-clock contracts (tag `timing`), on an idle machine
 ./gradlew :engineering-patterns:contention:bootRun     # starts compose.yaml automatically
 k6 run load-tests/contention/book-tickets.js           # load test (app must be running)

@@ -104,6 +104,30 @@ val pythonKnownBroken = tasks.register<Exec>("pythonKnownBroken") {
     doFirst { report.get().asFile.delete() }
 }
 
+// The cacheable twin of pythonKnownBroken, for verifyKnownBroken: records the results (the exit code is ignored, the
+// demos are meant to fail), and comes from the build cache when nothing it reads changed.
+val pythonKnownBrokenResults = tasks.register<Exec>("pythonKnownBrokenResults") {
+    description = "Runs the Python known_broken tests and records the results without failing (for verifyKnownBroken)."
+    group = "verification"
+    dependsOn(pythonSync)
+    workingDir(pythonDir)
+    executable(uv.get())
+    args("run", "--frozen", "--no-sync", "pytest", "-p", "no:cacheprovider",
+        "-m", "known_broken", "--junitxml=../build/test-results/pythonKnownBrokenResults/pytest.xml")
+    isIgnoreExitValue = true
+    inputs.files(pythonSources).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(pythonTests).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(uvProject).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file(featureSpec).withPathSensitivity(PathSensitivity.RELATIVE)
+    val report = layout.buildDirectory.file("test-results/pythonKnownBrokenResults/pytest.xml")
+    outputs.file(report)
+    outputs.cacheIf { true }
+    doFirst { report.get().asFile.delete() }
+}
+tasks.named("verifyKnownBroken") {
+    inputs.files(pythonKnownBrokenResults).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("pythonResults")
+}
+
 tasks.named("check") { dependsOn(pythonTest) }
 // finalizedBy: the Python half runs even when the Java half fails (it is supposed to).
 tasks.named("knownBroken") { finalizedBy(pythonKnownBroken) }

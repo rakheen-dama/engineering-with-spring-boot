@@ -108,3 +108,14 @@ someone else's uncommitted edit to it (a "System-design modules" section), and i
   aren't, stage with `git add -p` (or leave the file and ask).
 - Before every commit, read `git diff --cached` for every staged file: an added (`+`) or removed (`-`) line you
   didn't write means stop. Unchanged context lines don't count.
+
+## Validate workflow edits with actionlint before pushing, not just a YAML parse (2026-12-15)
+
+**What happened:** Moving the known-broken steps into a cacheable task (#50), I deleted the `fetch-depth` line under a
+checkout step and left an empty `with:`. Ruby's YAML parse (my only check) read it as null and passed; GitHub rejected
+the workflow file, so the run failed before any job started ("likely failed because of a workflow file issue").
+
+**Rule:**
+- Before pushing a change to `.github/workflows/`, run actionlint:
+  `docker run --rm -v "$PWD:/repo" --workdir /repo rhysd/actionlint:latest -no-color`. It caught this exact error.
+- A check inside the workflow can't catch it: an invalid workflow file runs no steps at all.

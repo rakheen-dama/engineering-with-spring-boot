@@ -8,7 +8,7 @@ The `known-broken` job reruns all ~22 suites on every push (~19 min) because a f
 - [ ] PR 1: declare the files tests read from the module folder (api-design keycloak/, api-gateway nginx/, postgres
       docker/ + replication/, redis cluster/, temporal temporal/); CI guard `check-test-inputs.py`; proven: changing
       cluster/start-cluster.sh reruns redis' tests, an unchanged rerun comes FROM-CACHE. Also renormalize gradlew.bat.
-- [ ] PR 2: `knownBrokenResults` (Test, ignoreFailures, cached) + `verifyKnownBroken` (cached; check-known-broken.py
+- [x] PR 2: `knownBrokenResults` (Test, ignoreFailures, cached) + `verifyKnownBroken` (cached; check-known-broken.py
       per module, Java and Python) in the convention plugins; `pythonKnownBrokenResults` for ML modules;
       `knownBroken` unchanged (fails, for people and videos). CI runs `verifyKnownBroken --continue`
       (`--no-build-cache` nightly); delete known-broken-scope.sh and the scope step.

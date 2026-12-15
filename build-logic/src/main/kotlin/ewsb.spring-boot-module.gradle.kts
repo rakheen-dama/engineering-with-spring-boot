@@ -49,6 +49,46 @@ tasks.register<Test>("knownBroken") {
     outputs.upToDateWhen { false }
 }
 
+// CI's known-broken check, from the build cache: knownBrokenResults runs the same tagged tests as knownBroken but
+// records their failures instead of failing (ignoreFailures), so Gradle can cache it like any test task; then
+// verifyKnownBroken checks that every tagged class (and, in ML modules, every marked Python test) failed, with
+// .github/scripts/check-known-broken.py, and writes a verdict file. Both are skipped (FROM-CACHE) when nothing they
+// read changed. A demo that stopped failing fails verifyKnownBroken, which is then not cached.
+//   ./gradlew verifyKnownBroken --continue
+val knownBrokenResults = tasks.register<Test>("knownBrokenResults") {
+    description = "Runs tests tagged 'known-broken' and records the results without failing (for verifyKnownBroken)."
+    group = "verification"
+    testClassesDirs = testSourceSet.output.classesDirs
+    classpath = testSourceSet.runtimeClasspath
+    useJUnitPlatform {
+        includeTags("known-broken")
+    }
+    ignoreFailures = true
+    failOnNoDiscoveredTests = false     // most modules' demos are all tagged; a module may have none
+    reports.junitXml.outputLocation = layout.buildDirectory.dir("test-results/knownBrokenResults")
+    reports.html.outputLocation = layout.buildDirectory.dir("reports/tests/knownBrokenResults")
+}
+tasks.register<Exec>("verifyKnownBroken") {
+    description = "Checks that every known-broken demo failed (from knownBrokenResults); cached when nothing changed."
+    group = "verification"
+    val script = rootProject.layout.projectDirectory.file(".github/scripts/check-known-broken.py")
+    val javaResults = layout.buildDirectory.dir("test-results/knownBrokenResults")
+    val pythonResults = layout.buildDirectory.file("test-results/pythonKnownBrokenResults/pytest.xml")
+    val verdict = layout.buildDirectory.file("known-broken/verdict.txt")
+    inputs.file(script).withPathSensitivity(PathSensitivity.NONE).withPropertyName("checker")
+    inputs.files(knownBrokenResults).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("javaResults")
+    // Where the tags and markers are: the checker reads them from the sources, not from the results.
+    inputs.files(fileTree("src/test/java"), fileTree("python/tests") { exclude("**/__pycache__/**") })
+        .withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("testSources")
+    outputs.file(verdict)
+    outputs.cacheIf { true }
+    executable("python3")
+    args(script.asFile.absolutePath, "--module", layout.projectDirectory.asFile.absolutePath,
+        "--java-results", javaResults.get().asFile.absolutePath,
+        "--python-results", pythonResults.get().asFile.absolutePath,
+        "--out", verdict.get().asFile.absolutePath)
+}
+
 // ./gradlew :engineering-patterns:real-time-updates:timingTest
 // Contracts that assert a wall-clock bound (tag `timing`, e.g. a p99 latency) need a machine that isn't busy
 // with anything else: under CPU contention a stalled JVM, not the code, decides them. They are part of `check`,

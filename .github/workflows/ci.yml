@@ -79,8 +79,6 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0   # a pull request's base commit, to see which files it changes
 
       - uses: actions/setup-java@v6
         with:
@@ -92,40 +90,15 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v6
 
-      # Known-broken suites never come from the cache (they are meant to fail), so they are the slow part.
-      # A pull request that changes only module code runs only those modules' suites; one that changes anything
-      # shared (version catalog, build-logic, settings, this workflow) runs them all. A push to main runs them all,
-      # unless nothing it changes can reach a test (docs, articles, tasks, load tests: the scope script prints
-      # nothing); with no usable previous commit (a force-push, a new branch) it runs them all too. The nightly
-      # run and manual runs always run them all. See .github/scripts/known-broken-scope.sh.
-      - name: Choose known-broken suites
-        id: scope
-        env:
-          EVENT: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          BEFORE: ${{ github.event.before }}
-        run: |
-          if [[ "$EVENT" == "pull_request" ]]; then
-            # --no-renames: a file moved out of a module shows as a deletion there, so that module still counts
-            tasks=$(git diff --name-only --no-renames "$BASE_SHA" HEAD | .github/scripts/known-broken-scope.sh | tr '\n' ' ')
-          elif [[ "$EVENT" == "push" ]] && git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
-            reaches_tests=$(git diff --name-only --no-renames "$BEFORE" HEAD | .github/scripts/known-broken-scope.sh)
-            tasks=${reaches_tests:+knownBroken}
-          else
-            tasks=knownBroken
-          fi
-          echo "tasks=${tasks% }" >> "$GITHUB_OUTPUT"
-          echo "Known-broken suites to run: ${tasks:-none (no module code or shared file changed)}"
-
-      # The naive implementations are SUPPOSED to fail. This step keeps them
-      # honest: if a "known-broken" class stops failing, the demo is no longer
-      # demonstrating anything and we want to know. Gradle's exit code can't tell
-      # (one failing module hides another that passes), so the checker reads the
-      # test results class by class: each tagged class must run and fail at least once.
+      # The known-broken demos are SUPPOSED to fail; verifyKnownBroken keeps them honest. Per module, knownBrokenResults
+      # runs the tagged tests and records the failures (without failing), and verifyKnownBroken checks that every tagged
+      # class - and every marked Python test - failed (.github/scripts/check-known-broken.py). Both are cached: a module
+      # whose code, dependencies and declared test inputs didn't change comes FROM-CACHE, so only the modules a change
+      # can affect rerun. A demo that started passing fails its module's verifyKnownBroken, and that is never cached.
+      # The nightly and manual no-cache runs rerun them all.
       - name: Known-broken demos still fail
-        if: steps.scope.outputs.tasks != ''
         env:
-          TASKS: ${{ steps.scope.outputs.tasks }}
+          NO_CACHE: ${{ (github.event_name == 'schedule' || inputs.no_cache) && '--no-build-cache' || '' }}
         run: |
           # Diagnostics: the runner's memory and the number of containers every 30 s, to see how close this step runs
           # to the runner's limits (on 2026-12-11 a run lost its runner here, possibly starved of memory). A runner
@@ -137,12 +110,10 @@ jobs:
           sampler=$!
           trap 'kill $sampler 2>/dev/null || true' EXIT
 
-          read -ra tasks <<< "$TASKS"
-          ./gradlew "${tasks[@]}" --continue || true   # failures are expected; the checker judges them
-          .github/scripts/check-known-broken.py "${tasks[@]}"
+          ./gradlew verifyKnownBroken --continue ${NO_CACHE:+"$NO_CACHE"}
 
       - name: Resources during the known-broken suites
-        if: always() && steps.scope.outputs.tasks != ''
+        if: always()
         run: |
           f="$RUNNER_TEMP/resources.log"
           if [[ ! -s "$f" ]]; then echo "No samples."; exit 0; fi
