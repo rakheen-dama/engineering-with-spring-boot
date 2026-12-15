@@ -27,7 +27,8 @@ CREATE TABLE deliveries (
     endpoint_id     uuid        NOT NULL,
     account_id      text        NOT NULL,
     status          text        NOT NULL,   -- PENDING | IN_FLIGHT | DELIVERED | DEAD | CANCELLED
-    attempts        int         NOT NULL DEFAULT 0,
+    attempts        int         NOT NULL DEFAULT 0,      -- the retry budget used: a replay starts it again
+    claim           bigint      NOT NULL DEFAULT 0,      -- +1 on every claim, never reset: who owns the delivery
     next_attempt_at timestamptz NOT NULL DEFAULT now(),
     lease_until     timestamptz,            -- IN_FLIGHT: claimed until; afterwards another worker may take it
     traceparent     text,                   -- the event's trace, continued by the first attempt

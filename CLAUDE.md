@@ -661,12 +661,15 @@ Everything runs in small local containers, so absolute throughput isn't the stor
   stand-in, published), images from `./gradlew -p system-designs/webhooks bootBuildImage`. Measured 1.5 GiB in use
   (1.9 GiB after the load sweeps; 3.7 GB of limits). Sweep results in its README (`measure.py` starts each run once the
   `delivery-service` group's lag is 0, then sends a warm-up event). Services: orders (outbox → `orders.events`, key order id, version per order), subscriptions
-  (handshake, `whsec_` secrets, rotation, outbox → compacted `webhook.subscriptions`, `/internal` lookups),
+  (handshake, `whsec_` secrets, rotation, outbox → compacted `webhook.subscriptions`, `/internal` lookups; both
+  relays run one at a time under `pg_try_advisory_xact_lock`: compaction keeps a key's last record by offset),
   delivery (dispatcher + workers merged: replica upsert by version, `events`, `deliveries` claimed by one poller per
-  instance with a per-endpoint cap and leases, breaker in `endpoint_health`, Standard Webhooks signer, HttpClient 5
+  instance with a per-endpoint cap and leases; a `claim` counter that a replay never resets decides who may record an
+  outcome or touch endpoint health, `LateWorkerTest`), breaker in `endpoint_health`, Standard Webhooks signer, HttpClient 5
   with a guarded `DnsResolver`, no redirects), receiver (rules per hook: fail/hold, verifier, dedupe and version check
   in one transaction). Options are per-service properties (`orders.publish`, `delivery.subscriptions|pipeline|retry|
-  breaker|signing|egress`, `receiver.dedupe|apply`, `subscriptions.rotation|egress`). `SystemUnderTest` gives each
+  breaker|signing|egress`, `receiver.dedupe|apply`, `subscriptions.rotation|egress`; `egress` is an enum
+  defaulting to `CONNECT_TIME`, so a misspelt value can't turn the SSRF guard off). `SystemUnderTest` gives each
   test class fresh databases (`<service>_s<n>`) and topics (`.s<n>`) on shared containers; seams are beans:
   `CommitHook`, `AttemptHook`, and for episode 10 `TestInternet` (a `DnsResolver` + `DetachedSocketFactory`: names
   resolve to the addresses they'd have, each routed to a local stand-in; HttpClient 5.6 needs a

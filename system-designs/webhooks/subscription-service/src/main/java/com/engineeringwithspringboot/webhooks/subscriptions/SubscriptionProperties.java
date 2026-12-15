@@ -1,5 +1,6 @@
 package com.engineeringwithspringboot.webhooks.subscriptions;
 
+import com.engineeringwithspringboot.webhooks.subscriptions.egress.Egress;
 import java.time.Duration;
 import java.util.List;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -15,14 +16,18 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param topic           the endpoint-change topic (compacted)
  */
 @ConfigurationProperties("subscriptions")
-public record SubscriptionProperties(String rotation, Duration rotationOverlap, String egress,
+public record SubscriptionProperties(String rotation, Duration rotationOverlap, Egress egress,
                                      List<String> allowedHosts, Duration handshakeTimeout, String topic) {
 
     public boolean overlapOnRotation() {
         return "overlap".equals(rotation);
     }
 
+    public SubscriptionProperties {
+        egress = egress == null ? Egress.CONNECT_TIME : egress;
+    }
+
     public boolean checkAtConnect() {
-        return "connect-time".equals(egress);
+        return egress == Egress.CONNECT_TIME;
     }
 }

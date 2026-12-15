@@ -41,6 +41,11 @@ public final class Api {
         return post("/accounts/" + account + "/orders", Map.of("amountCents", amountCents));
     }
 
+    /** POST an order with this exact body. */
+    public Response createOrderResponse(String account, Map<String, Object> body) {
+        return post("/accounts/" + account + "/orders", body);
+    }
+
     public void pay(String account, UUID order) {
         post("/accounts/" + account + "/orders/" + order + "/pay", Map.of()).ok();
     }

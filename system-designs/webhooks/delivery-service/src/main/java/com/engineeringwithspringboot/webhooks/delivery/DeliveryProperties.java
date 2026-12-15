@@ -1,5 +1,6 @@
 package com.engineeringwithspringboot.webhooks.delivery;
 
+import com.engineeringwithspringboot.webhooks.delivery.egress.Egress;
 import java.time.Duration;
 import java.util.List;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -34,11 +35,15 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  */
 @ConfigurationProperties("delivery")
 public record DeliveryProperties(String subscriptions, String pipeline, String retry, String breaker, String signing,
-                                 String egress, List<String> allowedHosts, Duration timeout, int maxAttempts,
+                                 Egress egress, List<String> allowedHosts, Duration timeout, int maxAttempts,
                                  Duration retryBase, Duration retryCap, int concurrencyPerEndpoint, int workers,
                                  Duration lease, long pollIntervalMs, int breakerThreshold, Duration breakerCooldown,
                                  String subscriptionServiceUrl, Duration lookupTimeout, int responseBodyLimit,
                                  Topics topics, Groups groups) {
+
+    public DeliveryProperties {
+        egress = egress == null ? Egress.CONNECT_TIME : egress;
+    }
 
     public record Topics(String orders, String subscriptions) {
     }

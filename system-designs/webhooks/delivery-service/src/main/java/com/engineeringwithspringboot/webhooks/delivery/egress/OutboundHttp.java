@@ -18,7 +18,10 @@ import org.apache.hc.core5.util.Timeout;
 import org.springframework.http.client.HttpComponentsClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 
-/** The client for calls to customer URLs: bounded timeouts, no redirects (a 3xx is a failure), no automatic retries. */
+/**
+ * The client for calls to customer URLs: bounded timeouts, no redirects (a 3xx is a failure), no automatic retries,
+ * no cookies.
+ */
 public final class OutboundHttp {
 
     private OutboundHttp() {
@@ -40,6 +43,7 @@ public final class OutboundHttp {
                 .setConnectionManager(connections.build())
                 .setDefaultRequestConfig(RequestConfig.custom().setResponseTimeout(t).build())
                 .disableRedirectHandling()
+                .disableCookieManagement()     // one client for every customer: nobody's cookies are kept
                 .disableAutomaticRetries()
                 .build();
         return RestClient.builder().requestFactory(new HttpComponentsClientHttpRequestFactory(client)).build();

@@ -43,6 +43,14 @@ class BaselineTest extends SystemTest {
     }
 
     @Test
+    void anOrderWithoutAnAmountIsRefused() {
+        var account = newAccount();
+
+        assertThat(api.createOrderResponse(account, java.util.Map.of()).status()).isEqualTo(400);
+        assertThat(api.orders(account)).as("nothing created, so nothing published").isEmpty();
+    }
+
+    @Test
     void anotherAccountsEndpointReceivesNothing() {
         var merchantA = newAccount();
         var merchantB = newAccount();

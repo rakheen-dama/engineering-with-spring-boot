@@ -64,12 +64,13 @@ per service and revokes `CONNECT` from everyone else. Copies:
 | 4 | One slow endpoint stalls everyone | delivery | `delivery.pipeline`: `inline` ❌ / `staged` | a slow endpoint holds every request: the fast one gets all 20 events within 8 s; at most 4 requests held open at the slow one | ✅ |
 | 5 | Retries that help | delivery | `delivery.retry`: `immediate` ❌ / `backoff` ❌ / `backoff-jitter` | an outage is ridden out; 100 deliveries that failed together have their first retries spread over ≥ half the backoff window; a delivery that never succeeds is dead after exactly its 10 attempts (the test's `max-attempts`) and replayable; a 410 is never called again | ✅ |
 | 6 | Stop hammering a dead endpoint | delivery | `delivery.breaker`: `none` ❌ / `per-endpoint` | 100 pending deliveries to a down endpoint: it gets at most threshold + in-flight + one probe per second; all 100 delivered after | ✅ |
-| 7 | At-least-once means duplicates | receiver (crash seam in delivery) | `receiver.dedupe`: `none` ❌ / `webhook-id` | a worker dies after the 2xx: the payment arrives twice with one `webhook-id` and is booked once | ✅ |
+| 7 | At-least-once means duplicates | receiver (crash seam in delivery) | `receiver.dedupe`: `none` ❌ / `webhook-id` | a worker dies after the 2xx: the payment arrives twice with one `webhook-id` and is booked once; a worker that wakes up after its lease (with a 410) changes nothing (`LateWorkerTest`) | ✅ |
 | 8 | Events arrive out of order | receiver (version in orders' events) | `receiver.apply`: `arrival-order` ❌ / `version-check` | `order.paid` fails once and its retry lands after `order.shipped`: the mirror ends SHIPPED, version 3 | ✅ |
 | 9 | Signatures and replay | delivery | `delivery.signing`: `body-hmac` ❌ / `standard-webhooks` | a captured payment resent with a fresh id, resent after the tolerance, or with a changed amount: revenue unchanged | ✅ |
 | 9b | Rotating a secret | subscription | `subscriptions.rotation`: `immediate` ❌ / `overlap` | rotate, deploy the new secret later: no delivery rejected; after the overlap, one signature | ✅ |
 | 10 | SSRF | subscription + delivery | `subscriptions.egress` / `delivery.egress`: `registration-check` ❌ / `connect-time` | an internal IP is refused; a name resolving to the metadata address is never called; a name re-pointed inside after registration (DNS rebinding) is never called, and its answer never reaches the delivery log | ✅ |
 
+`./gradlew :system-designs:webhooks:system-tests:test` runs 23 passing contracts;
 `./gradlew :system-designs:webhooks:system-tests:knownBroken` fails in exactly eleven classes: DualWritePublish,
 SyncLookup, InlinePipeline, ImmediateRetry, UnjitteredBackoff, NoBreaker, NoDedupe, ArrivalOrder, BodyHmac,
 ImmediateRotation, RegistrationCheck, each for its episode's reason (the assertion messages above).
@@ -98,7 +99,10 @@ ImmediateRotation, RegistrationCheck, each for its episode's reason (the asserti
    is sent again. The provider can't avoid that; it sends the same `webhook-id`, and the receiver stores it in the
    transaction that books the revenue (booked twice without it: 8400 for one 4200 payment). Per hook: each of the
    stand-in's hooks is a separate customer application, and an event fanned out to several endpoints carries one id
-   to all of them (as Stripe's event id does).
+   to all of them (as Stripe's event id does). The other side of a lease: the worker that lost it may still wake up
+   and record what it saw. Every claim gets a number that only grows (a replay resets the retry budget, not the
+   claim), and only the current claim may change the delivery, or the endpoint's health: a late 410 doesn't cut off
+   an endpoint that a newer attempt has just delivered to.
 8. **Ordering.** Kafka keeps one order's events in order, but a retry reorders them anyway; Stripe says outright
    that it doesn't guarantee order. Each event carries the order's version; the receiver applies newer news only.
 9. **Replay.** A body-only HMAC verifies a captured request with a new `webhook-id` (dodging the duplicate check)
@@ -295,8 +299,9 @@ event, fifty rows, fifty attempts. These are laptop numbers for comparing option
 - **Per instance:** the per-endpoint cap and the breaker's single probe are counted per claim, not under a lock;
   two delivery-service instances can each fill the cap. **Per read:** the attempt timeout bounds each read, so an
   endpoint that trickles its answer can outlast the lease and get the delivery twice (deduplicated by `webhook-id`).
-- **Outbox relays are at least once and ordered per relay.** A failed send rolls back its batch and re-sends it; two
-  relays can interleave batches. Consumers absorb both (fan-out by event id, versions).
+- **Outbox relays are at least once, one at a time.** A failed send rolls back its batch and re-sends it, in order;
+  an advisory lock lets one instance's relay run at a time. Without it, two relays could interleave batches, and on
+  the compacted endpoint topic an older snapshot could end up last and come back in a rebuilt replica.
 - One run of `NoDedupeTest` (the ❌ class) once failed with an HTTP 404 from `createOrder` instead of its assertion;
   not reproduced in four runs since. `Api` failures now print the request and the response headers, so a repeat
   names the source.

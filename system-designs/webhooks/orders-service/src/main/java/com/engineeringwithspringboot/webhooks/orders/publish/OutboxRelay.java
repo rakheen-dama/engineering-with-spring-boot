@@ -10,14 +10,14 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * ✅ Episode 2. Sends unsent outbox rows to Kafka, oldest first, and marks them sent in the same transaction that
- * locked them ({@code SKIP LOCKED}: several instances share the work). A crash after the send and before the
- * commit sends a row again: downstream, the event id makes that harmless (delivery-service fans out each event once).
+ * ✅ Episode 2. Sends unsent outbox rows to Kafka, oldest first, and marks them sent in the same transaction. A crash
+ * after the send and before the commit sends a row again: downstream, the event id makes that harmless
+ * (delivery-service fans out each event once).
  * <p>
- * At least once, in batches of 100 in one transaction: if a send fails, the batch rolls back and the rows already
- * sent go again on the next run, and a row that can never be sent holds up the rows behind it. One relay keeps the
- * table's order; several (SKIP LOCKED) can interleave batches, so a key's events may reach Kafka out of order.
- * Consumers cope: delivery-service fans out each event id once, and receivers apply by version.
+ * At least once, in batches of 100 in one transaction: if a send fails, the batch rolls back and its rows go again,
+ * in the same order, on the next run (a row that can never be sent holds up the rows behind it). One relay runs at a
+ * time, across instances (a transaction-scoped advisory lock): two relays sending interleaved batches could put an
+ * order's events on Kafka out of order.
  */
 @Component
 @ConditionalOnProperty(name = "orders.publish", havingValue = "outbox", matchIfMissing = true)
@@ -39,9 +39,13 @@ class OutboxRelay {
     @Scheduled(fixedDelayString = "${orders.relay-interval-ms:100}")
     @Transactional
     public void relay() {
+        // One relay at a time: the others skip this run. Rows then reach Kafka in table order (see above).
+        if (!jdbc.sql("SELECT pg_try_advisory_xact_lock(hashtext('orders-outbox-relay'))").query(Boolean.class).single()) {
+            return;
+        }
         var rows = jdbc.sql("""
                 SELECT id, topic, key, payload, traceparent FROM outbox
-                WHERE sent_at IS NULL ORDER BY id LIMIT 100 FOR UPDATE SKIP LOCKED""")
+                WHERE sent_at IS NULL ORDER BY id LIMIT 100 FOR UPDATE""")
                 .query(Row.class).list();
         for (var row : rows) {
             traces.continueTrace(row.traceparent(), "outbox relay", () -> send(row));

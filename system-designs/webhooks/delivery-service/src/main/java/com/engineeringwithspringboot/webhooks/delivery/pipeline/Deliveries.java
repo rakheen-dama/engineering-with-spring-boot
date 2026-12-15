@@ -60,12 +60,13 @@ public class Deliveries {
         var created = new ArrayList<Claimed>();
         for (var endpoint : endpoints) {
             jdbc.sql("""
-                    INSERT INTO deliveries (event_id, endpoint_id, account_id, status, attempts, lease_until, traceparent)
-                    SELECT :event, :endpoint, :account, :status, :attempts,
+                    INSERT INTO deliveries (event_id, endpoint_id, account_id, status, attempts, claim, lease_until,
+                                            traceparent)
+                    SELECT :event, :endpoint, :account, :status, :attempts, :attempts,
                            CASE WHEN :claim THEN now() + make_interval(secs => :lease) END, :trace
                     WHERE NOT EXISTS (SELECT 1 FROM endpoint_health WHERE endpoint_id = :endpoint AND gone)
                     ON CONFLICT (event_id, endpoint_id) DO NOTHING
-                    RETURNING id, event_id, endpoint_id, account_id, attempts, traceparent""")
+                    RETURNING id, event_id, endpoint_id, account_id, attempts, claim, traceparent""")
                     .param("event", eventId).param("endpoint", endpoint.id()).param("account", accountId)
                     .param("status", claimNow ? "IN_FLIGHT" : "PENDING").param("attempts", claimNow ? 1 : 0)
                     .param("claim", claimNow).param("lease", seconds(properties.lease())).param("trace", traceparent)
@@ -103,11 +104,12 @@ public class Deliveries {
                     SELECT id FROM candidates WHERE rank + in_flight <= endpoint_cap
                     ORDER BY next_attempt_at, id LIMIT :limit)
                 UPDATE deliveries d
-                SET status = 'IN_FLIGHT', attempts = d.attempts + 1, lease_until = now() + make_interval(secs => :lease)
+                SET status = 'IN_FLIGHT', attempts = d.attempts + 1, claim = d.claim + 1,
+                    lease_until = now() + make_interval(secs => :lease)
                 FROM picked
                 WHERE d.id = picked.id
                   AND (d.status = 'PENDING' OR d.status = 'IN_FLIGHT' AND d.lease_until <= now())
-                RETURNING d.id, d.event_id, d.endpoint_id, d.account_id, d.attempts, d.traceparent""")
+                RETURNING d.id, d.event_id, d.endpoint_id, d.account_id, d.attempts, d.claim, d.traceparent""")
                 .param("cap", properties.concurrencyPerEndpoint()).param("limit", limit)
                 .param("lease", seconds(properties.lease()))
                 .query(Deliveries::claimed).list();
@@ -119,26 +121,32 @@ public class Deliveries {
 
     /**
      * Records an attempt and decides what happens next: delivered; dead (out of attempts, or 410); or pending again
-     * after the retry policy's delay (or the endpoint's Retry-After, if longer, up to {@code retry-cap}). Only the holder of this attempt's
-     * claim changes the delivery; a worker whose lease expired meanwhile just logs what it saw.
+     * after the retry policy's delay (or the endpoint's Retry-After, if longer, up to {@code retry-cap}).
+     * <p>
+     * Only the holder of the current claim changes anything: the delivery, and through it the endpoint's health
+     * (breaker, gone). A worker whose lease expired meanwhile, and whose delivery another worker has claimed since,
+     * only adds what it saw to the attempt log: its 410 or its failure is old news.
      */
     @Transactional
     public void record(Claimed d, Outcome outcome) {
         Instant next = null;
         if (outcome.succeeded()) {
-            finish(d, "DELIVERED");
-            breaker.succeeded(d.endpointId());
+            if (finish(d, "DELIVERED")) {
+                breaker.succeeded(d.endpointId());
+            }
         } else if (outcome.gone()) {
-            finish(d, "DEAD");
-            jdbc.sql("""
-                    INSERT INTO endpoint_health (endpoint_id, gone) VALUES (:id, true)
-                    ON CONFLICT (endpoint_id) DO UPDATE SET gone = true""").param("id", d.endpointId()).update();
-            jdbc.sql("UPDATE deliveries SET status = 'CANCELLED', finished_at = now() "
-                            + "WHERE endpoint_id = :id AND status = 'PENDING'")
-                    .param("id", d.endpointId()).update();
+            if (finish(d, "DEAD")) {
+                jdbc.sql("""
+                        INSERT INTO endpoint_health (endpoint_id, gone) VALUES (:id, true)
+                        ON CONFLICT (endpoint_id) DO UPDATE SET gone = true""").param("id", d.endpointId()).update();
+                jdbc.sql("UPDATE deliveries SET status = 'CANCELLED', finished_at = now() "
+                                + "WHERE endpoint_id = :id AND status = 'PENDING'")
+                        .param("id", d.endpointId()).update();
+            }
         } else {
+            boolean owned;
             if (d.attempt() >= properties.maxAttempts()) {
-                finish(d, "DEAD");
+                owned = finish(d, "DEAD");
             } else {
                 var delay = retry.delay(d.attempt());
                 if (outcome.retryAfter() != null && outcome.retryAfter().compareTo(delay) > 0) {
@@ -149,12 +157,15 @@ public class Deliveries {
                 next = jdbc.sql("""
                         UPDATE deliveries SET status = 'PENDING', lease_until = NULL,
                             next_attempt_at = now() + make_interval(secs => :delay)
-                        WHERE id = :id AND status = 'IN_FLIGHT' AND attempts = :attempt
+                        WHERE id = :id AND status = 'IN_FLIGHT' AND claim = :claim
                         RETURNING next_attempt_at""")
-                        .param("delay", seconds(delay)).param("id", d.id()).param("attempt", d.attempt())
+                        .param("delay", seconds(delay)).param("id", d.id()).param("claim", d.claim())
                         .query(Timestamp.class).optional().map(Timestamp::toInstant).orElse(null);
+                owned = next != null;
             }
-            breaker.failed(d.endpointId());
+            if (owned) {
+                breaker.failed(d.endpointId());
+            }
         }
         jdbc.sql("""
                 INSERT INTO attempts (delivery_id, attempt, started_at, duration_ms, status_code, error, response_body,
@@ -187,8 +198,9 @@ public class Deliveries {
     }
 
     /**
-     * Sends a dead or cancelled delivery again, from attempt 1 (the dead-letter replay). Not to an endpoint that
-     * answered 410: it asked to receive nothing more, and the workers would never claim the delivery.
+     * Sends a dead or cancelled delivery again, from attempt 1 (the dead-letter replay): the retry budget starts
+     * again, the claim counter doesn't, so no worker from before the replay can mistake the delivery for its own.
+     * Not to an endpoint that answered 410: it asked to receive nothing more, and the workers would never claim it.
      */
     public boolean replay(String accountId, long id) {
         return jdbc.sql("""
@@ -210,11 +222,12 @@ public class Deliveries {
                 v.nextAttemptAt(), v.createdAt(), v.finishedAt(), log);
     }
 
-    private void finish(Claimed d, String status) {
-        jdbc.sql("""
+    /** Ends the delivery, if this claim is still the current one; whether it was. */
+    private boolean finish(Claimed d, String status) {
+        return jdbc.sql("""
                 UPDATE deliveries SET status = :status, lease_until = NULL, finished_at = now()
-                WHERE id = :id AND status = 'IN_FLIGHT' AND attempts = :attempt""")
-                .param("status", status).param("id", d.id()).param("attempt", d.attempt()).update();
+                WHERE id = :id AND status = 'IN_FLIGHT' AND claim = :claim""")
+                .param("status", status).param("id", d.id()).param("claim", d.claim()).update() == 1;
     }
 
     private static double seconds(Duration duration) {
@@ -223,7 +236,7 @@ public class Deliveries {
 
     private static Claimed claimed(ResultSet rs, int row) throws SQLException {
         return new Claimed(rs.getLong("id"), rs.getString("event_id"), rs.getObject("endpoint_id", UUID.class),
-                rs.getString("account_id"), rs.getInt("attempts"), rs.getString("traceparent"));
+                rs.getString("account_id"), rs.getInt("attempts"), rs.getLong("claim"), rs.getString("traceparent"));
     }
 
     private static Instant instant(ResultSet rs, String column) throws SQLException {

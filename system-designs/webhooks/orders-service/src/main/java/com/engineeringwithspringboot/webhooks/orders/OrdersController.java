@@ -17,7 +17,8 @@ import org.springframework.web.server.ResponseStatusException;
 @RequestMapping("/accounts/{accountId}/orders")
 class OrdersController {
 
-    record NewOrder(long amountCents) {
+    /** {@code amountCents} is required (0 is a valid amount, a missing one is not). */
+    record NewOrder(Long amountCents) {
     }
 
     private final Orders orders;
@@ -29,6 +30,9 @@ class OrdersController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     Order create(@PathVariable String accountId, @RequestBody NewOrder body) {
+        if (body.amountCents() == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "amountCents is required");
+        }
         return orders.create(accountId, body.amountCents());
     }
 

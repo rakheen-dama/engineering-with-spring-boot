@@ -1,5 +1,6 @@
 package com.engineeringwithspringboot.webhooks.subscriptions.egress;
 
+import java.net.URI;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -30,7 +31,8 @@ public class Handshake {
     public Result challenge(String url) {
         var challenge = UUID.randomUUID().toString();
         try {
-            return http.post().uri(url).contentType(MediaType.APPLICATION_JSON)
+            // URI.create: the registered URL, byte for byte (a String would be expanded and encoded as a template).
+            return http.post().uri(URI.create(url)).contentType(MediaType.APPLICATION_JSON)
                     .body(json.writeValueAsString(Map.of("type", "endpoint.verification", "challenge", challenge)))
                     .exchange((request, response) -> {
                         int status = response.getStatusCode().value();

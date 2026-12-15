@@ -7,13 +7,15 @@
 # Needs the whole system in compose, with its images built:
 #   ./gradlew -p system-designs/webhooks bootBuildImage
 #   docker compose -f system-designs/webhooks/compose.yaml --profile app up -d
-#   load-tests/webhooks/measure.sh                 # all three sweeps (about 15 minutes)
+#   load-tests/webhooks/measure.sh                 # all three sweeps (about 20 minutes)
 #   load-tests/webhooks/measure.sh slow            # one sweep: slow | outage | fanout
 #
 # It recreates delivery-service with each run's options (DELIVERY_* in compose.yaml) and leaves the defaults
 # behind. Delivery-service runs on one CPU (compose.yaml). Note the hardware in the README next to the numbers.
+# Each run writes into a new folder under OUT (default results/); nothing already there is touched.
 set -euo pipefail
 cd "$(dirname "$0")"
-OUT=${OUT:-results}
-rm -rf "$OUT" && mkdir -p "$OUT"
-python3 measure.py "$OUT" "$@"
+RUN="${OUT:-results}/$(date +%Y%m%d-%H%M%S)"
+mkdir -p "$RUN"
+echo "k6 summaries and logs: $RUN"
+python3 measure.py "$RUN" "$@"

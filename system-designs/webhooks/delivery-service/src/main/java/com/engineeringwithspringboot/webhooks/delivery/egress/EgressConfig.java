@@ -21,7 +21,7 @@ class EgressConfig {
     RestClient webhookClient(DeliveryProperties properties, ObjectProvider<DnsResolver> network,
                              ObjectProvider<DetachedSocketFactory> sockets) {
         DnsResolver dns = network.getIfAvailable(() -> SystemDefaultDnsResolver.INSTANCE);
-        if ("connect-time".equals(properties.egress())) {
+        if (properties.egress() == Egress.CONNECT_TIME) {
             dns = new GuardedDnsResolver(dns, new EgressPolicy(properties.allowedHosts()));
         }
         return OutboundHttp.client(dns, sockets.getIfAvailable(), properties.timeout(), properties.workers());
