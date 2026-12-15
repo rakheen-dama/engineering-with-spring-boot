@@ -68,14 +68,16 @@ Java base package: `com.engineeringwithspringboot.<module>`.
 - Contracts with a wall-clock bound (a p99 latency) are tagged `timing`: `test` leaves them out, `timingTest` runs
   them, and `check` includes it, so `./gradlew build` still runs everything. Prefer counts; use `timing` only when
   the time is the lesson.
-- CI (`.github/workflows/ci.yml`): `build -x timingTest --max-workers=2 --continue` for every module (the build cache
-  skips unchanged ones), then `timingTest --no-parallel` on its own. Two test tasks at a time: four, each with its own
-  containers, starved the 4-core runner when every module ran (2026-12-12 to 12-14). Containers that are slow to start
-  under load get an explicit startup timeout (Elasticsearch: 3 min). On a pull
+- CI (`.github/workflows/ci.yml`): two jobs on separate runners, in parallel (one after the other in a single job,
+  a full run took 47 of its 60 minutes). `build`: `build -x timingTest --max-workers=2 --continue` for every module
+  (the build cache skips unchanged ones), then `timingTest --no-parallel` on its own. Two test tasks at a time: four,
+  each with its own containers, starved the 4-core runner when every module ran (2026-12-12 to 12-14). Containers
+  that are slow to start under load get an explicit startup timeout (Elasticsearch: 3 min). `known-broken`: the
+  known-broken suites, compiled in their own job. On a pull
   request, `knownBroken` runs only for the modules it changes, or for all of them when it touches anything shared
   (catalog, build-logic, settings, the workflow; `.github/scripts/known-broken-scope.sh`). Pushes to main run
   everything unless they change only files no test reads (docs, articles, tasks, load tests); manual runs and the
-  nightly run (02:00 UTC, build cache off) always run everything. The job times out after 60 minutes, and the
+  nightly run (02:00 UTC, build cache off) always run everything. Each job times out after 60 minutes, and the
   known-broken step logs memory and container counts (summary in the next step) to show the runner's headroom.
 
 ## Key-technology modules
