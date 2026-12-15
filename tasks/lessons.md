@@ -119,3 +119,13 @@ the workflow file, so the run failed before any job started ("likely failed beca
 - Before pushing a change to `.github/workflows/`, run actionlint:
   `docker run --rm -v "$PWD:/repo" --workdir /repo rhysd/actionlint:latest -no-color`. It caught this exact error.
 - A check inside the workflow can't catch it: an invalid workflow file runs no steps at all.
+
+## Doc fixes stay in the docs: don't touch Java comments or Javadoc (2026-12-15)
+
+**What happened:** Asked to fix README discrepancies across modules, I had an agent also correct the same claims in
+Java comments and Javadoc (`JobQueue`, `CdcRelay`, `ChoreographyCdcStrategy`, `WriteInvalidate`, `ColumnstoreChunks`,
+`ColumnBytesTest`). The user said not to make those changes, and they were reverted.
+
+**Rule:**
+- A README or documentation fix changes README/Markdown files only. If the same wrong claim also sits in a Java
+  comment or Javadoc, list it in the report and leave the code alone unless the user asks for it.

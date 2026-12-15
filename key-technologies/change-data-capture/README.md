@@ -154,7 +154,7 @@ These are interfaces in `src/main`, implemented only by the test bean `Faults`:
 - The migration copies one table and stops at "caught up". Moving reads and then writes over, and checking
   sequences, is not shown.
 - `write-invalidate` still has the classic race: a reader that loaded the old value before the commit can
-  put it back after the delete. scaling-reads episode 4 shows it and its fix.
+  put it back after the delete. api-gateway episode 9b shows it and its fix (`generation-fill`).
 - `cdc-timer` is not repaired with CDC. Making it work (store the timer, recover it, retry it) is the job
   system the lesson says not to build. episode 8's fix is the job row; long-running-tasks and temporal go further.
 - One partition per topic. Keys are primary keys, so per-row order would survive more partitions.
@@ -231,7 +231,8 @@ How to read it:
 - **engineering-patterns/multi-step-processes** episode 11 runs Debezium *embedded* in the app to relay an
   outbox. Here it runs in Kafka Connect and reads ordinary tables, and episode 6 shows why the outbox is still
   the contract for business events.
-- **engineering-patterns/scaling-reads** episode 4: cache invalidation races (episode 7's known limit).
+- **key-technologies/api-gateway** episode 9b: the evict-then-refill race and its fix, a write generation per
+  item (`generation-fill`; episode 7's known limit).
 - **engineering-patterns/long-running-tasks** and **key-technologies/temporal**: durable jobs and workflows,
   what episode 8 points to.
 

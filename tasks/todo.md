@@ -697,3 +697,52 @@ plain `CqlSession`, ~3.5 GB Docker memory approved. Branch `key-technologies/cas
 - Code review (feature-dev:code-reviewer): one real bug (the commit-phase timeout above), fixed; README wording on
   episode 2's 800 rows and the 48 ranges clarified; same-millisecond timeuuid tie-break fixed.
 
+
+# Article series for every finished module (module-article skill)
+
+Started 2026-12-15 on branch `articles/module-series` (off main). One writer subagent per module; the coordinator
+session approves outlines. Phase 1 (tests + outline) runs at most 4 modules at a time, at most one heavy-container module.
+Done already: engineering-patterns/contention (posts 1–3 drafted, 4–5 not yet). No code yet, skipped: core-concepts
+caching/partitioning/sharding, key-technologies/zookeeper.
+
+- [x] core-concepts/api-design (6 posts, 2,251–2,814 words)
+- [x] core-concepts/consistent-hashing (4 posts, 2,061–2,532 words)
+- [x] core-concepts/data-modeling (4 posts, 2,111–2,506 words)
+- [x] engineering-patterns/blob-storage (3 posts, 2,625–2,948 words)
+- [x] engineering-patterns/long-running-tasks (4 posts, 2,484–2,813 words)
+- [x] engineering-patterns/multi-step-processes (5 posts, 2,222–2,747 words)
+- [x] engineering-patterns/real-time-updates (5 posts, 2,220–2,584 words)
+- [x] engineering-patterns/scaling-reads (3 posts, 2,298–2,855 words)
+- [x] engineering-patterns/scaling-writes (5 posts, 2,337–2,875 words)
+- [x] key-technologies/api-gateway (5 posts, 2,121–2,828 words)
+- [x] key-technologies/cassandra (5 posts, 2,111–2,433 words)
+- [x] key-technologies/change-data-capture (4 posts, 2,211–2,747 words)
+- [x] key-technologies/dynamodb (4 posts, 2,441–2,701 words)
+- [x] key-technologies/elasticsearch (4 posts, 2,438–2,823 words)
+- [x] key-technologies/flink (6 posts, ~2,100–2,330 words)
+- [x] key-technologies/kafka (5 posts, 2,336–2,788 words)
+- [x] key-technologies/postgres (6 posts, 2,319–2,844 words)
+- [x] key-technologies/redis (5 posts, ~2,040–2,600 words)
+- [x] key-technologies/temporal (4 posts, 2,088–2,460 words)
+- [x] key-technologies/timescaledb (5 posts, 2,190–2,881 words)
+- [x] key-technologies/vector-databases (5 posts, 2,380–2,533 words)
+
+## Review (2026-12-15)
+
+- 21 series written (97 posts + 21 `series.md`), all `status: draft`, 2,000–3,000 words of prose each, frontmatter
+  consistent (series_total/part, module path, lesson credit). Each writer re-ran its module's `test` (green) and
+  `knownBroken` (exactly the expected classes) before outlining; every outline was approved by the coordinator.
+- `articles/` stays gitignored; nothing committed. Laptop hit a thermal-emergency sleep (~15 min, 02:27) while several
+  heavy test suites ran at once; no result changed, two runs got slower.
+- Module findings (README/test discrepancies, unmeasured gaps) were collected for the user, not fixed.
+
+## Follow-ups agreed 2026-12-15 ("yes to all")
+
+- [x] STYLE.md: Mermaid `;` rule (Format) and worst-case-next-to-mean (Numbers, item 1), feedback log entry
+- [x] contention `series.md`: mirroring guard wording un-inverted
+- [x] contention posts 4–5 (episodes 7–9), ~2,780 and ~2,770 words; Shopify hook corrected to their post (gap 8)
+- [x] Module doc fixes (all 10 verified true; dynamodb and api-gateway needed different wording): change-data-capture (wrong scaling-reads reference), dynamodb (transaction WCU), timescaledb
+      (avg-of-avgs error size, timestamp encoder), postgres (race-count ranges), scaling-writes ("fivefold"),
+      vector-databases (ep 8 count), multi-step-processes (outbox interval, versions), api-gateway (hop-by-hop),
+      long-running-tasks (Lua shebang wording), scaling-reads (table row, strategy-name notes); CLAUDE.md where repeated
+      (README and CLAUDE.md only: the Java comment/Javadoc edits were reverted at the user's request)

@@ -65,7 +65,9 @@ article never pretends otherwise. In order of preference:
    race decides, that depend on how operations overlap in time (tickets
    oversold, retries per success, consumer lag), depend on the machine less
    than throughput does, but not zero: they are still good headlines, given
-   with the setup, like a ratio.
+   with the setup, like a ratio. When a result has a worst case next to its
+   mean (worst-query recall, the slowest shard), quote both: the mean hides
+   the unlucky user.
 2. **Present timings as ratios and curves, not absolute throughput.** "4× faster
    at low contention, 3× slower at high contention, crossing over at ~N
    concurrent buyers" teaches more than an absolute number. Ratios and crossover
@@ -96,6 +98,8 @@ article never pretends otherwise. In order of preference:
 - Diagrams in Mermaid (` ```mermaid ` blocks): sequence diagrams for races and
   timelines, flowcharts for decisions. 1–3 per post. Each one earns its place.
 - Code blocks are labelled with a language (`sql`, `bash`, `redis`, `yaml`, `http`, `java`).
+- Mermaid: no `;` inside sequence-diagram messages or notes. Mermaid reads it as the end of a statement and the
+  diagram fails to render; use a comma or a dash.
 - Length: **2,000–3,000 words** of prose per post. Code and diagrams don't count.
 - Headings are plain and descriptive; avoid clickbait.
 
@@ -105,3 +109,5 @@ article never pretends otherwise. In order of preference:
 
 - 2026-12-11 - Agreed a PR #25 review point: retries and lag are timing-sensitive, not hardware-independent - "Numbers
   from a laptop" items 1 and 2 now say so, and ask for the setup next to ratios and crossovers.
+- 2026-12-15 - Agreed two rules proposed while writing every module's series: no `;` in Mermaid sequence-diagram
+  text (Format), and quote the worst case next to the mean (Numbers from a laptop, item 1).

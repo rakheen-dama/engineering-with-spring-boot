@@ -122,8 +122,10 @@ Redis's default policy is `noeviction`: past `maxmemory` it refuses commands tha
 one of them, even though it frees as much as it takes. So once the backlog fills memory, workers can't take
 anything, nothing drains, and memory never frees. The test shows it: 9,198 ids filled 32 KB,
 Redis refused 2,138 commands, and 30 s after the workers recovered 13 of 10,000 jobs had run.
-Our take is a Lua script that starts with `#!lua`, so Redis refuses it as a whole instead of
-letting it pop a job and fail halfway. Idle workers check `LLEN` first (a read, always
+Our take is a Lua script that starts with `#!lua`, so Redis refuses it as a whole while memory is
+over the limit. Without the shebang, Redis checks only the script's first write: the take script's is
+`RPOP`, which needs no memory, so the whole script would run and its `ZADD` would push memory further past
+the limit ([low-memory execution](https://redis.io/docs/latest/develop/programmability/eval-intro/#execution-under-low-memory-conditions)). Idle workers check `LLEN` first (a read, always
 allowed), so they don't add refusals of their own.
 
 ### Episode 8: the capstone, and an honest caveat
