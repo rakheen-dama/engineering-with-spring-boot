@@ -20,9 +20,23 @@ customer stand-in). Compose `ewsb-webhooks`: Postgres 18.7 (5455, a database and
 - [x] Ep 9 delivery.signing body-hmac ❌ / standard-webhooks
 - [x] Ep 9b subscriptions.rotation immediate ❌ / overlap
 - [x] Ep 10 delivery.egress registration-check ❌ / connect-time (SSRF; test network seam maps names to addresses)
-- [ ] k6 + sweeps under load-tests/webhooks
-- [ ] Verify: build, knownBroken (exact classes), compose --profile app, docker stats, trace
-- [ ] Docs: module README, root README, CLAUDE.md current state
+- [x] k6 + sweeps under load-tests/webhooks
+- [x] Verify: build, knownBroken (exact classes), compose --profile app, docker stats, trace
+- [x] Docs: module README, root README, CLAUDE.md current state
+
+## Review (2026-12-15)
+
+- Built as planned: 5 services, 10 episodes + 9b, 21 passing contracts, exactly 11 known-broken classes (local and
+  CI, PR #51). Deviations: episode 10's test network is a resolver + socket factory (TestInternet), not a Docker
+  network; 9b's contract became "rotate, deploy the new secret later, nothing rejected" (the planned "receiver
+  switches at once while the replica lags" would fail with the overlap too); retries continue the event's trace
+  rather than starting linked ones; JVM heaps 160/224 MB (Paketo's calculator needs the fixed regions sized).
+- Review fixes (independent code review, then an automated security review): Retry-After capped, replay refused for
+  gone endpoints, bounded handshake read, verify can't reactivate a disabled endpoint, malformed signature is a 401,
+  receiver dedupes per hook, SSRF: no default exemptions, IPv6 global unicast only, no IP in messages.
+- Measurement method had two flaws in its first run (backlog from earlier runs, receiver dedupe across hooks);
+  fixed, numbers in the README match simple predictions (inline throughput, outage request counts).
+- Open: one unexplained 404 in NoDedupeTest (not reproduced; Api errors now name the request).
 
 # CI: known-broken suites from the build cache (approved 2026-12-15)
 

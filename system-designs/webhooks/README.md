@@ -190,8 +190,11 @@ Desktop 28.5.1, VM 10 CPUs / 12.7 GB):
 | receiver | 384m | `-Xmx160m` | 161 MiB |
 | postgres | 512m | – | 120 MiB |
 | kafka | 768m | heap 384m | 390 MiB |
-| jaeger | 256m | – | 28 MiB |
-| **Total** | **3.5 GB** | | **1.5 GiB** |
+| jaeger | 512m | – | 28 MiB |
+| **Total** | **3.7 GB** | | **1.5 GiB** |
+
+After the load sweeps: 1.9 GiB, most of the growth in Jaeger (195 MiB), which keeps traces in memory;
+`docker compose restart jaeger` empties it.
 
 Every JVM sets metaspace (112 MB), code cache (40 MB) and stack size (512 KB) as well as the heap: Paketo's memory
 calculator refuses to start a JVM whose fixed regions (240 MB code cache by default) don't fit the container.
@@ -219,10 +222,60 @@ trace headers: the provider's trace ids stay inside.
 
 ## Results
 
-Three sweeps (`load-tests/webhooks/measure.sh`) against the whole system in compose, delivery-service limited to
-one CPU: slow endpoints (inline vs staged), an outage (retry and breaker options), fan-out width. The tables are
-being re-run with the corrected method (each run starts once delivery-service has caught up and after one warm-up
-event) and land in a follow-up commit.
+`load-tests/webhooks/measure.sh` against the whole system in compose (Apple M1 Pro, Docker Desktop VM with 10 CPUs;
+delivery-service limited to **one CPU**). k6 creates orders through the gateway at 10/s; every number below is read
+from the system: event timestamps, arrival times and request counts at the receiver, dead deliveries in the log.
+Each run starts after delivery-service has consumed every earlier event and delivered one warm-up event.
+
+**1. Slow endpoints** (episode 4). 10 endpoints per event; the slow ones hold every request until the 2 s timeout.
+Lag = event timestamp to arrival at a *healthy* endpoint; runs stop waiting 60 s after the last order.
+
+| pipeline | slow | healthy deliveries | lag p50 | lag p99 |
+|---|---|---|---|---|
+| staged | 0 | 2010 / 2010 | 0.09 s | 0.17 s |
+| staged | 1 | 1809 / 1809 | 0.08 s | 0.14 s |
+| staged | 3 | 1400 / 1400 | 0.08 s | 0.15 s |
+| inline | 0 | 2010 / 2010 | 0.09 s | 0.15 s |
+| inline | 1 | 1053 / 1809 | 35 s | 69 s |
+| inline | 3 | 273 / 1400 | 40 s | 75 s |
+
+Prediction for inline: each partition's consumer spends `slow × timeout` per event, so the system moves
+`partitions / (slow × timeout)` events per second: 3 / (1 × 2 s) = 1.5/s and 3 / (3 × 2 s) = 0.5/s, against 10/s
+offered. Measured over the ≈ 78 s a run lasts: 1053 / 9 = 117 events (1.5/s) and 273 / 7 = 39 events (0.5/s).
+Staged doesn't notice the slow endpoints at all.
+
+**2. An outage** (episodes 5 and 6). One endpoint answers 503 while orders arrive at 10/s, then recovers.
+Requests = what the endpoint received during the outage; drain = from recovery until every delivery has arrived
+or died. Default timings: retry base 1 s, cap 1 h, 8 attempts; breaker threshold 5, cooldown 30 s.
+
+| retry | breaker | outage | events | requests in outage | drain | dead |
+|---|---|---|---|---|---|---|
+| backoff | none | 10 s | 101 | 300 | 8.4 s | 0 |
+| backoff-jitter | none | 10 s | 101 | 404 | 56.3 s | 0 |
+| backoff-jitter | per-endpoint | 10 s | 101 | **5** | 21.9 s | 0 |
+| backoff | none | 30 s | 300 | 1255 | 16.2 s | 0 |
+| backoff-jitter | none | 30 s | 301 | 1563 | > 300 s | **5** |
+| backoff-jitter | per-endpoint | 30 s | 300 | **5** | 4.4 s | 0 |
+
+Predictions. Without a breaker, an event that arrives `r` seconds before the outage ends is attempted
+⌊log₂(r + 1)⌋ + 1 times at most before it (delays 1, 2, 4, ... s); summed over events spread evenly, that is ≈ 300
+for 10 s and ≈ 1260 for 30 s, measured 300 and 1255 for plain backoff. Full jitter draws each delay from [0, ceiling],
+half the ceiling on average, so it attempts *more* often inside the outage (404, 1563) and has a long tail after it:
+some deliveries drew long delays (drain 56 s), and in the 30 s outage five spent all eight attempts and died. Jitter
+spreads the retries (the episode 5 contract); it is the breaker that stops them: threshold 5, then one probe per
+30 s cooldown, so 5 requests in either outage, nothing dead, and a drain bounded by the cooldown (4–22 s, depending
+on where the probe falls).
+
+**3. Fan-out width.** Healthy endpoints, 10 orders/s for 20 s.
+
+| endpoints per event | deliveries | deliveries/s | lag p50 | lag p99 |
+|---|---|---|---|---|
+| 1 | 200 | 9.8 | 0.08 s | 0.14 s |
+| 10 | 2000 | 97.7 | 0.08 s | 0.15 s |
+| 50 | 10050 | 482 | 0.10 s | 0.16 s |
+
+On one CPU, delivery-service keeps up with 482 signed, logged deliveries a second without the lag moving: one
+event, fifty rows, fifty attempts. These are laptop numbers for comparing options, not capacity claims.
 
 ## Known limits
 

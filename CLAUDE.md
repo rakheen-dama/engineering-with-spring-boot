@@ -659,7 +659,8 @@ Everything runs in small local containers, so absolute throughput isn't the stor
   (UI 16686, OTLP 4318); `--profile app` adds gateway 8400 (published), orders-service 8401, subscription-service
   8402, delivery-service 8403 (`cpus: 1.0`, `DELIVERY_*` options passed through), receiver 8404 (the customer
   stand-in, published), images from `./gradlew -p system-designs/webhooks bootBuildImage`. Measured 1.5 GiB in use
-  (3.5 GB of limits). Services: orders (outbox → `orders.events`, key order id, version per order), subscriptions
+  (1.9 GiB after the load sweeps; 3.7 GB of limits). Sweep results in its README (`measure.py` starts each run once the
+  `delivery-service` group's lag is 0, then sends a warm-up event). Services: orders (outbox → `orders.events`, key order id, version per order), subscriptions
   (handshake, `whsec_` secrets, rotation, outbox → compacted `webhook.subscriptions`, `/internal` lookups),
   delivery (dispatcher + workers merged: replica upsert by version, `events`, `deliveries` claimed by one poller per
   instance with a per-endpoint cap and leases, breaker in `endpoint_health`, Standard Webhooks signer, HttpClient 5

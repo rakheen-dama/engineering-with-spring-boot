@@ -64,7 +64,7 @@ services:
     ports:
       - "127.0.0.1:16686:16686"   # the UI: http://localhost:16686
       - "127.0.0.1:4318:4318"     # OTLP over HTTP, for services started with bootRun
-    mem_limit: 256m
+    mem_limit: 512m               # traces are kept in memory: restart it after long load runs
 
   # ── The services (profile app) ─────────────────────────────────────
 
