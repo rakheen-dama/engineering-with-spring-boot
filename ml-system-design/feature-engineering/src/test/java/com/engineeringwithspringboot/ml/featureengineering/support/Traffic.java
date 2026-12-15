@@ -13,7 +13,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Test-week posts in upload order, inputs as served at T, and Python's scores: build/ml/test/traffic.json (the
- * served model's own world, seed 7) and traffic-sweep.json (worlds with seeds 0-4, scored by the same model).
+ * served model's own world) and traffic-sweep.json (other worlds, scored by the same model). Each set is keyed by the
+ * seed of the world it came from, as the export records it.
  */
 public record Traffic(List<RawInputs> inputs, double[] scores) {
 
@@ -23,10 +24,11 @@ public record Traffic(List<RawInputs> inputs, double[] scores) {
         return parse(JSON.readTree(new ClassPathResource("ml/traffic.json").getInputStream()));
     }
 
-    /** Every traffic set by the seed of the world it came from: 7 first, then the sweep. */
+    /** Every traffic set by the seed of the world it came from: the served model's world first, then the sweep. */
     public static Map<String, Traffic> all() throws IOException {
         var out = new LinkedHashMap<String, Traffic>();
-        out.put("7", load());
+        JsonNode served = JSON.readTree(new ClassPathResource("ml/traffic.json").getInputStream());
+        out.put(served.get("seed").asString(), parse(served));
         JSON.readTree(new ClassPathResource("ml/traffic-sweep.json").getInputStream())
                 .properties().forEach(e -> out.put(e.getKey(), parse(e.getValue())));
         return out;

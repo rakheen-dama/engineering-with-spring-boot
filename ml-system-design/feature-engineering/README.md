@@ -185,13 +185,15 @@ Every idea the lesson teaches that can be shown has an episode here. These modul
   of real effects.
 - The online store keeps every event in a sorted set and never trims it. A real store would expire events older
   than the longest window, or keep pre-aggregated buckets.
-- The decayed counter assumes events arrive close to in order: a late event is decayed to the stored time, which is
-  exact, but reading at a time *before* the last event isn't supported.
+- The decayed counter handles a late event exactly (decayed to the stored time). A read at a T *before* the counter's
+  last update can't use the counter, which already holds later events: it sums the event log up to T instead, exact
+  but O(events).
 - `daily-batch` snapshots every post on each run; a real batch tier would partition and write incrementally.
 - The drift guard watches one input and latches until reset. A production guard would watch every input, alert,
   and recover when the input comes back.
 - The online store answers some inputs as of T and some as of now. As of T: event windows, decayed counts and
-  accounts per device (a sorted set scored by registration time). As of now: the creator's followers (the world keeps
+  accounts per device (a sorted set scored by registration time); a decayed count for a T before its last update comes
+  from the event log. As of now: the creator's followers (the world keeps
   them constant) and their decided/removed counters (counters, not a log). Serving scores at "now", where the two agree;
   `GET /posts/{id}/score?at=` with a past T is exact only for the first group. The offline side has the full log.
 - Episode 9's propensities are known exactly because the review policy is written down here. In production they have

@@ -9,7 +9,7 @@ build/ml/main/ (served, on the app's classpath under ml/):
 build/ml/test/ (Java tests' classpath under ml/):
   golden.json           cases (raw log -> inputs -> columns -> score) for the parity contract (episode 6)
   traffic.json          inputs and scores of test-week posts, for the drift contract (episode 8)
-  traffic-sweep.json    the same from worlds with seeds 0-4, scored by this model (episode 8 across seeds)
+  traffic-sweep.json    the same from worlds with seeds 0-4 (except the served one), scored by this model
 """
 
 import argparse
@@ -100,7 +100,7 @@ def export(world: World, served: Served, out: Path) -> dict:
     golden = golden_cases(world, served, model_bytes)
     (test / "golden.json").write_text(json.dumps(golden))
     (test / "traffic.json").write_text(json.dumps(traffic(world, served, model_bytes)))
-    (test / "traffic-sweep.json").write_text(json.dumps(traffic_sweep(served, model_bytes)))
+    (test / "traffic-sweep.json").write_text(json.dumps(traffic_sweep(served, model_bytes, world.config.seed)))
     return {"golden_cases": len(golden["cases"])}
 
 
@@ -108,13 +108,15 @@ def traffic(world: World, served: Served, model_bytes: bytes) -> dict:
     """Test-week posts in upload order, as the online store would see them at decision time."""
     index = np.flatnonzero(world.test)[:TRAFFIC_POSTS]
     scores = onnx_scores(model_bytes, served.X[index])
-    return {"inputs": {k: v[index].tolist() for k, v in served.inputs.items()}, "scores": scores.tolist()}
+    return {"seed": world.config.seed,
+            "inputs": {k: v[index].tolist() for k, v in served.inputs.items()}, "scores": scores.tolist()}
 
 
-def traffic_sweep(served: Served, model_bytes: bytes) -> dict:
-    """The same served model on the test week of other worlds (episode 8's bounds, checked on more than one seed)."""
+def traffic_sweep(served: Served, model_bytes: bytes, served_seed: int) -> dict:
+    """The same served model on the test week of other worlds (episode 8's bounds, checked on more than one seed),
+    keyed by each world's seed. The served model's own world is in traffic.json, so it is skipped here."""
     out = {}
-    for seed in SWEEP_SEEDS:
+    for seed in (s for s in SWEEP_SEEDS if s != served_seed):
         world = generate(Config(seed=seed))
         log = fx.Log.of(world)
         inputs = fx.inputs_as_of(served.spec, log, fx.decision_times(served.spec, log))

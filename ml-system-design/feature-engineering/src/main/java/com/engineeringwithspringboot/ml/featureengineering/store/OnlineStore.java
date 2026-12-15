@@ -10,6 +10,7 @@ import com.engineeringwithspringboot.ml.featureengineering.model.FeatureSpec.Fie
 import com.engineeringwithspringboot.ml.featureengineering.model.FeatureSpec.UtcHour;
 import io.lettuce.core.Range;
 import io.lettuce.core.ScriptOutputType;
+import io.lettuce.core.ZRange;
 import io.lettuce.core.api.sync.RedisCommands;
 import java.util.HashMap;
 import java.util.Map;
@@ -22,7 +23,8 @@ import org.springframework.stereotype.Component;
  * a report, a moderator decision); {@link #read} assembles a post's inputs as of T, with the windows and half-lives
  * the spec names, so they are the numbers training saw.
  *
- * <p>As of T: event windows, decayed counts and accounts per device. As of now: the creator's followers and their
+ * <p>As of T: event windows, decayed counts (from the event log when T is before the counter's last update) and
+ * accounts per device. As of now: the creator's followers and their
  * decided/removed counters (the world keeps followers constant; decisions are counters, not a log). Scoring at a T
  * in the past is exact only for the former; serving scores at "now", where the two agree.
  *
@@ -104,6 +106,7 @@ public class OnlineStore {
         Map<String, String> p = redis.hgetall(postKey(post));
         if (p.isEmpty()) throw new NoSuchElementException("no post " + post);
         Map<String, String> c = redis.hgetall(creatorKey(p.get("creator")));
+        if (c.isEmpty()) throw new NoSuchElementException("no creator " + p.get("creator") + " for post " + post);
         var values = new HashMap<String, Double>();
         spec.inputs().forEach((name, input) -> {
             Double value = switch (input) {
@@ -116,7 +119,7 @@ public class OnlineStore {
                 case UtcHour(String path) -> (double) Math.floorMod(Math.floorDiv(Long.parseLong(p.get("uploaded_at")), 3600), 24);
                 case Count(String kind, long window) -> (double) redis.zcount(postKey(post) + ":" + kind,
                         Range.from(Range.Boundary.excluding(at - window), Range.Boundary.including(at)));
-                case Decayed(String kind, long halfLife) -> decayed(decayKey(post, kind, halfLife), halfLife, at);
+                case Decayed(String kind, long halfLife) -> decayed(post, kind, halfLife, at);
                 case CreatorDecisions(String which) -> {
                     Double n = number(c.get(which));
                     yield n == null ? 0.0 : n;
@@ -129,10 +132,22 @@ public class OnlineStore {
         return new RawInputs(values);
     }
 
-    private double decayed(String key, long halfLife, long at) {
-        Map<String, String> d = redis.hgetall(key);
+    /**
+     * The decayed count at {@code at}. Serving reads "now", at or after the counter's last update: one hash read, the
+     * stored value decayed to {@code at}. For an earlier {@code at} the counter already holds later events, so the sum
+     * is taken from the event log instead (events with ts <= at), which is exact but reads every event.
+     */
+    private double decayed(String post, String kind, long halfLife, long at) {
+        Map<String, String> d = redis.hgetall(decayKey(post, kind, halfLife));
         if (d.isEmpty()) return 0.0;
-        return Double.parseDouble(d.get("value")) * Math.pow(2, -(at - Long.parseLong(d.get("at"))) / (double) halfLife);
+        long last = Long.parseLong(d.get("at"));
+        if (at >= last) return Double.parseDouble(d.get("value")) * Math.pow(2, -(at - last) / (double) halfLife);
+        double sum = 0;
+        for (var e : redis.zrangeWithScores(postKey(post) + ":" + kind,
+                ZRange.byScore(Range.from(Range.Boundary.unbounded(), Range.Boundary.including(at))))) {
+            sum += Math.pow(2, -(at - e.getScore()) / halfLife);
+        }
+        return sum;
     }
 
     private static Double number(String s) {

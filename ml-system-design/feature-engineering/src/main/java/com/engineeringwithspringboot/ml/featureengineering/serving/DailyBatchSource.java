@@ -8,6 +8,8 @@ import com.engineeringwithspringboot.ml.featureengineering.store.RawInputs;
 import io.lettuce.core.api.sync.RedisCommands;
 import java.util.HashMap;
 import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
@@ -17,6 +19,8 @@ import org.springframework.stereotype.Component;
  */
 @Component("daily-batch")
 public class DailyBatchSource implements FeatureSource {
+
+    private static final Logger log = LoggerFactory.getLogger(DailyBatchSource.class);
 
     private final OnlineStore store;
     private final RedisCommands<String, String> redis;
@@ -33,7 +37,12 @@ public class DailyBatchSource implements FeatureSource {
         int posts = 0;
         for (String post : store.posts()) {
             var snapshot = new HashMap<String, String>();
-            store.read(post, at).values().forEach((name, value) -> snapshot.put(name, Double.toString(value)));
+            try {
+                store.read(post, at).values().forEach((name, value) -> snapshot.put(name, Double.toString(value)));
+            } catch (RuntimeException e) {   // one bad record (e.g. a post whose creator was never registered)
+                log.warn("daily batch skipped post {}: {}", post, e.getMessage());
+                continue;
+            }
             // Written aside, then swapped in with RENAME (atomic, replaces the old one): a read never sees the key
             // missing between the two, and a failed write leaves the previous snapshot in place.
             String next = snapshotKey(post) + ":next";

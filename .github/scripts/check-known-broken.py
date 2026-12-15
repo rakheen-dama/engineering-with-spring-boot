@@ -100,10 +100,10 @@ def check_python(module, name, problems):
         runs, failed, errored = ran.get(test, (0, 0, 0))
         if runs == 0:
             problems.append(f'{name}: python {test} is marked known_broken but did not run')
+        elif errored > 0:   # even if another parameter failed: an error means part of the demo never ran
+            problems.append(f'{name}: python {test} errored in setup or teardown in {errored} of {runs} runs')
         elif failed > 0:
             failing.append(test)
-        elif errored > 0:
-            problems.append(f'{name}: python {test} errored in setup or teardown and never reached its assertion')
         else:
             problems.append(f'{name}: python {test} passed; the demo no longer demonstrates its pitfall')
     print(f'{name}: {len(failing)} of {len(expected)} known-broken Python tests fail as expected: {", ".join(failing)}')

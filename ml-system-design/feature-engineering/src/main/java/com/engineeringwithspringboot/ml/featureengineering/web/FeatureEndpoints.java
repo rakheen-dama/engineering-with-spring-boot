@@ -63,12 +63,16 @@ public class FeatureEndpoints {
     @PostMapping("/creators")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void creator(@RequestBody CreatorIn in) {
+        required("id", in.id());
+        required("device", in.device());
         store.registerCreator(in.id(), in.followers(), in.createdAt(), in.device());
     }
 
     @PostMapping("/posts")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void post(@RequestBody PostIn in) {
+        required("id", in.id());
+        required("creator", in.creator());
         store.uploadPost(in.id(), in.creator(), in.uploadedAt(), in.contentScore());
     }
 
@@ -112,6 +116,10 @@ public class FeatureEndpoints {
     @ExceptionHandler(IllegalArgumentException.class)
     ProblemDetail badRequest(IllegalArgumentException e) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, e.getMessage());
+    }
+
+    private static void required(String field, String value) {
+        if (value == null || value.isBlank()) throw new IllegalArgumentException(field + " is required");
     }
 
     private static long now() {
