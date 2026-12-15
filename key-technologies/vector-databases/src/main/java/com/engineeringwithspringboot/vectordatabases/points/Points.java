@@ -8,6 +8,14 @@ import org.springframework.stereotype.Component;
 @Component
 public class Points {
 
+    /**
+     * The HNSW search beam (hnsw.ef_search) for queries on points_embedding_hnsw. pgvector's default of 40 left whole
+     * queries stranded in the wrong cluster on some index builds (builds aren't deterministic): rebuilding the index 16
+     * times, mean recall@10 was 0.940-1.000 at 40 (one build under 0.95, CI hit it on 2026-12-15), 0.979-1.000 at 100,
+     * for 960-1,190 pages read instead of 640-910 (the table is 20,000).
+     */
+    public static final int HNSW_EF_SEARCH = 100;
+
     /** A query vector in pgvector's text form, and the cluster it was drawn from. */
     public record QueryPoint(int qid, int cluster, String vector) {
     }
