@@ -70,3 +70,9 @@ tasks.register<Test>("benchmark") {
     testLogging.showStandardStreams = true
     outputs.upToDateWhen { false }
 }
+
+// Tests read keycloak/ from the module folder (copied into containers), not from the classpath. Declared as test
+// inputs, so a change there reruns the tests instead of reusing cached results (.github/scripts/check-test-inputs.py).
+tasks.withType<Test>().configureEach {
+    inputs.dir("keycloak").withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("testFiles.keycloak")
+}

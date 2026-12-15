@@ -234,6 +234,10 @@ Docker must be running for tests (Testcontainers) and `bootRun` (compose).
   needs a wider race window, make it an explicit, documented, test-only knob.
 - Keep each strategy class small and self-explanatory - it will be shown on screen.
 - Prefer explicit SQL (`@Query`, `JdbcClient`) when the SQL *is* the lesson.
+- A test that reads a file from the module folder rather than the classpath (a script, Dockerfile or config copied
+  into a container) declares its folder as a test input: `tasks.withType<Test>().configureEach { inputs.dir("…") }`.
+  Otherwise the build cache reuses the test's results after that file changes. CI checks it
+  (`.github/scripts/check-test-inputs.py`).
 - `open-in-view` is off. Transactions belong in the strategy/service layer.
 
 ## Rules when writing content (READMEs, posts, scripts)

@@ -1,3 +1,20 @@
+# CI: known-broken suites from the build cache (approved 2026-12-15)
+
+The `known-broken` job reruns all ~22 suites on every push (~19 min) because a failing task is never cached and
+`known-broken-scope.sh` guesses by path. Spike (2026-12-15): a Test task whose tests fail under `ignoreFailures`
+*is* cached (`FROM-CACHE` on the second run), so the suites can come from the build cache like any test.
+
+- [x] Spike: ignoreFailures Test task is cached
+- [ ] PR 1: declare the files tests read from the module folder (api-design keycloak/, api-gateway nginx/, postgres
+      docker/ + replication/, redis cluster/, temporal temporal/); CI guard `check-test-inputs.py`; proven: changing
+      cluster/start-cluster.sh reruns redis' tests, an unchanged rerun comes FROM-CACHE. Also renormalize gradlew.bat.
+- [ ] PR 2: `knownBrokenResults` (Test, ignoreFailures, cached) + `verifyKnownBroken` (cached; check-known-broken.py
+      per module, Java and Python) in the convention plugins; `pythonKnownBrokenResults` for ML modules;
+      `knownBroken` unchanged (fails, for people and videos). CI runs `verifyKnownBroken --continue`
+      (`--no-build-cache` nightly); delete known-broken-scope.sh and the scope step.
+- [ ] Verify: second run all FROM-CACHE; one module's change reruns only it; a declared input reruns its module;
+      a ❌ demo that passes fails verify (not cached); CI timings for a one-module PR and a catalog bump vs ~19 min.
+
 # ml-system-design/feature-engineering (ml-module skill)
 
 Status: **approved 2026-12-13** (lesson: Hello Interview ML system design, core concepts, feature engineering).
