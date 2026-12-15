@@ -15,7 +15,8 @@ real, then fix it in measurable steps**. Prose explains; code proves.
   matching `switch`, `var` where it reads better, virtual threads.
 - Spring Boot 4.x (Spring Framework 7). Version lives in `gradle/libs.versions.toml`.
 - Gradle (Kotlin DSL) via the wrapper. Shared build config is the convention
-  plugin `build-logic/src/main/kotlin/ewsb.spring-boot-module.gradle.kts`.
+  plugin `build-logic/src/main/kotlin/ewsb.spring-boot-module.gradle.kts`; the test tasks every Java project shares
+  (knownBroken, verifyKnownBroken, timingTest) live in `ewsb.java-conventions`, also applied by `ewsb.java-library`.
 - PostgreSQL 18, Redis 8, Kafka 4 (KRaft). Local infra: root `compose.yaml` for
   `engineering-patterns/` modules; every `key-technologies/<tech>/` module has its
   **own named `compose.yaml`** (see "Key-technology modules").
@@ -187,8 +188,15 @@ services**, not one app.
   must fit on a laptop that is also running an IDE. Heavy infra (Elasticsearch,
   Kafka) only where an episode needs it.
 - **Tracing:** every service and the gateway export OpenTelemetry traces to a
-  local viewer in the design's compose file. The first design records the Spring
-  Boot starter and properties used here.
+  local viewer in the design's compose file: `spring-boot-starter-opentelemetry`,
+  `management.opentelemetry.tracing.export.otlp.endpoint` (Jaeger 2.x on OTLP/HTTP 4318),
+  `management.otlp.metrics.export.enabled: false` (the starter also pushes metrics, which Jaeger doesn't take),
+  Kafka `template.observation-enabled` / `listener.observation-enabled`. A trace crosses an outbox or a job table
+  only if the row stores the `traceparent` and the worker continues it (webhooks' `TraceContexts`).
+- **Shared test classpath:** each service's config file and Flyway location are named after it
+  (`db/<service>`, never `db/migration`); `SystemUnderTest` excludes JDBC/Flyway auto-configuration from the gateway.
+- **Images:** Paketo's memory calculator refuses a JVM whose fixed regions don't fit `mem_limit` (240 MB code cache
+  by default): `JAVA_TOOL_OPTIONS` sets `-Xmx`, `MaxMetaspaceSize`, `ReservedCodeCacheSize` and `-Xss`.
 - For sources that aren't primary (blogs, course write-ups), technical claims are
   checked against RFCs, official docs or the engineering blogs of companies that
   run such systems before the build relies on them.
@@ -641,6 +649,33 @@ Everything runs in small local containers, so absolute throughput isn't the stor
   (works with 1.10; it warns about an experimental import), onnxruntime 1.32.0 (Python and Java). Device membership
   in the online store is a sorted set scored by registration time (read as of T); followers and creator decisions are
   current values (README "Known limits").
+- **`system-designs/webhooks`** (episodes 1–10 + 9b): build green. `knownBroken` fails in exactly eleven classes
+  (DualWritePublish, SyncLookup, InlinePipeline, ImmediateRetry, UnjitteredBackoff, NoBreaker, NoDedupe, ArrivalOrder,
+  BodyHmac, ImmediateRotation, RegistrationCheck), all in `system-tests`. First design module: it added
+  `ewsb.java-conventions` + `ewsb.java-library` and the `System designs` block in settings. Source: System Design
+  Handbook's webhook guide, checked against Standard Webhooks 1.0, Stripe, GitHub, Shopify and AWS (README table).
+  Compose project `ewsb-webhooks`: `postgres:18.7-alpine` on 5455 (`postgres/init.sql`: a user and a database per
+  service, `CONNECT` revoked from PUBLIC), `apache/kafka:4.4.0` on 9097 (INTERNAL `kafka:9092`), `jaegertracing/jaeger:2.23.0`
+  (UI 16686, OTLP 4318); `--profile app` adds gateway 8400 (published), orders-service 8401, subscription-service
+  8402, delivery-service 8403 (`cpus: 1.0`, `DELIVERY_*` options passed through), receiver 8404 (the customer
+  stand-in, published), images from `./gradlew -p system-designs/webhooks bootBuildImage`. Measured 1.5 GiB in use
+  (1.9 GiB after the load sweeps; 3.7 GB of limits). Sweep results in its README (`measure.py` starts each run once the
+  `delivery-service` group's lag is 0, then sends a warm-up event). Services: orders (outbox → `orders.events`, key order id, version per order), subscriptions
+  (handshake, `whsec_` secrets, rotation, outbox → compacted `webhook.subscriptions`, `/internal` lookups; both
+  relays run one at a time under `pg_try_advisory_xact_lock`: compaction keeps a key's last record by offset),
+  delivery (dispatcher + workers merged: replica upsert by version, `events`, `deliveries` claimed by one poller per
+  instance with a per-endpoint cap and leases; a `claim` counter that a replay never resets decides who may record an
+  outcome or touch endpoint health, `LateWorkerTest`), breaker in `endpoint_health`, Standard Webhooks signer, HttpClient 5
+  with a guarded `DnsResolver`, no redirects), receiver (rules per hook: fail/hold, verifier, dedupe and version check
+  in one transaction). Options are per-service properties (`orders.publish`, `delivery.subscriptions|pipeline|retry|
+  breaker|signing|egress`, `receiver.dedupe|apply`, `subscriptions.rotation|egress`; `egress` is an enum
+  defaulting to `CONNECT_TIME`, so a misspelt value can't turn the SSRF guard off). `SystemUnderTest` gives each
+  test class fresh databases (`<service>_s<n>`) and topics (`.s<n>`) on shared containers; seams are beans:
+  `CommitHook`, `AttemptHook`, and for episode 10 `TestInternet` (a `DnsResolver` + `DetachedSocketFactory`: names
+  resolve to the addresses they'd have, each routed to a local stand-in; HttpClient 5.6 needs a
+  `PoolingHttpClientConnectionManagerBuilder` subclass for the socket factory). k6 + sweeps in
+  `load-tests/webhooks/measure.sh` (`measure.py`). One unexplained run: `NoDedupeTest` once got a 404 from
+  `createOrder`; `Api` errors now print the request and response headers.
 - Never "fix" a failing contract test by weakening it. Fix the strategy, or document
   a real trade-off in the module README.
 - Next: key-technologies module ZooKeeper, with the `tech-module` skill (its own named compose project);

@@ -1,0 +1,26 @@
+# receiver: the customer's application (a stand-in outside the provider's system).
+server:
+  port: 8404
+
+spring:
+  application:
+    name: receiver
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: jdbc:postgresql://localhost:5455/receiver
+    username: receiver
+    password: receiver
+  flyway:
+    locations: classpath:db/receiver
+  docker:
+    compose:
+      file: ../compose.yaml
+      lifecycle-management: start-only
+
+receiver:
+  dedupe: webhook-id          # episode 7: none ❌ | webhook-id
+  dedupe-window: 24h
+  apply: version-check        # episode 8: arrival-order ❌ | version-check
+  tolerance: 5m               # Standard Webhooks' replay window (Stripe's default too)

@@ -1,0 +1,46 @@
+# orders-service: the shop. Named after the service (spring.config.name), not application.yaml: the services
+# share one classpath in system-tests.
+server:
+  port: 8401
+
+spring:
+  application:
+    name: orders-service
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: jdbc:postgresql://localhost:5455/orders   # its own database, as its own user (postgres/init.sql)
+    username: orders
+    password: orders
+  flyway:
+    locations: classpath:db/orders                 # not db/migration: every service's migrations share a classpath
+  kafka:
+    bootstrap-servers: localhost:9097
+    producer:
+      acks: all
+    template:
+      observation-enabled: true                    # the record carries the trace (traceparent header)
+  docker:
+    compose:
+      file: ../compose.yaml                        # the design's compose project (ewsb-webhooks)
+      lifecycle-management: start-only
+
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: false     # traces only: Jaeger takes no metrics
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4318/v1/traces   # Jaeger in compose.yaml
+
+orders:
+  publish: outbox            # episode 2: dual-write ❌ | outbox
+  topic: orders.events
+  relay-interval-ms: 100

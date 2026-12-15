@@ -1,0 +1,93 @@
+openapi: 3.1.0
+info:
+  title: subscription-service
+  version: "1"
+  description: Webhook endpoints, their verification and signing secrets. Every change publishes an endpoint snapshot (events/endpoint-snapshot.schema.json).
+paths:
+  /accounts/{accountId}/endpoints:
+    parameters: [{ $ref: "#/components/parameters/accountId" }]
+    post:
+      summary: Register an endpoint; the challenge handshake runs before the response
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url, eventTypes]
+              properties:
+                url: { type: string, format: uri }
+                eventTypes: { type: array, items: { type: string }, minItems: 1 }
+      responses:
+        "201": { description: Registered (ACTIVE if the challenge was echoed), content: { application/json: { schema: { $ref: "#/components/schemas/Registration" } } } }
+        "400": { description: url or eventTypes missing }
+        "422": { description: The URL may not be called (not http(s), localhost, or an internal address; episode 10) }
+    get:
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Endpoint" } } } } }
+  /accounts/{accountId}/endpoints/{id}:
+    parameters: [{ $ref: "#/components/parameters/accountId" }, { $ref: "#/components/parameters/id" }]
+    get:
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Endpoint" } } } }
+  /accounts/{accountId}/endpoints/{id}/verify:
+    parameters: [{ $ref: "#/components/parameters/accountId" }, { $ref: "#/components/parameters/id" }]
+    post:
+      summary: Run the challenge again
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Registration" } } } }
+  /accounts/{accountId}/endpoints/{id}/disable:
+    parameters: [{ $ref: "#/components/parameters/accountId" }, { $ref: "#/components/parameters/id" }]
+    post:
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Endpoint" } } } }
+  /accounts/{accountId}/endpoints/{id}/rotate-secret:
+    parameters: [{ $ref: "#/components/parameters/accountId" }, { $ref: "#/components/parameters/id" }]
+    post:
+      summary: A new signing secret; the old one keeps signing until previousExpiresAt (episode 9b)
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  endpoint: { $ref: "#/components/schemas/Endpoint" }
+                  secret: { type: string }
+                  previousExpiresAt: { type: [string, "null"], format: date-time }
+  /internal/subscriptions:
+    get:
+      summary: Not routed by the gateway. Active endpoints of an account for an event type (episode 3's sync-lookup)
+      parameters:
+        - { name: accountId, in: query, required: true, schema: { type: string } }
+        - { name: eventType, in: query, required: true, schema: { type: string } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "../events/endpoint-snapshot.schema.json" } } } } }
+  /internal/endpoints/{id}:
+    get:
+      summary: Not routed by the gateway. One endpoint's snapshot
+      parameters: [{ $ref: "#/components/parameters/id" }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "../events/endpoint-snapshot.schema.json" } } } }
+components:
+  parameters:
+    accountId: { name: accountId, in: path, required: true, schema: { type: string } }
+    id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+  schemas:
+    Endpoint:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        accountId: { type: string }
+        url: { type: string }
+        eventTypes: { type: array, items: { type: string } }
+        status: { enum: [PENDING_VERIFICATION, ACTIVE, DISABLED] }
+        version: { type: integer }
+        createdAt: { type: string, format: date-time }
+    Registration:
+      type: object
+      properties:
+        endpoint: { $ref: "#/components/schemas/Endpoint" }
+        secret: { type: [string, "null"], description: "whsec_...; returned at registration only" }
+        verification: { type: string, description: "verified, or why not (never the endpoint's response body)" }

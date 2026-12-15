@@ -51,3 +51,13 @@ include(":key-technologies:vector-databases")
 include(":key-technologies:api-gateway")
 include(":key-technologies:dynamodb")
 include(":key-technologies:cassandra")
+
+// ── System designs ───────────────────────────────────────────────────
+// Several Spring Boot services per design (design-module skill), plus a system-tests project
+// (ewsb.java-library) that starts them all in one JVM.
+include(":system-designs:webhooks:gateway")
+include(":system-designs:webhooks:orders-service")
+include(":system-designs:webhooks:subscription-service")
+include(":system-designs:webhooks:delivery-service")
+include(":system-designs:webhooks:receiver")
+include(":system-designs:webhooks:system-tests")

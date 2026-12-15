@@ -1,0 +1,54 @@
+# subscription-service: endpoints, verification, signing secrets (the control plane).
+server:
+  port: 8402
+
+spring:
+  application:
+    name: subscription-service
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: jdbc:postgresql://localhost:5455/subscriptions
+    username: subscriptions
+    password: subscriptions
+  flyway:
+    locations: classpath:db/subscriptions
+  kafka:
+    bootstrap-servers: localhost:9097
+    producer:
+      acks: all
+    template:
+      observation-enabled: true
+  web:
+    error:
+      include-message: always       # a refused URL says why (422)
+  docker:
+    compose:
+      file: ../compose.yaml
+      lifecycle-management: start-only
+
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: false     # traces only: Jaeger takes no metrics
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4318/v1/traces
+
+subscriptions:
+  rotation: overlap             # episode 9b: immediate ❌ | overlap
+  rotation-overlap: 24h         # Stripe lets the old secret live up to 7 days
+  egress: connect-time          # episode 10: registration-check ❌ | connect-time
+  # Hosts exempt from the egress checks: none. The demo's stand-in customer lives on the provider's own network, so
+  # compose sets SUBSCRIPTIONS_ALLOWED_HOSTS=receiver; under bootRun pass --subscriptions.allowed-hosts=localhost.
+  allowed-hosts: []
+  handshake-timeout: 5s
+  topic: webhook.subscriptions
+  relay-interval-ms: 100

@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "endpoint-snapshot.schema.json",
+  "title": "Endpoint snapshot",
+  "description": "The whole current state of one endpoint, published on webhook.subscriptions (key: id; compacted) after every change, and returned by subscription-service's /internal lookups.",
+  "type": "object",
+  "required": ["id", "accountId", "url", "eventTypes", "status", "version", "secrets"],
+  "properties": {
+    "id": { "type": "string", "format": "uuid" },
+    "accountId": { "type": "string" },
+    "url": { "type": "string", "format": "uri" },
+    "eventTypes": { "type": "array", "items": { "type": "string" } },
+    "status": { "enum": ["PENDING_VERIFICATION", "ACTIVE", "DISABLED"] },
+    "version": { "type": "integer", "description": "A copy keeps the highest version it has seen." },
+    "secrets": {
+      "type": "array",
+      "description": "Signing secrets, newest first. Two during an overlapping rotation (episode 9b). A consumer drops one at expiresAt by its own clock.",
+      "items": {
+        "type": "object",
+        "required": ["value"],
+        "properties": {
+          "value": { "type": "string", "pattern": "^whsec_" },
+          "expiresAt": { "type": ["string", "null"], "format": "date-time" }
+        }
+      }
+    }
+  }
+}
