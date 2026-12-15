@@ -219,7 +219,7 @@ every virtual user was still waiting; failed is requests that timed out (k6's 30
 | nearest `hnsw` | 100.0 | 0 | 0 | 6.7 | 23.3 | 700-1,200 pages per search (measured at the default `ef_search` 40; now 100) |
 | shape `similarity-desc` ❌ | 80.2 | 278 | 0 | **1,705** | **9,398** | the same sequential scan as `exact`, with the index sitting unused |
 | shape `l2-distance` ❌ | 80.5 | 272 | 0 | **1,561** | **8,582** | likewise |
-| shape `distance-asc` | 100.0 | 0 | 0 | 6.8 | 21.8 | the index scan |
+| shape `distance-asc` | 100.0 | 0 | 0 | 6.8 | 21.8 | the index scan (measured at the default `ef_search` 40; now 100) |
 | ivf `ivf-early` ❌ | 100.0 | 0 | 0 | 9.1 | 28.2 | as fast as `ivf`; the damage is recall (0.86), not speed |
 | ivf `ivf` | 100.0 | 0 | 0 | 8.1 | 26.6 | |
 | filtered `hnsw-only` ❌ | **36.3** | **1,425** | 5 | **7,144** | **28,979** | 44,000 pages per search to return a few rows: the worst run here |
