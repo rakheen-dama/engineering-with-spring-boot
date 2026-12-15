@@ -105,6 +105,7 @@ services:
       <<: *jvm
       JAVA_TOOL_OPTIONS: -Xmx160m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=40m -Xss512k
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/subscriptions
+      SUBSCRIPTIONS_ALLOWED_HOSTS: receiver   # the stand-in customer lives on this network: exempt from the SSRF guard
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
     mem_limit: 384m
 
@@ -120,6 +121,7 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/delivery
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       DELIVERY_SUBSCRIPTION_SERVICE_URL: http://subscription-service:8402
+      DELIVERY_ALLOWED_HOSTS: receiver    # the stand-in customer lives on this network: exempt from the SSRF guard
       # The episodes' options, switchable per run: DELIVERY_PIPELINE=inline docker compose --profile app up -d
       DELIVERY_SUBSCRIPTIONS: ${DELIVERY_SUBSCRIPTIONS:-replica}
       DELIVERY_PIPELINE: ${DELIVERY_PIPELINE:-staged}

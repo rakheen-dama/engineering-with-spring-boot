@@ -46,9 +46,9 @@ subscriptions:
   rotation: overlap             # episode 9b: immediate ❌ | overlap
   rotation-overlap: 24h         # Stripe lets the old secret live up to 7 days
   egress: connect-time          # episode 10: registration-check ❌ | connect-time
-  # The stand-in customer (receiver) lives on the provider's own network: localhost under bootRun, `receiver` in
-  # compose. Exempt by name for the demo only; a real deployment lists nothing here.
-  allowed-hosts: [localhost, receiver]
+  # Hosts exempt from the egress checks: none. The demo's stand-in customer lives on the provider's own network, so
+  # compose sets SUBSCRIPTIONS_ALLOWED_HOSTS=receiver; under bootRun pass --subscriptions.allowed-hosts=localhost.
+  allowed-hosts: []
   handshake-timeout: 5s
   topic: webhook.subscriptions
   relay-interval-ms: 100

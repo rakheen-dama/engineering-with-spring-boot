@@ -47,7 +47,7 @@ delivery:
   breaker: per-endpoint               # episode 6: none ❌ | per-endpoint
   signing: standard-webhooks          # episode 9: body-hmac ❌ | standard-webhooks
   egress: connect-time                # episode 10: registration-check ❌ | connect-time
-  allowed-hosts: [localhost, receiver]  # the demo's stand-in customer only (see subscription-service.yaml)
+  allowed-hosts: []                   # exempt from the egress check; compose sets the demo's stand-in (receiver)
   timeout: 10s                        # GitHub 10 s, Shopify 5 s, Standard Webhooks 15-30 s
   max-attempts: 8
   retry-base: 1s

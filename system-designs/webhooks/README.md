@@ -171,8 +171,10 @@ curl -s localhost:8400/accounts/acct_demo/deliveries    # the merchant's deliver
 Configuring the hook second is itself a demo: the first deliveries fail verification (401), five failures open the
 endpoint's circuit, and 30 s later the probe succeeds and the rest follow (log: `[401, 401, 200]`).
 
-`allowed-hosts: [localhost, receiver]` in the service configs exempts the stand-in customer from the SSRF guard,
-because in compose it lives on the provider's own network. A real deployment lists nothing there.
+The SSRF guard (episode 10) exempts no host by default. Compose exempts `receiver` (`*_ALLOWED_HOSTS`), because the
+stand-in customer lives on the provider's own network there; with bootRun, start subscription-service and
+delivery-service with `--subscriptions.allowed-hosts=localhost` / `--delivery.allowed-hosts=localhost` to reach a
+receiver on this machine. Never exempt `localhost` anywhere real: it is the service's own actuator.
 
 ## Memory budget
 
@@ -224,6 +226,11 @@ event) and land in a follow-up commit.
 
 ## Known limits
 
+- **No authentication.** The gateway trusts the account in the path, so anyone who can reach it can act for any
+  account; the services' `/internal/**` lookups (which return signing secrets) trust the network, reachable only
+  inside compose. A real system authenticates merchants at the edge (an API key or a JWT whose account the services
+  check: [api-design](../../core-concepts/api-design) ep 8, [api-gateway](../../key-technologies/api-gateway) ep 3)
+  and services to each other (mTLS or service tokens).
 - **HTTP, not HTTPS**, between delivery-service and the receiver. Real webhooks must be HTTPS (Stripe requires it).
 - **Secrets in a Kafka topic and two databases.** A real system would keep them in a secrets manager and publish
   references.

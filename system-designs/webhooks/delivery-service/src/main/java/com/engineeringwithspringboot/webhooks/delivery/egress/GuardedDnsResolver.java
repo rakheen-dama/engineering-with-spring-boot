@@ -13,8 +13,8 @@ public final class GuardedDnsResolver implements DnsResolver {
 
     /** A refused address. A subclass of UnknownHostException because that is what a DnsResolver may throw. */
     public static final class BlockedAddressException extends UnknownHostException {
-        BlockedAddressException(String host, InetAddress address) {
-            super("refused: " + host + " resolves to internal address " + address.getHostAddress());
+        BlockedAddressException(String host) {
+            super("refused: " + host + " resolves to an internal address");   // which one stays on this side
         }
     }
 
@@ -32,7 +32,7 @@ public final class GuardedDnsResolver implements DnsResolver {
         if (!policy.allowed(host)) {
             for (var address : addresses) {
                 if (EgressPolicy.internal(address)) {
-                    throw new BlockedAddressException(host, address);
+                    throw new BlockedAddressException(host);
                 }
             }
         }

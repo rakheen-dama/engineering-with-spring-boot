@@ -58,9 +58,10 @@ def lag():
                           "--bootstrap-server", "localhost:9092", "--describe", "--group", "delivery-service"],
                          capture_output=True, text=True).stdout
     rows = [line.split() for line in out.splitlines() if line.startswith("delivery-service ")]
-    if not rows or any(len(r) < 6 or not r[5].isdigit() for r in rows):
+    if not rows or any(len(r) < 5 or not r[4].isdigit() for r in rows):
         return None
-    return sum(int(r[5]) for r in rows)
+    # CURRENT-OFFSET is "-" until the group commits on a partition: then everything up to LOG-END-OFFSET is lag.
+    return sum(int(r[4]) - (int(r[3]) if r[3].isdigit() else 0) for r in rows)
 
 
 def hook(name, secrets=(), rules=()):

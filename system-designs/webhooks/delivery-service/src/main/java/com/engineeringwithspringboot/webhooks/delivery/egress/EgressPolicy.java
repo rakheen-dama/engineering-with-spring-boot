@@ -1,8 +1,9 @@
 package com.engineeringwithspringboot.webhooks.delivery.egress;
 
 import java.net.Inet4Address;
-import java.net.Inet6Address;
 import java.net.InetAddress;
+import java.net.UnknownHostException;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -30,9 +31,11 @@ public final class EgressPolicy {
     }
 
     /**
-     * Loopback, private, link-local (169.254.169.254: cloud metadata), CGNAT, benchmarking, reserved, unique-local,
-     * multicast, unspecified; and IPv6 addresses that carry an IPv4 one (IPv4-compatible, NAT64, 6to4), judged by it.
-     * ({@code ::ffff:a.b.c.d} needs no rule: Java parses it as the IPv4 address.)
+     * IPv4: loopback, private, link-local (169.254.169.254: cloud metadata), CGNAT, protocol assignments,
+     * benchmarking, reserved, multicast, unspecified. IPv6: everything outside global unicast (2000::/3), which takes
+     * in loopback, link-local, unique-local, IPv4-mapped, -compatible and -translated, and NAT64 (64:ff9b::/96 and
+     * 64:ff9b:1::/48); inside it, Teredo and documentation (2001::/32, 2001:db8::/32), and 6to4 (2002::/16) judged
+     * by the IPv4 address it carries. ({@code ::ffff:a.b.c.d} usually arrives as an IPv4 address: Java parses it so.)
      */
     public static boolean internal(InetAddress address) {
         if (address.isLoopbackAddress() || address.isLinkLocalAddress() || address.isSiteLocalAddress()
@@ -48,34 +51,19 @@ public final class EgressPolicy {
                     || first == 198 && (second == 18 || second == 19)      // 198.18.0.0/15, benchmarking
                     || first >= 240;                                       // 240.0.0.0/4, reserved
         }
-        if (address instanceof Inet6Address) {
-            if ((b[0] & 0xfe) == 0xfc) {                          // fc00::/7, unique local
+        if ((b[0] & 0xe0) != 0x20) {
+            return true;                                          // not 2000::/3
+        }
+        if (b[0] == 0x20 && b[1] == 0x01 && (b[2] == 0 && b[3] == 0 || b[2] == 0x0d && (b[3] & 0xff) == 0xb8)) {
+            return true;                                          // 2001::/32 Teredo, 2001:db8::/32 documentation
+        }
+        if (b[0] == 0x20 && b[1] == 0x02) {                       // 2002::/16, 6to4: the IPv4 address in bytes 2-5
+            try {
+                return internal(InetAddress.getByAddress(Arrays.copyOfRange(b, 2, 6)));
+            } catch (UnknownHostException e) {
                 return true;
             }
-            var embedded = embeddedIpv4(b);
-            return embedded != null && internal(embedded);
         }
         return false;
-    }
-
-    /** The IPv4 address inside ::a.b.c.d (IPv4-compatible), 64:ff9b::/96 (NAT64) or 2002::/16 (6to4), if any. */
-    private static InetAddress embeddedIpv4(byte[] b) {
-        boolean compatible = true;
-        for (int i = 0; i < 12; i++) {
-            compatible &= b[i] == 0;
-        }
-        boolean nat64 = b[0] == 0 && b[1] == 0x64 && (b[2] & 0xff) == 0xff && (b[3] & 0xff) == 0x9b;
-        for (int i = 4; nat64 && i < 12; i++) {
-            nat64 = b[i] == 0;
-        }
-        int from = compatible || nat64 ? 12 : b[0] == 0x20 && b[1] == 0x02 ? 2 : -1;
-        if (from < 0) {
-            return null;
-        }
-        try {
-            return InetAddress.getByAddress(java.util.Arrays.copyOfRange(b, from, from + 4));
-        } catch (java.net.UnknownHostException e) {
-            return null;
-        }
     }
 }
