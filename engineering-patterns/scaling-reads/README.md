@@ -44,6 +44,10 @@ Each episode closes a gap the previous one left.
 | 8a | Hot key (naive) | `hotkey-naive` | All reads hit one Redis key | ❌ |
 | 8b | Hot key (fanout) | `fanout` | Reads spread across 8 replica keys | |
 
+`idx_review_product` is created in `V1`, so `naive` and `indexed` read with the same indexes: what
+episode 2 changes is the number of round trips, from 3 queries to 1. `versioned-cache` evicts the key
+on update rather than versioning it; `product.version` exists, and keys that carry it are the alternative.
+
 ## Contracts
 
 | Contract | Asserts |
@@ -52,12 +56,12 @@ Each episode closes a gap the previous one left.
 | `FreshnessContractTest` | After price update + `onProductUpdated`, reader sees new price; after new review, count and average update |
 | `StampedeContractTest` | 20 readers, held at `CacheMissGate` until all of them have missed the cold cache, hit the DB at most `maxDbReadsOnStampede()` times (1 for both; `stampede-naive` makes 20) |
 | `CoalescedCacheStrategyTest` (extra) | A reader held between its cache miss and the in-flight map while another reader loads, fills and leaves: 1 DB read in all |
+| `HotKeyContractTest` | 100 reads for one product use at least `minDistinctKeys()` distinct cache keys |
 
 The stampede races go through `stampede/CacheMissGate`, called right after a cache miss: it does nothing in the app;
 the tests' `HeldMissGate` holds readers there. Without it the race depended on the scheduler: with one CPU (CI
 runners have four, shared by parallel suites), in 200 races of 20 readers `stampede-naive` made a single DB read 2
 times (the ❌ demo passed) and `coalesced` made 2 reads 2 times (the late reader above, now fixed).
-| `HotKeyContractTest` | 100 reads for one product use at least `minDistinctKeys()` distinct cache keys |
 
 ## Results
 

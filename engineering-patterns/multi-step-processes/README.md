@@ -223,9 +223,8 @@ Things to know before using it:
   otherwise its `launch()` would also resume A's work while A is still running it.
 - It runs on the app's own `DataSource` (Spring's Hikari pool) and keeps its tables in
   the `dbos` schema, which it creates and migrates itself, outside Flyway.
-- **It raises some library versions** above Spring Boot 4.1.2's: Jackson 3 from 3.1.7 to
-  3.2.3, HikariCP from 7.0.2 to 7.1.0, kotlin-stdlib from 2.3 to 2.4. The whole module's
-  tests run on those versions.
+- **It raises a library version** above Spring Boot 4.2.0's: Jackson 3 from 3.1.8 to
+  3.2.3. The whole module's tests run on that version.
 
 The versioning test
 ([`DbosVersioningContractTest`](src/test/java/com/engineeringwithspringboot/multistep/dbos/DbosVersioningContractTest.java))
@@ -241,7 +240,8 @@ screenForFraud was attempted but reserve was executed in the original execution.
 
 ### Episode 11: reading the outbox from the WAL
 
-Episode 6's relay asks Postgres "anything new?" every 100 ms, marks each row
+Episode 6's relay asks Postgres "anything new?" every `outbox-interval` (200 ms under `bootRun`,
+100 ms in the tests), marks each row
 `published_at`, and adds up to one polling interval of delay to every hop. An order
 makes five hops, so it pays that five times. Change data capture turns it around: Postgres already
 writes every committed change to its write-ahead log, and a **logical replication slot**
@@ -275,8 +275,8 @@ How it's wired:
 - **After startup:** if the relay dies, it logs an ERROR and stops reporting itself as
   running. A relay that stops quietly means stalled orders and a growing WAL.
 - **Kafka version:** Debezium 3.7.1 is built against Kafka 4.3.1. `build.gradle.kts` pins
-  every `org.apache.kafka` jar back to Spring Boot's 4.2.2, so Spring Kafka runs on the
-  version Boot tested. A spike ran Debezium against that pin.
+  every `org.apache.kafka` jar to Spring Boot 4.2.0's Kafka, 4.4.0, so Spring Kafka runs on the
+  version Boot tested. A spike ran Debezium against Kafka 4.2.2, and the module's CDC tests run it on 4.4.0.
 
 Things to know before using it:
 - **One reader per slot.** A second instance must not run the relay (instance B in the
@@ -291,8 +291,8 @@ Things to know before using it:
   also recommends `heartbeat.action.query`.
 - **At-least-once, as before.** After a restart, Debezium resumes from its last saved
   position, so a few events may go out again. The workers' inbox makes repeats no-ops.
-- **Tune `poll.interval.ms`.** Its default of 500 ms made CDC *slower* than the 100 ms
-  poller in our measurements (see [Results](#results)). The relay uses 50 ms.
+- **Tune `poll.interval.ms`.** Its default of 500 ms made CDC *slower* than the 200 ms
+  poller in our measurements (`bootRun`'s `outbox-interval`) (see [Results](#results)). The relay uses 50 ms.
 
 ## Contracts
 
@@ -413,7 +413,7 @@ of the 3 runs. *Place* is `POST /orders`. *Completion* runs from the POST until
 | `naive` | 285 ms | 100 ms | 299 ms | 439 | all inside the request, no bookkeeping |
 | `idempotent` | 295 ms | 118 ms | 305 ms | 353 | + a checkpoint `UPDATE` per step, email markers |
 | `saga` | 288 ms | 128 ms | 301 ms | 362 | about the same as `idempotent` when nothing fails |
-| `choreography` | 45 ms | 3,041 ms | 3,511 ms | 16 | 5 events through Kafka, each waiting for the 100 ms outbox poll |
+| `choreography` | 45 ms | 3,041 ms | 3,511 ms | 16 | 5 events through Kafka, each waiting for the outbox poll (200 ms, `bootRun`'s `outbox-interval`) |
 | `choreography-cdc` | 64 ms | 2,053 ms | 2,886 ms | 23 | the same events, read from the WAL (poll interval 50 ms) |
 | `temporal` | 195 ms | 1,074 ms | 3,144 ms | 38 | a round trip through the Temporal server per activity |
 | `dbos` | 863 ms | 1,227 ms | 2,527 ms | 39 | a Postgres write per step; `startWorkflow` is in the POST |

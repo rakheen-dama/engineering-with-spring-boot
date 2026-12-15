@@ -605,7 +605,8 @@ Everything runs in small local containers, so absolute throughput isn't the stor
   events/businesses are 404 (`support/NotFound`; ALL_OLD on a failed seat condition tells "no event"). The lesson's consistency episode is folded into
   1, 2, 3 and 6 (Local can't serve a stale read). Local quirks found: stream sequence numbers are global across
   tables, and an iterator taken on an empty shard goes stale (`TrimmedDataAccessException`) once other tables'
-  writes move them on; transactions report 1 WCU per item, not 2. k6 results in its README
+  writes move them on; a transaction reports one item's doubled cost per table (2.0 WCU for 1, 2 or 4 small puts
+  in one table, 2.0 per table across tables), not 2 per item. k6 results in its README
   (`load-tests/dynamodb/measure.sh`).
 - **`key-technologies/cassandra`** (episodes 1–9 + 8b): build green. `knownBroken` fails in exactly ten classes
   (TimestampKey, AllowFiltering, SimpleStrategyProfiles, One, ReadOne, ReadThenWrite, DeleteAndScan, EventPartition,

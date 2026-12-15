@@ -208,7 +208,7 @@ What the steady numbers say:
 | `queued` | 184,984 | 0 | 0 | 4.1 / 10.8 |
 
 With the default 20-connection pool, this laptop absorbed 4× without
-rejecting a like. `split`'s p99 rose fivefold, and 348 requests were never sent
+rejecting a like. `split`'s p99 rose about 4.2× (12.0 → 50.6 ms), and 348 requests were never sent
 because k6 ran out of virtual users while requests waited. The contract test
 shows the failure mode (pool exhausted, likes rejected) with a 4-connection
 pool; here it would need a bigger burst or more expensive writes.

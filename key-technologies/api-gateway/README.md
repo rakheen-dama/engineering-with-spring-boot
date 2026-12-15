@@ -78,7 +78,12 @@ or does differently.
 ## Things worth knowing that the episodes turned up
 
 - **The gateway forwards the client's headers.** Spring Cloud Gateway copies every incoming header to the
-  backend except the hop-by-hop ones. `ServerRequest.from(request).header(name, value)` *adds* a value:
+  backend except a fixed list of hop-by-hop ones (`RemoveHopByHopRequestHeadersFilter`: `connection`, `keep-alive`,
+  `te`, `transfer-encoding`, `trailer`, `upgrade`, `proxy-authorization`, `proxy-authenticate`); other headers a
+  client names in `Connection` go through. The backends still record `connection: Upgrade, HTTP2-Settings`,
+  `upgrade: h2c` and `http2-settings`: the gateway's own proxy client (the JDK `HttpClient`, HTTP/2 by default)
+  adds them to offer an h2c upgrade, which the HTTP/1.1 backends ignore. (The tests' client speaks HTTP/1.1 and
+  sends none of them.) `ServerRequest.from(request).header(name, value)` *adds* a value:
   the client's forged one stays first. Identity headers must be *set* (or removed first) by the gateway (episode 3).
 - **The retry filter does not retry a read timeout.** The proxy client throws `ResourceAccessException`,
   which is not in the retry filter's default exception list (`IOException`, `TimeoutException`). Even
