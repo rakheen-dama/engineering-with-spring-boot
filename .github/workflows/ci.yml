@@ -41,6 +41,11 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v6
 
+      # A test that reads a file from its module folder (a script or config copied into a container) must declare it
+      # as a test input, or the build cache would reuse its results after that file changed.
+      - name: Test inputs are declared
+        run: .github/scripts/check-test-inputs.py
+
       # Testcontainers uses the Docker daemon that GitHub's ubuntu runners provide.
       # The build cache skips the tests of modules whose inputs didn't change; the nightly run turns it off
       # so that every test really runs.

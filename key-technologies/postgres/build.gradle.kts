@@ -18,3 +18,10 @@ dependencies {
     testImplementation("org.testcontainers:testcontainers-postgresql")
     testImplementation("org.awaitility:awaitility")
 }
+
+// Tests read docker/, replication/ from the module folder (copied into containers), not from the classpath. Declared as test
+// inputs, so a change there reruns the tests instead of reusing cached results (.github/scripts/check-test-inputs.py).
+tasks.withType<Test>().configureEach {
+    inputs.dir("docker").withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("testFiles.docker")
+    inputs.dir("replication").withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("testFiles.replication")
+}

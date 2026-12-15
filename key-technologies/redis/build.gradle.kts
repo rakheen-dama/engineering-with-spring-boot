@@ -15,3 +15,9 @@ dependencies {
     testImplementation("org.testcontainers:testcontainers")
     testImplementation("org.awaitility:awaitility")
 }
+
+// Tests read cluster/ from the module folder (copied into containers), not from the classpath. Declared as test
+// inputs, so a change there reruns the tests instead of reusing cached results (.github/scripts/check-test-inputs.py).
+tasks.withType<Test>().configureEach {
+    inputs.dir("cluster").withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("testFiles.cluster")
+}
