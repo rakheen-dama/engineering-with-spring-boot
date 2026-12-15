@@ -25,13 +25,11 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    # A normal run takes 20-30 minutes. Without a limit, a runner that dies mid-step leaves the job "in progress"
-    # until GitHub gives up on it (an hour, on 2026-12-11).
+    # Without a limit, a runner that dies mid-step leaves the job "in progress" until GitHub gives up on it (an hour,
+    # on 2026-12-11). A full build (every module from scratch) takes about 27 minutes.
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0   # a pull request's base commit, to see which files it changes
 
       - uses: actions/setup-java@v6
         with:
@@ -59,13 +57,35 @@ jobs:
       # nothing else on the runner: inside the parallel build they competed with other modules' tests for the CPU,
       # and a stalled JVM missed the bound (nightly 2026-12-14: p99 534 ms against 250 ms). They come from the
       # build cache like any test when nothing they read changed.
-      # !cancelled(): the steps below run even when an earlier one failed (a step's default is success() only), so
-      # one failing module doesn't hide the timing contracts or the known-broken suites; the job stays red.
+      # !cancelled(): runs even when the build failed (a step's default is success() only), so one failing module
+      # doesn't hide the timing contracts; the job stays red.
       - name: Timing contracts, on their own
         if: ${{ !cancelled() }}
         env:
           NO_CACHE: ${{ (github.event_name == 'schedule' || inputs.no_cache) && '--no-build-cache' || '' }}
         run: ./gradlew timingTest --no-parallel ${NO_CACHE:+"$NO_CACHE"}
+
+  # The known-broken suites run on a runner of their own, in parallel with the build: one after the other in one job
+  # they made a full run 47 minutes (27 build, 19 known-broken) of the 60 allowed. Each job compiles for itself,
+  # mostly from the build cache, and has its own time limit.
+  known-broken:
+    runs-on: ubuntu-latest
+    # Every suite runs in about 19 minutes.
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # a pull request's base commit, to see which files it changes
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      # ML modules (ml-system-design/) train and test their Python half with uv; their Gradle tasks call it.
+      - uses: astral-sh/setup-uv@v10.4.2   # this action publishes full versions only (no moving v10 tag)
+
+      - uses: gradle/actions/setup-gradle@v6
 
       # Known-broken suites never come from the cache (they are meant to fail), so they are the slow part.
       # A pull request that changes only module code runs only those modules' suites; one that changes anything
@@ -75,7 +95,6 @@ jobs:
       # run and manual runs always run them all. See .github/scripts/known-broken-scope.sh.
       - name: Choose known-broken suites
         id: scope
-        if: ${{ !cancelled() }}
         env:
           EVENT: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -99,7 +118,7 @@ jobs:
       # (one failing module hides another that passes), so the checker reads the
       # test results class by class: each tagged class must run and fail at least once.
       - name: Known-broken demos still fail
-        if: ${{ !cancelled() && steps.scope.outputs.tasks != '' }}
+        if: steps.scope.outputs.tasks != ''
         env:
           TASKS: ${{ steps.scope.outputs.tasks }}
         run: |
