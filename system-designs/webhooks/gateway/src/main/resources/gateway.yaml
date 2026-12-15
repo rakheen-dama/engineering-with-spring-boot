@@ -1,0 +1,38 @@
+# gateway: the merchants' entry point (Spring Cloud Gateway Server Web MVC).
+server:
+  port: 8400
+
+spring:
+  application:
+    name: gateway
+  threads:
+    virtual:
+      enabled: true
+  http:
+    clients:
+      connect-timeout: 1s      # every call through the gateway has a timeout
+      read-timeout: 10s        # registering an endpoint waits for its handshake (up to 5 s)
+  docker:
+    compose:
+      file: ../compose.yaml
+      lifecycle-management: start-only
+
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: false     # traces only: Jaeger takes no metrics
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4318/v1/traces
+
+gateway:
+  services:
+    orders: http://localhost:8401
+    subscriptions: http://localhost:8402
+    delivery: http://localhost:8403

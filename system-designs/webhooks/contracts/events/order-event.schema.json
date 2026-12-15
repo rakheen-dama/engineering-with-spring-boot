@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "order-event.schema.json",
+  "title": "Order event",
+  "description": "Published on orders.events (key: orderId) and delivered byte for byte as the webhook body. Shape per Standard Webhooks' payload advice: type, timestamp, data.",
+  "type": "object",
+  "required": ["id", "type", "timestamp", "accountId", "data"],
+  "properties": {
+    "id": { "type": "string", "pattern": "^evt_", "description": "Unique per event; the webhook-id on every delivery attempt; the receiver's idempotency key." },
+    "type": { "enum": ["order.created", "order.paid", "order.shipped"] },
+    "timestamp": { "type": "string", "format": "date-time", "description": "When the change happened (not when it was delivered)." },
+    "accountId": { "type": "string", "description": "The merchant. Only this account's endpoints receive the event." },
+    "data": {
+      "type": "object",
+      "required": ["orderId", "status", "amountCents", "version"],
+      "properties": {
+        "orderId": { "type": "string", "format": "uuid" },
+        "status": { "enum": ["CREATED", "PAID", "SHIPPED"] },
+        "amountCents": { "type": "integer" },
+        "version": { "type": "integer", "minimum": 1, "description": "+1 on every change to the order. Deliveries can arrive out of order; apply a change only if its version is newer (episode 8)." }
+      }
+    }
+  }
+}

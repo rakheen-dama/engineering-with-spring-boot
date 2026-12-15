@@ -1,0 +1,55 @@
+openapi: 3.1.0
+info:
+  title: orders-service
+  version: "1"
+  description: A merchant's orders. Every change publishes an order event (events/order-event.schema.json).
+paths:
+  /accounts/{accountId}/orders:
+    parameters: [{ $ref: "#/components/parameters/accountId" }]
+    post:
+      summary: Take an order (publishes order.created)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [amountCents], properties: { amountCents: { type: integer } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Order" } } } }
+    get:
+      summary: The account's orders
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Order" } } } } }
+  /accounts/{accountId}/orders/{id}:
+    parameters: [{ $ref: "#/components/parameters/accountId" }, { $ref: "#/components/parameters/id" }]
+    get:
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Order" } } } }
+        "404": { description: No such order in this account }
+  /accounts/{accountId}/orders/{id}/pay:
+    parameters: [{ $ref: "#/components/parameters/accountId" }, { $ref: "#/components/parameters/id" }]
+    post:
+      summary: CREATED -> PAID (publishes order.paid)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Order" } } } }
+        "409": { description: The order is not CREATED }
+  /accounts/{accountId}/orders/{id}/ship:
+    parameters: [{ $ref: "#/components/parameters/accountId" }, { $ref: "#/components/parameters/id" }]
+    post:
+      summary: PAID -> SHIPPED (publishes order.shipped)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Order" } } } }
+        "409": { description: The order is not PAID }
+components:
+  parameters:
+    accountId: { name: accountId, in: path, required: true, schema: { type: string } }
+    id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+  schemas:
+    Order:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        accountId: { type: string }
+        amountCents: { type: integer }
+        status: { enum: [CREATED, PAID, SHIPPED] }
+        version: { type: integer }
+        createdAt: { type: string, format: date-time }

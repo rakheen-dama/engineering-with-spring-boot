@@ -40,6 +40,8 @@ Every module follows the same arc:
 | Key technologies | ZooKeeper | ⚪ planned |
 | ML system design | [Feature engineering](ml-system-design/feature-engineering) (freshness, encodings, leakage, skew, cold start, drift, feedback loops; Python + Spring Boot + ONNX Runtime) | 🧪 10 episodes, module build green, measured (6 seeds) |
 | ML system design | Embeddings, generalization, evaluation, problem breakdowns | ⚪ planned |
+| System designs | [Webhooks](system-designs/webhooks) (gateway, orders, subscriptions, delivery and a customer stand-in; Postgres, Kafka, Jaeger) | 🧪 10 episodes + 9b, build green, measured |
+| System designs | Ticketmaster and others | ⚪ planned |
 
 ## Prerequisites
 

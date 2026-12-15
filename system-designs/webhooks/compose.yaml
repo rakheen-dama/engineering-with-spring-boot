@@ -1,0 +1,146 @@
+name: ewsb-webhooks
+
+# The webhook delivery system (system-designs/webhooks).
+#
+#   docker compose up -d                  infra only: Postgres, Kafka, Jaeger (run services with bootRun)
+#   docker compose --profile app up -d    + the five services, built first with
+#                                           ./gradlew :system-designs:webhooks:bootBuildImage   (see README)
+#
+# Every container has a memory limit and every JVM an -Xmx (README "Memory budget"). Under the app profile only the
+# gateway (8400) and the customer stand-in (receiver, 8404) are published; the services talk over the compose network.
+
+x-jvm: &jvm
+  # Paketo's memory calculator checks that heap + metaspace + code cache + thread stacks fit in mem_limit. Its
+  # defaults (240 MB code cache, 1 MB stacks) don't fit in 384 MB, so JAVA_TOOL_OPTIONS sizes every region.
+  # 50 platform threads: Tomcat runs on virtual threads.
+  BPL_JVM_THREAD_COUNT: "50"
+  MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://jaeger:4318/v1/traces
+
+services:
+  postgres:
+    image: postgres:18.7-alpine
+    labels:
+      # Each service connects as its own user to its own database (its config file), not as the superuser.
+      org.springframework.boot.ignore: true
+    environment:
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro   # a database and a user per service
+    ports:
+      - "127.0.0.1:5455:5432"   # 5432 is the root compose's, 5442-5454 belong to other modules
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  kafka:
+    image: apache/kafka:4.4.0
+    labels:
+      # Spring Boot would connect to the container's in-network listener; the config files name localhost:9097.
+      org.springframework.boot.ignore: true
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      # `kafka:9092` for the services inside the compose network, `localhost:9097` for bootRun on the host.
+      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093,HOST://:9097
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,HOST://localhost:9097
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT,HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_HEAP_OPTS: -Xmx384m -Xms384m
+    ports:
+      - "127.0.0.1:9097:9097"   # 9092 is the root compose's, 9095 flink's, 9096 change-data-capture's
+    mem_limit: 768m
+
+  jaeger:
+    # Trace viewer. Every service and the gateway export OTLP over HTTP to it.
+    image: jaegertracing/jaeger:2.23.0
+    ports:
+      - "127.0.0.1:16686:16686"   # the UI: http://localhost:16686
+      - "127.0.0.1:4318:4318"     # OTLP over HTTP, for services started with bootRun
+    mem_limit: 256m
+
+  # ── The services (profile app) ─────────────────────────────────────
+
+  gateway:
+    profiles: [app]
+    image: ewsb-webhooks/gateway
+    depends_on: [orders-service, subscription-service, delivery-service]
+    environment:
+      <<: *jvm
+      JAVA_TOOL_OPTIONS: -Xmx160m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=40m -Xss512k
+      GATEWAY_SERVICES_ORDERS: http://orders-service:8401
+      GATEWAY_SERVICES_SUBSCRIPTIONS: http://subscription-service:8402
+      GATEWAY_SERVICES_DELIVERY: http://delivery-service:8403
+    ports:
+      - "127.0.0.1:8400:8400"   # the system's only entry point
+    mem_limit: 384m
+
+  orders-service:
+    profiles: [app]
+    image: ewsb-webhooks/orders-service
+    depends_on:
+      postgres: { condition: service_healthy }
+      kafka: { condition: service_started }
+    environment:
+      <<: *jvm
+      JAVA_TOOL_OPTIONS: -Xmx160m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=40m -Xss512k
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/orders
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    mem_limit: 384m
+
+  subscription-service:
+    profiles: [app]
+    image: ewsb-webhooks/subscription-service
+    depends_on:
+      postgres: { condition: service_healthy }
+      kafka: { condition: service_started }
+    environment:
+      <<: *jvm
+      JAVA_TOOL_OPTIONS: -Xmx160m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=40m -Xss512k
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/subscriptions
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    mem_limit: 384m
+
+  delivery-service:
+    profiles: [app]
+    image: ewsb-webhooks/delivery-service
+    depends_on:
+      postgres: { condition: service_healthy }
+      kafka: { condition: service_started }
+    environment:
+      <<: *jvm
+      JAVA_TOOL_OPTIONS: -Xmx224m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=40m -Xss512k
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/delivery
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      DELIVERY_SUBSCRIPTION_SERVICE_URL: http://subscription-service:8402
+      # The episodes' options, switchable per run: DELIVERY_PIPELINE=inline docker compose --profile app up -d
+      DELIVERY_SUBSCRIPTIONS: ${DELIVERY_SUBSCRIPTIONS:-replica}
+      DELIVERY_PIPELINE: ${DELIVERY_PIPELINE:-staged}
+      DELIVERY_RETRY: ${DELIVERY_RETRY:-backoff-jitter}
+      DELIVERY_BREAKER: ${DELIVERY_BREAKER:-per-endpoint}
+      DELIVERY_SIGNING: ${DELIVERY_SIGNING:-standard-webhooks}
+      DELIVERY_EGRESS: ${DELIVERY_EGRESS:-connect-time}
+      DELIVERY_TIMEOUT: ${DELIVERY_TIMEOUT:-10s}
+    cpus: 1.0                   # on purpose: one core, so a pipeline's limits show in the measurements
+    mem_limit: 448m
+
+  receiver:
+    # The customer's application: not part of the provider's system. Published so that you can read what arrived.
+    profiles: [app]
+    image: ewsb-webhooks/receiver
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      <<: *jvm
+      JAVA_TOOL_OPTIONS: -Xmx160m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=40m -Xss512k
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/receiver
+    ports:
+      - "127.0.0.1:8404:8404"   # admin API: configure hooks, read what arrived
+    mem_limit: 384m

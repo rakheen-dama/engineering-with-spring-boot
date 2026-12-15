@@ -1,3 +1,29 @@
+# system-designs/webhooks (design-module skill)
+
+Status: **approved 2026-12-15**. Source: System Design Handbook, "Design a Webhook System" (claims checked against
+Standard Webhooks 1.0, Stripe, GitHub, Shopify docs, AWS Builders' Library). Services: gateway (8400), orders-service
+(8401), subscription-service (8402), delivery-service (8403; dispatcher + workers merged), receiver (8404, the
+customer stand-in). Compose `ewsb-webhooks`: Postgres 18.7 (5455, a database and user per service), Kafka 4.4.0
+(9097), Jaeger (16686, OTLP 4318). Multi-tenant: orders and endpoints belong to an account; fan-out matches
+(account_id, event_type).
+
+- [x] One-time setup: `ewsb.java-conventions` (shared test tasks), `ewsb.java-library`, settings block
+- [x] Skeleton: five services, contracts/, system-tests (`SystemUnderTest`), compose.yaml, init script, tracing; build green
+- [x] Ep 1 baseline: register + challenge handshake, order created/paid/shipped delivered signed; tenant isolation
+- [x] Ep 2 orders.publish dual-write ❌ / outbox
+- [x] Ep 3 delivery.subscriptions sync-lookup ❌ / replica
+- [x] Ep 4 delivery.pipeline inline ❌ / staged (per-endpoint concurrency cap)
+- [x] Ep 5 delivery.retry immediate ❌ / backoff ❌ (no jitter) / backoff-jitter (+ DEAD, replay, 410)
+- [x] Ep 6 delivery.breaker none ❌ / per-endpoint
+- [x] Ep 7 receiver.dedupe none ❌ / webhook-id (delivery crash seam after 2xx)
+- [x] Ep 8 receiver.apply arrival-order ❌ / version-check
+- [x] Ep 9 delivery.signing body-hmac ❌ / standard-webhooks
+- [x] Ep 9b subscriptions.rotation immediate ❌ / overlap
+- [x] Ep 10 delivery.egress registration-check ❌ / connect-time (SSRF; test network seam maps names to addresses)
+- [ ] k6 + sweeps under load-tests/webhooks
+- [ ] Verify: build, knownBroken (exact classes), compose --profile app, docker stats, trace
+- [ ] Docs: module README, root README, CLAUDE.md current state
+
 # CI: known-broken suites from the build cache (approved 2026-12-15)
 
 The `known-broken` job reruns all ~22 suites on every push (~19 min) because a failing task is never cached and

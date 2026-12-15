@@ -1,0 +1,69 @@
+# delivery-service: fan-out, attempts, retries (the data plane).
+server:
+  port: 8403
+
+spring:
+  application:
+    name: delivery-service
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: jdbc:postgresql://localhost:5455/delivery
+    username: delivery
+    password: delivery
+  flyway:
+    locations: classpath:db/delivery
+  kafka:
+    bootstrap-servers: localhost:9097
+    consumer:
+      auto-offset-reset: earliest     # a new consumer group starts from the first event, not the next one
+      enable-auto-commit: false
+    listener:
+      observation-enabled: true       # continue the trace the record carries
+  docker:
+    compose:
+      file: ../compose.yaml
+      lifecycle-management: start-only
+
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: false     # traces only: Jaeger takes no metrics
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4318/v1/traces
+
+delivery:
+  subscriptions: replica              # episode 3: sync-lookup ❌ | replica
+  pipeline: staged                    # episode 4: inline ❌ | staged
+  retry: backoff-jitter               # episode 5: immediate ❌ | backoff ❌ | backoff-jitter
+  breaker: per-endpoint               # episode 6: none ❌ | per-endpoint
+  signing: standard-webhooks          # episode 9: body-hmac ❌ | standard-webhooks
+  egress: connect-time                # episode 10: registration-check ❌ | connect-time
+  allowed-hosts: [localhost, receiver]  # the demo's stand-in customer only (see subscription-service.yaml)
+  timeout: 10s                        # GitHub 10 s, Shopify 5 s, Standard Webhooks 15-30 s
+  max-attempts: 8
+  retry-base: 1s
+  retry-cap: 1h                       # Standard Webhooks' schedule spans days; this demo gives up sooner
+  concurrency-per-endpoint: 4
+  workers: 64
+  lease: 30s                          # longer than any attempt (timeout) can take
+  poll-interval-ms: 50
+  breaker-threshold: 5
+  breaker-cooldown: 30s
+  subscription-service-url: http://localhost:8402
+  lookup-timeout: 500ms
+  response-body-limit: 1024
+  topics:
+    orders: orders.events
+    subscriptions: webhook.subscriptions
+  groups:
+    events: delivery-service
+    replica: delivery-service-replica

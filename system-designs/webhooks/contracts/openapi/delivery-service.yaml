@@ -1,0 +1,48 @@
+openapi: 3.1.0
+info:
+  title: delivery-service
+  version: "1"
+  description: The merchant's delivery log and dead-letter replay.
+paths:
+  /accounts/{accountId}/deliveries:
+    parameters: [{ name: accountId, in: path, required: true, schema: { type: string } }]
+    get:
+      summary: Deliveries, newest first (at most 500), each with every attempt
+      parameters: [{ name: endpointId, in: query, required: false, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Delivery" } } } } }
+  /accounts/{accountId}/deliveries/{id}/replay:
+    parameters:
+      - { name: accountId, in: path, required: true, schema: { type: string } }
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    post:
+      summary: Send a DEAD or CANCELLED delivery again, from attempt 1
+      responses:
+        "202": { description: Queued }
+        "409": { description: Not dead or cancelled }
+components:
+  schemas:
+    Delivery:
+      type: object
+      properties:
+        id: { type: integer }
+        eventId: { type: string }
+        eventType: { type: string }
+        endpointId: { type: string, format: uuid }
+        status: { enum: [PENDING, IN_FLIGHT, DELIVERED, DEAD, CANCELLED] }
+        attempts: { type: integer }
+        nextAttemptAt: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+        finishedAt: { type: [string, "null"], format: date-time }
+        log:
+          type: array
+          items:
+            type: object
+            properties:
+              attempt: { type: integer }
+              startedAt: { type: string, format: date-time }
+              durationMs: { type: integer }
+              statusCode: { type: [integer, "null"] }
+              error: { type: [string, "null"] }
+              responseBody: { type: [string, "null"], description: "First 1 KB of the endpoint's answer" }
+              nextAttemptAt: { type: [string, "null"], format: date-time }
