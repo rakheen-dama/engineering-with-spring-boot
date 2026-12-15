@@ -14,8 +14,12 @@ in a known-broken class pass on purpose (the bug is elsewhere), so one failure p
 Gradle's own exit code can't do this: with several modules in one run it fails if any class fails, so a demo
 that started passing would hide behind the others.
 
-Java only: an ML module's Python known-broken tests (pytest marker) are not checked here.
+An ML module (ml-system-design/) also has a Python half: every test function marked @pytest.mark.known_broken
+in python/tests must have run and failed, according to the JUnit XML pytest wrote to
+build/test-results/pythonKnownBroken/pytest.xml (task pythonKnownBroken, which runs after knownBroken). Tests are
+found by parsing the source (ast): the marker on a test function, on a test class, or in a module's `pytestmark`.
 """
+import ast
 import pathlib
 import re
 import sys
@@ -55,10 +59,82 @@ def results(module):
     return out
 
 
+def _known_broken(expression):
+    """True for pytest.mark.known_broken, called or not, alone or in a list/tuple (as in pytestmark = [...])."""
+    if isinstance(expression, (ast.List, ast.Tuple)):
+        return any(_known_broken(e) for e in expression.elts)
+    target = expression.func if isinstance(expression, ast.Call) else expression
+    return isinstance(target, ast.Attribute) and target.attr == 'known_broken'
+
+
+def _marked(node):
+    return any(_known_broken(d) for d in node.decorator_list)
+
+
+def marked_python_tests(module):
+    """Every test marked known_broken, keyed as pytest's JUnit XML names it: '<file stem>.<function>', or
+    '<Class>.<method>' for a test in a class."""
+    found = set()
+    for source in sorted((module / 'python/tests').rglob('test_*.py')):
+        tree = ast.parse(source.read_text())
+        whole_module = any(isinstance(n, ast.Assign) and any(getattr(t, 'id', None) == 'pytestmark' for t in n.targets)
+                           and _known_broken(n.value) for n in tree.body)
+        for node in tree.body:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith('test'):
+                if whole_module or _marked(node):
+                    found.add(f'{source.stem}.{node.name}')
+            elif isinstance(node, ast.ClassDef) and node.name.startswith('Test'):
+                for method in node.body:
+                    if (isinstance(method, (ast.FunctionDef, ast.AsyncFunctionDef)) and method.name.startswith('test')
+                            and (whole_module or _marked(node) or _marked(method))):
+                        found.add(f'{node.name}.{method.name}')
+    return found
+
+
+def python_results(module):
+    """'<file stem>.<function>' -> (runs, failed runs, errored runs); each parameter of a parametrized test is a run.
+
+    pytest writes <failure> for an assertion or an exception in the test body, and <error> for one in setup or
+    teardown (a fixture that raised). Only a failure shows the pitfall: an errored demo never reached its assertion.
+    """
+    out = {}
+    report = module / 'build/test-results/pythonKnownBroken/pytest.xml'
+    if not report.exists():
+        return out
+    for case in ET.parse(report).getroot().iter('testcase'):
+        key = f"{case.get('classname', '').rsplit('.', 1)[-1]}.{case.get('name', '').split('[', 1)[0]}"
+        runs, failed, errored = out.get(key, (0, 0, 0))
+        skipped = case.find('skipped') is not None
+        out[key] = (runs + (0 if skipped else 1),
+                    failed + (1 if case.find('failure') is not None else 0),
+                    errored + (1 if case.find('error') is not None else 0))
+    return out
+
+
+def check_python(module, name, problems):
+    expected = marked_python_tests(module)
+    if not expected:
+        return
+    ran = python_results(module)
+    failing = []
+    for test in sorted(expected):
+        runs, failed, errored = ran.get(test, (0, 0, 0))
+        if runs == 0:
+            problems.append(f'{name}: python {test} is marked known_broken but did not run')
+        elif errored > 0:   # even if another parameter failed: an error means part of the demo never ran
+            problems.append(f'{name}: python {test} errored in setup or teardown in {errored} of {runs} runs')
+        elif failed > 0:
+            failing.append(test)
+        else:
+            problems.append(f'{name}: python {test} passed; the demo no longer demonstrates its pitfall')
+    print(f'{name}: {len(failing)} of {len(expected)} known-broken Python tests fail as expected: {", ".join(failing)}')
+
+
 def main(tasks):
     problems = []
     for module in modules(tasks):
         name = str(module.relative_to(ROOT))
+        check_python(module, name, problems)
         expected = tagged_classes(module)
         if not expected:
             continue

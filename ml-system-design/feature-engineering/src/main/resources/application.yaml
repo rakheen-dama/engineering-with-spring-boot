@@ -1,0 +1,19 @@
+server:
+  address: 127.0.0.1            # loopback only: the endpoints write to the online store with no auth
+
+spring:
+  application:
+    name: feature-engineering
+  threads:
+    virtual:
+      enabled: true
+  docker:
+    compose:
+      file: compose.yaml        # this module's own compose project (ewsb-ml-feature-engineering)
+      lifecycle-management: start-only
+
+ewsb:
+  redis: redis://localhost:6385
+  drift:                        # episode 8, the `guarded` strategy
+    window: 300                 # the last N served values of the watched input...
+    psi-threshold: 0.25         # ...whose population stability index against training trips the guard

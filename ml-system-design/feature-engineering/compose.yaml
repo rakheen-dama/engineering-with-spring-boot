@@ -1,0 +1,18 @@
+# Local infrastructure for the feature-engineering ML module only.
+#   docker compose -f ml-system-design/feature-engineering/compose.yaml up -d
+#   docker compose -f ml-system-design/feature-engineering/compose.yaml down -v
+# `./gradlew :ml-system-design:feature-engineering:bootRun` starts it automatically.
+# Tests do NOT use this file - they use Testcontainers with the same image tag.
+name: ewsb-ml-feature-engineering
+
+services:
+  redis:
+    # The online store: per-post event windows, decayed counters, creator records, device sets, batch snapshots.
+    image: redis:8.12.1-alpine
+    ports:
+      - "127.0.0.1:6385:6379"   # 6379 is the root compose.yaml's; 6381-6384 belong to other modules
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 15

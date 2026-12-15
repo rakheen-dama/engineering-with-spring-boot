@@ -1,3 +1,59 @@
+# ml-system-design/feature-engineering (ml-module skill)
+
+Status: **approved 2026-12-13** (lesson: Hello Interview ML system design, core concepts, feature engineering).
+World: "will this post be taken down?" on a short-video platform, scored one hour after upload. 10 episodes,
+logistic regression exported with skl2onnx, served in the JVM by ONNX Runtime. Compose project
+`ewsb-ml-feature-engineering`: `redis:8.12.1-alpine` on 6385 (online store). First ML module, so it also adds the
+`ewsb.python-ml` convention plugin, `setup-uv` in CI and the Python half of `check-known-broken.py`.
+
+- [x] One-time setup: `ewsb.python-ml` (pythonSync, pythonTest -> check, pythonKnownBroken <- knownBroken, train ->
+      processResources/test), CI setup-uv, check-known-broken.py reads pytest JUnit XML, .gitignore, settings
+- [x] Skeleton: uv project (Python 3.14), data.py world, features.yaml shared spec, train/export (model.onnx,
+      feature_params.json, golden.json, traffic.jsonl), Spring app + Redis online store, build green
+- [x] Ep 1 freshness tiers (Java): daily-batch ❌ / streaming; views served between report burst and flag
+- [x] Ep 2 scalars (Py): raw ❌ / log-standardized ❌ / bucketed-hour; AUC within bound of the planted oracle
+- [x] Ep 3 rates (Py): raw-rate ❌ / smoothed-rate; precision@100 of the rate alone
+- [x] Ep 4 sparse IDs (Py): vocab ❌ / hashed; row budget, AUC within 0.01, collisions vs 1 - e^(-n/m)
+- [x] Ep 5 leakage (Py): all-time ❌ / point-in-time; |offline - replay AUC|
+- [x] Ep 6 training/serving skew (both): duplicated ❌ / shared-spec; golden replay max |dscore| <= 1e-5
+- [x] Ep 7 cold start (both): mean-impute ❌ / missing-sentinel; cold slice vs global threshold; Java serves sentinel
+- [x] Ep 8 drift (Java): unguarded ❌ / guarded (PSI, tripped feature served as missing); flag rate after unit change
+- [x] Ep 9 feedback loop (Py): reviewed-only ❌ / explore-ipw; blind-spot recall after 5 rounds
+- [x] Ep 10 adversarial (Py): content-only ❌ / mixed-groups; AUC drop under attack
+- [x] Seed sweep (>= 5 seeds) for every statistical threshold; evaluate.py summary
+- [x] Verify (module): check + knownBroken (exact Java classes + Python tests), bootRun + curl a score
+- [ ] Verify (whole repo): `./gradlew build` and `knownBroken` for every module (held back: needs the user's OK to
+      start ~25 modules' containers; `assemble testClasses` for every module passed)
+- [x] Docs: module README, root README, CLAUDE.md current state
+
+## Review (2026-12-13)
+
+- Python: 20 tests pass in ~2 s; `-m known_broken` fails in exactly the 8 planned tests, each for its episode's
+  reason. Java (one Redis Testcontainer, ~12 s): 8 tests pass; `knownBroken` fails in exactly DailyBatch (1,200 views,
+  never flagged), Duplicated (worst case off by 0.78, 24/200 flags flip), Unguarded (8.6% -> 99.9% flagged).
+  `check-known-broken.py` reports 3/3 Java classes and 8/8 Python tests. Golden parity is exact (max diff 0.0).
+  bootRun + curl: a post scored before/after reports with every strategy; compose Redis taken down afterwards.
+- Docker only with the user's OK (capacity needed elsewhere): module tests + bootRun approved; whole-repo build not run.
+- Code review (feature-engineering:code-reviewer): parity, leakage, IPW, PSI guard traced and found consistent. One
+  true finding fixed: `__pycache__` in the Gradle inputs of train/pythonTest (cache key per machine, extra reruns);
+  now excluded, second run UP-TO-DATE. Checker limit documented (markers on module-level functions only).
+- Deviations from the plan, each with seed evidence in the README:
+  - World retuned while measuring: benign posts get reported too (1% vs 5% per view), stronger night cycle (1.5) and
+    first-post effect (1.8); with the first values episodes 2, 3 and 7 had no robust gap.
+  - Ep 3 contract is the AUC of the rate alone, not precision@100: at the top of the list both rankings hold lucky
+    small posts (precision@100 overlaps, reported).
+  - Ep 4 bound: 4,096 rows, AUC within 0.05 of vocab (measured 0.026-0.034), not 0.01: within 0.01 takes 32,768
+    rows, more than the vocabulary has. Sweep in the README.
+  - Ep 7 contract is calibration on the cold slice (within 10%), not AUC on it: within the slice both options rank
+    alike (the column is constant there). Java side checks the newcomer is served as missing.
+  - Ep 9 bound 0.35 (measured 0.48-0.59), not 0.6: inside the new topic nothing separates harmful from benign, so
+    about half is the ceiling at a 10% review budget.
+  - Ep 10 bound 0.08 (mixed measured 0.052-0.057), not 0.05.
+  - Ep 1 scenario: a borderline post (50 followers, 22:00 upload). With an established creator at midday the model
+    never flagged even 30 reports (base logit about -9): freshness matters for posts the model is unsure about.
+  - The plugin resolves uv's absolute path: a daemon started without ~/.local/bin on its PATH couldn't exec `uv`.
+
+
 # key-technologies/dynamodb (tech-module skill)
 
 Status: **approved 2026-12-11** (lesson: Hello Interview DynamoDB deep dive). Episode 5 (consistency) folded into
