@@ -54,7 +54,7 @@ and the episodes about meaning use the real catalogue. Every recall figure here 
 | # | Episode | Strategy keys | What it shows | Status |
 |---|---|---|---|---|
 | 1 | Similar, not equal | `keyword` ❌, `semantic` | Each kind's labelled query in the shopper's own words. Full-text search finds **nothing** for any of the 24 (it needs every word). Exact cosine search over MiniLM vectors: mean precision@10 **0.90**; 22 kinds at 0.9-1.0, and two misses (the desk-lamp and umbrella queries land on other kinds). | ✅ |
-| 2 | Exact vs approximate | `exact` ❌, `hnsw` | 100,000 vectors. Exact search reads the whole table, **20,076 pages** per query. HNSW reads **700-1,200** (it varies between builds) and finds **0.98** of the true 10 nearest. With pgvector's default `ef_construction` (64) the graph left about 1 query in 20 stranded in the wrong cluster (0.93, some queries 0); 128 cut that to about 1 in 100 at the same size, and `ef_search = 200` reaches the last one. | ✅ |
+| 2 | Exact vs approximate | `exact` ❌, `hnsw` | 100,000 vectors. Exact search reads the whole table, **20,076 pages** per query. HNSW reads about **950-1,200** at `hnsw.ef_search = 100` (it varies between builds; 640-910 at the default 40, which stranded queries on some builds) and finds **0.98** of the true 10 nearest. With pgvector's default `ef_construction` (64) the graph left about 1 query in 20 stranded in the wrong cluster (0.93, some queries 0); 128 cut that to about 1 in 100 at the same size, and `ef_search = 200` reaches the last one. | ✅ |
 | 3 | Write queries the index can use | `similarity-desc` ❌, `l2-distance` ❌, `distance-asc` | All three return the same rows. `ORDER BY 1 - (e <=> q) DESC` and `ORDER BY e <-> q` against a `vector_cosine_ops` index both fall back to a **sequential scan** of all 100,000 rows; only `ORDER BY e <=> q LIMIT k` uses the index. | ✅ |
 | 4 | IVF: when you build it matters | `ivf-early` ❌, `ivf` | The same `ivfflat` index (100 lists) created before the data is loaded: k-means had nothing to learn from, recall **0.86** (worst query 0.3). Created after: ≥ 0.95. Either IVF index is smaller than the HNSW graph. | ✅ |
 | 5 | Filtered search | `hnsw-only` ❌, `filter-index` | "The 10 nearest that seller s sells", for a seller whose items are far from the query. Post-filtering through HNSW: the iterative scan walks **~19,000** rows to `hnsw.max_scan_tuples`, reads **44,000 pages** (more than a sequential scan) and returns **2.6 rows** on average, recall 0.1. A B-tree on `seller`: the planner fetches the seller's 100 rows and sorts them, exact, ~100 pages. | ✅ |
@@ -104,7 +104,10 @@ and the episodes about meaning use the real catalogue. Every recall figure here 
   `RecallTest` (which failed before the fix) guards it.
 - **Build parameters matter on clustered data.** pgvector's default `ef_construction = 64` left about 5% of queries
   with recall 0 (the greedy walk ended in the wrong cluster) and `ef_search` up to 200 didn't rescue them all. 128
-  cut it to about 1 query in 100, at the same index size; that one needs `ef_search = 200`.
+  cut it to about 1 query in 100, at the same index size; that one needs `ef_search = 200`. Over 16 rebuilds of the
+  index (2026-12-15), mean recall@10 at the default `ef_search` 40 was 0.940-1.000, under 0.95 once (CI hit it), and
+  0.979-1.000 at 100 for 960-1,190 pages instead of 640-910. `hnsw` and `distance-asc` search with 100
+  (`Points.HNSW_EF_SEARCH`); `binary-rerank` gives its candidate stage twice the candidates it asks for.
 - **The same index, built twice, is not the same graph.** pgvector's parallel HNSW builds are not deterministic:
   pages read per search ranged from 680 to 1,215 across this session's builds, and recall from 0.98 to 0.99. The
   first page cap (5% of the table) failed on one build; the contracts allow 10%, still a tenth of an exact scan.
@@ -213,7 +216,7 @@ every virtual user was still waiting; failed is requests that timed out (k6's 30
 | catalog `semantic` | 100.0 | 0 | 0 | 5.8 | 13.5 | embedding the query in-process plus an exact scan of 4,800 rows: no measurable difference at this load |
 | catalog `hybrid-rrf` | 100.0 | 0 | 0 | 6.0 | 12.7 | two searches and a fusion in one statement, no slower |
 | nearest `exact` ❌ | 81.6 | 260 | 0 | **1,510** | **7,953** | 20,000 pages per search: it can't keep up with 100 a second |
-| nearest `hnsw` | 100.0 | 0 | 0 | 6.7 | 23.3 | 700-1,200 pages per search |
+| nearest `hnsw` | 100.0 | 0 | 0 | 6.7 | 23.3 | 700-1,200 pages per search (measured at the default `ef_search` 40; now 100) |
 | shape `similarity-desc` ❌ | 80.2 | 278 | 0 | **1,705** | **9,398** | the same sequential scan as `exact`, with the index sitting unused |
 | shape `l2-distance` ❌ | 80.5 | 272 | 0 | **1,561** | **8,582** | likewise |
 | shape `distance-asc` | 100.0 | 0 | 0 | 6.8 | 21.8 | the index scan |
