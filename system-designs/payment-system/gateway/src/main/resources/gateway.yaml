@@ -1,0 +1,50 @@
+# gateway: the system's entry point (Spring Cloud Gateway Server Web MVC).
+server:
+  port: 8600
+
+spring:
+  application:
+    name: gateway
+  threads:
+    virtual:
+      enabled: true
+  http:
+    clients:
+      connect-timeout: 1s      # every call through the gateway has a timeout
+      read-timeout: 15s        # a charge may wait 5 s for the network, and longer in episode 5's demo
+  web:
+    resources:
+      add-mappings: false
+  docker:
+    compose:
+      file: ../compose.yaml
+      lifecycle-management: start-only
+
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: false     # traces only: Jaeger takes no metrics
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4320/v1/traces
+
+gateway:
+  auth: signed                 # episode 2: api-key ❌ | signed
+  signature-window: 5m         # as AWS SigV4: a signed request must arrive within five minutes of its timestamp
+  credentials:
+    timeout: 500ms
+    cache-ttl: 30s
+  redis:
+    uri: redis://localhost:6389
+    prefix: ""
+  services:
+    payments: http://localhost:8601
+    vault: http://localhost:8602
+    reconciliation: http://localhost:8603
+    webhooks: http://localhost:8604

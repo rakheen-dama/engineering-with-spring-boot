@@ -1,0 +1,74 @@
+# payment-service: merchants, PaymentIntents and transactions. Named after the service (spring.config.name), not
+# application.yaml: the services share one classpath in system-tests.
+server:
+  port: 8601
+
+spring:
+  application:
+    name: payment-service
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: jdbc:postgresql://localhost:5457/payments   # its own database, as its own user (postgres/init.sql)
+    username: payments
+    password: payments
+    hikari:
+      maximum-pool-size: 10
+      connection-timeout: 2000   # ms: how long a request waits for a connection before a 503 (episode 5)
+  flyway:
+    locations: classpath:db/payments                 # not db/migration: every service's migrations share a classpath
+  kafka:
+    bootstrap-servers: localhost:9099                # only to create the change stream's topics (StreamTopics)
+  docker:
+    compose:
+      file: ../compose.yaml                          # the design's compose project (ewsb-payment-system)
+      lifecycle-management: start-only
+
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: false     # traces only: Jaeger takes no metrics
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4320/v1/traces   # Jaeger in compose.yaml
+
+payments:
+  idempotency: key                  # episode 4: check-then-act ❌ | key
+  network-call: record-then-call    # episode 5: in-transaction ❌ | record-then-call
+  audit: cdc                        # episode 6: audit-table ❌ | cdc
+  on-timeout: inquire               # episode 7: fail ❌ | inquire | reverse
+  notifications: stream             # episode 9: in-request ❌ | stream
+  # A KMS secret in production, like the vault's data key: a stored hash of a body with a card in it must not be
+  # reversible by guessing.
+  request-hash-key: ewsb-payment-system-request-hash-key
+  vault:
+    url: http://localhost:8602
+    timeout: 5s                     # longer than card-vault's own 3 s wait for the network
+  webhooks:
+    url: http://localhost:8604      # episode 9's in-request option only
+    timeout: 5s
+  demo-merchant:                    # the merchant stand-in's account (its merchant.yaml has the same keys)
+    id: m_demo
+    name: Demo Mugs
+    publishable-key: pk_test_demo00000000000000000000
+    secret-key: sk_test_demo0000000000000000000000000000
+  cdc:
+    enabled: true
+    connect-url: http://localhost:8084
+    connector: payments
+    slot: payments
+    topic-prefix: payments
+    database-host: postgres         # as Kafka Connect, inside the compose network, reaches it
+    database-port: 5432
+    database-name: payments
+    user: payments_cdc
+    password: payments_cdc
+    partitions: 3
+    heartbeat: 10s

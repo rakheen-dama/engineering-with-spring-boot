@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "webhook-event.schema.json",
+  "title": "WebhookEvent",
+  "description": "POSTed to a merchant's endpoint on each status change of one of its PaymentIntents. Signed: Payments-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256 over t + '.' + body, keyed with the endpoint's whsec_ secret>; reject a t more than 5 minutes old. Delivered at least once, retried with backoff until a 2xx; not in order. The same change always has the same id: drop ids already seen.",
+  "type": "object",
+  "required": ["id", "type", "created", "data"],
+  "properties": {
+    "id": { "type": "string", "pattern": "^evt_" },
+    "type": { "enum": ["payment_intent.processing", "payment_intent.succeeded", "payment_intent.payment_failed", "payment_intent.canceled"] },
+    "created": { "type": "integer", "description": "When the change was committed (Unix seconds)." },
+    "data": {
+      "type": "object",
+      "required": ["object"],
+      "properties": {
+        "object": {
+          "type": "object",
+          "required": ["id", "object", "amount", "currency", "status"],
+          "properties": {
+            "id": { "type": "string", "pattern": "^pi_" },
+            "object": { "const": "payment_intent" },
+            "amount": { "type": "integer" },
+            "currency": { "type": "string" },
+            "status": { "type": "string" },
+            "lastError": { "type": ["string", "null"] }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,30 @@
+# network: the card network stand-in (the outside world). Named after itself (spring.config.name): the services
+# share a classpath in system-tests.
+server:
+  port: 8605
+  shutdown: immediate        # a held or "lost" authorization must not keep a stopping stand-in alive
+
+spring:
+  application:
+    name: network
+  threads:
+    virtual:
+      enabled: true
+
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: false     # traces only: Jaeger takes no metrics
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4320/v1/traces   # Jaeger in compose.yaml
+
+network:
+  lost-response-delay: 30s   # longer than card-vault's 3 s and payment-service's 5 s: the caller gives up first
+  hold-max: 60s

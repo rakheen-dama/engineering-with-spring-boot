@@ -1,0 +1,127 @@
+openapi: 3.1.0
+info:
+  title: payment-service
+  version: "1"
+  description: >
+    Merchants, PaymentIntents and their transactions. /v1 is public through the gateway, which authenticates the
+    merchant (request-signing.md) and passes its id in X-Merchant-Id. /internal is not routed by the gateway.
+paths:
+  /v1/payment-intents:
+    post:
+      summary: Create a PaymentIntent (status requires_payment_method)
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amount, currency]
+              properties:
+                amount: { type: integer, minimum: 1, description: minor units (cents) }
+                currency: { type: string, pattern: "^[A-Za-z]{3}$" }
+                description: { type: string }
+      responses:
+        "201": { description: Created (or the intent this idempotency key created), content: { application/json: { schema: { $ref: "#/components/schemas/PaymentIntent" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /v1/payment-intents/{id}:
+    get:
+      summary: The intent's status and its transactions
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PaymentIntent" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+        "503": { description: "No database connection within the pool's timeout (episode 5's ❌)" }
+  /v1/payment-intents/{id}/transactions:
+    post:
+      summary: Charge the intent
+      description: >
+        Give a card-vault token (paymentMethod) or, from a merchant's server, the card itself (card: episode 3's ❌).
+        201 whatever the outcome: the transaction's status says it (succeeded, failed with declineCode, or unknown
+        while the network's answer is outstanding; the intent is then processing). A retry with the same
+        Idempotency-Key gets the same transaction as it is now; 409 while the first request still runs; 422 if the
+        key came with a different request.
+      parameters: [{ $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/IdempotencyKey" }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                type: { const: charge }
+                paymentMethod: { type: string, pattern: "^tok_" }
+                card:
+                  type: object
+                  properties: { number: { type: string }, expMonth: { type: integer }, expYear: { type: integer }, cvc: { type: string } }
+      responses:
+        "201": { description: The transaction, content: { application/json: { schema: { $ref: "#/components/schemas/Transaction" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { description: "The intent isn't awaiting payment (already paid, or a charge is in progress), or the key's request is still running" }
+        "422": { description: The idempotency key was used with a different request }
+  /internal/merchants:
+    post:
+      summary: Onboard a merchant (returns its keys once)
+      responses: { "201": { description: "{id, name, publishableKey, secretKey}" } }
+  /internal/api-keys/{sha256}:
+    get:
+      summary: "API-key login: the merchant whose secret key has this SHA-256 (gateway.auth=api-key)"
+      responses: { "200": { description: "{merchantId}" }, "404": { description: unknown key } }
+  /internal/signing-keys/{publishableKey}:
+    get:
+      summary: The merchant and the secret its requests are signed with (the gateway caches it 30 s)
+      responses: { "200": { description: "{merchantId, secretKey}" }, "404": { description: unknown key } }
+  /internal/transactions/{id}/resolve:
+    post:
+      summary: "Settle an open (pending or unknown) transaction: reconciliation-service's verdict"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status, resolvedBy]
+              properties:
+                status: { enum: [succeeded, failed] }
+                authCode: { type: string }
+                declineCode: { type: string }
+                resolvedBy: { enum: [inquiry, settlement] }
+      responses:
+        "200": { description: Settled (or already settled the same way) }
+        "409": { description: Already settled differently }
+  /internal/audit/{paymentIntentId}:
+    get:
+      summary: "Episode 6's audit-table ❌ history: [{entity, entityId, status, changedAt}]"
+      responses: { "200": { description: OK } }
+components:
+  parameters:
+    Id: { name: id, in: path, required: true, schema: { type: string } }
+    IdempotencyKey: { name: Idempotency-Key, in: header, required: false, schema: { type: string }, description: "Episode 4 (payments.idempotency=key)" }
+  responses:
+    Error:
+      description: '{"error": {"type": ..., "message": ...}}'
+  schemas:
+    PaymentIntent:
+      type: object
+      properties:
+        id: { type: string, pattern: "^pi_" }
+        object: { const: payment_intent }
+        amount: { type: integer }
+        currency: { type: string }
+        description: { type: [string, "null"] }
+        status: { enum: [requires_payment_method, processing, succeeded, canceled] }
+        lastError: { type: [string, "null"] }
+        created: { type: string, format: date-time }
+        transactions: { type: array, items: { $ref: "#/components/schemas/Transaction" } }
+    Transaction:
+      type: object
+      properties:
+        id: { type: string, pattern: "^tx_", description: also the network's reference }
+        object: { const: transaction }
+        paymentIntent: { type: string }
+        type: { const: charge }
+        amount: { type: integer }
+        currency: { type: string }
+        status: { enum: [pending, succeeded, failed, unknown] }
+        last4: { type: [string, "null"] }
+        declineCode: { type: [string, "null"] }
+        resolvedBy: { type: [string, "null"], enum: [network, timeout, reversal, inquiry, settlement, vault, null] }
+        created: { type: string, format: date-time }

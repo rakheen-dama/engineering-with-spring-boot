@@ -1,0 +1,228 @@
+name: ewsb-payment-system
+
+# The payment system (system-designs/payment-system).
+#
+#   docker compose up -d                  infra only: Postgres, Kafka, Kafka Connect (Debezium), Redis, Jaeger
+#                                         (run services with bootRun)
+#   docker compose --profile app up -d    + the five services and the two stand-ins, built first with
+#                                           ./gradlew -p system-designs/payment-system bootBuildImage   (see README)
+#
+# Every container has a memory limit and every JVM an -Xmx (README "Memory budget"). Under the app profile only the
+# gateway (8600) is published, plus the two stand-ins for the outside world: the network's admin API (8605) and the
+# shop (8606, open http://localhost:8606 to pay).
+
+x-jvm: &jvm
+  # Paketo's memory calculator checks that heap + metaspace + code cache + thread stacks fit in mem_limit. Its
+  # defaults (240 MB code cache, 1 MB stacks) don't fit in 384 MB, so JAVA_TOOL_OPTIONS sizes every region.
+  # 50 platform threads: Tomcat runs on virtual threads.
+  BPL_JVM_THREAD_COUNT: "50"
+  MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://jaeger:4318/v1/traces
+
+services:
+  postgres:
+    image: postgres:18.7-alpine
+    # wal_level=logical: the change stream (Debezium reads payment-service's tables from the write-ahead log).
+    command: ["postgres", "-c", "wal_level=logical"]
+    labels:
+      # Each service connects as its own user to its own database (its config file), not as the superuser.
+      org.springframework.boot.ignore: true
+    environment:
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro   # a database and a user per service
+    ports:
+      - "127.0.0.1:5457:5432"   # 5432 is the root compose's, 5442-5456 belong to other modules
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  kafka:
+    image: apache/kafka:4.4.0
+    labels:
+      org.springframework.boot.ignore: true
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      # `kafka:9092` for Kafka Connect and the services inside the compose network, `localhost:9099` for bootRun.
+      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093,HOST://:9099
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,HOST://localhost:9099
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT,HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_HEAP_OPTS: -Xmx384m -Xms384m
+    ports:
+      - "127.0.0.1:9099:9099"   # 9092 is the root compose's, 9095-9098 belong to other modules
+    mem_limit: 768m
+
+  connect:
+    # Kafka Connect with Debezium's Postgres connector. payment-service registers its connector here at startup;
+    # Connect keeps the connector's config and the WAL position it reached in Kafka topics, so a restarted (or
+    # replaced) Connect carries on where it stopped, and the replication slot keeps the WAL until then.
+    image: quay.io/debezium/connect:3.7.1.Final
+    labels:
+      org.springframework.boot.ignore: true
+    depends_on:
+      kafka: { condition: service_started }
+      postgres: { condition: service_healthy }
+    environment:
+      BOOTSTRAP_SERVERS: kafka:9092
+      GROUP_ID: ewsb-payment-system
+      CONFIG_STORAGE_TOPIC: connect_configs
+      OFFSET_STORAGE_TOPIC: connect_offsets
+      STATUS_STORAGE_TOPIC: connect_statuses
+      # Save the source offset every second (default 60 s): Debezium confirms a WAL position to the slot only after
+      # an offset flush, so this is how quickly Postgres may recycle WAL.
+      OFFSET_FLUSH_INTERVAL_MS: 1000
+      HEAP_OPTS: -Xms256m -Xmx384m
+    ports:
+      - "127.0.0.1:8084:8083"   # Kafka Connect REST API; 8083 is the change-data-capture module's
+    # 1 GiB with a 384 MiB heap: idle, the worker used 743 MiB of a 768 MiB limit (metaspace and the loaded plugins
+    # are most of it), too close to be killed under load. README "Memory budget".
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:8083/connectors || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  redis:
+    # The gateway's nonce store (episode 2): one SET NX PX per signed request. noeviction: when full, SET fails and
+    # the gateway refuses the request; evicting live nonces (any TTL policy) would reopen the replay window.
+    image: redis:8.12.1-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "48mb", "--maxmemory-policy", "noeviction"]
+    labels:
+      org.springframework.boot.ignore: true
+    ports:
+      - "127.0.0.1:6389:6379"   # 6379 is the root compose's, 6381-6388 belong to other modules
+    mem_limit: 64m
+
+  jaeger:
+    # Trace viewer. Every service and the gateway export OTLP over HTTP to it.
+    image: jaegertracing/jaeger:2.23.0
+    ports:
+      - "127.0.0.1:16688:16686"   # the UI: http://localhost:16688 (16686/16687 are the other designs')
+      - "127.0.0.1:4320:4318"     # OTLP over HTTP, for services started with bootRun (4318/4319 are taken)
+    mem_limit: 512m               # traces are kept in memory: restart it after long load runs
+
+  # ── The services (profile app) ─────────────────────────────────────
+
+  gateway:
+    profiles: [app]
+    image: ewsb-payment-system/gateway
+    depends_on: [payment-service, card-vault, reconciliation-service, webhook-service, redis]
+    environment:
+      <<: *jvm
+      JAVA_TOOL_OPTIONS: -Xmx160m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=40m -Xss512k
+      GATEWAY_AUTH: ${GATEWAY_AUTH:-signed}
+      GATEWAY_REDIS_URI: redis://redis:6379
+      GATEWAY_SERVICES_PAYMENTS: http://payment-service:8601
+      GATEWAY_SERVICES_VAULT: http://card-vault:8602
+      GATEWAY_SERVICES_RECONCILIATION: http://reconciliation-service:8603
+      GATEWAY_SERVICES_WEBHOOKS: http://webhook-service:8604
+    ports:
+      - "127.0.0.1:8600:8600"   # the system's only entry point
+    mem_limit: 384m
+
+  payment-service:
+    profiles: [app]
+    image: ewsb-payment-system/payment-service
+    depends_on:
+      postgres: { condition: service_healthy }
+      connect: { condition: service_healthy }
+    environment:
+      <<: *jvm
+      JAVA_TOOL_OPTIONS: -Xmx224m -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=40m -Xss512k
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/payments
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      PAYMENTS_VAULT_URL: http://card-vault:8602
+      PAYMENTS_WEBHOOKS_URL: http://webhook-service:8604
+      PAYMENTS_CDC_CONNECT_URL: http://connect:8083
+      # The episodes' options, switchable per run: PAYMENTS_ON_TIMEOUT=fail docker compose --profile app up -d
+      PAYMENTS_IDEMPOTENCY: ${PAYMENTS_IDEMPOTENCY:-key}
+      PAYMENTS_NETWORK_CALL: ${PAYMENTS_NETWORK_CALL:-record-then-call}
+      PAYMENTS_AUDIT: ${PAYMENTS_AUDIT:-cdc}
+      PAYMENTS_ON_TIMEOUT: ${PAYMENTS_ON_TIMEOUT:-inquire}
+      PAYMENTS_NOTIFICATIONS: ${NOTIFICATIONS:-stream}
+    cpus: 1.0                   # on purpose: one core, so the measurements show where it waits
+    mem_limit: 448m
+
+  card-vault:
+    profiles: [app]
+    image: ewsb-payment-system/card-vault
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      <<: *jvm
+      JAVA_TOOL_OPTIONS: -Xmx160m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=40m -Xss512k
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/vault
+      VAULT_NETWORK_URL: http://network:8605
+    mem_limit: 384m
+
+  reconciliation-service:
+    profiles: [app]
+    image: ewsb-payment-system/reconciliation-service
+    depends_on:
+      postgres: { condition: service_healthy }
+      kafka: { condition: service_started }
+    environment:
+      <<: *jvm
+      JAVA_TOOL_OPTIONS: -Xmx160m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=40m -Xss512k
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/reconciliation
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      RECONCILIATION_NETWORK_URL: http://network:8605
+      RECONCILIATION_PAYMENTS_URL: http://payment-service:8601
+      RECONCILIATION_SOURCES: ${RECONCILIATION_SOURCES:-settlement-file}
+      RECONCILIATION_LEDGER: ${RECONCILIATION_LEDGER:-double-entry}
+    mem_limit: 384m
+
+  webhook-service:
+    profiles: [app]
+    image: ewsb-payment-system/webhook-service
+    depends_on:
+      postgres: { condition: service_healthy }
+      kafka: { condition: service_started }
+    environment:
+      <<: *jvm
+      JAVA_TOOL_OPTIONS: -Xmx160m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=40m -Xss512k
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/webhooks
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      WEBHOOKS_ALLOWED_HOSTS: merchant:8606   # the stand-in shop lives on this network: exempt from the SSRF guard
+      WEBHOOKS_SOURCE: ${NOTIFICATIONS:-stream}   # episode 9, with payment-service's PAYMENTS_NOTIFICATIONS
+    mem_limit: 384m
+
+  # ── The outside world (profile app): not part of the payment system ──
+
+  network:
+    # The card network and its issuers. Published so you can switch faults on: curl localhost:8605/admin/faults ...
+    profiles: [app]
+    image: ewsb-payment-system/network
+    environment:
+      <<: *jvm
+      JAVA_TOOL_OPTIONS: -Xmx128m -XX:MaxMetaspaceSize=96m -XX:ReservedCodeCacheSize=32m -Xss512k
+    ports:
+      - "127.0.0.1:8605:8605"
+    mem_limit: 320m
+
+  merchant:
+    # The shop: open http://localhost:8606 to pay. Its page loads the card iframe from the gateway (localhost:8600).
+    profiles: [app]
+    image: ewsb-payment-system/merchant
+    depends_on: [gateway]
+    environment:
+      <<: *jvm
+      JAVA_TOOL_OPTIONS: -Xmx128m -XX:MaxMetaspaceSize=96m -XX:ReservedCodeCacheSize=32m -Xss512k
+      MERCHANT_GATEWAY_URL: http://gateway:8600
+      MERCHANT_PUBLIC_GATEWAY_URL: http://localhost:8600
+      MERCHANT_PUBLIC_URL: http://merchant:8606
+      MERCHANT_AUTH: ${GATEWAY_AUTH:-signed}
+      MERCHANT_CHECKOUT: ${MERCHANT_CHECKOUT:-encrypted-fields}
+    ports:
+      - "127.0.0.1:8606:8606"
+    mem_limit: 320m
