@@ -1,3 +1,107 @@
+# system-designs/youtube (design-module skill)
+
+Status: **approved 2026-12-16** (Postgres for metadata, not Cassandra; Temporal dev server for the DAG; demo page with
+vendored hls.js). Source: Hello Interview "YouTube" breakdown; claims checked against AWS S3 docs (events at-least-once,
+multipart limits, ListParts only for verification), Temporal docs (2 MB payload, 50 MB history, workflow id unique among
+open runs, reuse policy default Allow Duplicate) and RFC 8216. Base package `com.engineeringwithspringboot.youtube.<service>`.
+ffmpeg: bytedeco's bundled binary needs libxcb/libpulse/libasound/libva missing from Paketo run images, so system
+ffmpeg (brew locally, apt in CI) and a Dockerfile image for processing-service (eclipse-temurin JRE + Ubuntu ffmpeg).
+
+Ports: gateway 8800, video-service 8801, processing-service 8802, edge 8810, Postgres 5460, Redis 6397, RustFS 9020,
+Temporal 7253 / UI 8253, Jaeger 16690 / OTLP 4322.
+
+- [x] Skeleton: compose, init.sql, edge, gateway, video-service, processing-service, system-tests (SystemUnderTest,
+      Infra, storage-event relay), settings, CI ffmpeg step; build green
+- [x] Ep 1 baseline: multipart upload → event → DAG → HLS ladder → READY → player plays every variant via the edge
+- [x] Ep 2 `processing.output` original ❌ / renditions / segments / abr: device matrix by ffprobe
+- [x] Ep 3 player model on real segment sizes under a bandwidth drop: renditions ❌, segments ❌, abr
+- [x] Ep 4 `processing.pipeline` single-job ❌ / dag: crash mid-transcode, redone work; peak parallelism
+- [x] Ep 4b `processing.handoff` bytes ❌ / urls: 2 MB payload limit, history size
+- [x] Ep 5 `video.upload.mode` single-put ❌ / multipart: resume from a fresh client; abandoned-upload sweeper
+- [x] Ep 6 `processing.dedupe` random-id ❌ / video-id ❌ / video-id-once (Allow Duplicate Failed Only): duplicate events during and after
+- [x] Ep 7 `video.cache` none ❌ / ttl ❌ / evict-on-update: DB reads for a hot video; READY seen at once
+- [x] Ep 8 `video.playback` origin ❌ / cdn (path token, nginx secure_link, cache key = object path): origin GETs
+- [x] Measurements: player bandwidth sweep, processing time vs workers, bytes vs interruption, k6 reads/viewers
+- [x] Demo page (upload + hls.js player)
+- [x] Verify: build, knownBroken (exactly 11 classes; CdnPresigned dropped: per-viewer signed segment URLs can't work with relative HLS URIs, the token went into the path), compose --profile app (docker stats, curl, trace)
+- [x] Docs: README, root README, CLAUDE.md current state
+
+## Review (2026-12-16)
+
+- All 9 episodes built as planned; `verifyKnownBroken`: 11 of 11 known-broken classes fail, each for the episode's reason
+  (failure messages read). Passing options and `BaselineTest` green; the design builds in about 3 minutes.
+- Deviations: 11 known-broken classes, not 12 (no `cdn-presigned`: S3-presigned segment URLs can't ride relative HLS
+  URIs; the token went into the path, and `CdnTest` shows two tokens sharing one cache entry). `video-id-once` uses
+  reuse policy Allow Duplicate Failed Only (a failed run can be retried), not Reject Duplicate. A `storage-events`
+  nginx relay in compose (not in the plan): RustFS 1.0.7 degrades its whole notification runtime if a webhook target
+  is unreachable at its start. ffmpeg from the system (bytedeco's binary needs libraries Paketo images lack);
+  processing-service's image is a Dockerfile.
+- Found while building: nginx needs a quoted regex with `{36}`; the edge must own CORS (RustFS echoes the Origin and a
+  cached response carried two Access-Control-Allow-Origin headers); `VIDEO_CACHE` binds to the `video.cache` group,
+  so the env var is `VIDEO_CACHE_MODE`; a held transcode outlived a 3 s heartbeat timeout (tests use 10 s, and
+  activities heartbeat from a side thread through all their I/O).
+- Code review: 11 findings, all true, all fixed (sweep race and activity-based abandon clock, heartbeats through I/O,
+  only a non-zero ffprobe exit is unreadable media, idempotent complete, Redis outage falls back to Postgres, `work/`
+  deleted at the end of the workflow, stale scratch dirs removed, longer transfer timeouts, hook reports failed
+  transcodes, part size checked at startup). The clean-up step made the workflow close after READY, which
+  `verifyKnownBroken` caught (VideoIdReuse passed): episode 6's late duplicate now waits for the run to close.
+- Measured: 0.96 GiB in use with `--profile app`; demo page checked in Chrome (a MediaRecorder WebM uploaded in parts,
+  played with hls.js from the edge).
+
+## Follow-ups (planned 2026-12-16)
+
+Decided 2026-12-16: build F3 only, after the module's PR merges. F1 and F2 not now; if F2 is built later, it gets its
+own views-service (chosen over putting counts in video-service).
+
+Prerequisite: the module's PR merged first (merge, don't stack: the follow-ups touch its README and CLAUDE.md entry).
+
+### F1. Processing at a realistic size (measurement only; no new episode)
+Why: on the laptop the DAG gains only 1.48x at 4 slots, because 2 s 360p test segments are mostly overhead. The
+README says why; this measures where parallelism pays. Primary source for segment length: Apple's HLS authoring spec
+(7.5 "Target durations SHOULD be 6 seconds", 1.13 IDR every 2 s, 8.22 aligned boundaries).
+- [ ] `Media.source1080p(seconds)`: a 1920x1080 testsrc2 camcorder upload (keyframe every 2 s)
+- [ ] Sweep (tag `measurement`): ladder {360p small, 1080p/720p/480p/360p} x segment {2 s, 6 s} x slots {1, 2, 4, 8, 16}
+      x pipeline; seconds to READY, peak transcodes at once
+- [ ] Time breakdown from Temporal's own history (per activity type: schedule-to-start = queueing,
+      start-to-close = work) and ffmpeg's share from `Hooks` (time inside ffmpeg per transcode); table: overhead vs
+      ffmpeg seconds per transcode, per configuration
+- [ ] Prediction next to each row: fixed + N x t / min(slots, cores); say where the curve bends (cores) and what
+      segment length does to N and to the overhead share
+- [ ] Episode 3's stall sweep rerun with 6 s segments: longer segments, fewer tasks, slower ABR reaction (count stalls)
+- [ ] The same 1080p run against compose (`cpus: 2.0` on processing-service): the cap moves to 2 cores
+- [ ] README: results tables + hardware; Known limits updated
+
+### F2. View counts: episodes 9 and 9b (the source's "additional deep dive")
+- [ ] Decide: a new `views-service` (own Redis keys + Postgres table `view_counts`; reason: every view is a write at
+      read scale, and a counting outage must never touch playback or metadata) vs inside video-service
+- [ ] `POST /videos/{id}/views {viewId, viewerId}` (the player reports a view after N seconds of playback);
+      `GET /videos/{id}/stats` -> views, unique viewers
+- [ ] Ep 9 `views.count` = `row-update` ❌ / `incr` ❌ / `incr-dedupe`. Contract: 1,000 reports for a hot video (50 of
+      them retried, as a client does after a timeout): count = 950 exactly; Postgres rows written <= flushes
+      (write-behind every `views.flush`); episode 7's metadata reads stay <= 2 per 1,000 views.
+      row-update fails on the metadata cache (every view is a change: evict-on-update empties it) and on row writes;
+      incr double-counts the retries; incr-dedupe = one Lua script: SET view:<viewId> NX EX, then INCR.
+      Trade-off stated, not hidden: counts in Redis since the last flush are lost if Redis dies (AOF everysec bounds it)
+- [ ] Ep 9b `views.unique` = `set` ❌ / `hll`. Contract: 10,000 distinct viewers (3 views each): estimate within 3% of
+      10,000 (Redis docs: standard error 0.81%), and the key's `MEMORY USAGE` <= 12 KB (docs: at most 12 KB);
+      a SET is exact and grows with every viewer
+- [ ] k6: report rate sweep per option (Postgres writes, Redis commands per view from INFO commandstats)
+- [ ] Deep treatment in: key-technologies/redis (INCR, persistence), key-technologies/dynamodb (sharded counter),
+      engineering-patterns/scaling-writes (batching, hot keys); HyperLogLog has no module yet
+
+### F3. Resume where you left off (optional; overlaps scaling-writes)
+- [ ] Player reports its position every 5 s (`PUT /me/progress/{videoId}`, viewer id from a header: this design has
+      no users)
+- [ ] Ep 10 `progress.store` = `postgres-per-report` ❌ / `redis-write-behind`; and `progress.order` = `last-arrival`
+      ❌ / `client-sequence`. Contracts: 100 viewers x 10 min of reports -> Postgres rows written <= viewers x flushes;
+      a delayed report from a second device never moves the position backwards (Lua compare-and-set on the client's
+      sequence)
+
+### Not planned (listed in the source, larger than its lesson)
+- Pipelined upload + processing (the client segments while uploading): needs a segmenting client and garbage
+  collection of half-uploaded segments; worth its own plan if wanted.
+
+
 # system-designs/payment-system (design-module skill)
 
 Status: **approved 2026-12-16** (payment-service = intents + transactions merged; card-vault = PCI zone with the network

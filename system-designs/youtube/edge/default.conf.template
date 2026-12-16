@@ -1,0 +1,58 @@
+# The edge: a caching reverse proxy in front of the media in object storage, standing in for a CDN (episode 8).
+# A template: the nginx image fills in ${ORIGIN} (host:port of RustFS's S3 endpoint) and ${EDGE_SECRET} (shared with
+# video-service) at start, and includes the result in its http block.
+#
+# A viewer's URL carries a token in its path, valid for one video until it expires:
+#   /v/<token>/<expires>/<bucket>/<videoId>/<file>    token = base64url(md5("<expires>/<bucket>/<videoId> <secret>"))
+# In the path, not the query string, so the playlists' relative segment URIs inherit it: one token covers the whole
+# ladder. The cache key is the object's path, without the token: every viewer's request for a segment is the same
+# cache entry, whoever's token it carries (episode 8). Each response reports its cache status in X-Cache-Status.
+
+proxy_cache_path /var/cache/nginx/media levels=1:2 keys_zone=media:10m max_size=512m inactive=7d use_temp_path=off;
+
+upstream origin {
+    server ${ORIGIN};
+    keepalive 16;
+}
+
+server {
+    listen 80;
+    access_log off;
+
+    location ~ "^/v/(?<token>[A-Za-z0-9_-]+)/(?<expires>[0-9]+)/(?<bucket>[a-z0-9.-]+)/(?<video>[0-9a-f-]{36})/(?<file>[A-Za-z0-9_./-]+)$" {
+        secure_link $token,$expires;
+        secure_link_md5 "$expires/$bucket/$video ${EDGE_SECRET}";
+        if ($secure_link = "") {
+            return 403;             # no token, or not ours
+        }
+        if ($secure_link = "0") {
+            return 410;             # expired
+        }
+
+        rewrite ^ /$bucket/media/$video/$file break;
+        proxy_pass http://origin;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host ${ORIGIN};
+        proxy_cache media;
+        proxy_cache_key $uri;           # after the rewrite: the object's path, no token
+        proxy_cache_lock on;            # concurrent misses for one object: one request to the origin
+        proxy_ignore_headers Set-Cookie;
+        add_header X-Cache-Status $upstream_cache_status always;
+        # The edge answers CORS itself (hls.js on the demo page fetches with XHR): the origin isn't told the viewer's
+        # Origin, and any CORS headers it sends are dropped, or a cached response would carry one viewer's origin and
+        # browsers refuse a response with two Access-Control-Allow-Origin headers.
+        proxy_set_header Origin "";
+        proxy_hide_header Access-Control-Allow-Origin;
+        proxy_hide_header Access-Control-Allow-Credentials;
+        proxy_hide_header Access-Control-Allow-Methods;
+        proxy_hide_header Access-Control-Allow-Headers;
+        proxy_hide_header Access-Control-Expose-Headers;
+        proxy_hide_header Vary;
+        add_header Access-Control-Allow-Origin * always;
+    }
+
+    location / {
+        return 404;
+    }
+}

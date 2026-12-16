@@ -1,0 +1,18 @@
+openapi: 3.1.0
+info:
+  title: processing-service
+  version: "1"
+  description: Object storage's bucket events (s3:ObjectCreated:* under uploads/), which start a video's processing.
+paths:
+  /storage-events:
+    post:
+      summary: An S3-style event notification; delivered at least once
+      parameters:
+        - { name: Authorization, in: header, required: true, schema: { type: string, example: "Bearer <token>" } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "../events/storage-event.schema.json" } } }
+      responses:
+        "204": { description: Every upload in the event has a workflow (started now, or before) }
+        "401": { description: No or wrong token }
+        "500": { description: Not handled (Temporal unreachable); storage delivers it again }

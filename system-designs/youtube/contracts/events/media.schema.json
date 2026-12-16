@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "media.schema.json",
+  "title": "Media",
+  "description": "What processing-service published for a video, with paths relative to media/<videoId>/ in object storage. video-service adds URLs (masterUrl, and url per variant) when it hands it to a viewer.",
+  "type": "object",
+  "required": ["kind", "durationSeconds", "variants"],
+  "properties": {
+    "kind": { "enum": ["original", "renditions", "segments", "abr"] },
+    "durationSeconds": { "type": "number" },
+    "master": { "type": ["string", "null"], "description": "The HLS multivariant playlist (abr only).", "examples": ["master.m3u8"] },
+    "variants": {
+      "type": "array",
+      "description": "Highest first.",
+      "items": {
+        "type": "object",
+        "required": ["name", "width", "height", "codecs", "container", "path"],
+        "properties": {
+          "name": { "type": "string", "examples": ["360p"] },
+          "width": { "type": "integer" },
+          "height": { "type": "integer" },
+          "bandwidth": { "type": "integer", "description": "Peak bit rate, bits/s (0 for the original)." },
+          "codecs": { "type": "string", "examples": ["avc1.4d401f,mp4a.40.2"] },
+          "container": { "enum": ["hls", "mp4", "avi", "mov", "matroska"], "description": "hls: path is a media playlist of MPEG-TS segments." },
+          "path": { "type": "string", "examples": ["360p/index.m3u8", "360p.mp4"] }
+        }
+      }
+    }
+  }
+}

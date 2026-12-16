@@ -1,0 +1,36 @@
+# gateway: the system's entry point (Spring Cloud Gateway Server Web MVC).
+server:
+  port: 8800
+
+spring:
+  application:
+    name: gateway
+  threads:
+    virtual:
+      enabled: true
+  http:
+    clients:
+      connect-timeout: 1s      # every call through the gateway has a timeout
+      read-timeout: 5s
+  docker:
+    compose:
+      file: ../compose.yaml
+      lifecycle-management: start-only
+
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: false     # traces only: Jaeger takes no metrics
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4322/v1/traces
+
+gateway:
+  services:
+    video: http://localhost:8801

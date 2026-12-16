@@ -1,0 +1,208 @@
+name: ewsb-youtube
+
+# A YouTube-like video platform (system-designs/youtube).
+#
+#   docker compose up -d                  infra only: Postgres, Redis, RustFS (object storage), the edge cache (CDN),
+#                                         a Temporal dev server and Jaeger (run the services with bootRun)
+#   docker compose --profile app up -d    + the gateway, video-service and processing-service, built first with
+#                                           ./gradlew -p system-designs/youtube bootBuildImage bootJar   (see README)
+#
+# Every container has a memory limit and every JVM an -Xmx (README "Memory budget"). Under the app profile three ports
+# face the client: the gateway (8800, the API and the demo page), RustFS (9020: uploads go straight to storage on
+# presigned URLs) and the edge (8810: viewers stream from the CDN). Everything else stays on the compose network.
+
+x-jvm: &jvm
+  # Paketo's memory calculator checks that heap + metaspace + code cache + thread stacks fit in mem_limit; its
+  # defaults don't fit in 384 MB, so JAVA_TOOL_OPTIONS sizes every region. 50 platform threads: Tomcat runs on
+  # virtual threads.
+  BPL_JVM_THREAD_COUNT: "50"
+  MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://jaeger:4318/v1/traces
+
+services:
+  postgres:
+    image: postgres:18.7-alpine
+    labels:
+      # video-service connects as its own user to its own database (its config file), not as the superuser.
+      org.springframework.boot.ignore: true
+    environment:
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports:
+      - "127.0.0.1:5460:5432"   # 5432 is the root compose's, 5442-5459 belong to other modules
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    # Episode 7's metadata cache. Nothing to keep: a cold cache refills from Postgres.
+    image: redis:8.12.1-alpine
+    labels:
+      org.springframework.boot.ignore: true
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "48mb",
+              "--maxmemory-policy", "allkeys-lru"]
+    ports:
+      - "127.0.0.1:6397:6379"   # 6379 is the root compose's, 6381-6396 belong to other modules
+    mem_limit: 64m
+
+  rustfs:
+    # Object storage (S3 API): uploads, the processing pipeline's work files and the published media.
+    image: rustfs/rustfs:1.0.7
+    labels:
+      org.springframework.boot.ignore: true
+    environment:
+      RUSTFS_ACCESS_KEY: rustfsadmin
+      RUSTFS_SECRET_KEY: rustfsadmin
+      RUSTFS_CONSOLE_ENABLE: "false"
+      # The demo page (served by the gateway) PUTs parts straight to storage and reads each part's ETag.
+      RUSTFS_CORS_ALLOWED_ORIGINS: http://localhost:8800
+      # Bucket events (s3:ObjectCreated:* under uploads/) go to processing-service, through the storage-events relay
+      # (storage-events/nginx.conf: RustFS needs its webhook target reachable when it starts). The target queues
+      # each event on disk and replays it until processing-service answers 2xx (every few seconds, as observed):
+      # delivery is at least once, as in S3.
+      RUSTFS_NOTIFY_ENABLE: "true"
+      RUSTFS_NOTIFY_WEBHOOK_ENABLE_PROCESSING: "on"
+      RUSTFS_NOTIFY_WEBHOOK_ENDPOINT_PROCESSING: http://storage-events:8080/storage-events
+      RUSTFS_NOTIFY_WEBHOOK_AUTH_TOKEN_PROCESSING: local-storage-events-token
+      RUSTFS_NOTIFY_WEBHOOK_QUEUE_DIR_PROCESSING: /data/.events
+      # RustFS refuses webhooks to private addresses unless the origin is allowed.
+      RUSTFS_OUTBOUND_ALLOW_ORIGINS: http://storage-events:8080
+    depends_on: [storage-events]
+    volumes:
+      - rustfs-data:/data
+    ports:
+      - "127.0.0.1:9020:9000"   # S3 API: presigned uploads; 9000 is the root compose's, 9010 news-aggregator's
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:9000/health/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  storage-events:
+    # A relay for RustFS's bucket events (storage-events/nginx.conf), always up before RustFS.
+    image: nginx:1.30.9-alpine
+    labels:
+      org.springframework.boot.ignore: true
+    volumes:
+      - ./storage-events/nginx.conf:/etc/nginx/nginx.conf:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"     # processing-service under bootRun
+    mem_limit: 32m
+
+  edge:
+    # The CDN stand-in: nginx checking each viewer's token and caching segments and playlists by object path
+    # (edge/default.conf.template).
+    image: nginx:1.30.9-alpine
+    labels:
+      org.springframework.boot.ignore: true
+    depends_on: [rustfs]
+    environment:
+      ORIGIN: rustfs:9000
+      EDGE_SECRET: local-edge-secret     # shared with video-service (video.playback.edge-secret)
+    volumes:
+      - ./edge/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+    ports:
+      - "127.0.0.1:8810:80"     # viewers stream from here; no other compose file uses 8810
+    mem_limit: 64m
+
+  temporal:
+    # Temporal's dev server (one process, SQLite on a volume), plus its UI. processing-service's DAG runs here.
+    image: temporalio/temporal:1.10.1
+    labels:
+      org.springframework.boot.ignore: true
+    # The image runs as user temporal: its home is the one directory a new volume there lets it write.
+    command: ["server", "start-dev", "--ip", "0.0.0.0", "--db-filename", "/home/temporal/temporal.db"]
+    volumes:
+      - temporal-data:/home/temporal
+    ports:
+      - "127.0.0.1:7253:7233"   # gRPC; 7233 is the root compose's, 7243 key-technologies/temporal's
+      - "127.0.0.1:8253:8233"   # UI: http://localhost:8253
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "temporal", "operator", "cluster", "health", "--address", "localhost:7233"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  jaeger:
+    # Trace viewer. Every service and the gateway export OTLP over HTTP to it.
+    image: jaegertracing/jaeger:2.23.0
+    labels:
+      org.springframework.boot.ignore: true
+    ports:
+      - "127.0.0.1:16690:16686"   # the UI: http://localhost:16690 (16686-16689 belong to the other designs)
+      - "127.0.0.1:4322:4318"     # OTLP over HTTP, for services started with bootRun (4318-4321 are taken)
+    mem_limit: 512m               # traces are kept in memory: restart it after long load runs
+
+  # ── The services (profile app) ─────────────────────────────────────
+
+  video-service:
+    profiles: [app]
+    image: ewsb-youtube/video-service
+    depends_on:
+      postgres: { condition: service_healthy }
+      rustfs: { condition: service_healthy }
+      redis: { condition: service_started }
+    environment:
+      <<: *jvm
+      JAVA_TOOL_OPTIONS: -Xmx160m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=40m -Xss512k
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/videos
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: "6379"
+      VIDEO_STORAGE_ENDPOINT: http://rustfs:9000
+      VIDEO_STORAGE_PUBLIC_ENDPOINT: http://localhost:9020   # as the client's browser on this machine sees storage
+      VIDEO_PLAYBACK_EDGE_BASE_URL: http://localhost:8810
+      VIDEO_PLAYBACK_EDGE_SECRET: local-edge-secret
+      # The episodes' options, switchable per run: VIDEO_CACHE_MODE=none docker compose --profile app up -d
+      # (VIDEO_CACHE_MODE, not VIDEO_CACHE: that one would bind to video.cache, the whole group, and be ignored)
+      VIDEO_UPLOAD_MODE: ${VIDEO_UPLOAD_MODE:-multipart}
+      VIDEO_CACHE_MODE: ${VIDEO_CACHE_MODE:-evict-on-update}
+      VIDEO_PLAYBACK_MODE: ${VIDEO_PLAYBACK_MODE:-cdn}
+    mem_limit: 448m
+
+  processing-service:
+    profiles: [app]
+    # Built from processing-service/Dockerfile (a JRE and Ubuntu's ffmpeg), not with Paketo: no Paketo run image has
+    # ffmpeg. Run `./gradlew -p system-designs/youtube :processing-service:bootJar` first.
+    build: ./processing-service
+    image: ewsb-youtube/processing-service
+    depends_on:
+      rustfs: { condition: service_healthy }
+      temporal: { condition: service_healthy }
+      video-service: { condition: service_started }
+    environment:
+      MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://jaeger:4318/v1/traces
+      JAVA_TOOL_OPTIONS: -Xmx256m -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=48m -Xss512k
+      PROCESSING_TEMPORAL_TARGET: temporal:7233
+      PROCESSING_STORAGE_ENDPOINT: http://rustfs:9000
+      PROCESSING_STORAGE_EVENTS_TARGET_ARN: arn:rustfs:sqs:us-east-1:processing:webhook
+      PROCESSING_VIDEO_SERVICE_URL: http://video-service:8801
+      PROCESSING_OUTPUT: ${PROCESSING_OUTPUT:-abr}
+      PROCESSING_PIPELINE: ${PROCESSING_PIPELINE:-dag}
+      PROCESSING_HANDOFF: ${PROCESSING_HANDOFF:-urls}
+      PROCESSING_DEDUPE: ${PROCESSING_DEDUPE:-video-id-once}
+    cpus: 2.0                   # on purpose: transcoding is CPU-bound, and the measurements state the cores
+    mem_limit: 1g               # the heap is small; each ffmpeg process is outside it
+    volumes:
+      - processing-scratch:/tmp/processing
+
+  gateway:
+    profiles: [app]
+    image: ewsb-youtube/gateway
+    depends_on: [video-service]
+    environment:
+      <<: *jvm
+      JAVA_TOOL_OPTIONS: -Xmx128m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=40m -Xss512k
+      GATEWAY_SERVICES_VIDEO: http://video-service:8801
+    ports:
+      - "127.0.0.1:8800:8800"   # the system's entry point (API and the demo page)
+    mem_limit: 384m
+
+volumes:
+  rustfs-data:
+  temporal-data:
+  processing-scratch:

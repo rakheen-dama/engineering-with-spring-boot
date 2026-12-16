@@ -1,0 +1,119 @@
+openapi: 3.1.0
+info:
+  title: video-service
+  version: "1"
+  description: >
+    Videos: create one and upload it (straight to object storage, on presigned URLs), then watch it. And the internal
+    API processing-service calls (never routed by the gateway).
+paths:
+  /videos:
+    post:
+      summary: Create a video; answers with how to upload it
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, sizeBytes]
+              properties:
+                title: { type: string }
+                sizeBytes: { type: integer, minimum: 1 }
+                contentType: { type: string, example: video/mp4 }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Created" } } } }
+        "409": { description: A size that isn't positive (problem details) }
+  /videos/{id}:
+    get:
+      summary: A video as a viewer sees it; with where to stream it from once READY
+      parameters: [{ $ref: "#/components/parameters/id" }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Video" } } } }
+        "404": { description: Unknown video }
+  /videos/{id}/upload:
+    get:
+      summary: Where the upload stands (what a resuming client starts from)
+      parameters:
+        - { $ref: "#/components/parameters/id" }
+        - { name: contentType, in: query, required: false, schema: { type: string } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Upload" } } } }
+        "404": { description: Unknown video }
+        "409": { description: The video isn't UPLOADING }
+  /videos/{id}/upload/parts/{partNumber}:
+    put:
+      summary: Reports a part the client uploaded; checked against storage (ListParts) before it is recorded
+      parameters:
+        - { $ref: "#/components/parameters/id" }
+        - { name: partNumber, in: path, required: true, schema: { type: integer, minimum: 1, maximum: 10000 } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [etag], properties: { etag: { type: string } } } } }
+      responses:
+        "204": { description: Recorded }
+        "409": { description: Storage has no such part, or another ETag or size (problem details) }
+  /videos/{id}/upload/complete:
+    post:
+      summary: Completes a multipart upload from the server's record of its parts
+      parameters: [{ $ref: "#/components/parameters/id" }]
+      responses:
+        "202": { description: Completed; storage announces the object, and processing starts from that }
+        "409": { description: Parts missing (problem details lists them), or not a multipart upload }
+  /internal/videos/{id}/status:
+    put:
+      summary: (processing-service) processing started or failed. Idempotent; never moves a READY video back
+      parameters: [{ $ref: "#/components/parameters/id" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [status], properties: { status: { enum: [PROCESSING, FAILED] } } } } }
+      responses:
+        "204": { description: Done }
+  /internal/videos/{id}/media:
+    put:
+      summary: (processing-service) the video's media is published; it is READY. Idempotent
+      parameters: [{ $ref: "#/components/parameters/id" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "../events/media.schema.json" } } }
+      responses:
+        "204": { description: Done }
+  /internal/stats:
+    get:
+      summary: Postgres reads of videos since start (episode 7)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { metadataReads: { type: integer } } } } } }
+components:
+  parameters:
+    id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+  schemas:
+    Created:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        upload: { $ref: "#/components/schemas/Upload" }
+    Upload:
+      type: object
+      description: >
+        single-put: one presigned PUT (`url`, with `contentType` as its Content-Type). multipart: `partSize`-byte parts
+        (the last one shorter), each PUT to its presigned URL; then report its ETag, and complete.
+      properties:
+        mode: { enum: [single-put, multipart] }
+        contentType: { type: string }
+        url: { type: ["string", "null"], format: uri }
+        partSize: { type: ["integer", "null"] }
+        partCount: { type: ["integer", "null"] }
+        uploaded: { type: array, items: { type: integer } }
+        missing:
+          type: array
+          items: { type: object, properties: { partNumber: { type: integer }, url: { type: string, format: uri } } }
+    Video:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        status: { enum: [UPLOADING, PROCESSING, READY, FAILED, ABANDONED] }
+        playback:
+          description: >
+            null until READY. The published media (media.schema.json), with `masterUrl` (abr only) and a `url` for each
+            variant: on the edge, with a token in the path (`video.playback.mode=cdn`), or on object storage (`origin`).
+          oneOf: [{ type: "null" }, { $ref: "../events/media.schema.json" }]

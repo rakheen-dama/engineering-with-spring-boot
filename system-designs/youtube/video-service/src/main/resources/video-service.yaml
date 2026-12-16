@@ -1,0 +1,73 @@
+# video-service: video metadata, uploads and playback URLs. Named after the service (spring.config.name), not
+# application.yaml: the services share one classpath in system-tests.
+server:
+  port: 8801
+
+spring:
+  application:
+    name: video-service
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: jdbc:postgresql://localhost:5460/videos   # its own database, as its own user (postgres/init.sql)
+    username: videos
+    password: videos
+  flyway:
+    locations: classpath:db/videos                 # not db/migration: the services' migrations share a classpath
+  data:
+    redis:
+      host: localhost
+      port: 6397
+      timeout: 500ms                               # a slow cache must not hold a viewer's request
+      connect-timeout: 1s
+  docker:
+    compose:
+      file: ../compose.yaml                        # the design's compose project (ewsb-youtube)
+      lifecycle-management: start-only
+  web:
+    error:
+      include-message: always
+    resources:
+      # The demo page (through the gateway's / and /demo/** routes). Not static/: the services share a classpath.
+      static-locations: classpath:/video-service/web/
+
+management:
+  observations:
+    enable:
+      tasks.scheduled: false   # no trace per sweep run
+  otlp:
+    metrics:
+      export:
+        enabled: false         # traces only: Jaeger takes no metrics
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4322/v1/traces   # Jaeger in compose.yaml
+
+video:
+  upload:
+    mode: multipart            # episode 5: single-put ❌ | multipart
+    part-size: 5MB             # S3's minimum part size (5 MiB); bigger files get bigger parts (at most 10,000 parts)
+    url-ttl: 1h
+    abandon-after: 24h
+    sweep-every: 1m
+  cache:
+    mode: evict-on-update      # episode 7: none ❌ | ttl ❌ | evict-on-update
+    ttl: 60s
+  playback:
+    mode: cdn                  # episode 8: origin ❌ | cdn
+    edge-base-url: http://localhost:8810
+    edge-secret: local-edge-secret      # the edge's EDGE_SECRET (compose.yaml)
+    token-ttl: 6h
+  storage:                     # local-only defaults (compose's RustFS); set VIDEO_STORAGE_* anywhere else
+    endpoint: http://localhost:9020
+    public-endpoint: http://localhost:9020
+    region: us-east-1
+    bucket: videos
+    access-key: rustfsadmin
+    secret-key: rustfsadmin

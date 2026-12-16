@@ -784,6 +784,35 @@ Everything runs in small local containers, so absolute throughput isn't the stor
   `connection-init-sql: SET lock_timeout = '3s'` (gates time out at 1 s, under it). Measured 1.5 GiB in use with
   `--profile app` (4.0 GB of limits). Results in its README (`load-tests/digital-wallet/measure.sh`: hot-account,
   isolation and deadlock sweeps).
+- **`system-designs/youtube`** (episodes 1–8 + 4b; Hello Interview's YouTube breakdown): build green. `knownBroken` fails
+  in exactly eleven classes (OriginalOnly, WholeRenditions, SingleBitrate, SingleJob, BytesHandoff, SinglePut,
+  RandomWorkflowId, VideoIdReuse, NoCache, TtlCache, Origin; all `*Test`, in `system-tests`). Claims checked against
+  AWS (S3 events at least once, not "exactly once" as the source says; ListParts only to verify; multipart limits),
+  Temporal (2 MB payload, workflow id unique among open runs only) and RFC 8216. Compose project `ewsb-youtube`:
+  `postgres:18.7-alpine` on 5460 (database `videos`), `redis:8.12.1-alpine` on 6397, `rustfs/rustfs:1.0.7` on 9020
+  (published under `--profile app`: presigned uploads), edge `nginx:1.30.9-alpine` on 8810 (the CDN: `secure_link`
+  token in the path `/v/<token>/<expires>/<bucket>/<id>/...`, cache key = object path), `storage-events` relay
+  (nginx, `storage-events/nginx.conf`: RustFS 1.0.7 puts its whole notification runtime in degraded mode if any
+  webhook target is unreachable at its start, so its one target is this relay, up first; `queue_dir` replays events
+  until a 2xx), `temporalio/temporal:1.10.1` dev server on 7253 / UI 8253 (SQLite in `/home/temporal`: the image's
+  user can't write a new volume's root), Jaeger UI 16690 / OTLP 4322; `--profile app` adds gateway 8800 (published),
+  video-service 8801, processing-service 8802 (`cpus: 2.0`). Services: video-service (metadata, presigned single PUT
+  or multipart with part reports checked by ListParts and completed from its own record, abandoned-upload sweep,
+  playback URLs, Redis cache-aside, demo page with vendored hls.js 1.7.5 under `classpath:/video-service/web/`),
+  processing-service (bucket-event webhook → Temporal workflow `process-<videoId>`: probe, split at keyframes, one
+  `Transcode` activity per chunk × rung, package HLS or MP4, publish to video-service from an activity; Temporal
+  tracing via `temporal-opentracing` + OTel's OpenTracing shim, so one trace per video). **ffmpeg** is a system
+  dependency (`brew install ffmpeg`; CI installs it with apt; the system-tests' Gradle build passes the absolute
+  paths): bytedeco's bundled binary needs libxcb/libpulse/libasound/libva that no Paketo run image has, so
+  processing-service's image is a Dockerfile (eclipse-temurin JRE + Ubuntu's ffmpeg) built by compose from the boot
+  jar, and its `bootBuildImage` is disabled. Options (validated at startup): `processing.output|pipeline|handoff|dedupe`,
+  `video.upload.mode`, `video.cache.mode` (env `VIDEO_CACHE_MODE`: `VIDEO_CACHE` would bind to the group and be
+  ignored), `video.playback.mode`. System tests: `SystemUnderTest` (bucket, database, task queue, Redis prefix per
+  system), `StorageEvents` (a relay in the test JVM on a port fixed before RustFS starts; tests redeliver events
+  from it), `Hooks` (counts every ffmpeg run across instances, holds one), `Player` (simulated-time player on the
+  real published sizes), heartbeat timeout 10 s in tests (a held transcode doesn't heartbeat). Measured 0.96 GiB in
+  use with `--profile app` (3.3 GB of limits). Results in its README (`load-tests/youtube/measure.sh`: the
+  `measure` task's sweeps, k6 views and viewers).
 - Never "fix" a failing contract test by weakening it. Fix the strategy, or document
   a real trade-off in the module README.
 - Next: key-technologies module ZooKeeper, with the `tech-module` skill (its own named compose project);

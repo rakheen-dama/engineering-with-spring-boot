@@ -39,6 +39,10 @@ jobs:
       # ML modules (ml-system-design/) train and test their Python half with uv; their Gradle tasks call it.
       - uses: astral-sh/setup-uv@v10.4.2   # this action publishes full versions only (no moving v10 tag)
 
+      # system-designs/youtube transcodes with ffmpeg (processing-service runs it; its tests make and probe videos).
+      - name: Install ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
+
       - uses: gradle/actions/setup-gradle@v6
 
       # A test that reads a file from its module folder (a script or config copied into a container) must declare it
@@ -87,6 +91,10 @@ jobs:
 
       # ML modules (ml-system-design/) train and test their Python half with uv; their Gradle tasks call it.
       - uses: astral-sh/setup-uv@v10.4.2   # this action publishes full versions only (no moving v10 tag)
+
+      # system-designs/youtube transcodes with ffmpeg (processing-service runs it; its tests make and probe videos).
+      - name: Install ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
 
       - uses: gradle/actions/setup-gradle@v6
 

@@ -1,0 +1,18 @@
+:root { color-scheme: light dark; --accent: #3b6ef5; --muted: #6b7280; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 16px/1.5 system-ui, sans-serif; }
+main { max-width: 52rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+h1 { margin: 0 0 .25rem; font-size: 1.75rem; }
+h2 { font-size: 1.1rem; margin: 2rem 0 .75rem; }
+header p, .status { color: var(--muted); }
+form { display: flex; flex-wrap: wrap; gap: .75rem 1rem; align-items: end; }
+label { display: flex; flex-direction: column; gap: .25rem; font-size: .875rem; }
+input[name=title] { padding: .4rem .5rem; font: inherit; }
+button { padding: .45rem 1.1rem; font: inherit; border: 0; border-radius: .4rem; background: var(--accent); color: white; cursor: pointer; }
+button:disabled { opacity: .5; cursor: default; }
+progress { width: 100%; margin-top: 1rem; }
+video { width: 100%; aspect-ratio: 16 / 9; background: black; border-radius: .5rem; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: .25rem 1rem; font-size: .875rem; }
+dt { color: var(--muted); }
+dd { margin: 0; font-variant-numeric: tabular-nums; }
+.url { word-break: break-all; font-family: ui-monospace, monospace; font-size: .75rem; }
