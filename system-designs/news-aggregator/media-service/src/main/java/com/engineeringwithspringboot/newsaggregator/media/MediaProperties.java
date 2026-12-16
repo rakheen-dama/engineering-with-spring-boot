@@ -23,7 +23,7 @@ public record MediaProperties(Topics topics, String group, long relayIntervalMs,
     /** Episode 7b. */
     public enum Store { DB_BLOB, BY_ARTICLE_KEY, CONTENT_HASH }
 
-    /** @param allowedHosts hosts that may resolve to internal addresses: the publishers stand-in (see Egress) */
+    /** @param allowedHosts {@code host:port} pairs that may be internal addresses: the publishers stand-in (Egress) */
     public record Egress(List<String> allowedHosts) {
     }
 

@@ -361,7 +361,8 @@ publishers in the same mix would make about 40,000 requests an hour with tiers (
 
 - **Redis losing its data while feed-service runs** is not repaired: the warmer rebuilds missing regional feeds at
   startup only (before the consumers start, so a consumer write can't hide a missing feed). Restart feed-service.
-- **Egress checks happen before the request**, on the resolved addresses: DNS rebinding between the check and the
+- **Egress checks happen before the request**, on the resolved addresses (an exemption names one `host:port`, the
+  stand-in's): DNS rebinding between the check and the
   connection isn't covered (the webhooks design's episode 10 checks at connect time). Redirects aren't followed, so
   a publisher whose feed moved (301) must be re-registered.
 - **The poll loop is sequential per instance**, ten publishers per claim. More instances poll in parallel (claims

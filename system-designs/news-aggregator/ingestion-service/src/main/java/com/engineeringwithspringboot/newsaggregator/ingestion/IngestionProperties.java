@@ -51,7 +51,7 @@ public record IngestionProperties(String topic, long relayIntervalMs, boolean sc
     /** Episode 7: who makes the thumbnails, and when. */
     public enum ThumbnailsOption { INLINE, ASYNC }
 
-    /** @param allowedHosts hosts that may resolve to internal addresses: the publishers stand-in (see Egress) */
+    /** @param allowedHosts {@code host:port} pairs that may be internal addresses: the publishers stand-in (Egress) */
     public record Egress(List<String> allowedHosts) {
     }
 

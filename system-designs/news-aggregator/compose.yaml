@@ -161,7 +161,7 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/ingestion
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       INGESTION_PUSH_CALLBACK_BASE: http://gateway:8500
-      INGESTION_EGRESS_ALLOWED_HOSTS: publishers      # the stand-in is on this private network: exempt from the SSRF check
+      INGESTION_EGRESS_ALLOWED_HOSTS: publishers:8504   # the stand-in, on this private network: exempt from the SSRF check
       INGESTION_THUMBNAILS_MEDIA_URL: http://media-service:8503
       # The episodes' options, switchable per run: INGESTION_POLLING_OPTION=fixed-fast docker compose --profile app up -d
       INGESTION_POLLING_OPTION: ${INGESTION_POLLING_OPTION:-tiered-conditional}
@@ -186,7 +186,7 @@ services:
       MEDIA_STORAGE_PUBLIC_BASE_URL: http://localhost:8510   # the edge, as a reader's browser on this machine sees it
       MEDIA_PUBLIC_URL: http://localhost:8500
       MEDIA_STORE: ${MEDIA_STORE:-content-hash}
-      MEDIA_EGRESS_ALLOWED_HOSTS: publishers          # the stand-in is on this private network: exempt from the SSRF check
+      MEDIA_EGRESS_ALLOWED_HOSTS: publishers:8504       # the stand-in, on this private network: exempt from the SSRF check
     mem_limit: 448m
 
   feed-service:

@@ -68,7 +68,7 @@ ingestion:
     fallback: 30m
   identity: canonical              # episode 6: per-discovery ❌ | canonical
   egress:
-    allowed-hosts: localhost     # the publishers stand-in under bootRun (compose: publishers); see Egress
+    allowed-hosts: localhost:8504   # host:port of the publishers stand-in under bootRun (compose: publishers:8504)
   thumbnails:
     option: async                  # episode 7: inline ❌ | async
     media-url: http://localhost:8503

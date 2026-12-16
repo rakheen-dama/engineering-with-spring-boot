@@ -226,7 +226,7 @@ public final class SystemUnderTest implements AutoCloseable {
                 p.put("ingestion.push.fallback", "500ms");
                 p.put("ingestion.thumbnails.media-url", uri(Service.MEDIA).toString());
                 p.put("ingestion.thumbnails.timeout", "3s");
-                p.put("ingestion.egress.allowed-hosts", "127.0.0.1");     // the stand-in, on this machine
+                p.put("ingestion.egress.allowed-hosts", "127.0.0.1:" + ports.get("PUBLISHERS"));   // the stand-in
             }
             case MEDIA -> {
                 p.put("media.topics.articles", topic("news.articles"));
@@ -237,7 +237,7 @@ public final class SystemUnderTest implements AutoCloseable {
                 p.put("media.storage.endpoint", Infra.rustfs());
                 p.put("media.storage.bucket", bucket());
                 p.put("media.storage.public-base-url", Infra.edge());
-                p.put("media.egress.allowed-hosts", "127.0.0.1");         // the stand-in's images
+                p.put("media.egress.allowed-hosts", "127.0.0.1:" + ports.get("PUBLISHERS"));       // its images
             }
             case FEED -> {
                 p.put("feed.topics.articles", topic("news.articles"));

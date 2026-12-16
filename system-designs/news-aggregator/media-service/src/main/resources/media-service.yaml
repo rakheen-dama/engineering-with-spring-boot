@@ -61,7 +61,7 @@ media:
   attempts: 3
   max-image-bytes: 5000000
   egress:
-    allowed-hosts: localhost      # the publishers stand-in under bootRun (compose: publishers); see Egress
+    allowed-hosts: localhost:8504   # host:port of the publishers stand-in under bootRun (compose: publishers:8504)
   storage:
     endpoint: http://localhost:9010   # RustFS (S3 API)
     region: us-east-1
