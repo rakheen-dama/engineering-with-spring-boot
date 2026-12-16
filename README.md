@@ -44,6 +44,7 @@ Every module follows the same arc:
 | System designs | [Webhooks](system-designs/webhooks) (gateway, orders, subscriptions, delivery and a customer stand-in; Postgres, Kafka, Jaeger) | 🧪 10 episodes + 9b, build green, measured |
 | System designs | [News aggregator](system-designs/news-aggregator) (Google News: gateway, ingestion with polling and WebSub, media with an edge cache, feed with precomputed Redis feeds and a publishers stand-in; Postgres, Kafka, Redis primary + 2 replicas, RustFS, nginx, Jaeger) | 🧪 8 episodes + 7b, build green, measured |
 | System designs | [Payment system](system-designs/payment-system) (Stripe-like: gateway with signed requests, payments, a PCI card vault with an iframe checkout, reconciliation from a Debezium change stream, webhooks, a double-entry ledger; network and shop stand-ins; Postgres, Kafka, Kafka Connect, Redis, Jaeger) | 🧪 10 episodes, build green, measured |
+| System designs | [Digital wallet](system-designs/digital-wallet) (a double-entry ledger: gateway, wallet, funding with a card/bank stand-in and signed webhooks, notifications; locks, idempotency, a cash-out saga, hot accounts, replica reads, sharding with a cross-shard saga; Postgres + replica, Kafka, Jaeger) | 🧪 12 episodes + 4b, 7b, 8b, build green, measured |
 | System designs | Ticketmaster and others | ⚪ planned |
 
 ## Prerequisites

@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "wallet-transaction.schema.json",
+  "title": "A completed wallet transaction",
+  "description": "Topic wallet.transactions, key = transactionId. Written to wallet-service's outbox in the transaction's own database transaction, relayed at least once: consumers keep one effect per transactionId.",
+  "type": "object",
+  "required": ["transactionId", "kind", "from", "to", "amount"],
+  "properties": {
+    "transactionId": { "type": "string", "format": "uuid" },
+    "kind": { "type": "string", "enum": ["TRANSFER", "TOP_UP", "PAYOUT_HOLD", "PAYOUT_SETTLE", "PAYOUT_REVERSE"] },
+    "from": { "type": "string", "description": "an account id; sys:* is the wallet's own" },
+    "to": { "type": "string" },
+    "amount": { "type": "integer", "minimum": 1, "description": "cents" }
+  }
+}

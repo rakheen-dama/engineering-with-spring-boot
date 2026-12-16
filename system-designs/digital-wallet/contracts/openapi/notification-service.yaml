@@ -1,0 +1,32 @@
+openapi: 3.1.0
+info:
+  title: notification-service
+  version: "1"
+paths:
+  /notifications:
+    get:
+      parameters: [{ name: accountId, in: query, required: true, schema: { type: string } }]
+      responses:
+        "200":
+          description: The account's notifications, oldest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    transactionId: { type: string, format: uuid }
+                    accountId: { type: string }
+                    kind: { type: string }
+                    direction: { type: string, enum: [IN, OUT] }
+                    amount: { type: integer }
+  /internal/notifications:
+    post:
+      summary: Episode 6's inline option (wallet-service, inside a transfer)
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "../events/wallet-transaction.schema.json" }
+      responses:
+        "202": { description: Stored (once per transaction and account) }

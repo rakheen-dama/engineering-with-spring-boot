@@ -1,0 +1,71 @@
+# wallet-service: accounts, transactions and the double-entry ledger. Named after the service (spring.config.name),
+# not application.yaml: the services share one classpath in system-tests.
+server:
+  port: 8701
+
+spring:
+  application:
+    name: wallet-service
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: jdbc:postgresql://localhost:5458/wallet     # its own database, as its own user (postgres/init.sql)
+    username: wallet
+    password: wallet
+    hikari:
+      maximum-pool-size: 20
+      connection-timeout: 2000
+      # A transfer that can't get a row lock within 3 s gives up (503, try again) rather than queue without end.
+      connection-init-sql: SET lock_timeout = '3s'
+      data-source-properties:
+        socketTimeout: 30        # s: a database that stops answering frees the connection (pgJDBC's default: never)
+  flyway:
+    locations: classpath:db/wallet                   # not db/migration: every service's migrations share a classpath
+  kafka:
+    bootstrap-servers: localhost:9100
+    producer:
+      acks: all
+    template:
+      observation-enabled: true
+  docker:
+    compose:
+      file: ../compose.yaml                          # the design's compose project (ewsb-digital-wallet)
+      lifecycle-management: start-only
+
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: false     # traces only: Jaeger takes no metrics
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4321/v1/traces   # Jaeger in compose.yaml
+
+wallet:
+  posting: one-transaction      # episode 2:  two-commits ❌ | one-transaction
+  locking: for-update           # episode 3:  none ❌ | for-update
+  lock-order: sorted            # episode 4:  request ❌ | sorted
+  isolation: read-committed     # episode 4b: repeatable-read ❌ | read-committed
+  idempotency: unique-key       # episode 5:  none ❌ | check-first ❌ | unique-key
+  notifications: outbox         # episode 6:  inline ❌ | outbox
+  hot-accounts: sub-accounts    # episode 10: locked ❌ | sub-accounts | async-balance
+  balance-reads: primary        # episode 11: primary | replica ❌ | replica-lsn
+  cross-shard: saga             # episode 12: two-commits ❌ | 2pc ❌ | saga
+  shards: 1                     # episode 12: 4 (wallet, wallet_shard_1..3)
+  instance-id: wallet-1         # stable per instance: episode 12's two-phase recovery finishes only its own
+  hot-account-slots: 8          # sub-accounts per hot account
+  apply-interval: 1s            # async-balance: how often pending postings reach the cached balance
+  relay-interval: 100ms         # outbox → Kafka, and the saga's delivery of cross-shard transfers
+  topic: wallet.transactions
+  notification-service:
+    url: http://localhost:8703  # episode 6's inline option only
+    timeout: 2s
+  replica:
+    url: jdbc:postgresql://localhost:5459/wallet   # episode 11 (compose: docker compose --profile replica up -d)
+    replay-wait: 200ms          # replica-lsn: how long a read waits for the replica before going to the primary

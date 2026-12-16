@@ -1,0 +1,41 @@
+# gateway: the system's entry point (Spring Cloud Gateway Server Web MVC).
+server:
+  port: 8700
+
+spring:
+  application:
+    name: gateway
+  threads:
+    virtual:
+      enabled: true
+  http:
+    clients:
+      connect-timeout: 1s      # every call through the gateway has a timeout
+      read-timeout: 10s        # a top-up may wait 3 × 2 s for the network
+  web:
+    resources:
+      add-mappings: false
+  docker:
+    compose:
+      file: ../compose.yaml
+      lifecycle-management: start-only
+
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: false
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4321/v1/traces
+
+gateway:
+  services:
+    wallet: http://localhost:8701
+    funding: http://localhost:8702
+    notification: http://localhost:8703

@@ -1,0 +1,178 @@
+name: ewsb-digital-wallet
+
+# The digital wallet (system-designs/digital-wallet).
+#
+#   docker compose up -d                       infra only: Postgres, Kafka, Jaeger (run services with bootRun)
+#   docker compose --profile replica up -d     + a streaming replica of Postgres (episode 11)
+#   docker compose --profile app up -d         + the four services and the payment-network stand-in, built first with
+#                                                ./gradlew -p system-designs/digital-wallet bootBuildImage   (see README)
+#
+# Every container has a memory limit and every JVM an -Xmx (README "Memory budget"). Under the app profile only the
+# gateway (8700) is published, plus the payment-network stand-in's admin API (8704, the outside world's faults).
+
+x-jvm: &jvm
+  # Paketo's memory calculator checks that heap + metaspace + code cache + thread stacks fit in mem_limit. Its
+  # defaults (240 MB code cache, 1 MB stacks) don't fit in 384 MB, so JAVA_TOOL_OPTIONS sizes every region.
+  # 50 platform threads: Tomcat runs on virtual threads.
+  BPL_JVM_THREAD_COUNT: "50"
+  MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://jaeger:4318/v1/traces
+
+services:
+  postgres:
+    image: postgres:18.7-alpine
+    # max_prepared_transactions: episode 12's two-phase option (0, the default, turns PREPARE TRANSACTION off).
+    command: ["postgres", "-c", "max_prepared_transactions=64", "-c", "max_connections=200"]
+    labels:
+      # Each service connects as its own user to its own database (its config file), not as the superuser.
+      org.springframework.boot.ignore: true
+    environment:
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro          # a database and a user per service
+      - ./postgres/replication.sh:/docker-entrypoint-initdb.d/replication.sh:ro
+    ports:
+      - "127.0.0.1:5458:5432"   # 5432 is the root compose's, 5442-5457 belong to other modules
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  postgres-replica:
+    # Episode 11: a hot standby that streams the primary's WAL (pg_basebackup on first start, then replay).
+    profiles: [replica]
+    image: postgres:18.7-alpine
+    user: postgres
+    entrypoint: ["/bin/sh", "/replication/replica-start.sh"]
+    command: ["-c", "max_prepared_transactions=64", "-c", "max_connections=200"]   # at least the primary's
+    environment:
+      PRIMARY_HOST: postgres
+      PGPASSWORD: replicator
+    labels:
+      org.springframework.boot.ignore: true
+    volumes:
+      - ./postgres/replica-start.sh:/replication/replica-start.sh:ro
+    ports:
+      - "127.0.0.1:5459:5432"
+    depends_on:
+      postgres: { condition: service_healthy }
+    mem_limit: 256m
+
+  kafka:
+    image: apache/kafka:4.4.0
+    labels:
+      org.springframework.boot.ignore: true
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      # `kafka:9092` for the services inside the compose network, `localhost:9100` for bootRun on the host.
+      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093,HOST://:9100
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,HOST://localhost:9100
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT,HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_HEAP_OPTS: -Xmx384m -Xms384m
+    ports:
+      - "127.0.0.1:9100:9100"   # 9092 is the root compose's, 9095-9099 belong to other modules
+    mem_limit: 768m
+
+  jaeger:
+    # Trace viewer. Every service and the gateway export OTLP over HTTP to it.
+    image: jaegertracing/jaeger:2.23.0
+    ports:
+      - "127.0.0.1:16689:16686"   # the UI: http://localhost:16689 (16686-16688 are the other designs')
+      - "127.0.0.1:4321:4318"     # OTLP over HTTP, for services started with bootRun (4318-4320 are taken)
+    mem_limit: 512m               # traces are kept in memory: restart it after long load runs
+
+  # ── The services (profile app) ─────────────────────────────────────
+
+  gateway:
+    profiles: [app]
+    image: ewsb-digital-wallet/gateway
+    depends_on: [wallet-service, funding-service, notification-service]
+    environment:
+      <<: *jvm
+      JAVA_TOOL_OPTIONS: -Xmx160m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=40m -Xss512k
+      GATEWAY_SERVICES_WALLET: http://wallet-service:8701
+      GATEWAY_SERVICES_FUNDING: http://funding-service:8702
+      GATEWAY_SERVICES_NOTIFICATION: http://notification-service:8703
+    ports:
+      - "127.0.0.1:8700:8700"   # the system's only entry point
+    mem_limit: 384m
+
+  wallet-service:
+    profiles: [app]
+    image: ewsb-digital-wallet/wallet-service
+    depends_on:
+      postgres: { condition: service_healthy }
+      kafka: { condition: service_started }
+    environment:
+      <<: *jvm
+      JAVA_TOOL_OPTIONS: -Xmx224m -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=40m -Xss512k
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/wallet
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      WALLET_NOTIFICATION_SERVICE_URL: http://notification-service:8703
+      WALLET_REPLICA_URL: jdbc:postgresql://postgres-replica:5432/wallet
+      # The episodes' options, switchable per run: WALLET_HOT_ACCOUNTS=locked docker compose --profile app up -d
+      WALLET_POSTING: ${WALLET_POSTING:-one-transaction}
+      WALLET_LOCKING: ${WALLET_LOCKING:-for-update}
+      WALLET_LOCK_ORDER: ${WALLET_LOCK_ORDER:-sorted}
+      WALLET_ISOLATION: ${WALLET_ISOLATION:-read-committed}
+      WALLET_IDEMPOTENCY: ${WALLET_IDEMPOTENCY:-unique-key}
+      WALLET_NOTIFICATIONS: ${WALLET_NOTIFICATIONS:-outbox}
+      WALLET_HOT_ACCOUNTS: ${WALLET_HOT_ACCOUNTS:-sub-accounts}
+      WALLET_BALANCE_READS: ${WALLET_BALANCE_READS:-primary}   # replica, replica-lsn: also --profile replica
+      WALLET_CROSS_SHARD: ${WALLET_CROSS_SHARD:-saga}
+      WALLET_SHARDS: ${WALLET_SHARDS:-1}
+    cpus: 1.0                   # on purpose: one core, so the measurements show where it waits
+    mem_limit: 448m
+
+  funding-service:
+    profiles: [app]
+    image: ewsb-digital-wallet/funding-service
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      <<: *jvm
+      JAVA_TOOL_OPTIONS: -Xmx160m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=40m -Xss512k
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/funding
+      FUNDING_WALLET_URL: http://wallet-service:8701
+      FUNDING_NETWORK_URL: http://payment-network:8704
+      FUNDING_CREDIT: ${FUNDING_CREDIT:-on-webhook}
+      FUNDING_NETWORK_KEY: ${FUNDING_NETWORK_KEY:-per-top-up}
+      FUNDING_WEBHOOKS: ${FUNDING_WEBHOOKS:-charge-id}
+      FUNDING_RECONCILE: ${FUNDING_RECONCILE:-poll}
+      FUNDING_CASH_OUT: ${FUNDING_CASH_OUT:-settle-unknown}
+    mem_limit: 384m
+
+  notification-service:
+    profiles: [app]
+    image: ewsb-digital-wallet/notification-service
+    depends_on:
+      postgres: { condition: service_healthy }
+      kafka: { condition: service_started }
+    environment:
+      <<: *jvm
+      JAVA_TOOL_OPTIONS: -Xmx160m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=40m -Xss512k
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/notification
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    mem_limit: 384m
+
+  # ── The outside world (profile app): not part of the wallet ──
+
+  payment-network:
+    # The card processor and bank rails. Published so you can switch faults on: curl localhost:8704/admin/faults ...
+    profiles: [app]
+    image: ewsb-digital-wallet/payment-network
+    environment:
+      <<: *jvm
+      JAVA_TOOL_OPTIONS: -Xmx128m -XX:MaxMetaspaceSize=96m -XX:ReservedCodeCacheSize=32m -Xss512k
+      NETWORK_WEBHOOK_URL: http://gateway:8700/webhooks/payments   # events reach the wallet through its edge
+    ports:
+      - "127.0.0.1:8704:8704"
+    mem_limit: 320m
