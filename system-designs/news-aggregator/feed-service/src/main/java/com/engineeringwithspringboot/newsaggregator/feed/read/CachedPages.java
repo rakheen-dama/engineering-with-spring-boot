@@ -29,6 +29,10 @@ abstract class CachedPages implements FeedReader {
 
     @Override
     public Page read(String region, int limit, String cursor) {
+        // A cursor is checked (and written in its canonical form) before it reaches Redis: a malformed one is a 400
+        // whatever the cache holds.
+        var after = cursor == null ? null : Cursors.parse(cursor);
+        cursor = after == null ? null : FeedCache.member(after.publishedAt(), after.id());
         var keys = cached(region);
         var cached = cache.page(keys, limit, cursor);
         if (!cached.complete()) {

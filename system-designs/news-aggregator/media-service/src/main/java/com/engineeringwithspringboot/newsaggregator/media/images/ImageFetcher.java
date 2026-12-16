@@ -33,9 +33,9 @@ public class ImageFetcher {
     public byte[] fetch(String imageUrl) {
         URI uri;
         try {
-            uri = egress.check(imageUrl);
-        } catch (Egress.Refused e) {
-            throw new ImageUnavailable("refused " + imageUrl + ": " + e.getMessage(), e);
+            uri = Egress.within(total, () -> egress.check(imageUrl));    // the host lookup has a deadline too
+        } catch (Egress.Refused | Egress.DeadlineExceeded e) {
+            throw new ImageUnavailable("refused " + imageUrl + ": " + e.getMessage(), e);     // not retried
         }
         RuntimeException last = null;
         var pause = Duration.ofMillis(500);

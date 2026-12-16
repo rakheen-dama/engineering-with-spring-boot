@@ -10,8 +10,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * ✅ Episode 6. The publisher's {@code <guid>} is the article's identity (RSS 2.0: "a string that uniquely
- * identifies the item"); without one, the link with tracking parameters and the fragment removed, host in lower
- * case. A known article seen again is an update: a changed headline, summary or image makes a new version.
+ * identifies the item"); without one, the link with tracking parameters and the fragment removed, scheme and host
+ * in lower case. A known article seen again is an update: a changed headline, summary or image makes a new version.
  */
 @Component
 @ConditionalOnProperty(name = "ingestion.identity", havingValue = "canonical", matchIfMissing = true)
@@ -43,7 +43,10 @@ class CanonicalIdentity implements Identity {
                 })
                 .collect(Collectors.joining("&"));
         var path = uri.getRawPath() == null || uri.getRawPath().isEmpty() ? "/" : uri.getRawPath();
-        return uri.getScheme().toLowerCase(Locale.ROOT) + "://" + uri.getRawAuthority().toLowerCase(Locale.ROOT)
+        // Only the scheme and the host are case-insensitive (RFC 3986): user info and everything else stay as given.
+        var authority = (uri.getRawUserInfo() == null ? "" : uri.getRawUserInfo() + "@")
+                + uri.getHost().toLowerCase(Locale.ROOT) + (uri.getPort() == -1 ? "" : ":" + uri.getPort());
+        return uri.getScheme().toLowerCase(Locale.ROOT) + "://" + authority
                 + path + (query == null || query.isEmpty() ? "" : "?" + query);
     }
 }

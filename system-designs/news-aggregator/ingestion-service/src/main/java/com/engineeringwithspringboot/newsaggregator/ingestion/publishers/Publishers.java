@@ -67,13 +67,17 @@ public class Publishers {
                 .stream().sorted((a, b) -> a.id().compareTo(b.id())).toList();
     }
 
-    /** After a poll: when it is due next, and what to send back next time (conditional GET). */
-    public void polled(String id, Instant at, Instant next, String tier, String etag, String lastModified) {
+    /**
+     * After a poll of {@code feedUrl}: when it is due next, and what to send back next time (conditional GET). A
+     * result for a feed URL the publisher no longer has (re-registered during the poll) changes nothing.
+     */
+    public void polled(String id, String feedUrl, Instant at, Instant next, String tier, String etag,
+                       String lastModified) {
         jdbc.sql("""
                 UPDATE publishers SET last_polled_at = :at, next_poll_at = :next, tier = :tier, etag = :etag,
-                       last_modified = :lastModified WHERE id = :id""")
-                .param("id", id).param("at", ts(at)).param("next", ts(next)).param("tier", tier)
-                .param("etag", etag).param("lastModified", lastModified)
+                       last_modified = :lastModified WHERE id = :id AND feed_url = :feed""")
+                .param("id", id).param("feed", feedUrl).param("at", ts(at)).param("next", ts(next))
+                .param("tier", tier).param("etag", etag).param("lastModified", lastModified)
                 .update();
     }
 

@@ -28,8 +28,10 @@ CONFIGS = [
 ]
 
 
-def sh(args, env=None, check=True):
-    return subprocess.run(args, env={**os.environ, **(env or {})}, check=check, capture_output=True, text=True).stdout
+def sh(args, env=None, check=True, inherit_feed=True):
+    """Runs a command. inherit_feed=False drops FEED_* from this shell's environment, so compose's defaults apply."""
+    base = os.environ if inherit_feed else {k: v for k, v in os.environ.items() if not k.startswith("FEED_")}
+    return subprocess.run(args, env={**base, **(env or {})}, check=check, capture_output=True, text=True).stdout
 
 
 def psql(sql, user="feed", db="feed"):
@@ -128,7 +130,8 @@ def reads(run):
         sweep(run)
     finally:
         try:
-            sh(COMPOSE + ["up", "-d", "--no-deps", "--force-recreate", "feed-service"])     # back to the defaults
+            # back to compose.yaml's defaults, whatever FEED_* this shell exports
+            sh(COMPOSE + ["up", "-d", "--no-deps", "--force-recreate", "feed-service"], inherit_feed=False)
         except subprocess.CalledProcessError as e:     # don't hide the sweep's own error behind this one
             print(f"could not restore feed-service's defaults: {e}", file=sys.stderr)
 

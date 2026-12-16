@@ -87,14 +87,14 @@ public class Poller {
             var tier = policy.tier(publisher, feed, now);
             var current = publishers.find(publisher.id()).orElse(publisher);
             var next = webSub.nextPoll(current, now.plus(policy.interval(tier)), now);
-            publishers.polled(publisher.id(), now, next, tier, conditional ? fetch.etag() : null,
+            publishers.polled(publisher.id(), publisher.feedUrl(), now, next, tier, conditional ? fetch.etag() : null,
                     conditional ? fetch.lastModified() : null);
         } catch (RuntimeException e) {
             // Try again at the publisher's usual interval; the validators stay, so nothing is skipped.
             log.info("poll of {} failed: {}", publisher.id(), e.toString());
             var tier = publisher.tier() == null ? policy.tier(publisher, null, now) : publisher.tier();
-            publishers.polled(publisher.id(), now, now.plus(policy.interval(tier)), tier, publisher.etag(),
-                    publisher.lastModified());
+            publishers.polled(publisher.id(), publisher.feedUrl(), now, now.plus(policy.interval(tier)), tier,
+                    publisher.etag(), publisher.lastModified());
         }
     }
 }

@@ -73,7 +73,7 @@ class EgressDeadlineTest {
 
     /** A server that answers one request: headers without a length (the body ends when the connection closes). */
     private static ServerSocket server(Consumer<OutputStream> body) throws IOException {
-        var server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress());
+        var server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"));    // where get() connects
         Thread.ofVirtual().start(() -> {
             try (var socket = server.accept()) {
                 socket.getInputStream().read(new byte[4096]);

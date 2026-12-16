@@ -9,6 +9,9 @@ import com.engineeringwithspringboot.newsaggregator.feed.article.ReadModel;
  */
 class OffsetPages implements FeedReader {
 
+    /** At most 100 per page: the offset stays an int, and far beyond any feed. */
+    static final long MAX_PAGE = 1_000_000;
+
     private final ReadModel articles;
     private final FeedStats stats;
 
@@ -19,9 +22,12 @@ class OffsetPages implements FeedReader {
 
     @Override
     public Page read(String region, int limit, String cursor) {
-        int page = cursor == null ? 1 : (int) Cursors.number(cursor, "page:");
+        long page = cursor == null ? 1 : Cursors.number(cursor, "page:");
+        if (page < 1 || page > MAX_PAGE) {
+            throw new BadRequest("page must be between 1 and " + MAX_PAGE + ": " + cursor);
+        }
         stats.databaseQuery();
-        var rows = articles.pageByOffset(region, limit, (page - 1) * limit);
+        var rows = articles.pageByOffset(region, limit, (int) ((page - 1) * limit));
         return new Page(rows, rows.size() < limit ? null : "page:" + (page + 1));
     }
 }

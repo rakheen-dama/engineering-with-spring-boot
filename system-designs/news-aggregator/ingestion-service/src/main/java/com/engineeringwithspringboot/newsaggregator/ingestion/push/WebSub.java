@@ -56,6 +56,7 @@ public class WebSub {
     private final SecureRandom random = new SecureRandom();
 
     private final Egress egress;
+    private final Duration deadline;
 
     WebSub(IngestionProperties properties, Publishers publishers, Ingest ingest, InstantSource clock,
            RestClient.Builder builder, Egress egress) {
@@ -65,6 +66,7 @@ public class WebSub {
         this.clock = clock;
         this.http = builder.requestFactory(Egress.noRedirects(properties.fetchTimeout())).build();
         this.egress = egress;
+        this.deadline = properties.fetchTimeout().multipliedBy(2);
     }
 
     /**
@@ -111,8 +113,9 @@ public class WebSub {
         form.add("hub.lease_seconds", String.valueOf(push.leaseSeconds()));
         form.add("hub.secret", secret);
         try {
-            http.post().uri(egress.check(hubUrl)).contentType(MediaType.APPLICATION_FORM_URLENCODED).body(form)
-                    .retrieve().toBodilessEntity();
+            // The host lookup and the request, inside one deadline.
+            Egress.within(deadline, () -> http.post().uri(egress.check(hubUrl))
+                    .contentType(MediaType.APPLICATION_FORM_URLENCODED).body(form).retrieve().toBodilessEntity());
         } catch (RuntimeException e) {
             log.info("subscribing {} at {} failed: {}", publisher.id(), hubUrl, e.toString());
         }

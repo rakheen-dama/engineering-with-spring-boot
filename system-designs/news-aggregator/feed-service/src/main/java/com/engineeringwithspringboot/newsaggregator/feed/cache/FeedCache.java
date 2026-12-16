@@ -33,7 +33,10 @@ public class FeedCache {
     public record Keys(String feed, String items, String trimmed, String members) {
     }
 
-    /** A page read from the cache; {@code complete} is false if an article listed in the set wasn't in the hash. */
+    /**
+     * A page read from the cache. {@code complete} is false if an article listed in the set wasn't in the hash, or
+     * had moved: then {@code articles} is partial and must not be served (CachedPages reads the page from Postgres).
+     */
     public record Cached(List<ArticleView> articles, boolean complete) {
     }
 

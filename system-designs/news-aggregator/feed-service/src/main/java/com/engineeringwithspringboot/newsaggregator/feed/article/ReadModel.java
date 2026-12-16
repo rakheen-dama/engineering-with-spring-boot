@@ -6,6 +6,7 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -42,7 +43,10 @@ public class ReadModel {
                 ON CONFLICT (id) DO UPDATE SET
                     region = excluded.region, category = excluded.category, title = excluded.title,
                     summary = excluded.summary, url = excluded.url, published_at = excluded.published_at,
-                    image_url = excluded.image_url, version = excluded.version, rev = excluded.rev,
+                    image_url = excluded.image_url, version = excluded.version,
+                    -- a revision taken now, under the row's lock: newer than any change committed before it (a
+                    -- thumbnail update between this statement's start and the lock must not end up "newer")
+                    rev = nextval('article_rev'),
                     updated_at = now(),
                     -- thumbnails made inline come with the event; others stay while the image is the same one
                     thumbnails = CASE WHEN excluded.thumbnails IS NOT NULL THEN excluded.thumbnails
@@ -60,12 +64,16 @@ public class ReadModel {
                 .optional();
     }
 
+    private record Stored(int version, String imageUrl) {
+    }
+
     /** What applying a thumbnail event did. */
     public enum ThumbnailOutcome { APPLIED, STALE, ARTICLE_NOT_YET_HERE }
 
     /**
      * Stores thumbnails if they are for the article's current image. If this service hasn't yet received the
-     * article version they were made for, the caller retries later.
+     * article version they were made for, or the article arrived just after the update looked for it, the caller
+     * retries; only thumbnails of an image the article no longer has are stale.
      */
     public ThumbnailOutcome applyThumbnails(ThumbnailEvent e) {
         var updated = jdbc.sql("""
@@ -77,10 +85,13 @@ public class ReadModel {
         if (updated == 1) {
             return ThumbnailOutcome.APPLIED;
         }
-        var stored = jdbc.sql("SELECT version FROM articles WHERE id = :id").param("id", e.articleId())
-                .query(Integer.class).optional();
-        return stored.isEmpty() || stored.get() < e.articleVersion() ? ThumbnailOutcome.ARTICLE_NOT_YET_HERE
-                : ThumbnailOutcome.STALE;
+        var stored = jdbc.sql("SELECT version, image_url FROM articles WHERE id = :id").param("id", e.articleId())
+                .query((rs, n) -> new Stored(rs.getInt("version"), rs.getString("image_url"))).optional();
+        if (stored.isEmpty() || stored.get().version() < e.articleVersion()
+                || Objects.equals(stored.get().imageUrl(), e.imageUrl())) {
+            return ThumbnailOutcome.ARTICLE_NOT_YET_HERE;    // or it just arrived: the retry will apply them
+        }
+        return ThumbnailOutcome.STALE;
     }
 
     public Optional<ArticleView> find(UUID id) {

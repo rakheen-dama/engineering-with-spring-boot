@@ -4,7 +4,6 @@ import com.engineeringwithspringboot.newsaggregator.ingestion.IngestionPropertie
 import com.engineeringwithspringboot.newsaggregator.ingestion.egress.Egress;
 import com.engineeringwithspringboot.newsaggregator.ingestion.trace.TraceContexts;
 import java.time.Duration;
-import java.util.regex.Pattern;
 import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -23,8 +22,6 @@ class FeedFetcher {
      */
     record Fetch(int status, byte[] body, String etag, String lastModified, String hub, String self) {
     }
-
-    private static final Pattern LINK = Pattern.compile("<([^>]*)>\\s*;[^,]*?rel=\"?([^\";,]+)\"?");
 
     private final RestClient http;
 
@@ -45,8 +42,8 @@ class FeedFetcher {
     }
 
     Fetch fetch(String feedUrl, String etag, String lastModified) {
-        var uri = egress.check(feedUrl);
-        return Egress.within(total, traces.wrap(() -> http.get().uri(uri)
+        // The egress check resolves the host: inside the deadline too.
+        return Egress.within(total, traces.wrap(() -> http.get().uri(egress.check(feedUrl))
                 .headers(h -> {
                     if (etag != null) {
                         h.set(HttpHeaders.IF_NONE_MATCH, etag);
@@ -57,22 +54,9 @@ class FeedFetcher {
                 })
                 .exchange((request, response) -> {
                     int status = response.getStatusCode().value();
-                    String hub = null;
-                    String self = null;
-                    for (var header : response.getHeaders().getOrEmpty(HttpHeaders.LINK)) {
-                        var m = LINK.matcher(header);
-                        while (m.find()) {
-                            for (var rel : m.group(2).trim().split("\\s+")) {
-                                if (rel.equals("hub")) {
-                                    hub = m.group(1);
-                                } else if (rel.equals("self")) {
-                                    self = m.group(1);
-                                }
-                            }
-                        }
-                    }
+                    var links = LinkHeader.parse(response.getHeaders().getOrEmpty(HttpHeaders.LINK), feedUrl);
                     if (status == 304) {
-                        return new Fetch(304, null, etag, lastModified, hub, self);
+                        return new Fetch(304, null, etag, lastModified, links.hub(), links.self());
                     }
                     if (status != 200) {
                         throw new IllegalStateException("GET " + feedUrl + " answered " + status);
@@ -82,7 +66,7 @@ class FeedFetcher {
                         throw new IllegalStateException("GET " + feedUrl + ": feed larger than " + MAX_FEED_BYTES);
                     }
                     return new Fetch(200, body, response.getHeaders().getETag(),
-                            response.getHeaders().getFirst(HttpHeaders.LAST_MODIFIED), hub, self);
+                            response.getHeaders().getFirst(HttpHeaders.LAST_MODIFIED), links.hub(), links.self());
                 })));
     }
 }

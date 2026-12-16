@@ -110,6 +110,8 @@ public class Articles {
         int version = known.version() + 1;
         jdbc.sql("""
                 UPDATE articles SET url = :url, title = :title, summary = :summary, category = :category,
+                       -- thumbnails made inline for the old image don't describe the new one
+                       thumbnails = CASE WHEN image_url IS DISTINCT FROM :image THEN NULL ELSE thumbnails END,
                        image_url = :image, version = :version, updated_at = :now
                 WHERE id = :id""")
                 .param("url", url).param("title", title).param("summary", item.summary())
