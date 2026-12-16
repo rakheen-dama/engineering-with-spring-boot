@@ -1,0 +1,18 @@
+# Local infrastructure for the harmful-content ML module only.
+#   docker compose -f ml-system-design/harmful-content/compose.yaml up -d
+#   docker compose -f ml-system-design/harmful-content/compose.yaml down -v
+# `./gradlew :ml-system-design:harmful-content:bootRun` starts it automatically.
+# Tests do NOT use this file - they use Testcontainers with the same image tag.
+name: ewsb-ml-harmful-content
+
+services:
+  redis:
+    # The online store: creators, posts with their content and behaviour counters, the content-embedding cache.
+    image: redis:8.12.1-alpine
+    ports:
+      - "127.0.0.1:6389:6379"   # 6379 is the root compose.yaml's; 6381-6388 and 6391-6396 belong to other modules
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 15

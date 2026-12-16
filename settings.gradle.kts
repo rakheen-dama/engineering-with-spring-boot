@@ -28,6 +28,7 @@ include(":core-concepts:consistent-hashing")
 // ── ML system design ─────────────────────────────────────────────────
 // Python (python/, a uv project: data, training, evaluation) + Spring Boot (serving). Plugin ewsb.python-ml.
 include(":ml-system-design:feature-engineering")
+include(":ml-system-design:harmful-content")
 
 // ── Engineering patterns ─────────────────────────────────────────────
 include(":engineering-patterns:contention")

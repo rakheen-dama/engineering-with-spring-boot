@@ -39,7 +39,8 @@ Every module follows the same arc:
 | Key technologies | [Cassandra](key-technologies/cassandra) (three-node cluster) | 🧪 9 episodes + 8b, build green, k6 measured |
 | Key technologies | ZooKeeper | ⚪ planned |
 | ML system design | [Feature engineering](ml-system-design/feature-engineering) (freshness, encodings, leakage, skew, cold start, drift, feedback loops; Python + Spring Boot + ONNX Runtime) | 🧪 10 episodes, module build green, measured (6 seeds) |
-| ML system design | Embeddings, generalization, evaluation, problem breakdowns | ⚪ planned |
+| ML system design | [Harmful content](ml-system-design/harmful-content) (problem breakdown: precision guardrail, prior shift, multi-task weak labels, multi-label, late fusion, graph embeddings, re-scoring, distilled cascade, encoder cache, importance-sampled evaluation; Python + Spring Boot + ONNX Runtime) | 🧪 13 episodes + 11b (3 measured findings), module build green, measured (6 seeds) |
+| ML system design | Embeddings, generalization, evaluation, other problem breakdowns | ⚪ planned |
 | System designs | [Webhooks](system-designs/webhooks) (gateway, orders, subscriptions, delivery and a customer stand-in; Postgres, Kafka, Jaeger) | 🧪 10 episodes + 9b, build green, measured |
 | System designs | [News aggregator](system-designs/news-aggregator) (Google News: gateway, ingestion with polling and WebSub, media with an edge cache, feed with precomputed Redis feeds and a publishers stand-in; Postgres, Kafka, Redis primary + 2 replicas, RustFS, nginx, Jaeger) | 🧪 8 episodes + 7b, build green, measured |
 | System designs | Ticketmaster and others | ⚪ planned |
