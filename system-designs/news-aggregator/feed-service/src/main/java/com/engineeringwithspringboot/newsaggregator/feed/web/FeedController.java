@@ -70,7 +70,8 @@ class FeedController {
      */
     @GetMapping("/internal/regions/{region}/count")
     Map<String, Object> count(@PathVariable String region) {
-        long cached = properties.cache() == FeedProperties.Cache.PRECOMPUTED ? cache.size(cache.precomputed(region)) : -1;
+        long cached = properties.cache() == FeedProperties.Cache.PRECOMPUTED
+                ? cache.size(cache.precomputed(region)) : -1;
         return Map.of("articles", articles.count(region), "cached", cached, "cacheSize", properties.cacheSize());
     }
 

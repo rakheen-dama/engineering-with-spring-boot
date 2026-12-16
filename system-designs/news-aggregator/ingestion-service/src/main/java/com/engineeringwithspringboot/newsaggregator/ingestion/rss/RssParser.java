@@ -4,10 +4,6 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
-import java.time.Instant;
-import java.time.ZonedDateTime;
-import java.time.format.DateTimeFormatter;
-import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilderFactory;
@@ -19,6 +15,9 @@ import org.xml.sax.SAXException;
  * RSS 2.0 with the JDK's DOM parser. Feeds come from the outside world, so DOCTYPEs (and with them external
  * entities) are refused. Items without a date or an absolute http(s) link are skipped: they can't be placed in a
  * feed or clicked through, and one bad item mustn't stop the rest. An image that isn't an http(s) URL is ignored.
+ * Every field is bounded (long text cut, a long link or guid skips the item), so no article becomes an event bigger
+ * than Kafka takes: one such event would hold up every article behind it in the outbox. Dates are RFC 822 as RSS
+ * allows them: two- or four-digit years, a zone name (GMT, EST, ...) or a numeric offset.
  */
 public final class RssParser {
 
@@ -50,8 +49,9 @@ public final class RssParser {
             for (int i = 0; i < nodes.getLength(); i++) {
                 var item = (Element) nodes.item(i);
                 var link = text(item, "link");
-                var date = date(text(item, "pubDate"));
-                if (!web(link) || date == null) {
+                var guid = text(item, "guid");
+                var date = Rfc822.parse(text(item, "pubDate"));
+                if (!web(link) || date == null || guid != null && guid.length() > MAX_GUID) {
                     continue;
                 }
                 var enclosures = item.getElementsByTagName("enclosure");
@@ -62,8 +62,9 @@ public final class RssParser {
                         image = enclosure.getAttribute("url");
                     }
                 }
-                items.add(new FeedItem(text(item, "guid"), link, text(item, "title"), text(item, "description"),
-                        text(item, "category"), date, image));
+                items.add(new FeedItem(guid, link, cut(text(item, "title"), MAX_TITLE),
+                        cut(text(item, "description"), MAX_SUMMARY), cut(text(item, "category"), MAX_CATEGORY), date,
+                        image));
             }
             return new Feed(items, hub, self);
         } catch (ParserConfigurationException | SAXException | IOException e) {
@@ -71,9 +72,19 @@ public final class RssParser {
         }
     }
 
-    /** An absolute http(s) URL with a host. */
+    static final int MAX_TITLE = 300;
+    static final int MAX_SUMMARY = 1_000;
+    static final int MAX_CATEGORY = 64;
+    static final int MAX_URL = 2_048;
+    static final int MAX_GUID = 512;
+
+    private static String cut(String text, int max) {
+        return text == null || text.length() <= max ? text : text.substring(0, max - 1) + "…";
+    }
+
+    /** An absolute http(s) URL with a host, no longer than {@link #MAX_URL}. */
     private static boolean web(String url) {
-        if (url == null) {
+        if (url == null || url.length() > MAX_URL) {
             return false;
         }
         try {
@@ -92,16 +103,5 @@ public final class RssParser {
         }
         var text = nodes.item(0).getTextContent();
         return text == null || text.isBlank() ? null : text.trim();
-    }
-
-    private static Instant date(String rfc822) {
-        if (rfc822 == null) {
-            return null;
-        }
-        try {
-            return ZonedDateTime.parse(rfc822, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant();
-        } catch (DateTimeParseException e) {
-            return null;
-        }
     }
 }

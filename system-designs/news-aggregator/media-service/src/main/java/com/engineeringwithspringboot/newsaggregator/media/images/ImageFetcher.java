@@ -8,9 +8,9 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
 /**
- * GETs a publisher's image: from an address {@link Egress} allows, without following redirects, a timeout on every
- * request, a few attempts with a doubling pause, and a size cap (the body is read up to the cap and no further). A
- * host that never answers costs at most attempts × timeout, then the image is given up on.
+ * GETs a publisher's image: from an address {@link Egress} allows, without following redirects, a timeout on every read
+ * and a deadline for the whole download, a few attempts with a doubling pause, and a size cap (the body is read up to
+ * the cap and no further). A host that never answers costs at most attempts × timeout, then the image is given up on.
  */
 @Component
 public class ImageFetcher {
@@ -19,10 +19,13 @@ public class ImageFetcher {
     private final Egress egress;
     private final int attempts;
     private final int maxBytes;
+    /** One attempt's deadline for the whole download: twice the per-read timeout. */
+    private final Duration total;
 
     ImageFetcher(MediaProperties properties, RestClient.Builder builder, Egress egress) {
         this.http = builder.requestFactory(Egress.noRedirects(properties.fetchTimeout())).build();
         this.egress = egress;
+        this.total = properties.fetchTimeout().multipliedBy(2);
         this.attempts = properties.attempts();
         this.maxBytes = properties.maxImageBytes();
     }
@@ -42,7 +45,7 @@ public class ImageFetcher {
                     if (response.getStatusCode().value() != 200) {
                         throw new IllegalStateException("GET " + imageUrl + " answered " + response.getStatusCode());
                     }
-                    return response.getBody().readNBytes(maxBytes + 1);
+                    return Egress.read(response.getBody(), maxBytes, total);
                 });
                 if (bytes.length == 0 || bytes.length > maxBytes) {
                     throw new ImageUnavailable("image of " + bytes.length + " bytes (at most " + maxBytes + ")", null);

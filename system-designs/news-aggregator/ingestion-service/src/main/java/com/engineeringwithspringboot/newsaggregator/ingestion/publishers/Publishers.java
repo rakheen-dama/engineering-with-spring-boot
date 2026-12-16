@@ -21,13 +21,21 @@ public class Publishers {
         this.jdbc = jdbc;
     }
 
-    /** Registers a publisher (or updates its details); a new one is due at once. */
+    /**
+     * Registers a publisher (or updates its details); a new one is due at once. A changed feed URL forgets the old
+     * feed's validators (its ETag means nothing to the new one) and is polled at once.
+     */
     public Publisher register(String id, String name, String region, String feedUrl, Instant now) {
         return jdbc.sql("""
                 INSERT INTO publishers (id, name, region, feed_url, next_poll_at)
                 VALUES (:id, :name, :region, :feed, :now)
                 ON CONFLICT (id) DO UPDATE
-                    SET name = excluded.name, region = excluded.region, feed_url = excluded.feed_url
+                    SET name = excluded.name, region = excluded.region, feed_url = excluded.feed_url,
+                        etag = CASE WHEN publishers.feed_url = excluded.feed_url THEN publishers.etag END,
+                        last_modified = CASE WHEN publishers.feed_url = excluded.feed_url
+                                             THEN publishers.last_modified END,
+                        next_poll_at = CASE WHEN publishers.feed_url = excluded.feed_url
+                                            THEN publishers.next_poll_at ELSE excluded.next_poll_at END
                 RETURNING""" + " " + COLUMNS)
                 .param("id", id).param("name", name).param("region", region).param("feed", feedUrl)
                 .param("now", ts(now))

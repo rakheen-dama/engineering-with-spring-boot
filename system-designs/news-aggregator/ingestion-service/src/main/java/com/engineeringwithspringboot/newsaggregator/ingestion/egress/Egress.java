@@ -1,7 +1,9 @@
 package com.engineeringwithspringboot.newsaggregator.ingestion.egress;
 
 import com.engineeringwithspringboot.newsaggregator.ingestion.IngestionProperties;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.Inet6Address;
 import java.net.InetAddress;
@@ -16,12 +18,12 @@ import org.springframework.stereotype.Component;
 
 /**
  * What this service may call in the outside world. Feed and hub URLs come from publishers (a hub URL from the feed
- * itself), so a hostile feed could point us at an internal address (SSRF). A URL must be http(s), and its host may
- * not resolve to a loopback, private, link-local or multicast address, unless it is one of
- * {@code ingestion.egress.allowed-hosts}: exact {@code host:port} pairs (the stand-in, on this machine or the
- * compose network), so an exemption never opens every port of a host. Redirects are not
- * followed: a redirect could lead anywhere. The check happens before the request, so DNS rebinding between the
- * check and the connection is not covered; the webhooks design's episode 10 shows the connect-time check.
+ * itself), so a hostile feed could point us at an internal address (SSRF). A URL must be http(s), and its host may not
+ * resolve to a loopback, private, link-local or multicast address, unless it is one of {@code
+ * ingestion.egress.allowed-hosts}: exact {@code host:port} pairs (the stand-in, on this machine or the compose
+ * network), so an exemption never opens every port of a host. Redirects are not followed: a redirect could lead
+ * anywhere. The check happens before the request, so DNS rebinding between the check and the connection is not covered;
+ * the webhooks design's episode 10 shows the connect-time check.
  */
 @Component
 public class Egress {
@@ -68,9 +70,13 @@ public class Egress {
     }
 
     static boolean internal(InetAddress address) {
+        var bytes = address.getAddress();
         return address.isLoopbackAddress() || address.isAnyLocalAddress() || address.isLinkLocalAddress()
                 || address.isSiteLocalAddress() || address.isMulticastAddress()
-                || address instanceof Inet6Address && (address.getAddress()[0] & 0xFE) == 0xFC;   // fc00::/7
+                || address instanceof Inet6Address && (bytes[0] & 0xFE) == 0xFC                       // fc00::/7
+                // 100.64.0.0/10, shared address space (RFC 6598): carrier NAT, and cloud metadata services such as
+                // Alibaba Cloud's 100.100.100.200; none of the checks above covers it.
+                || bytes.length == 4 && (bytes[0] & 0xFF) == 100 && (bytes[1] & 0xC0) == 0x40;
     }
 
     /** A request factory with these timeouts that doesn't follow redirects. */
@@ -85,5 +91,26 @@ public class Egress {
         requests.setConnectTimeout(timeout);
         requests.setReadTimeout(timeout);
         return requests;
+    }
+
+    /**
+     * Reads a response body, at most {@code maxBytes + 1} bytes (more means "too large": check the length) and for
+     * at most {@code total}: a server that drips a byte just inside every read timeout can't hold the thread longer.
+     */
+    public static byte[] read(InputStream body, int maxBytes, Duration total) throws IOException {
+        long deadline = System.nanoTime() + total.toNanos();
+        var out = new ByteArrayOutputStream();
+        var buffer = new byte[8192];
+        while (out.size() <= maxBytes) {
+            int n = body.read(buffer, 0, Math.min(buffer.length, maxBytes + 1 - out.size()));
+            if (n == -1) {
+                break;
+            }
+            out.write(buffer, 0, n);
+            if (System.nanoTime() > deadline) {
+                throw new IOException("response took longer than " + total);
+            }
+        }
+        return out.toByteArray();
     }
 }

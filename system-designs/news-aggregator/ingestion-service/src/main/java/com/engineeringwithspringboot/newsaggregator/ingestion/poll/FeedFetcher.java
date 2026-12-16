@@ -2,14 +2,15 @@ package com.engineeringwithspringboot.newsaggregator.ingestion.poll;
 
 import com.engineeringwithspringboot.newsaggregator.ingestion.IngestionProperties;
 import com.engineeringwithspringboot.newsaggregator.ingestion.egress.Egress;
+import java.time.Duration;
 import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
 /**
- * GETs a feed, with a timeout, no redirects and a size cap, from an address {@link Egress} allows. With validators
- * from the last response it asks conditionally ({@code If-None-Match}, {@code If-Modified-Since}; RFC 9110 section
- * 13), and a 304 comes back with no body.
+ * GETs a feed, with a timeout per read and for the whole download, no redirects and a size cap, from an address {@link
+ * Egress} allows. With validators from the last response it asks conditionally ({@code If-None-Match}, {@code
+ * If-Modified-Since}; RFC 9110 section 13), and a 304 comes back with no body.
  */
 @Component
 class FeedFetcher {
@@ -24,10 +25,13 @@ class FeedFetcher {
     static final int MAX_FEED_BYTES = 5_000_000;
 
     private final Egress egress;
+    /** The whole download's deadline: twice the per-read timeout. */
+    private final Duration total;
 
     FeedFetcher(IngestionProperties properties, RestClient.Builder builder, Egress egress) {
         this.http = builder.requestFactory(Egress.noRedirects(properties.fetchTimeout())).build();
         this.egress = egress;
+        this.total = properties.fetchTimeout().multipliedBy(2);
     }
 
     Fetch fetch(String feedUrl, String etag, String lastModified) {
@@ -48,7 +52,7 @@ class FeedFetcher {
                     if (status != 200) {
                         throw new IllegalStateException("GET " + feedUrl + " answered " + status);
                     }
-                    var body = response.getBody().readNBytes(MAX_FEED_BYTES + 1);
+                    var body = Egress.read(response.getBody(), MAX_FEED_BYTES, total);
                     if (body.length > MAX_FEED_BYTES) {
                         throw new IllegalStateException("GET " + feedUrl + ": feed larger than " + MAX_FEED_BYTES);
                     }
