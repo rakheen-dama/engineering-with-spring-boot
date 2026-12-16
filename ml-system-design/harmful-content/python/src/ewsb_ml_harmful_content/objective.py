@@ -27,8 +27,9 @@ def threshold(option: str, labels: np.ndarray, scores: np.ndarray) -> float:
         order = np.argsort(-scores, kind="stable")
         s, y = scores[order], labels[order]
         correct = np.cumsum(y) + ((~y).sum() - np.cumsum(~y))   # right decisions when the top k + 1 are removed
-        k = int(np.argmax(correct))
-        return float(s[k]) if correct[k] > (~y).sum() else float("inf")
+        cut = np.flatnonzero(np.r_[s[1:] != s[:-1], True])      # "score >= t" removes a whole run of equal scores
+        k = cut[int(np.argmax(correct[cut]))]
+        return float(s[k]) if correct[k] > (~y).sum() else float("inf")   # else removing nothing is best
     if option == "max-removals":
         return float(np.quantile(scores[labels], 1 - RECALL_TARGET))
     return M.threshold_for_precision(labels, scores, CALIBRATION_TARGET)

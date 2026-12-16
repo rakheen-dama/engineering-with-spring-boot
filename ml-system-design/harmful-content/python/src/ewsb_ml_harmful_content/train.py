@@ -20,6 +20,7 @@ import warnings
 from pathlib import Path
 
 import numpy as np
+import yaml
 
 from . import features as fx
 from . import metrics as M
@@ -63,6 +64,14 @@ class OnnxServed(Served):
         return self._light.run(None, {"X": X})[0][:, 0].astype(np.float64)
 
 
+def write_spec(spec: dict, path: Path) -> None:
+    """The spec the models were trained with: features.yaml itself (comments and all) when that's the one used."""
+    if spec == fx.load_spec():
+        shutil.copyfile(fx.SPEC_PATH, path)
+    else:
+        path.write_text(yaml.safe_dump(spec, sort_keys=False))
+
+
 def light_onnx(served: Served, n_inputs: int) -> bytes:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")   # skl2onnx imports a sklearn experimental module that 1.10 made stable
@@ -81,7 +90,7 @@ def export(world: World, served: Served, out: Path) -> dict:
     (main / "encoder.onnx").write_bytes(encoder)
     (main / "head.onnx").write_bytes(head)
     (main / "light.onnx").write_bytes(light)
-    shutil.copyfile(fx.SPEC_PATH, main / "features.yaml")
+    write_spec(served.spec, main / "features.yaml")
     params = {
         "columns": columns, "features": served.params,
         "text_dim": int(p.text.shape[1]), "image_dim": int(p.image.shape[1]),

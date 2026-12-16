@@ -62,21 +62,36 @@ public class Moderation {
         store.registerCreator(creator);
     }
 
-    /** Stores the post; scores it at upload if the trigger policy says so. */
+    /**
+     * Stores the post; scores it at upload if the trigger policy says so. Uploading the same post again (same creator,
+     * same time) completes an upload-time score that failed; anything else under a taken id is rejected.
+     */
     public Decision upload(String post, String creator, long uploadedAt, float[] text, float[] image, Options options) {
         Resolved o = resolve(options);
-        if (!store.uploadPost(post, creator, uploadedAt, text, image)) {
+        if (!store.uploadPost(post, creator, uploadedAt, text, image, o.trigger.onUpload())) {
+            Post existing = store.post(post);
+            if (existing.pendingScore() && existing.creator().equals(creator) && existing.uploadedAt() == uploadedAt) {
+                return score(post, uploadedAt, o);
+            }
             throw new IllegalArgumentException("post " + post + " exists");
         }
         return o.trigger.onUpload() ? score(post, uploadedAt, o) : new Decision(post, Action.NOT_SCORED, null, null);
     }
 
-    /** Adds views, reports and negative reactions that arrived by {@code at}; scores again if a milestone passed. */
+    /**
+     * Adds views, reports and negative reactions that arrived by {@code at}; scores again if a milestone passed, or
+     * if an earlier score is still pending (it failed). An update with all zeros only completes a pending score.
+     */
     public Decision activity(String post, long at, long views, long reports, long negatives, Options options) {
+        if (views < 0 || reports < 0 || negatives < 0) {
+            throw new IllegalArgumentException("activity counts can't be negative");
+        }
         Resolved o = resolve(options);
         Activity a = store.addActivity(post, views, reports, negatives);
         if (a == null) return new Decision(post, Action.ALREADY_REMOVED, null, null);
-        return o.trigger.onActivity(a) ? score(post, at, o) : new Decision(post, Action.NOT_SCORED, null, null);
+        boolean due = o.trigger.onActivity(a);
+        if (due) store.markScorePending(post);
+        return due || a.pendingScore() ? score(post, at, o) : new Decision(post, Action.NOT_SCORED, null, null);
     }
 
     public Explanation explain(String postId, long at) {

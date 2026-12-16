@@ -20,3 +20,14 @@ def test_onnx_graphs_match_the_python_models(world, served):
 def test_floats_round_trip_through_their_shortest_decimal():
     values = np.random.default_rng(1).normal(size=1_000).astype(np.float32)
     assert (np.array(train.f32(values), dtype=np.float32) == values).all()
+
+
+
+def test_the_exported_spec_is_the_one_the_models_were_trained_with(tmp_path):
+    import yaml
+    spec = fx.load_spec()
+    train.write_spec(spec, tmp_path / "default.yaml")
+    assert (tmp_path / "default.yaml").read_text() == fx.SPEC_PATH.read_text()
+    other = {**spec, "smoothing": {"pseudo_views": 99}}
+    train.write_spec(other, tmp_path / "other.yaml")
+    assert yaml.safe_load((tmp_path / "other.yaml").read_text()) == other

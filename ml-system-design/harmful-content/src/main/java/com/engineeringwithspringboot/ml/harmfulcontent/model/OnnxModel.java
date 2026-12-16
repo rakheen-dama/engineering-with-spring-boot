@@ -11,10 +11,16 @@ import java.util.Map;
 abstract class OnnxModel implements AutoCloseable {
 
     private final OrtEnvironment env = OrtEnvironment.getEnvironment();
+    private final OrtSession.SessionOptions options = new OrtSession.SessionOptions();
     private final OrtSession session;
 
     OnnxModel(byte[] onnx) throws OrtException {
-        this.session = env.createSession(onnx, new OrtSession.SessionOptions());
+        try {
+            this.session = env.createSession(onnx, options);
+        } catch (OrtException | RuntimeException e) {
+            options.close();
+            throw e;
+        }
     }
 
     /** Runs the graph on one row per named input and returns the first row of the named output. */
@@ -36,6 +42,10 @@ abstract class OnnxModel implements AutoCloseable {
 
     @Override
     public void close() throws OrtException {
-        session.close();
+        try {
+            session.close();
+        } finally {
+            options.close();   // after the session: options must outlive the sessions that use them
+        }
     }
 }

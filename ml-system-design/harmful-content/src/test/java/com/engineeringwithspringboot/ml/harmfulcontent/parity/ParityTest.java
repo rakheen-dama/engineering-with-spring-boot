@@ -32,7 +32,7 @@ class ParityTest {
         for (Golden.Case c : Golden.load().cases()) {
             redis.flushall();
             store.registerCreator(c.creator());
-            store.uploadPost(c.post(), c.creator().id(), c.uploadedAt(), c.text(), c.image());
+            store.uploadPost(c.post(), c.creator().id(), c.uploadedAt(), c.text(), c.image(), false);
             store.addActivity(c.post(), c.views(), c.reports(), c.negatives());
 
             Moderation.Explanation e = moderation.explain(c.post(), c.at());

@@ -30,3 +30,10 @@ def test_precision_guardrail(world, served):
 
 def test_removing_nothing_is_98_percent_accurate(world):
     assert objective.remove_nothing_accuracy(world) >= 0.98
+
+
+def test_the_accuracy_threshold_removes_whole_runs_of_equal_scores():
+    import numpy as np
+    # Removing all three tied posts gets one decision right; removing nothing gets two.
+    assert objective.threshold("accuracy", np.array([True, False, False]), np.array([1.0, 1.0, 1.0])) == float("inf")
+    assert objective.threshold("accuracy", np.array([True, True, False]), np.array([2.0, 2.0, 1.0])) == 2.0

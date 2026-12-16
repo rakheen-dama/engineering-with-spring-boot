@@ -45,12 +45,13 @@ def labelled_set(world: World, seed: int = 1) -> np.ndarray:
 
 
 def rate_target(world: World, counts: np.ndarray) -> np.ndarray:
-    """A weak label every post has: its 48 h count per view, smoothed, logged, standardized over training posts."""
+    """A weak label every post has: its 48 h count per view, smoothed, logged, standardized. The prior, mean and
+    standard deviation come from training posts only."""
     v = world.posts.views[:, FINAL].astype(float)
     c = counts[:, FINAL].astype(float)
-    prior = c.sum() / max(v.sum(), 1)
-    r = np.log((c + prior * 30) / (v + 30))
     t = world.train
+    prior = c[t].sum() / max(v[t].sum(), 1)
+    r = np.log((c + prior * 30) / (v + 30))
     return ((r - r[t].mean()) / r[t].std()).astype(np.float32)
 
 
@@ -139,6 +140,8 @@ def fit_served(world: World, spec: dict | None = None) -> Served:
                                                  CALIBRATION_TARGET)
     served.sequence = sequence_threshold(y, cal, heavy_scores, week)
     served.light_sequence = sequence_threshold(y, cal, light_scores, week)
+    if not np.isfinite(served.sequence):
+        raise ValueError(f"calibration: no threshold makes removals {CALIBRATION_TARGET:.1%} precise on the calibration week")
     served.light_filter = float(np.quantile(light_scores[heavy_scores >= served.sequence], 1 - CASCADE_KEEP))
     prevalence = y[week].mean()
     served.prior_shift = float(np.log(prevalence / (1 - prevalence)))   # the labelled set is 50/50: log-odds 0
@@ -197,11 +200,13 @@ def at_upload(world: World, score, labels: np.ndarray | None = None) -> dict:
     return {"precision": precision, "recall": recall, "removed": removed, "threshold": t}
 
 
-def with_heavy(world: World, served: Served, heavy: Mlp) -> Served:
-    """The served system with another heavy model, its thresholds recalibrated on the calibration week."""
+def with_heavy(world: World, served: Served, heavy: Mlp, calibration: np.ndarray | None = None) -> Served:
+    """The served system with another heavy model, its thresholds recalibrated on the posts of `calibration` (a bool
+    per post; default the calibration week)."""
+    calibration = world.calibration if calibration is None else calibration
     other = Served(**{**served.__dict__, "heavy": heavy})
-    week = np.flatnonzero(world.calibration)
-    cal = fx.Rows.of(served.fired & world.calibration[:, None])
+    week = np.flatnonzero(calibration)
+    cal = fx.Rows.of(served.fired & calibration[:, None])
     y = world.posts.harmful
     other.per_score = M.threshold_for_precision(y[week], other.heavy_logit(world, fx.Rows.at(week, 0)),
                                                 CALIBRATION_TARGET)
