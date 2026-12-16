@@ -41,12 +41,12 @@ public class ImageFetcher {
         var pause = Duration.ofMillis(500);
         for (int attempt = 1; attempt <= attempts; attempt++) {
             try {
-                var bytes = http.get().uri(uri).exchange((request, response) -> {
+                var bytes = Egress.within(total, () -> http.get().uri(uri).exchange((request, response) -> {
                     if (response.getStatusCode().value() != 200) {
                         throw new IllegalStateException("GET " + imageUrl + " answered " + response.getStatusCode());
                     }
-                    return Egress.read(response.getBody(), maxBytes, total);
-                });
+                    return Egress.read(response.getBody(), maxBytes);
+                }));
                 if (bytes.length == 0 || bytes.length > maxBytes) {
                     throw new ImageUnavailable("image of " + bytes.length + " bytes (at most " + maxBytes + ")", null);
                 }

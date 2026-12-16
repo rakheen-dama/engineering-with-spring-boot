@@ -18,6 +18,9 @@ dependencies {
     runtimeOnly("org.postgresql:postgresql")
 
     developmentOnly("org.springframework.boot:spring-boot-docker-compose")
+
+    // Unit tests for the parts that read the outside world (fetch deadlines); the contracts are in system-tests.
+    testImplementation("org.springframework.boot:spring-boot-starter-test")
 }
 
 tasks.bootBuildImage {

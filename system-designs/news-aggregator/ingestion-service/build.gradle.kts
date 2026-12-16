@@ -16,7 +16,7 @@ dependencies {
 
     developmentOnly("org.springframework.boot:spring-boot-docker-compose")
 
-    // Unit tests for the parts that read the outside world (dates); the system's contracts are in system-tests.
+    // Unit tests for the parts that read the outside world (dates, fetch deadlines); the system's contracts are in system-tests.
     testImplementation("org.springframework.boot:spring-boot-starter-test")
 }
 

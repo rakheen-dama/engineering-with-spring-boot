@@ -2,6 +2,7 @@ package com.engineeringwithspringboot.newsaggregator.ingestion.poll;
 
 import com.engineeringwithspringboot.newsaggregator.ingestion.IngestionProperties;
 import com.engineeringwithspringboot.newsaggregator.ingestion.egress.Egress;
+import com.engineeringwithspringboot.newsaggregator.ingestion.trace.TraceContexts;
 import java.time.Duration;
 import java.util.regex.Pattern;
 import org.springframework.http.HttpHeaders;
@@ -34,14 +35,18 @@ class FeedFetcher {
     /** The whole download's deadline: twice the per-read timeout. */
     private final Duration total;
 
-    FeedFetcher(IngestionProperties properties, RestClient.Builder builder, Egress egress) {
+    private final TraceContexts traces;
+
+    FeedFetcher(IngestionProperties properties, RestClient.Builder builder, Egress egress, TraceContexts traces) {
         this.http = builder.requestFactory(Egress.noRedirects(properties.fetchTimeout())).build();
         this.egress = egress;
         this.total = properties.fetchTimeout().multipliedBy(2);
+        this.traces = traces;
     }
 
     Fetch fetch(String feedUrl, String etag, String lastModified) {
-        return http.get().uri(egress.check(feedUrl))
+        var uri = egress.check(feedUrl);
+        return Egress.within(total, traces.wrap(() -> http.get().uri(uri)
                 .headers(h -> {
                     if (etag != null) {
                         h.set(HttpHeaders.IF_NONE_MATCH, etag);
@@ -72,12 +77,12 @@ class FeedFetcher {
                     if (status != 200) {
                         throw new IllegalStateException("GET " + feedUrl + " answered " + status);
                     }
-                    var body = Egress.read(response.getBody(), MAX_FEED_BYTES, total);
+                    var body = Egress.read(response.getBody(), MAX_FEED_BYTES);
                     if (body.length > MAX_FEED_BYTES) {
                         throw new IllegalStateException("GET " + feedUrl + ": feed larger than " + MAX_FEED_BYTES);
                     }
                     return new Fetch(200, body, response.getHeaders().getETag(),
                             response.getHeaders().getFirst(HttpHeaders.LAST_MODIFIED), hub, self);
-                });
+                })));
     }
 }

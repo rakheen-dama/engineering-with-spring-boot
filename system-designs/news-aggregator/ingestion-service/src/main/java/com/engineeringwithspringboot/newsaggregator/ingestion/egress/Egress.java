@@ -1,7 +1,7 @@
 package com.engineeringwithspringboot.newsaggregator.ingestion.egress;
 
 import com.engineeringwithspringboot.newsaggregator.ingestion.IngestionProperties;
-import java.io.ByteArrayOutputStream;
+import io.micrometer.context.ContextSnapshotFactory;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
@@ -12,6 +12,11 @@ import java.net.UnknownHostException;
 import java.time.Duration;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.stream.Collectors;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
@@ -93,24 +98,40 @@ public class Egress {
         return requests;
     }
 
+    /** Reads a response body up to {@code maxBytes + 1} bytes (more means "too large": check the length). */
+    public static byte[] read(InputStream body, int maxBytes) throws IOException {
+        return body.readNBytes(maxBytes + 1);
+    }
+
     /**
-     * Reads a response body, at most {@code maxBytes + 1} bytes (more means "too large": check the length) and for
-     * at most {@code total}: a server that drips a byte just inside every read timeout can't hold the thread longer.
+     * Runs {@code work} (a request and the read of its body) on a virtual thread and waits at most {@code total}.
+     * At the deadline the thread is interrupted: blocking socket I/O on a virtual thread is interruptible (the socket
+     * is closed), so a server that drips a byte just inside every read timeout, or holds back the end of the body,
+     * can't keep the caller (a poll, a Kafka listener) past the deadline.
      */
-    public static byte[] read(InputStream body, int maxBytes, Duration total) throws IOException {
-        long deadline = System.nanoTime() + total.toNanos();
-        var out = new ByteArrayOutputStream();
-        var buffer = new byte[8192];
-        while (out.size() <= maxBytes) {
-            int n = body.read(buffer, 0, Math.min(buffer.length, maxBytes + 1 - out.size()));
-            if (n == -1) {
-                break;
-            }
-            out.write(buffer, 0, n);
-            if (System.nanoTime() > deadline) {
-                throw new IOException("response took longer than " + total);
-            }
+    public static <T> T within(Duration total, Callable<T> work) {
+        // The caller's trace (and any other thread-local context) goes with the work to its thread.
+        var task = new FutureTask<>(ContextSnapshotFactory.builder().build().captureAll().wrap(work));
+        Thread.ofVirtual().name("egress").start(task);
+        try {
+            return task.get(total.toNanos(), TimeUnit.NANOSECONDS);
+        } catch (TimeoutException e) {
+            task.cancel(true);
+            throw new DeadlineExceeded("no complete response within " + total);
+        } catch (InterruptedException e) {
+            task.cancel(true);
+            Thread.currentThread().interrupt();
+            throw new DeadlineExceeded("interrupted");
+        } catch (ExecutionException e) {
+            throw e.getCause() instanceof RuntimeException runtime ? runtime
+                    : new IllegalStateException(e.getCause());
         }
-        return out.toByteArray();
+    }
+
+    /** A response that didn't come, whole, in time. */
+    public static final class DeadlineExceeded extends RuntimeException {
+        DeadlineExceeded(String message) {
+            super(message);
+        }
     }
 }

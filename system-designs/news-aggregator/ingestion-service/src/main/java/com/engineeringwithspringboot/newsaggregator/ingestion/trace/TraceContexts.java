@@ -4,6 +4,7 @@ import io.micrometer.tracing.Tracer;
 import io.micrometer.tracing.propagation.Propagator;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.Callable;
 import org.springframework.stereotype.Component;
 
 /**
@@ -30,6 +31,22 @@ public class TraceContexts {
         Map<String, String> carrier = new HashMap<>();
         propagator.inject(context, carrier, Map::put);
         return carrier.get("traceparent");
+    }
+
+    /**
+     * {@code work} with the current span restored on whatever thread runs it (a fetch on its own thread, Egress):
+     * without it the request would start a trace of its own.
+     */
+    public <T> Callable<T> wrap(Callable<T> work) {
+        var span = tracer.currentSpan();
+        if (span == null) {
+            return work;
+        }
+        return () -> {
+            try (var scope = tracer.withSpan(span)) {
+                return work.call();
+            }
+        };
     }
 
     /** Runs {@code work} in a new span that is a child of {@code traceparent} (a new trace if it is null). */
