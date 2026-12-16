@@ -27,7 +27,7 @@ flowchart LR
   B -- checkout page --> M
   GW -- /v1/payment-intents --> P[payment-service]
   GW -- /v1/tokens, /v1/elements --> V[card-vault<br/>PCI zone]
-  GW -- /v1/.../history --> R[reconciliation-service]
+  GW -- /v1/.../history, /v1/balance --> R[reconciliation-service]
   GW -- /v1/webhook-endpoints --> W[webhook-service]
   GW -. credentials, cached 30 s .-> P
   GW --- RD[(Redis: nonces)]
@@ -51,7 +51,7 @@ flowchart LR
 | **gateway** | nonces (Redis) | the public API, `/v1/**` | payment-service (credentials) | The edge: every request is authenticated (episode 2) before any service sees it, and only `/v1` is routed |
 | **payment-service** | merchants and their keys, `payment_intents`, `transactions`, idempotency keys | intents, charges, status; `/internal` credentials and resolve | card-vault | **The source's PaymentIntent and Transaction services, merged:** an intent's status and its transactions change together in one database transaction; split, each would have to write the other's data |
 | **card-vault** | tokens, card numbers (AES-GCM), the key pair browsers encrypt with | card fields (an iframe), tokens; `/internal` authorize, reverse | the network | The PCI zone: the only service that holds a card number, and the only one connected to the network. Stripe runs its card vault the same way, on separate infrastructure ([security](https://docs.stripe.com/security)) |
-| **reconciliation-service** | the audit history, a copy of the transactions, inquiries, settlement lines, discrepancies | history; `/internal` settlement runs | the change stream; the network (inquiries, files); payment-service (resolve) | Batch and after-the-fact work, kept off the operational database. **The source's Audit and Reconciliation consumers, merged:** both read the same stream and scale the same way |
+| **reconciliation-service** | the audit history, a copy of the transactions, inquiries, settlement lines, discrepancies, the ledger | history, balance; `/internal` settlement runs, clearing | the change stream; the network (inquiries, files); payment-service (resolve) | Batch and after-the-fact work, kept off the operational database. **The source's Audit and Reconciliation consumers, merged:** both read the same stream and scale the same way |
 | **webhook-service** | webhook endpoints and their secrets, deliveries | endpoints | the change stream; merchants' URLs | It calls URLs merchants control: a slow or down merchant holds up its own deliveries, nobody's payments. It owns the endpoints, as Stripe does |
 | network *(stand-in)* | in memory: authorizations, faults | authorize, inquire, reverse, settlement files; admin | none | The outside world: the card network and its issuers |
 | merchant *(stand-in)* | in memory: what it received | checkout page, `/pay`, `/webhooks`; admin | the gateway | The outside world: a shop, its server and its webhook endpoint |
@@ -98,6 +98,7 @@ every change, including ones made outside the application (episode 6), which is 
 | 7 | Network timeouts | payment-service, card-vault, reconciliation | `payments.on-timeout`: `fail` ❌ \| `inquire` \| `reverse` | ✅ |
 | 8 | A crash mid-charge, and the settlement file | payment-service, reconciliation | `reconciliation.sources`: `inquiry-only` ❌ \| `settlement-file` | ✅ |
 | 9 | Webhooks | payment-service, webhook-service | `payments.notifications` + `webhooks.source`: `in-request` ❌ \| `stream` | ✅ |
+| 10 | The ledger | reconciliation-service, gateway | `reconciliation.ledger`: `balance-table` ❌ \| `double-entry` | ✅ |
 
 ### What each episode shows
 
@@ -185,6 +186,27 @@ once, inside the charge; the 503 is logged and the notification is gone. `stream
 stream into stored deliveries and retries each, backing off, until the shop answers; each is signed like Stripe's
 (`Payments-Signature: t=...,v1=HMAC-SHA256(t.body)`) and verified by the shop.
 
+**10. The ledger** (not in the source; Stripe's [Ledger](https://stripe.dev/blog/ledger-stripe-system-for-tracking-and-validating-money-movement)
+post shows why). Statuses say what happened to each payment; a ledger accounts for the money. `balance-table` ❌ keeps
+one running balance per merchant, `available = available + amount` when a charge succeeds. The change stream delivers
+at least once: rewinding reconciliation-service's consumer group (a replay after a bug fix, or what a crash before an
+offset commit does to the uncommitted part) counted the contract's 1,500 of charges a second time. And nothing records
+the network's side, so a charge it never paid for is invisible. `double-entry` posts each event as a journal, unique
+by (kind, transaction), whose entries sum to zero (deferred constraint triggers check at commit that every journal
+balances and has entries; journals and entries are append-only):
+
+| Event | Debit | Credit |
+|---|---|---|
+| a charge succeeds (from the change stream) | `network_receivable` | `merchant_payable` |
+| its settlement-file line | `settlement_cash` | `network_receivable` |
+
+`network_receivable` is a clearing account: each settled charge brings it back to zero, so `SUM(amount) ... HAVING
+sum <> 0` lists every stuck charge at any time. The contract plants two: an approval the network leaves out of its
+settlement file (+1,200: we booked it, it never paid) and a lost answer recorded as a failure (−1,300: it paid, we
+never booked it). The merchant's balance (`GET /v1/balance`, as Stripe's) is minus the sum of its `merchant_payable`
+entries. Building it, the balance check caught a bug of its own: the settlement run posted outside a database
+transaction, so each journal's first entry committed alone and was refused; a journal now always posts in one.
+
 ## Contracts
 
 All in `system-tests` (`ewsb.java-library`), one system per test class: seven Spring contexts in one JVM
@@ -204,6 +226,7 @@ one service: `Gate` and `Crash` (payment-service's `ChargeHooks`), `WireTap` (th
 | 7 | `TimeoutContract` | `TimeoutFailsTest` |
 | 8 | `SettlementContract` | `InquiryOnlyTest` |
 | 9 | `NotificationContract` | `InRequestNotifyTest` |
+| 10 | `LedgerContract`, `LedgerConstraintTest` | `BalanceTableTest` |
 
 Unit tests: the request signature against a vector computed in Python (`SignaturesTest`), the Luhn check
 (`LuhnTest`), and a vault error that isn't the vault's JSON still giving the charge an outcome (`VaultClientTest`).
@@ -219,7 +242,7 @@ Unit tests: the request signature against a vector computed in Python (`Signatur
 | A timeout must not be treated as a failure; reconcile instead | Confirmed, and acquirers also require a timeout reversal ([Worldpay ISO 8583 spec](https://docs.worldpay.com/assets/pdf/Lync_ISO8583_Msg_Spec_V1.3.pdf) §2.12.3); Cybersource: look the status up, then reverse ([docs](https://developer.cybersource.com/docs/cybs/en-us/payments/developer/ctv/rest/payments/payments-intro/timeouts-intro.html)). Episode 7 builds both. |
 | PaymentIntent statuses created → processing → succeeded/failed | Stripe's are `requires_payment_method`, `requires_confirmation`, `requires_action`, `processing`, `requires_capture`, `succeeded`, `canceled`; a failed attempt goes back to `requires_payment_method` ([lifecycle](https://docs.stripe.com/payments/paymentintents/lifecycle)). Used here; `processing` also covers a card charge in flight or unknown, which Stripe reserves for asynchronous methods. |
 | Idempotency keys on merchant + key | Stripe keeps keys at least 24 h, replays the result, refuses a key reused with other parameters ([docs](https://docs.stripe.com/api/idempotent_requests)). |
-| Settlement files are the authoritative record | Visa sends acquirers daily settlement reports ([Visa](https://developer.visa.com/docs/visanet-connect-acceptance)); Stripe reconciles internal records against bank and network reports in its Ledger ([Stripe](https://stripe.dev/blog/ledger-stripe-system-for-tracking-and-validating-money-movement)). |
+| Settlement files are the authoritative record | Visa sends acquirers daily settlement reports ([Visa](https://developer.visa.com/docs/visanet-connect-acceptance)); Stripe reconciles internal records against bank and network reports in its Ledger ([Stripe](https://stripe.dev/blog/ledger-stripe-system-for-tracking-and-validating-money-movement)), an immutable double-entry log in which discrepancies show as clearing accounts that don't return to zero (episode 10). |
 | Webhooks are retried with backoff | Stripe retries for up to three days in live mode, and doesn't guarantee order ([docs](https://docs.stripe.com/webhooks)). |
 | Key Kafka by PaymentIntent id for per-payment order | Kafka orders records within a partition, and same key → same partition ([docs](https://kafka.apache.org/42/getting-started/introduction/)). Done with Debezium's `message.key.columns`; no episode (no consumer here depends on order across tables, and Stripe doesn't promise webhook order). |
 
@@ -237,7 +260,8 @@ docker compose -f system-designs/payment-system/compose.yaml up -d
 docker compose -f system-designs/payment-system/compose.yaml --profile app up -d
 
 # An episode's options, per run (compose.yaml): GATEWAY_AUTH, MERCHANT_CHECKOUT, PAYMENTS_IDEMPOTENCY,
-# PAYMENTS_NETWORK_CALL, PAYMENTS_AUDIT, PAYMENTS_ON_TIMEOUT, RECONCILIATION_SOURCES, NOTIFICATIONS, e.g.
+# PAYMENTS_NETWORK_CALL, PAYMENTS_AUDIT, PAYMENTS_ON_TIMEOUT, RECONCILIATION_SOURCES, NOTIFICATIONS,
+# RECONCILIATION_LEDGER, e.g.
 MERCHANT_CHECKOUT=hosted-fields docker compose -f system-designs/payment-system/compose.yaml --profile app up -d merchant
 
 # The network's faults: lose the next answer, then pay in the shop and watch the order settle by inquiry
@@ -365,9 +389,9 @@ publication but in no topic) fixes it, as [Debezium documents](https://debezium.
 
 ## Known limits
 
-- One currency amount per charge, authorization and capture in one step (a "sale"); no refunds, disputes or payouts,
-  so no ledger. Stripe's Ledger post shows the next step: double-entry records whose clearing accounts must net to
-  zero, which would catch discrepancies continuously instead of once a day.
+- Authorization and capture in one step (a "sale"); no refunds, disputes, fees or payouts, so the ledger has three
+  accounts and two-leg journals. A refund would be a journal back out of `merchant_payable`, a payout one out of
+  `settlement_cash`.
 - The network stand-in speaks JSON, not ISO 8583, and keeps its state in memory. Its settlement file covers a UTC day
   up to "now"; tests close the day by asking for today's file.
 - The vault's data key and the merchants' secret keys sit in config and a table: in production both live in an HSM

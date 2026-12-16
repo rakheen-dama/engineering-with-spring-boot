@@ -86,6 +86,16 @@ public final class Api {
         return send(prepare("POST", "/v1/webhook-endpoints", Http.json(Map.of("url", url.toString())), null)).ok();
     }
 
+    /** The merchant's balance in {@code currency}, from the ledger (0 if none yet). */
+    public long balance(String currency) {
+        for (var b : send(prepare("GET", "/v1/balance", null, null)).ok().path("available")) {
+            if (currency.equals(b.path("currency").asString())) {
+                return b.path("amount").asLong();
+            }
+        }
+        return 0;
+    }
+
     public JsonNode webhookEndpoints() {
         return send(prepare("GET", "/v1/webhook-endpoints", null, null)).ok();
     }

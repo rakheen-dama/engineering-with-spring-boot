@@ -6,12 +6,15 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
  * @param sources episode 8: {@code inquiry-only} ❌ | {@code settlement-file}
+ * @param ledger  episode 10: {@code balance-table} ❌ | {@code double-entry}
  */
 @ConfigurationProperties("reconciliation")
-public record ReconciliationProperties(Sources sources, Topics topics, String group, Service network, Service payments,
-                                       Inquiry inquiry, Settlement settlement) {
+public record ReconciliationProperties(Sources sources, Ledger ledger, Topics topics, String group, Service network,
+                                       Service payments, Inquiry inquiry, Settlement settlement) {
 
     public enum Sources { INQUIRY_ONLY, SETTLEMENT_FILE }
+
+    public enum Ledger { BALANCE_TABLE, DOUBLE_ENTRY }
 
     /** payment-service's change stream. */
     public record Topics(String intents, String transactions) {

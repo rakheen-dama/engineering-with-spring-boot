@@ -179,6 +179,7 @@ services:
       RECONCILIATION_NETWORK_URL: http://network:8605
       RECONCILIATION_PAYMENTS_URL: http://payment-service:8601
       RECONCILIATION_SOURCES: ${RECONCILIATION_SOURCES:-settlement-file}
+      RECONCILIATION_LEDGER: ${RECONCILIATION_LEDGER:-double-entry}
     mem_limit: 384m
 
   webhook-service:

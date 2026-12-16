@@ -20,10 +20,14 @@ class Routes {
     @Bean
     RouterFunction<ServerResponse> apiRoutes(GatewayProperties properties) {
         var services = properties.services();
-        return route("history")                                 // the audit history (episode 6), from the stream
-                .route(path("/v1/payment-intents/{id}/history"), http())
+        return route("balance")                                 // the merchant's balance, from the ledger (episode 10)
+                .route(path("/v1/balance"), http())
                 .before(uri(services.reconciliation()))
                 .build()
+            .and(route("history")                               // the audit history (episode 6), from the stream
+                .route(path("/v1/payment-intents/{id}/history"), http())
+                .before(uri(services.reconciliation()))
+                .build())
             .and(route("payments")
                 .route(path("/v1/payment-intents", "/v1/payment-intents/**"), http())
                 .before(uri(services.payments()))

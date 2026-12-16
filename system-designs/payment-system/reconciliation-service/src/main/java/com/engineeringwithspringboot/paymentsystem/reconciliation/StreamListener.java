@@ -1,5 +1,6 @@
 package com.engineeringwithspringboot.paymentsystem.reconciliation;
 
+import com.engineeringwithspringboot.paymentsystem.reconciliation.ledger.Ledger;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.InstantSource;
@@ -13,7 +14,8 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * Reads payment-service's change stream. Each change, in one database transaction: appended to the history, copied
  * into our transactions (newest WAL position wins), and, for a transaction that became {@code unknown}, an inquiry
- * opened. Every write is idempotent, so a change delivered again (after a crash before the offset commit) is harmless.
+ * opened, and for one that became {@code succeeded}, the charge posted to the ledger (episode 10). Every write but the
+ * ❌ ledger's is idempotent, so a change delivered again (after a crash before the offset commit) is harmless.
  */
 @Component
 class StreamListener {
@@ -22,8 +24,11 @@ class StreamListener {
     private final JsonMapper json;
     private final InstantSource clock;
     private final ReconciliationProperties properties;
+    private final Ledger ledger;
 
-    StreamListener(JdbcClient jdbc, JsonMapper json, InstantSource clock, ReconciliationProperties properties) {
+    StreamListener(JdbcClient jdbc, JsonMapper json, InstantSource clock, ReconciliationProperties properties,
+                   Ledger ledger) {
+        this.ledger = ledger;
         this.jdbc = jdbc;
         this.json = json;
         this.clock = clock;
@@ -65,6 +70,10 @@ class StreamListener {
                         Timestamp.from(Instant.parse(change.text("created_at"))), change.text("traceparent"),
                         change.lsn())
                 .update();
+        if ("succeeded".equals(change.text("status")) && !"succeeded".equals(change.previous("status"))) {
+            ledger.chargeSucceeded(change.text("id"), change.text("merchant_id"), Long.parseLong(change.text("amount")),
+                    change.text("currency"));
+        }
         if ("unknown".equals(change.text("status")) && !"unknown".equals(change.previous("status"))) {
             jdbc.sql("""
                     INSERT INTO inquiries (transaction_id, state, next_at, traceparent) VALUES (?, 'open', ?, ?)

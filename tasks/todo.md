@@ -35,6 +35,8 @@ discrepancies. webhook-service: endpoints (url, whsec_ secret), deliveries.
 - [x] Ep 7 `payments.on-timeout` fail ❌ / inquire / reverse (drop-response and drop-request)
 - [x] Ep 8 `reconciliation.sources` inquiry-only ❌ / settlement-file (crash after approval; crash before the call)
 - [x] Ep 9 `payments.notifications` + `webhooks.source` in-request ❌ / stream (merchant endpoint down, then up; Stripe-style signature)
+- [x] Ep 10 `reconciliation.ledger` balance-table ❌ / double-entry (in reconciliation-service, no fees; replay by
+      rewinding the consumer group; clearing account `network_receivable`; balanced journals enforced at commit)
 - [x] Measurements: latency sweep (ep 5), dropped-response sweep (ep 7), CDC lag and outage (ep 6)
 - [x] Verify: build, knownBroken (exactly 9 classes), compose --profile app (docker stats, curl, browser, trace)
 - [x] Docs: README, root README, CLAUDE.md current state
@@ -51,7 +53,7 @@ discrepancies. webhook-service: endpoints (url, whsec_ secret), deliveries.
 - Code review: 13 findings, 11 fixed, 2 documented (signature doesn't cover `Idempotency-Key`; duplicate deliveries
   with two webhook-service instances).
 - Compose: 2.6 GiB in use; browser checkout with encrypted fields paid; a 19-span trace across 7 processes.
-- Follow-up offered: a double-entry ledger (the user asked about it).
+- Ledger added as episode 10 on 2026-12-16 (plan approved: in reconciliation-service, no fees).
 
 # system-designs/news-aggregator (design-module skill)
 

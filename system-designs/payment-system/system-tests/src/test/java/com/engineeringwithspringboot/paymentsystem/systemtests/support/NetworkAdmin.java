@@ -29,6 +29,11 @@ public final class NetworkAdmin {
         return Http.get(network.resolve("/admin/held")).ok().path("held").asInt();
     }
 
+    /** Leaves the authorization {@code reference} out of the settlement file: approved, never paid. */
+    public void omitFromSettlement(String reference) {
+        Http.post(network.resolve("/admin/settlement/omit"), Map.of("reference", reference)).ok();
+    }
+
     /** Every authorization the network has for an order (our PaymentIntent id), oldest first. */
     public List<JsonNode> authorizations(String order) {
         var list = Http.get(network.resolve("/admin/authorizations?order=" + order)).ok();

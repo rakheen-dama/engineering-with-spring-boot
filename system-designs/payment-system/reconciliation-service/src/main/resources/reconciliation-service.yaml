@@ -48,6 +48,7 @@ management:
 
 reconciliation:
   sources: settlement-file            # episode 8: inquiry-only ❌ | settlement-file
+  ledger: double-entry                # episode 10: balance-table ❌ | double-entry
   group: reconciliation-service
   topics:
     intents: payments.public.payment_intents

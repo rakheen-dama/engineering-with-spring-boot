@@ -18,8 +18,8 @@ import org.springframework.web.client.RestClient;
 public class Clients {
 
     /** The network's record of one authorization. {@code status}: APPROVED | DECLINED | REVERSED. */
-    public record Authorization(String reference, String order, long amount, String currency, String status,
-                                String authCode, String declineCode) {
+    public record Authorization(String reference, String order, String merchant, long amount, String currency,
+                                String status, String authCode, String declineCode) {
     }
 
     public record SettlementFile(LocalDate date, Instant cutoff, List<Authorization> lines) {

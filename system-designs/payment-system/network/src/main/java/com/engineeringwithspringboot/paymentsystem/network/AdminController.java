@@ -37,6 +37,15 @@ class AdminController {
         return conditions;
     }
 
+    record Omission(String reference) {
+    }
+
+    /** Leaves an approval out of the settlement file: it was approved, and is never paid (episode 10). */
+    @PostMapping("/settlement/omit")
+    void omit(@RequestBody Omission omission) {
+        network.omitFromSettlement(omission.reference());
+    }
+
     @PostMapping("/release")
     void release() {
         faults.release();

@@ -129,6 +129,11 @@ public final class SystemUnderTest implements AutoCloseable {
         return topicPrefix() + ".public." + table;
     }
 
+    /** reconciliation-service's consumer group in this system. */
+    public String reconciliationGroup() {
+        return "reconciliation-s" + id;
+    }
+
     public String slot() {
         return "payments_s" + id;
     }
@@ -229,7 +234,7 @@ public final class SystemUnderTest implements AutoCloseable {
             case RECONCILIATION -> {
                 p.put("reconciliation.topics.intents", topic("payment_intents"));
                 p.put("reconciliation.topics.transactions", topic("transactions"));
-                p.put("reconciliation.group", "reconciliation-s" + id);
+                p.put("reconciliation.group", reconciliationGroup());
                 p.put("reconciliation.network.url", uri(Service.NETWORK).toString());
                 p.put("reconciliation.payments.url", uri(Service.PAYMENTS).toString());
                 // Test-sized timings: an unknown outcome is asked about after 1 s, then every 0.5 s, doubling.

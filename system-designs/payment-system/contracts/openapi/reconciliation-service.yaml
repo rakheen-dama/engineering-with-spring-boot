@@ -4,6 +4,18 @@ info:
   version: "1"
   description: The audit history and reconciliation, built from payment-service's change stream.
 paths:
+  /v1/balance:
+    get:
+      summary: "The merchant's balance from the ledger: {object: balance, available: [{currency, amount}]} (through the gateway)"
+      responses: { "200": { description: OK } }
+  /internal/ledger/clearing:
+    get:
+      summary: "Transactions whose network_receivable doesn't net to zero: [{reference, merchantId, currency, amount}]; > 0 booked but never settled, < 0 settled but never booked"
+      responses: { "200": { description: "OK ([] with reconciliation.ledger=balance-table: it has no clearing account)" } }
+  /internal/ledger/trial-balance:
+    get:
+      summary: "Each account's sum of entries, and the total (zero in double-entry)"
+      responses: { "200": { description: OK } }
   /v1/payment-intents/{id}/history:
     get:
       summary: "Every committed change of the payment, in WAL order (through the gateway: the merchant's own only)"

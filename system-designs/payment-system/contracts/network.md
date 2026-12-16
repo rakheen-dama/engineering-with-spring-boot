@@ -14,4 +14,5 @@ HTTP, keyed by our transaction id as the reference:
 An authorization repeated under the same reference gets the first answer again (duplicate detection). Test cards, by
 number: `...0002` declined, `...9995` insufficient funds, anything else valid approved. Admin (tests and demo only):
 `POST /admin/faults` (`LOST_RESPONSE`, `LOST_REQUEST`, `HOLD`), `POST /admin/release`, `POST /admin/conditions`
-(latency, random lost answers), `GET /admin/authorizations?order=`.
+(latency, random lost answers), `POST /admin/settlement/omit` (an approval left out of the settlement file),
+`GET /admin/authorizations?order=`.

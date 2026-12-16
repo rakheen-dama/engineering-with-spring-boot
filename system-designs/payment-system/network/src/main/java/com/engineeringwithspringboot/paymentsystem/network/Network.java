@@ -21,6 +21,8 @@ import org.springframework.stereotype.Component;
 public class Network {
 
     private final Map<String, Authorization> byReference = new ConcurrentHashMap<>();
+    /** References left out of the settlement file (episode 10: an approval the network never pays for). */
+    private final java.util.Set<String> omitted = ConcurrentHashMap.newKeySet();
     private final InstantSource clock;
 
     Network(InstantSource clock) {
@@ -74,7 +76,12 @@ public class Network {
         var to = date.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant();
         return byReference.values().stream()
                 .filter(a -> a.status() == Status.APPROVED && !a.at().isBefore(from) && a.at().isBefore(to))
+                .filter(a -> !omitted.contains(a.reference()))
                 .sorted(java.util.Comparator.comparing(Authorization::at)).toList();
+    }
+
+    void omitFromSettlement(String reference) {
+        omitted.add(reference);
     }
 
     Instant now() {

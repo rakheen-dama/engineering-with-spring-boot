@@ -1,6 +1,7 @@
 package com.engineeringwithspringboot.paymentsystem.reconciliation;
 
 import com.engineeringwithspringboot.paymentsystem.reconciliation.Clients.Authorization;
+import com.engineeringwithspringboot.paymentsystem.reconciliation.ledger.Ledger;
 import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -16,6 +17,8 @@ import org.springframework.stereotype.Component;
  * Episode 8: the day's settlement file, matched against our copy of the transactions. The file is the network's
  * authoritative record of what moved money, whatever we managed to record ourselves (a process can die between the
  * network's answer and our write, leaving a transaction {@code pending} with no event to trigger an inquiry).
+ * Every line is also posted to the ledger as settled money (episode 10), discrepancies included: that is how a line
+ * for a charge we never booked shows up as a negative balance in the clearing account.
  * <ul>
  *   <li>a line for a transaction of ours still open → payment-service records it succeeded;</li>
  *   <li>an open transaction of ours with no line, older than the cutoff minus the margin → failed (it never reached
@@ -41,8 +44,11 @@ public class Settlement {
     private final JdbcClient jdbc;
     private final Clients clients;
     private final ReconciliationProperties properties;
+    private final Ledger ledger;
 
-    Settlement(JdbcClient jdbc, Clients clients, ReconciliationProperties properties) {
+    Settlement(JdbcClient jdbc, Clients clients, ReconciliationProperties properties,
+               Ledger ledger) {
+        this.ledger = ledger;
         this.jdbc = jdbc;
         this.clients = clients;
         this.properties = properties;
@@ -58,6 +64,7 @@ public class Settlement {
         var listed = new HashSet<String>();
         for (var line : file.lines()) {
             store(date, line);
+            ledger.settled(line.reference(), line.merchant(), line.amount(), line.currency());   // episode 10
             listed.add(line.reference());
             var ours = ours(line.reference());
             if (ours == null) {
