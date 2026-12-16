@@ -1,0 +1,35 @@
+openapi: 3.1.0
+info:
+  title: media-service
+  version: "1"
+  description: >
+    Thumbnails. Normally reached by no one: it reads news.articles and writes news.thumbnails. Two endpoints exist
+    for ❌ options only.
+paths:
+  /thumbnails:
+    post:
+      summary: Make thumbnails now (episode 7's inline ❌ option; internal)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [articleId, imageUrl]
+              properties:
+                articleId: { type: string, format: uuid }
+                imageUrl: { type: string, format: uri }
+      responses:
+        "200":
+          description: Size name to URL
+          content: { application/json: { schema: { type: object, additionalProperties: { type: string, format: uri } } } }
+        "500": { description: The image couldn't be fetched or read }
+  /thumbnails/{articleId}/{size}:
+    get:
+      summary: A thumbnail stored in the database (episode 7b's db-blob ❌ option; through the gateway)
+      parameters:
+        - { name: articleId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: size, in: path, required: true, schema: { enum: [small, medium, large] } }
+      responses:
+        "200": { description: The JPEG, content: { image/jpeg: { schema: { type: string, format: binary } } } }
+        "404": { description: None stored }

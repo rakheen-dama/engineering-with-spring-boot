@@ -1,0 +1,33 @@
+# publishers: the stand-in for the outside world (RSS feeds, images, a WebSub hub). Named after the service
+# (spring.config.name), not application.yaml: the services share one classpath in system-tests.
+server:
+  port: 8504
+
+spring:
+  application:
+    name: publishers
+  threads:
+    virtual:
+      enabled: true
+
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: false     # traces only: Jaeger takes no metrics
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4319/v1/traces   # Jaeger in compose.yaml
+
+publishers:
+  base-url: http://localhost:8504     # how the aggregator reaches this stand-in (feed, image and hub URLs)
+  image-hold-max: 60s
+  demo:
+    enabled: false                    # compose turns it on: publishers register themselves and keep publishing
+    ingestion-url: http://localhost:8501
+    interval: 3s

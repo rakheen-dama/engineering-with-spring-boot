@@ -1,0 +1,23 @@
+# The edge: a caching reverse proxy in front of the thumbnails bucket, standing in for a CDN. It keeps what the
+# origin (RustFS) says it may keep (each object's Cache-Control) and reports each response's cache status in
+# X-Cache-Status (HIT, MISS, ...), which episode 7b's contract counts.
+# A template: the nginx image fills in ${ORIGIN} (host:port of the bucket's S3 endpoint) at start and includes the
+# result in its http block.
+
+proxy_cache_path /var/cache/nginx/thumbs levels=1:2 keys_zone=thumbs:10m max_size=200m inactive=7d use_temp_path=off;
+
+server {
+    listen 80;
+    access_log off;
+
+    location / {
+        proxy_pass http://${ORIGIN};
+        proxy_http_version 1.1;
+        proxy_set_header Host ${ORIGIN};
+        proxy_cache thumbs;
+        proxy_cache_key $uri;
+        proxy_cache_lock on;            # concurrent misses for one URL: one request to the origin
+        proxy_ignore_headers Set-Cookie;
+        add_header X-Cache-Status $upstream_cache_status always;
+    }
+}

@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "article.schema.json",
+  "title": "Article",
+  "description": "Published on news.articles (key: id; compacted) on every new article and every change to one: the article's full state at that version (event-carried state transfer). Delivered at least once; a consumer keeps the highest version it has seen.",
+  "type": "object",
+  "required": ["id", "version", "publisherId", "region", "url", "title", "publishedAt", "discoveredAt"],
+  "properties": {
+    "id": { "type": "string", "format": "uuid", "description": "The aggregator's id for the article (one per canonical identity, episode 6)." },
+    "version": { "type": "integer", "minimum": 1, "description": "+1 on every change (a corrected headline, a new image)." },
+    "publisherId": { "type": "string" },
+    "region": { "type": "string", "description": "The regional feed the article belongs to (the publisher's region)." },
+    "category": { "type": ["string", "null"], "description": "The publisher's RSS <category>." },
+    "url": { "type": "string", "format": "uri", "description": "The publisher's page, without tracking parameters: where a click goes." },
+    "title": { "type": "string" },
+    "summary": { "type": ["string", "null"] },
+    "publishedAt": { "type": "string", "format": "date-time", "description": "The publisher's pubDate: one-second resolution, so articles of one batch share it (episode 2)." },
+    "imageUrl": { "type": ["string", "null"], "format": "uri", "description": "The publisher's image; media-service makes thumbnails from it." },
+    "thumbnails": { "type": ["object", "null"], "description": "Size name to URL. Only episode 7's inline ❌ option fills it; otherwise they come on news.thumbnails.", "additionalProperties": { "type": "string", "format": "uri" } },
+    "discoveredAt": { "type": "string", "format": "date-time", "description": "When ingestion-service first saw the article (episode 4's freshness)." }
+  }
+}

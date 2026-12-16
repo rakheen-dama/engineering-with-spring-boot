@@ -1,0 +1,71 @@
+# media-service: thumbnails. Named after the service (spring.config.name), not application.yaml: the services
+# share one classpath in system-tests.
+server:
+  port: 8503
+
+spring:
+  application:
+    name: media-service
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: jdbc:postgresql://localhost:5456/media    # its own database, as its own user (postgres/init.sql)
+    username: media
+    password: media
+  flyway:
+    locations: classpath:db/media                  # not db/migration: every service's migrations share a classpath
+  kafka:
+    bootstrap-servers: localhost:9098
+    consumer:
+      auto-offset-reset: earliest
+    producer:
+      acks: all
+    template:
+      observation-enabled: true
+    listener:
+      observation-enabled: true
+  docker:
+    compose:
+      file: ../compose.yaml                        # the design's compose project (ewsb-news-aggregator)
+      lifecycle-management: start-only
+
+management:
+  observations:
+    enable:
+      # No trace per scheduled run: the relays run every 100 ms and would bury everything else, and each poll (or
+      # outbox row) starts or continues its own trace instead (TraceContexts).
+      tasks.scheduled: false
+  otlp:
+    metrics:
+      export:
+        enabled: false     # traces only: Jaeger takes no metrics
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4319/v1/traces   # Jaeger in compose.yaml
+
+media:
+  topics:
+    articles: news.articles
+    thumbnails: news.thumbnails
+  group: media-service
+  relay-interval-ms: 100
+  store: content-hash          # episode 7b: db-blob ❌ | by-article-key ❌ | content-hash
+  public-url: http://localhost:8500   # the gateway (db-blob thumbnails are served by this service)
+  fetch-timeout: 5s
+  attempts: 3
+  max-image-bytes: 5000000
+  egress:
+    allowed-hosts: localhost      # the publishers stand-in under bootRun (compose: publishers); see Egress
+  storage:
+    endpoint: http://localhost:9010   # RustFS (S3 API)
+    region: us-east-1
+    bucket: thumbnails
+    access-key: rustfsadmin
+    secret-key: rustfsadmin
+    public-base-url: http://localhost:8510   # the edge cache (nginx) in front of the bucket

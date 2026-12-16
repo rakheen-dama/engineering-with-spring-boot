@@ -1,3 +1,60 @@
+# system-designs/news-aggregator (design-module skill)
+
+Status: **approved 2026-12-15** (outbox relay, bonus deep dives 6/7 dropped, episode 8 replicas only). Source: Hello
+Interview "News Aggregator" (Google News) breakdown; claims checked against Redis docs, PG 18 docs, RFC 9110, RSS 2.0,
+W3C WebSub. Base package `com.engineeringwithspringboot.newsaggregator.<service>`.
+
+Services: gateway (8500), ingestion-service (8501), feed-service (8502), media-service (8503), publishers stand-in
+(8504, the outside world: RSS, images, WebSub hub; not part of the system). Compose `ewsb-news-aggregator`: Postgres
+18.7 (5456; databases ingestion, media, feed), Kafka 4.4.0 (9098), Redis 8.12.1 primary 6386 + replicas 6387/6388,
+RustFS 1.0.7 (9010), edge nginx 1.30.9 (8510, the CDN), Jaeger 2.23.0 (16687, OTLP 4319).
+
+Topics: `news.articles` (key article id, full state + version, compacted), `news.thumbnails` (key article id).
+Redis: `feed:{region}` zset, all scores 0, members `<publishedAt epoch ms, 13 digits>|<uuid>` read with
+`ZRANGE … BYLEX REV LIMIT` (exact keyset); `feed:{region}:items` hash id → article JSON; capped at 1,000, deeper
+pages from the feed read model (Postgres, keyset on (published_at, id)).
+
+- [x] Skeleton: 4 services + stand-in, contracts/, system-tests (`SystemUnderTest` with ports reserved up front,
+      shared `TestClock` seam), compose.yaml, init.sql, tracing; build green
+- [x] Ep 1 baseline: stand-in RSS → poll → outbox → `news.articles` → feed read model → `GET /feed?region=` (offset)
+      via gateway; `GET /articles/{id}` 302 to the publisher's link
+- [x] Ep 2 `feed.pagination` offset ❌ / timestamp ❌ (a pubDate batch straddles a page) / keyset
+- [x] Ep 3 `feed.cache` none ❌ (added: every read a query) / ttl ❌ (freshness) / precomputed (consumer ZADD + trim, DB below the cap);
+      ep 2's contract also runs against precomputed
+- [x] Ep 4 `ingestion.polling` fixed-slow ❌ / fixed-fast ❌ (publisher budget) / tiered-conditional (ETag, 304);
+      test clock, stand-in counts requests and bytes
+- [x] Ep 5 `ingestion.push` push-only ❌ / push-fallback (WebSub: verify intent, X-Hub-Signature sha256, lease renew;
+      dropped delivery and expired lease caught by the fallback poll)
+- [x] Ep 6 `ingestion.identity` per-discovery ❌ (utm_* per channel, corrections lost) / canonical (guid or
+      normalized link, upsert + version; replay harmless)
+- [x] Ep 7 `ingestion.thumbnails` inline ❌ (sync call to media in the poll loop) / async (media consumes
+      `news.articles`, 3 sizes, `news.thumbnails`); image host held, media-service stopped
+- [x] Ep 7b `media.store` db-blob ❌ (bytes in the database) / by-article-key ❌ (edge serves the old image) /
+      content-hash (immutable keys)
+- [x] Ep 8 `feed.redis-reads` primary ❌ / replicas (Lettuce MasterReplica, static topology) / near-cache; two feed instances,
+      reads per node from INFO commandstats; primary paused → still served from Redis, 0 DB queries
+- [x] k6 + sweeps under load-tests/news-aggregator
+- [x] Verify: build, knownBroken (exactly 12: Offset, TimestampCursor, NoCache, TtlCache, FixedSlow, FixedFast,
+      PushOnly, PerDiscovery, InlineThumbnails, DbBlob, ByArticleKey, PrimaryReads), compose --profile app, docker
+      stats, trace
+- [x] Docs: module README, root README, CLAUDE.md current state
+
+## Review (2026-12-15)
+
+- Built as planned with the agreed changes (outbox relay, bonus deep dives dropped, episode 8 without Sentinel): 4
+  services + publishers stand-in, 8 episodes + 7b, 29 passing contracts, exactly 12 known-broken classes. Deviations:
+  `none` ❌ added to episode 3 (12 known-broken, not 11); the stand-in is on 8504 (profile-service's port freed);
+  episode 8's `near-cache` option came in a follow-up (same branch); episode 4's sweep is the contract's printed counts
+  plus a labelled prediction, not a separate simulator.
+- Found while building: Boot 4 needs `spring-boot-starter-restclient` for `RestClient.Builder` (the shared test
+  classpath hid it); the gateway's FormFilter emptied form parameters in other contexts on the shared classpath;
+  WebSub renewal never ran after a 304; a pending subscription waited for its tier's poll; the stand-in couldn't
+  draw text in its container (no fonts); `:system-designs:news-aggregator:build` ran `buildEnvironment`.
+- Review (code-reviewer agent + security hook) fixed: cache write skipped on retry after a Redis failure, MULTI on a
+  shared connection, replica-mismatch pages ending the feed, warmer racing consumers, bad links blocking a feed,
+  unbounded reads, image bombs, media swallowing storage errors, claim size vs lease, push/poll insert race,
+  verify accepting any lease, SSRF (egress check, no redirects), port collisions in the harness (bind 127.0.0.1).
+
 # system-designs/webhooks (design-module skill)
 
 Status: **approved 2026-12-15**. Source: System Design Handbook, "Design a Webhook System" (claims checked against

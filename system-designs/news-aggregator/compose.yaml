@@ -1,0 +1,226 @@
+name: ewsb-news-aggregator
+
+# The news aggregator (system-designs/news-aggregator).
+#
+#   docker compose up -d                  infra only: Postgres, Kafka, Redis (primary + 2 replicas), RustFS, the edge
+#                                         cache and Jaeger (run services with bootRun)
+#   docker compose --profile app up -d    + the four services and the publishers stand-in, built first with
+#                                           ./gradlew -p system-designs/news-aggregator bootBuildImage   (see README)
+#
+# Every container has a memory limit and every JVM an -Xmx (README "Memory budget"). Under the app profile only the
+# gateway (8500), the edge cache (8510, the CDN readers load thumbnails from) and the publishers stand-in (8504, the
+# outside world: its admin API) are published; the services talk over the compose network.
+
+x-jvm: &jvm
+  # Paketo's memory calculator checks that heap + metaspace + code cache + thread stacks fit in mem_limit. Its
+  # defaults (240 MB code cache, 1 MB stacks) don't fit in 384 MB, so JAVA_TOOL_OPTIONS sizes every region.
+  # 50 platform threads: Tomcat runs on virtual threads.
+  BPL_JVM_THREAD_COUNT: "50"
+  MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://jaeger:4318/v1/traces
+
+x-redis-replica: &redis-replica
+  image: redis:8.12.1-alpine
+  labels:
+    org.springframework.boot.ignore: true
+  depends_on: [redis-primary]
+  command: ["redis-server", "--save", "", "--appendonly", "no", "--replicaof", "redis-primary", "6379",
+            "--maxmemory", "96mb", "--maxmemory-policy", "noeviction"]
+  mem_limit: 128m
+
+services:
+  postgres:
+    image: postgres:18.7-alpine
+    labels:
+      # Each service connects as its own user to its own database (its config file), not as the superuser.
+      org.springframework.boot.ignore: true
+    environment:
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro   # a database and a user per service
+    ports:
+      - "127.0.0.1:5456:5432"   # 5432 is the root compose's, 5442-5455 belong to other modules
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  kafka:
+    image: apache/kafka:4.4.0
+    labels:
+      # Spring Boot would connect to the container's in-network listener; the config files name localhost:9098.
+      org.springframework.boot.ignore: true
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      # `kafka:9092` for the services inside the compose network, `localhost:9098` for bootRun on the host.
+      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093,HOST://:9098
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,HOST://localhost:9098
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT,HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_HEAP_OPTS: -Xmx384m -Xms384m
+    ports:
+      - "127.0.0.1:9098:9098"   # 9092 is the root compose's, 9095-9097 flink's, change-data-capture's, webhooks'
+    mem_limit: 768m
+
+  # The regional feeds (episode 3) on a primary and two replicas (episode 8). No persistence: the feeds are rebuilt
+  # from feed-service's read model when they are missing.
+  redis-primary:
+    image: redis:8.12.1-alpine
+    labels:
+      org.springframework.boot.ignore: true
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "96mb",
+              "--maxmemory-policy", "noeviction"]
+    ports:
+      - "127.0.0.1:6386:6379"   # 6379 is the root compose's, 6381-6385 and 6391-6396 belong to other modules
+    mem_limit: 128m
+
+  redis-replica-1:
+    <<: *redis-replica
+    ports:
+      - "127.0.0.1:6387:6379"   # read it directly: redis-cli -p 6387 info replication
+
+  redis-replica-2:
+    <<: *redis-replica
+    ports:
+      - "127.0.0.1:6388:6379"
+
+  rustfs:
+    # Object storage for thumbnails (S3 API). Readers never reach it directly: they go through the edge.
+    image: rustfs/rustfs:1.0.7
+    labels:
+      org.springframework.boot.ignore: true
+    environment:
+      RUSTFS_ACCESS_KEY: rustfsadmin
+      RUSTFS_SECRET_KEY: rustfsadmin
+      RUSTFS_CONSOLE_ENABLE: "false"
+    ports:
+      - "127.0.0.1:9010:9000"   # S3 API for media-service under bootRun; 9000 is the root compose's RustFS
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:9000/health/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  edge:
+    # The CDN stand-in: nginx caching what RustFS serves (edge/default.conf.template).
+    image: nginx:1.30.9-alpine
+    labels:
+      org.springframework.boot.ignore: true
+    depends_on: [rustfs]
+    environment:
+      ORIGIN: rustfs:9000
+    volumes:
+      - ./edge/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+    ports:
+      - "127.0.0.1:8510:80"     # readers load thumbnails from here; no other compose file uses 8510
+    mem_limit: 64m
+
+  jaeger:
+    # Trace viewer. Every service and the gateway export OTLP over HTTP to it.
+    image: jaegertracing/jaeger:2.23.0
+    labels:
+      org.springframework.boot.ignore: true
+    ports:
+      - "127.0.0.1:16687:16686"   # the UI: http://localhost:16687 (16686 is the webhooks design's)
+      - "127.0.0.1:4319:4318"     # OTLP over HTTP, for services started with bootRun (4318 is webhooks')
+    mem_limit: 512m               # traces are kept in memory: restart it after long load runs
+
+  # ── The services (profile app) ─────────────────────────────────────
+
+  publishers:
+    # The outside world (RSS feeds, images, a WebSub hub): not part of the aggregator. Published for its admin API.
+    profiles: [app]
+    image: ewsb-news-aggregator/publishers
+    environment:
+      <<: *jvm
+      JAVA_TOOL_OPTIONS: -Xmx160m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=40m -Xss512k
+      PUBLISHERS_BASE_URL: http://publishers:8504
+      PUBLISHERS_DEMO_ENABLED: ${PUBLISHERS_DEMO_ENABLED:-true}   # off for load-tests/news-aggregator/measure.sh
+      PUBLISHERS_DEMO_INGESTION_URL: http://ingestion-service:8501
+    ports:
+      - "127.0.0.1:8504:8504"   # admin API: publish, correct, hold images, read what the aggregator fetched
+    mem_limit: 384m
+
+  ingestion-service:
+    profiles: [app]
+    image: ewsb-news-aggregator/ingestion-service
+    depends_on:
+      postgres: { condition: service_healthy }
+      kafka: { condition: service_started }
+    environment:
+      <<: *jvm
+      JAVA_TOOL_OPTIONS: -Xmx160m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=40m -Xss512k
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/ingestion
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      INGESTION_PUSH_CALLBACK_BASE: http://gateway:8500
+      INGESTION_EGRESS_ALLOWED_HOSTS: publishers      # the stand-in is on this private network: exempt from the SSRF check
+      INGESTION_THUMBNAILS_MEDIA_URL: http://media-service:8503
+      # The episodes' options, switchable per run: INGESTION_POLLING_OPTION=fixed-fast docker compose --profile app up -d
+      INGESTION_POLLING_OPTION: ${INGESTION_POLLING_OPTION:-tiered-conditional}
+      INGESTION_PUSH_OPTION: ${INGESTION_PUSH_OPTION:-push-fallback}
+      INGESTION_IDENTITY: ${INGESTION_IDENTITY:-canonical}
+      INGESTION_THUMBNAILS_OPTION: ${INGESTION_THUMBNAILS_OPTION:-async}
+    mem_limit: 384m
+
+  media-service:
+    profiles: [app]
+    image: ewsb-news-aggregator/media-service
+    depends_on:
+      postgres: { condition: service_healthy }
+      kafka: { condition: service_started }
+      rustfs: { condition: service_healthy }
+    environment:
+      <<: *jvm
+      JAVA_TOOL_OPTIONS: -Xmx224m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=40m -Xss512k
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/media
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      MEDIA_STORAGE_ENDPOINT: http://rustfs:9000
+      MEDIA_STORAGE_PUBLIC_BASE_URL: http://localhost:8510   # the edge, as a reader's browser on this machine sees it
+      MEDIA_PUBLIC_URL: http://localhost:8500
+      MEDIA_STORE: ${MEDIA_STORE:-content-hash}
+      MEDIA_EGRESS_ALLOWED_HOSTS: publishers          # the stand-in is on this private network: exempt from the SSRF check
+    mem_limit: 448m
+
+  feed-service:
+    profiles: [app]
+    image: ewsb-news-aggregator/feed-service
+    depends_on:
+      postgres: { condition: service_healthy }
+      kafka: { condition: service_started }
+      redis-primary: { condition: service_started }
+    environment:
+      <<: *jvm
+      JAVA_TOOL_OPTIONS: -Xmx224m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=40m -Xss512k
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/feed
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      FEED_REDIS_NODES_0: redis://redis-primary:6379
+      FEED_REDIS_NODES_1: redis://redis-replica-1:6379
+      FEED_REDIS_NODES_2: redis://redis-replica-2:6379
+      FEED_PAGINATION: ${FEED_PAGINATION:-keyset}
+      FEED_CACHE: ${FEED_CACHE:-precomputed}
+      FEED_REDIS_READS: ${FEED_REDIS_READS:-replicas}
+      FEED_TTL: ${FEED_TTL:-30m}
+    cpus: 1.0                   # on purpose: one core, so the read path's limits show in the measurements
+    mem_limit: 448m
+
+  gateway:
+    profiles: [app]
+    image: ewsb-news-aggregator/gateway
+    depends_on: [feed-service, ingestion-service, media-service]
+    environment:
+      <<: *jvm
+      JAVA_TOOL_OPTIONS: -Xmx160m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=40m -Xss512k
+      GATEWAY_SERVICES_FEED: http://feed-service:8502
+      GATEWAY_SERVICES_INGESTION: http://ingestion-service:8501
+      GATEWAY_SERVICES_MEDIA: http://media-service:8503
+    ports:
+      - "127.0.0.1:8500:8500"   # the system's entry point
+    mem_limit: 384m

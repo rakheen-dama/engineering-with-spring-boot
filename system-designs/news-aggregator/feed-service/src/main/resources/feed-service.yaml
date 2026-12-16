@@ -1,0 +1,60 @@
+# feed-service: serves readers. Named after the service (spring.config.name), not application.yaml: the services
+# share one classpath in system-tests.
+server:
+  port: 8502
+
+spring:
+  application:
+    name: feed-service
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: jdbc:postgresql://localhost:5456/feed     # its own database, as its own user (postgres/init.sql)
+    username: feed
+    password: feed
+  flyway:
+    locations: classpath:db/feed                   # not db/migration: every service's migrations share a classpath
+  kafka:
+    bootstrap-servers: localhost:9098
+    consumer:
+      auto-offset-reset: earliest
+    listener:
+      observation-enabled: true                    # continue the producer's trace (traceparent header)
+  docker:
+    compose:
+      file: ../compose.yaml                        # the design's compose project (ewsb-news-aggregator)
+      lifecycle-management: start-only
+
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: false     # traces only: Jaeger takes no metrics
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4319/v1/traces   # Jaeger in compose.yaml
+
+feed:
+  topics:
+    articles: news.articles
+    thumbnails: news.thumbnails
+  group: feed-service
+  pagination: keyset          # episode 2: offset ❌ | timestamp ❌ | keyset
+  cache: precomputed          # episode 3: none | ttl ❌ | precomputed (keyset only)
+  cache-size: 1000
+  ttl: 30m
+  near-cache: 1s              # episode 8's near-cache option: how long an instance keeps a page it served
+  redis:
+    nodes:                    # the primary first, then its replicas
+      - redis://localhost:6386
+      - redis://localhost:6387
+      - redis://localhost:6388
+    reads: replicas           # episode 8: primary ❌ | replicas | near-cache
+    prefix: ""
+    timeout: 500ms

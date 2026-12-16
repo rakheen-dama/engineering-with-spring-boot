@@ -677,6 +677,36 @@ Everything runs in small local containers, so absolute throughput isn't the stor
   `PoolingHttpClientConnectionManagerBuilder` subclass for the socket factory). k6 + sweeps in
   `load-tests/webhooks/measure.sh` (`measure.py`). One unexplained run: `NoDedupeTest` once got a 404 from
   `createOrder`; `Api` errors now print the request and response headers.
+- **`system-designs/news-aggregator`** (episodes 1–8 + 7b; Hello Interview's Google News breakdown, bonus deep dives
+  6–7 left out by choice): build green. `knownBroken` fails in exactly twelve classes (Offset, TimestampCursor, NoCache,
+  TtlCache, FixedSlow, FixedFast, PushOnly, PerDiscovery, InlineThumbnails, DbBlob, ByArticleKey, PrimaryReads), all in
+  `system-tests`. Compose project `ewsb-news-aggregator`: `postgres:18.7-alpine` on 5456 (databases ingestion, media,
+  feed), `apache/kafka:4.4.0` on 9098, `redis:8.12.1-alpine` primary 6386 + replicas 6387/6388, `rustfs/rustfs:1.0.7`
+  on 9010, edge `nginx:1.30.9-alpine` on 8510 (the CDN: `edge/default.conf.template`, `X-Cache-Status`), Jaeger UI 16687
+  / OTLP 4319; `--profile app` adds gateway 8500 (published), ingestion-service 8501, feed-service 8502 (`cpus: 1.0`),
+  media-service 8503, and `publishers` 8504 (the outside world: RSS with ETag/Last-Modified, JPEGs with a hold knob, a
+  W3C WebSub hub; published, demo publishers register themselves). Services: ingestion (publishers, lease-claimed poll
+  loop, tiered conditional polling, WebSub subscriber with lease renewal, canonical identity, outbox → compacted
+  `news.articles`), media (thumbnails in 3 sizes to RustFS behind the edge, outbox → `news.thumbnails`), feed (read
+  model + per-region Redis sorted sets, all scores 0, members `<ms>|<uuid>` read with `ZRANGE … BYLEX REV` = the
+  `(published_at, id)` keyset; Lua upsert guarded by the read model's `rev`, trimmed to 1,000; deeper pages from
+  Postgres; Lettuce static `MasterReplica` with `ANY_REPLICA`). Options: `feed.pagination|cache|redis.reads` (`primary` ❌ | `replicas` | `near-cache`, a 1 s per-instance page
+  cache on the replicas),
+  `ingestion.polling.option|push.option|identity|thumbnails.option`, `media.store`. Egress: feed, hub and image URLs
+  come from publishers, so http(s) only, no private addresses unless `*.egress.allowed-hosts`, no redirects, size
+  caps. `SystemUnderTest` reserves every port up front (the hub's callback is the gateway, which starts last), binds
+  every service to 127.0.0.1 (another process once answered on a wildcard-bound port with "503 Proxy key is
+  incorrect"; maybe webhooks' unexplained 404) and restarts the system on a bind failure; outside the gateway it sets
+  `spring.cloud.gateway.server.webmvc.form-filter.enabled=false` (on the shared classpath the gateway's FormFilter
+  emptied the hub's form parameters). Episodes 4–5 share a `TestClock` between the stand-in and ingestion and drive
+  `Poller.pollDue()`; episode 8 starts a second feed instance, reads `INFO commandstats` per node and `docker pause`s
+  the primary. RestClient.Builder needs `spring-boot-starter-restclient` in Boot 4 (the shared test classpath hid its
+  absence). Run the design with `./gradlew -p system-designs/news-aggregator build` (`:system-designs:news-aggregator:build`
+  resolves to `buildEnvironment`). Measured 1.75 GiB in use with `--profile app` (4.5 GB of limits). Measurements
+  in its README (`load-tests/news-aggregator/measure.sh`: `EXPLAIN` rows per page depth; a k6 read sweep counting
+  Postgres transactions, read 11 s after each run since idle backends publish stats late, and Redis reads per node).
+  On the laptop Postgres answers a warm region faster than the cached feed (feed-service on 1 CPU is the bottleneck),
+  so the read results are counts: where the load lands, and the TTL stampede at a 5 s TTL.
 - Never "fix" a failing contract test by weakening it. Fix the strategy, or document
   a real trade-off in the module README.
 - Next: key-technologies module ZooKeeper, with the `tech-module` skill (its own named compose project);
