@@ -11,7 +11,7 @@ import org.springframework.web.servlet.function.RouterFunction;
 import org.springframework.web.servlet.function.ServerResponse;
 
 /**
- * Two routes, both to video-service: the API and the demo page. Not routed: video-service's {@code /internal/**}
+ * Three routes, all to video-service: the API, viewers' playback positions (episode 9) and the demo page. Not routed: video-service's {@code /internal/**}
  * (processing-service calls it directly), processing-service (storage calls it) and the actuators. The upload bytes
  * and the video segments never come through here: they go straight to storage and come from the edge. Timeouts:
  * {@code spring.http.clients.*} in gateway.yaml.
@@ -26,6 +26,10 @@ class Routes {
                 .route(path("/videos", "/videos/**"), http())
                 .before(uri(video))
                 .build()
+            .and(route("progress")
+                .route(path("/me/progress/**"), http())
+                .before(uri(video))
+                .build())
             .and(route("demo")
                 .route(path("/", "/demo/**"), http())
                 .before(uri(video))

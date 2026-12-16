@@ -5,7 +5,10 @@ import com.engineeringwithspringboot.youtube.video.metadata.Video.Status;
 import com.engineeringwithspringboot.youtube.video.metadata.Videos;
 import com.engineeringwithspringboot.youtube.video.web.ApiErrors.BadRequest;
 import com.engineeringwithspringboot.youtube.video.web.ApiErrors.Conflict;
+import com.engineeringwithspringboot.youtube.video.progress.ProgressTable;
+import com.engineeringwithspringboot.youtube.video.progress.WriteBehindStore;
 import java.util.Map;
+import org.springframework.beans.factory.ObjectProvider;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -30,10 +33,15 @@ class InternalController {
 
     private final Videos videos;
     private final MetadataCache cache;
+    private final ProgressTable progressTable;
+    private final ObjectProvider<WriteBehindStore> writeBehind;
 
-    InternalController(Videos videos, MetadataCache cache) {
+    InternalController(Videos videos, MetadataCache cache, ProgressTable progressTable,
+                       ObjectProvider<WriteBehindStore> writeBehind) {
         this.videos = videos;
         this.cache = cache;
+        this.progressTable = progressTable;
+        this.writeBehind = writeBehind;
     }
 
     @PutMapping("/videos/{id}/status")
@@ -71,9 +79,13 @@ class InternalController {
         }
     }
 
-    /** Reads of a video's row from Postgres (episode 7). */
+    /**
+     * Reads of a video's row from Postgres (episode 7); rows of watch_progress written, and write-behind flushes that
+     * wrote any (episode 9).
+     */
     @GetMapping("/stats")
     Map<String, Long> stats() {
-        return Map.of("metadataReads", videos.reads());
+        return Map.of("metadataReads", videos.reads(), "progressWrites", progressTable.writes(),
+                "progressFlushes", writeBehind.getIfAvailable() == null ? 0 : writeBehind.getIfAvailable().flushes());
     }
 }

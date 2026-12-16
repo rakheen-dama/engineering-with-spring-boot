@@ -10,7 +10,6 @@ import com.engineeringwithspringboot.youtube.systemtests.support.SystemTest;
 import com.engineeringwithspringboot.youtube.systemtests.support.SystemUnderTest;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
-import org.springframework.web.client.RestClient;
 
 /**
  * Episode 7's contract: a popular video's metadata is read many times and changes a handful of times. (1) A thousand
@@ -57,9 +56,7 @@ public abstract class MetadataCacheContract extends SystemTest {
     }
 
     private long metadataReads() {
-        return RestClient.create(system.uri(Service.VIDEO).toString()).get().uri("/internal/stats")
-                .header("Authorization", "Bearer " + SystemUnderTest.INTERNAL_TOKEN).retrieve()
-                .body(tools.jackson.databind.JsonNode.class).get("metadataReads").asLong();
+        return com.engineeringwithspringboot.youtube.systemtests.support.Stats.of(system).get("metadataReads").asLong();
     }
 
     private String status(UUID id) throws java.sql.SQLException {

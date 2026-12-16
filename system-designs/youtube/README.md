@@ -45,6 +45,7 @@ are more workers, and nothing else differs between them. **Not services:** the p
 |---|---|---|---|---|
 | A video's row (title, status, upload id, parts) | video-service | – | – | – |
 | The published media (paths, rungs, bandwidth, codecs) | processing-service writes it | the video's row in video-service | an activity's idempotent `PUT /internal/videos/{id}/media`, retried | until that activity succeeds; the video says PROCESSING until then |
+| Viewers' playback positions | video-service | Redis (write-behind) → Postgres `watch_progress` | the latest per viewer and video, every flush (episode 9) | Postgres: one flush interval; a Redis loss loses that much |
 | A hot video's row | video-service | Redis | cache-aside, deleted on every change (episode 7) | the race the eviction doesn't close: a reader that loaded the old row stores it after the delete; the 60 s TTL bounds it |
 | Segments and playlists | object storage | the edge's cache | pull-through, keyed by object path | never for segments (written once); playlists are cached 60 s |
 
@@ -77,9 +78,11 @@ processing again (AWS warns about exactly that loop).
 | 6 | Duplicate upload events | processing | `processing.dedupe` = `random-id` ❌ / `video-id` ❌ / `video-id-once` | The event delivered twice more, during processing and after the run finished: one run, 18 transcodes | ✅ | system-designs/webhooks, multi-step-processes |
 | 7 | Hot video metadata | video | `video.cache.mode` = `none` ❌ / `ttl` ❌ / `evict-on-update` | 1,000 views cost Postgres at most 2 reads; the first view after processing says READY | ✅ | engineering-patterns/scaling-reads |
 | 8 | A CDN for segments | video (URLs), edge | `video.playback.mode` = `origin` ❌ / `cdn` | 20 viewers cost the origin one request per file | ✅ | system-designs/news-aggregator (its edge), engineering-patterns/scaling-reads |
+| 9 | Resume where you left off | video | `video.progress.store` = `per-report` ❌ / `write-behind`; `video.progress.order` = `last-arrival` ❌ / `session-sequence` | 6,000 reports from 50 viewers: Postgres writes ≤ one per viewer per flush, the last positions kept; a late or reordered report never moves a viewer back, a seek back is kept | ✅ | engineering-patterns/scaling-writes, key-technologies/redis |
 
-`./gradlew knownBroken` fails in exactly eleven classes: OriginalOnly, WholeRenditions, SingleBitrate, SingleJob,
-BytesHandoff, SinglePut, RandomWorkflowId, VideoIdReuse, NoCache, TtlCache, Origin (all `*Test`, in `system-tests`).
+`./gradlew knownBroken` fails in exactly thirteen classes: OriginalOnly, WholeRenditions, SingleBitrate, SingleJob,
+BytesHandoff, SinglePut, RandomWorkflowId, VideoIdReuse, NoCache, TtlCache, Origin, PerReport, LastArrival (all
+`*Test`, in `system-tests`).
 
 ### What each episode shows
 
@@ -139,6 +142,23 @@ reach object storage. `cdn`: 22, though the viewers' URLs carried two different 
 (nginx `secure_link`) and caches by object path. The token is in the path, not the query string, so the playlists'
 relative URIs carry it to every segment.
 
+**9. Resume where you left off.** One of the source's additional deep dives. A player starts a viewing (`POST
+/me/progress/{id}/sessions`: where to resume, and a session number from a Postgres sequence) and reports its position
+every few seconds (`PUT`, numbered within the viewing); the viewer is the `X-Viewer-Id` header, since this design has
+no accounts. Fifty viewers send 120 reports each at once: `per-report` ❌ writes 6,000 Postgres rows; `write-behind`
+(a Redis hash per viewer and video, a dirty set, a flush every 500 ms in the test that writes each dirty position
+once) wrote 250 over 5 flushes, at most one per viewer per flush, and Postgres ends with every viewer's last position.
+Its cost is stated, not hidden: what Redis held since the last flush is lost with Redis; the test deletes the keys
+after a flush and the viewer still resumes at the flushed position. Short of losing Redis, nothing is lost:
+`WriteBehindMechanicsTest` shows that a flusher killed mid-flush leaves its marks in an in-flight set the next flush
+writes, and that a position gets a TTL only once Postgres has it (compose's Redis evicts with `volatile-lru`, so
+only keys with a TTL: cache entries and flushed positions). Order: a phone reports to 50 s, the TV takes
+over and reports to 120 s, then the phone's last report arrives late. `last-arrival` ❌ puts the viewer back at 55 s,
+and lets report 5 overwrite report 6; `session-sequence` orders reports by (session, seq) in a Lua compare-and-set
+(a row comparison in SQL for the per-report store), so a later viewing on any device wins. A seek back within a
+viewing is kept: the latest position isn't the furthest. Sequences from two devices can't be compared, hence the
+server-issued session (the plan said "client sequence").
+
 ## Contracts
 
 | Contract | Asserts | Options |
@@ -155,6 +175,9 @@ relative URIs carry it to every segment.
 | `ep06/DuplicateEventContract` | 18 transcodes and one run, whatever the duplicates | RandomWorkflowId ❌, VideoIdReuse ❌, VideoIdOnce |
 | `ep07/MetadataCacheContract` | ≤ 2 reads per 1,000 views; READY at once | NoCache ❌, TtlCache ❌, EvictOnUpdate |
 | `ep08/PlaybackOriginContract` | origin requests ≤ files of one viewing, for 20 viewers | Origin ❌, Cdn |
+| `ep09/ProgressStoreContract` | Postgres writes ≤ viewers × flushes; last positions in Postgres; a Redis loss after a flush loses nothing flushed | PerReport ❌, WriteBehind |
+| `ep09/WriteBehindMechanicsTest` | a dead flusher's in-flight marks are flushed by the next; an unflushed position has no TTL | write-behind |
+| `ep09/ProgressOrderContract` | a late report from an earlier viewing, or an earlier one of the same viewing, changes nothing; a seek back is kept | LastArrival ❌, SessionSequence |
 
 Counts come from what each part reports: ffprobe, Temporal, object storage, the edge's `X-Cache-Status`, the
 `Hooks` test seam (every ffmpeg run, on any instance), video-service's own read count. The spec files are in
@@ -336,6 +359,36 @@ a new video per run, so the edge starts cold.
 Prediction: origin = viewers × files; edge = files, whatever the audience (`proxy_cache_lock` makes concurrent
 misses for one object wait for one fetch). Both hold exactly.
 
+### Playback positions (episode 9: k6 through the gateway, compose)
+
+Each viewer starts a viewing (spread over the first second) and reports its position every second for 30 s; the
+first column is `video.progress.store`. Postgres rows are `watch_progress` inserts and updates
+(`pg_stat_user_tables`); WAL bytes are the server's (`pg_current_wal_lsn`), nothing else writing.
+
+| store | flush every | viewers | reports | failed | Postgres rows written | per 1,000 reports | WAL bytes | per report |
+|---|---|---|---|---|---|---|---|---|
+| per-report | – | 100 | 3,000 | 0 | 3,000 | 1,000 | 689,824 | 230 |
+| per-report | – | 500 | 15,000 | 0 | 15,000 | 1,000 | 3,393,576 | 226 |
+| per-report | – | 1,000 | 30,000 | 0 | 30,000 | 1,000 | 7,939,056 | 265 |
+| write-behind | 5 s | 100 | 3,000 | 0 | 700 | 233 | 195,832 | 65 |
+| write-behind | 5 s | 500 | 15,000 | 0 | 3,000 | 200 | 994,416 | 66 |
+| write-behind | 5 s | 1,000 | 30,000 | 0 | 4,841 | 161 | 1,635,096 | 55 |
+| write-behind | 1 s | 500 | 15,000 | 0 | 8,843 | 590 | 2,375,248 | 158 |
+| write-behind | 15 s | 500 | 15,000 | 0 | 1,500 | 100 | 473,528 | 32 |
+
+Prediction: per-report writes one row per report, exactly. Write-behind writes each viewer once per flush:
+viewers × (30 s ÷ the time between flushes), which is the interval plus the flush itself (the flusher runs with a
+fixed delay). At 5 s, 6-7 rows per viewer, as measured for 100 and 500 viewers; with 1,000, a flush of 1,000 rows took
+1-2 s, flushes came about 6.5 s apart, and 4,841 rows is 4.8 per viewer. At 1 s, the 500-row flushes came about 1.7 s
+apart (8,843 rows, not 15,000). At 15 s, three flushes of 500. The interval is the trade: at 15 s, a tenth of the
+rows and a seventh of the WAL, and up to 15 s of positions lost with Redis.
+
+A first run started all viewers in the same instant: with per-report and 1,000 viewers, 5-7% of the requests failed
+between the gateway and video-service (`ClosedChannelException` connecting), and a viewer whose first request
+failed sent 30 reports without a session (refused). Spread over the first second, as above, none failed. Not
+investigated further: the lesson is the counts, and 1,000 players pressing play in one millisecond isn't a viewing
+pattern.
+
 ## Known limits
 
 - **One bucket, public `media/`.** The edge and episode 8's ❌ read published media without credentials. In
@@ -357,7 +410,9 @@ misses for one object wait for one fetch). Both hold exactly.
   (scheduled, started, completed), so a run stops short of about 17,000 transcodes: under three hours of video at 2 s
   segments and three rungs, less once the workflow's own task events count. Past that, the transcodes would go into
   child workflows (one per batch of chunks).
-- **View counts, search, comments, recommendations and resume-where-you-left-off** are out of scope, as in the source.
+- **Viewers are a header,** not accounts: anyone can report a position for any viewer id. Real players sit behind
+  sign-in.
+- **View counts, search, comments and recommendations** are out of scope, as in the source.
 
 ## Built in more depth in
 

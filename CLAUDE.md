@@ -784,9 +784,14 @@ Everything runs in small local containers, so absolute throughput isn't the stor
   `connection-init-sql: SET lock_timeout = '3s'` (gates time out at 1 s, under it). Measured 1.5 GiB in use with
   `--profile app` (4.0 GB of limits). Results in its README (`load-tests/digital-wallet/measure.sh`: hot-account,
   isolation and deadlock sweeps).
-- **`system-designs/youtube`** (episodes 1–8 + 4b; Hello Interview's YouTube breakdown): build green. `knownBroken` fails
-  in exactly eleven classes (OriginalOnly, WholeRenditions, SingleBitrate, SingleJob, BytesHandoff, SinglePut,
-  RandomWorkflowId, VideoIdReuse, NoCache, TtlCache, Origin; all `*Test`, in `system-tests`). Claims checked against
+- **`system-designs/youtube`** (episodes 1–9 + 4b; Hello Interview's YouTube breakdown): build green. `knownBroken` fails
+  in exactly thirteen classes (OriginalOnly, WholeRenditions, SingleBitrate, SingleJob, BytesHandoff, SinglePut,
+  RandomWorkflowId, VideoIdReuse, NoCache, TtlCache, Origin, PerReport, LastArrival; all `*Test`, in `system-tests`).
+  Episode 9 (resume where you left off) is in video-service: `video.progress.store` per-report/write-behind (Redis hash
+  + dirty set; a flush moves marks to an in-flight set in Lua, writes each viewer at most once, sets the hash's TTL only
+  once Postgres has it; compose Redis is `volatile-lru`), `video.progress.order` last-arrival/
+  session-sequence (server-issued session from a Postgres sequence + the player's seq; Lua compare-and-set); viewer =
+  `X-Viewer-Id` header. Claims checked against
   AWS (S3 events at least once, not "exactly once" as the source says; ListParts only to verify; multipart limits),
   Temporal (2 MB payload, workflow id unique among open runs only) and RFC 8216. Compose project `ewsb-youtube`:
   `postgres:18.7-alpine` on 5460 (database `videos`), `redis:8.12.1-alpine` on 6397, `rustfs/rustfs:1.0.7` on 9020

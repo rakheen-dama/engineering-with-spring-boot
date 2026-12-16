@@ -59,6 +59,47 @@ paths:
       responses:
         "202": { description: Completed; storage announces the object, and processing starts from that }
         "409": { description: Parts missing (problem details lists them), not a multipart upload, or no longer UPLOADING }
+  /me/progress/{id}/sessions:
+    post:
+      summary: Starts a viewing (episode 9) - where the viewer left off, and the session number its reports carry
+      parameters:
+        - { $ref: "#/components/parameters/id" }
+        - { $ref: "#/components/parameters/viewer" }
+      responses:
+        "201":
+          description: Started
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  session: { type: integer, description: "Issued by the server, increasing: a later viewing has a higher one" }
+                  positionSeconds: { type: number, description: "Where to resume (0 the first time)" }
+        "400": { description: A missing or malformed X-Viewer-Id }
+  /me/progress/{id}:
+    put:
+      summary: Reports the viewer's position, every few seconds while playing (episode 9)
+      parameters:
+        - { $ref: "#/components/parameters/id" }
+        - { $ref: "#/components/parameters/viewer" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [session, seq, positionSeconds]
+              properties:
+                session: { type: integer, minimum: 1, description: "From POST .../sessions" }
+                seq: { type: integer, minimum: 0, description: "Counted by the player within the viewing" }
+                positionSeconds: { type: number, minimum: 0 }
+      responses:
+        "200":
+          description: >
+            Accepted. `applied` is false for a report that comes before the stored one (an earlier viewing, or an
+            earlier report of this one) with video.progress.order=session-sequence.
+          content: { application/json: { schema: { type: object, properties: { applied: { type: boolean } } } } }
+        "400": { description: A missing or malformed X-Viewer-Id, or a negative value }
   /internal/videos/{id}/status:
     put:
       summary: (processing-service) processing started or failed. Idempotent; never moves a READY video back
@@ -82,12 +123,27 @@ paths:
         "401": { description: No or wrong internal token }
   /internal/stats:
     get:
-      summary: Postgres reads of videos since start (episode 7)
+      summary: Postgres reads of videos (episode 7); watch_progress rows written and write-behind flushes (episode 9)
       responses:
-        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { metadataReads: { type: integer } } } } } }
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  metadataReads: { type: integer }
+                  progressWrites: { type: integer }
+                  progressFlushes: { type: integer }
 components:
   parameters:
     id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    viewer:
+      name: X-Viewer-Id
+      in: header
+      required: true
+      description: The viewer (this design has no user accounts); 1 to 64 of A-Z, a-z, 0-9, '_' and '-'
+      schema: { type: string, pattern: "^[A-Za-z0-9_-]{1,64}$" }
   schemas:
     Created:
       type: object

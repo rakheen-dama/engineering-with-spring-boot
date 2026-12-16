@@ -7,16 +7,18 @@ import org.springframework.util.unit.DataSize;
 
 /**
  * video-service's settings. The episodes' options: {@code upload.mode} (5), {@code cache.mode} (7),
- * {@code playback.mode} (8).
+ * {@code playback.mode} (8), {@code progress.store} and {@code progress.order} (9).
  */
 @ConfigurationProperties("video")
-public record VideoProperties(Upload upload, Cache cache, Playback playback, Storage storage) {
+public record VideoProperties(Upload upload, Cache cache, Playback playback, Storage storage, Progress progress) {
 
     /** A misspelt option fails at startup, not at the first request. */
     public VideoProperties {
         oneOf("video.upload.mode", upload.mode(), "single-put", "multipart");
         oneOf("video.cache.mode", cache.mode(), "none", "ttl", "evict-on-update");
         oneOf("video.playback.mode", playback.mode(), "origin", "cdn");
+        oneOf("video.progress.store", progress.store(), "per-report", "write-behind");
+        oneOf("video.progress.order", progress.order(), "last-arrival", "session-sequence");
         if (upload.partSize().toBytes() < 5L * 1024 * 1024) {
             throw new IllegalArgumentException("video.upload.part-size is " + upload.partSize()
                     + ": S3 refuses parts under 5 MiB (all but the last), when the upload is completed");
@@ -56,6 +58,24 @@ public record VideoProperties(Upload upload, Cache cache, Playback playback, Sto
      * @param tokenTtl    how long a viewer's token is valid
      */
     public record Playback(String mode, URI edgeBaseUrl, String edgeSecret, Duration tokenTtl) {
+    }
+
+    /**
+     * Episode 9: where a viewer's playback position goes, reported every few seconds while they watch.
+     *
+     * @param store      {@code per-report} ❌ (every report is a Postgres write) or {@code write-behind} (reports
+     *                   update Redis; the latest position per viewer and video reaches Postgres every flush)
+     * @param order      {@code last-arrival} ❌ (the report that arrives last wins) or {@code session-sequence} (a
+     *                   report is ordered by its viewing's session, issued by the server, and its sequence in it)
+     * @param flushEvery how often write-behind copies changed positions to Postgres (what a Redis loss can cost)
+     * @param keyTtl     how long Redis keeps a position after it reached Postgres, unless reported again (an unflushed
+     *                   position has no TTL)
+     */
+    public record Progress(String store, String order, Duration flushEvery, Duration keyTtl) {
+
+        public boolean ordered() {
+            return order.equals("session-sequence");
+        }
     }
 
     /**

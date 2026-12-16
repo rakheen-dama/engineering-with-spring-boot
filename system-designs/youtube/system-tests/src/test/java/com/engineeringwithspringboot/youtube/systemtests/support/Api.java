@@ -43,6 +43,24 @@ public final class Api {
         send(http.post().uri("/videos/{id}/upload/complete", id), "POST /videos/" + id + "/upload/complete");
     }
 
+    /** Starts a viewing of a video (episode 9): {@code session} and where to resume ({@code positionSeconds}). */
+    public JsonNode startViewing(String viewer, UUID video) {
+        return send(http.post().uri("/me/progress/{id}/sessions", video).header("X-Viewer-Id", viewer),
+                "POST /me/progress/" + video + "/sessions");
+    }
+
+    /** Reports a viewer's position; returns whether it was applied. */
+    public boolean report(String viewer, UUID video, long session, long seq, double positionSeconds) {
+        return send(http.put().uri("/me/progress/{id}", video).header("X-Viewer-Id", viewer)
+                        .body(Map.of("session", session, "seq", seq, "positionSeconds", positionSeconds)),
+                "PUT /me/progress/" + video).get("applied").asBoolean();
+    }
+
+    /** Where a viewer would resume (a new viewing's starting position). */
+    public double resumeAt(String viewer, UUID video) {
+        return startViewing(viewer, video).get("positionSeconds").asDouble();
+    }
+
     /** Waits until the video has {@code status}; returns it. Fails at once if it went FAILED instead. */
     public JsonNode awaitStatus(UUID id, String status, Duration within) {
         var video = await().atMost(within).pollInterval(Duration.ofMillis(200))

@@ -86,6 +86,11 @@ public final class Infra {
         return DriverManager.getConnection(jdbcUrl("postgres"), "postgres", "postgres");
     }
 
+    /** Redis, as a test reads or damages it directly. */
+    public static String redis() {
+        return "redis://" + REDIS.getHost() + ":" + REDIS.getMappedPort(6379);
+    }
+
     static String redisHost() {
         return REDIS.getHost();
     }

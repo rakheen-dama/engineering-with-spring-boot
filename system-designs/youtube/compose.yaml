@@ -38,12 +38,15 @@ services:
       retries: 30
 
   redis:
-    # Episode 7's metadata cache. Nothing to keep: a cold cache refills from Postgres.
+    # Episode 7's metadata cache (refilled from Postgres when cold) and episode 9's playback positions, which Postgres
+    # gets every flush. volatile-lru: under memory pressure Redis evicts only keys with a TTL: cache entries, and
+    # positions already flushed. An unflushed position has none (a full Redis refuses new reports rather than dropping
+    # one). No persistence: a Redis restart costs the positions reported since the last flush (README episode 9).
     image: redis:8.12.1-alpine
     labels:
       org.springframework.boot.ignore: true
     command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "48mb",
-              "--maxmemory-policy", "allkeys-lru"]
+              "--maxmemory-policy", "volatile-lru"]
     ports:
       - "127.0.0.1:6397:6379"   # 6379 is the root compose's, 6381-6396 belong to other modules
     mem_limit: 64m
@@ -163,6 +166,9 @@ services:
       VIDEO_UPLOAD_MODE: ${VIDEO_UPLOAD_MODE:-multipart}
       VIDEO_CACHE_MODE: ${VIDEO_CACHE_MODE:-evict-on-update}
       VIDEO_PLAYBACK_MODE: ${VIDEO_PLAYBACK_MODE:-cdn}
+      VIDEO_PROGRESS_STORE: ${VIDEO_PROGRESS_STORE:-write-behind}
+      VIDEO_PROGRESS_ORDER: ${VIDEO_PROGRESS_ORDER:-session-sequence}
+      VIDEO_PROGRESS_FLUSH_EVERY: ${VIDEO_PROGRESS_FLUSH_EVERY:-5s}
     mem_limit: 448m
 
   processing-service:

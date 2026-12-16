@@ -5,11 +5,12 @@
 #            drops (episode 5); tables also in system-designs/youtube/system-tests/build/measurements/
 #   views    k6: views of one popular video per video.cache.mode, with Postgres reads (episode 7)
 #   viewers  k6: viewers of one new video per video.playback.mode, with origin requests (episode 8)
+#   progress k6: viewers reporting their position per video.progress.store, with Postgres rows and WAL (episode 9)
 #
 # views and viewers need the whole system in compose, with its images built:
 #   ./gradlew -p system-designs/youtube bootBuildImage bootJar
 #   docker compose -f system-designs/youtube/compose.yaml --profile app up -d --build
-#   load-tests/youtube/measure.sh                 # all three (about 10 minutes)
+#   load-tests/youtube/measure.sh                 # all four (about 20 minutes)
 #   load-tests/youtube/measure.sh views viewers   # some
 # Stop compose before `sweeps` if you care about its timings (the processing sweep times ffmpeg). Note the hardware
 # in the README next to the numbers. Needs k6, ffmpeg and Docker.
@@ -18,14 +19,14 @@ cd "$(dirname "$0")"
 RUN="${OUT:-results}/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$RUN"
 which=("$@")
-[ ${#which[@]} -eq 0 ] && which=(sweeps views viewers)
+[ ${#which[@]} -eq 0 ] && which=(sweeps views viewers progress)
 k6_runs=()
 for w in "${which[@]}"; do
   case "$w" in
     sweeps) (cd ../.. && ./gradlew -q :system-designs:youtube:system-tests:measure >/dev/null)
             cat ../../system-designs/youtube/system-tests/build/measurements/*.md ;;
-    views|viewers) k6_runs+=("$w") ;;
-    *) echo "unknown: $w (sweeps | views | viewers)"; exit 2 ;;
+    views|viewers|progress) k6_runs+=("$w") ;;
+    *) echo "unknown: $w (sweeps | views | viewers | progress)"; exit 2 ;;
   esac
 done
 if [ ${#k6_runs[@]} -gt 0 ]; then
