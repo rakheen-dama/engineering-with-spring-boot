@@ -33,7 +33,7 @@ class ParityTest {
             redis.flushall();
             store.registerCreator(c.creator());
             store.uploadPost(c.post(), c.creator().id(), c.uploadedAt(), c.text(), c.image(), false);
-            store.addActivity(c.post(), c.views(), c.reports(), c.negatives());
+            store.addActivity(c.post(), store.counters(c.post()), c.views(), c.reports(), c.negatives(), false);
 
             Moderation.Explanation e = moderation.explain(c.post(), c.at());
             for (int i = 0; i < c.columns().length; i++) {

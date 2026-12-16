@@ -1,5 +1,6 @@
 package com.engineeringwithspringboot.ml.harmfulcontent.store;
 
+import io.lettuce.core.KeyValue;
 import io.lettuce.core.ScriptOutputType;
 import io.lettuce.core.api.sync.RedisCommands;
 import java.util.ArrayList;
@@ -11,14 +12,18 @@ import org.springframework.stereotype.Component;
 /**
  * The online store, in Redis. Writes arrive as things happen: a creator registers, a post is uploaded, activity on
  * a post (views, reports, negative reactions since the last update). Counters are cumulative; a removed post stops
- * counting (it is no longer served). A score that is due is marked pending until it is recorded, so a score that
- * failed (the model threw, the process died) is completed by the next request about the post.
+ * counting (it is no longer served).
+ *
+ * <p>Scores owed are counted, so a score that fails (the model threw, the process died) is completed by the next
+ * request about the post: {@code due} counts scores that became due, {@code done} is the highest of those a recorded
+ * score covered, and a score is pending while due > done. A score covers the due count it read when it started, so
+ * finishing it never hides a score that became due while it ran.
  *
  * <pre>
  * hc:creator:{c}       hash    followers, created_at, graph (Base64 float32)
  * hc:post:{p}          hash    creator, uploaded_at, text, image (Base64 float32), views, reports, negatives,
- *                              removed_at (absent while live), requests, heavy, light, pending (a score is due)
- * hc:embedding:{sha}   string  a content embedding, by content hash (episode 11b's cache)
+ *                              removed_at (absent while live), requests, heavy, light, due, done
+ * hc:embedding:{v}:{sha}  string  a content embedding: encoder version, content hash (episode 11b's cache)
  * </pre>
  */
 @Component
@@ -32,35 +37,51 @@ public class OnlineStore {
             """;
 
     /**
-     * Adds activity to a live post: returns the counters before and after and whether a score is pending, or {-1}
-     * once removed, {} if unknown.
+     * Adds activity, and a due score if the caller's trigger policy said so, in one step, provided the counters are
+     * still the ones the caller decided on (else returns {0}: read again). Returns {1, due, done}; {-1} once removed;
+     * {} if unknown.
      */
     private static final String ADD_ACTIVITY = """
             if redis.call('EXISTS', KEYS[1]) == 0 then return {} end
             if redis.call('HEXISTS', KEYS[1], 'removed_at') == 1 then return {-1} end
-            local before = redis.call('HMGET', KEYS[1], 'views', 'reports', 'negatives')
-            local v = redis.call('HINCRBY', KEYS[1], 'views', ARGV[1])
-            local r = redis.call('HINCRBY', KEYS[1], 'reports', ARGV[2])
-            local n = redis.call('HINCRBY', KEYS[1], 'negatives', ARGV[3])
-            return {tonumber(before[1]), tonumber(before[2]), tonumber(before[3]), v, r, n,
-                    redis.call('HEXISTS', KEYS[1], 'pending')}
+            local now = redis.call('HMGET', KEYS[1], 'views', 'reports', 'negatives')
+            if now[1] ~= ARGV[1] or now[2] ~= ARGV[2] or now[3] ~= ARGV[3] then return {0} end
+            redis.call('HINCRBY', KEYS[1], 'views', ARGV[4])
+            redis.call('HINCRBY', KEYS[1], 'reports', ARGV[5])
+            redis.call('HINCRBY', KEYS[1], 'negatives', ARGV[6])
+            local due = redis.call('HINCRBY', KEYS[1], 'due', ARGV[7])
+            return {1, due, tonumber(redis.call('HGET', KEYS[1], 'done'))}
             """;
 
-    /** Records one score request and the model runs it took; removes the post if told to (once). */
+    /**
+     * Records one score request and the model runs it took; the score covers due scores up to the generation it
+     * started from; removes the post if told to (once).
+     */
     private static final String RECORD_SCORE = """
-            redis.call('HDEL', KEYS[1], 'pending')
             redis.call('HINCRBY', KEYS[1], 'requests', 1)
             redis.call('HINCRBY', KEYS[1], 'heavy', ARGV[1])
             redis.call('HINCRBY', KEYS[1], 'light', ARGV[2])
+            if tonumber(redis.call('HGET', KEYS[1], 'done')) < tonumber(ARGV[4]) then
+              redis.call('HSET', KEYS[1], 'done', ARGV[4])
+            end
             if ARGV[3] ~= '' and redis.call('HEXISTS', KEYS[1], 'removed_at') == 0 then
               redis.call('HSET', KEYS[1], 'removed_at', ARGV[3])
             end
             return 1
             """;
 
-    /** Counters before and after one activity update, and whether an earlier score is still pending. */
+    /** Counters before and after one activity update (what a trigger policy decides on). */
     public record Activity(long viewsBefore, long reportsBefore, long negativesBefore, long views, long reports,
-                           long negatives, boolean pendingScore) {}
+                           long negatives) {}
+
+    /** A post's counters and score bookkeeping, as read. */
+    public record Counters(long views, long reports, long negatives, boolean removed) {}
+
+    /** What {@link #addActivity} did. */
+    public enum Applied { ADDED, CHANGED_MEANWHILE, REMOVED }
+
+    /** The outcome of {@link #addActivity}; {@code pendingScore} is meaningful when ADDED. */
+    public record ActivityResult(Applied applied, boolean pendingScore) {}
 
     private final RedisCommands<String, String> redis;
 
@@ -73,38 +94,49 @@ public class OnlineStore {
                 "created_at", Long.toString(c.createdAt()), "graph", Floats.encode(c.graphEmbedding())));
     }
 
-    /** Stores a new post with zeroed counters, all at once; marks a score pending if one is due. False if the id is taken. */
+    /** Stores a new post with zeroed counters, all at once, one score due if {@code scoreDue}. False if the id is taken. */
     public boolean uploadPost(String post, String creator, long uploadedAt, float[] text, float[] image,
                               boolean scoreDue) {
         if (!redis.exists(creatorKey(creator)).equals(1L)) throw new NoSuchElementException("creator " + creator);
         var fields = new ArrayList<>(List.of("creator", creator, "uploaded_at", Long.toString(uploadedAt),
                 "text", Floats.encode(text), "image", Floats.encode(image)));
-        for (String counter : List.of("views", "reports", "negatives", "requests", "heavy", "light")) {
+        for (String counter : List.of("views", "reports", "negatives", "requests", "heavy", "light", "done")) {
             fields.addAll(List.of(counter, "0"));
         }
-        if (scoreDue) fields.addAll(List.of("pending", "1"));
+        fields.addAll(List.of("due", scoreDue ? "1" : "0"));
         Long created = redis.eval(CREATE_POST, ScriptOutputType.INTEGER, new String[] {postKey(post)},
                 fields.toArray(String[]::new));
         return created == 1L;
     }
 
-    /** Null once the post is removed (nothing counts any more). */
-    public Activity addActivity(String post, long views, long reports, long negatives) {
+    public Counters counters(String post) {
+        List<KeyValue<String, String>> h = redis.hmget(postKey(post), "creator", "views", "reports", "negatives",
+                "removed_at");
+        if (!h.getFirst().hasValue()) throw new NoSuchElementException("post " + post);
+        return new Counters(Long.parseLong(h.get(1).getValue()), Long.parseLong(h.get(2).getValue()),
+                Long.parseLong(h.get(3).getValue()), h.get(4).hasValue());
+    }
+
+    /**
+     * Adds activity to a live post, and one due score if {@code scoreDue}, in one step, if its counters still equal
+     * {@code before}; else changes nothing and says so (the caller reads again and decides again).
+     */
+    public ActivityResult addActivity(String post, Counters before, long views, long reports, long negatives,
+                                      boolean scoreDue) {
         List<Long> out = redis.eval(ADD_ACTIVITY, ScriptOutputType.MULTI, new String[] {postKey(post)},
-                Long.toString(views), Long.toString(reports), Long.toString(negatives));
+                Long.toString(before.views()), Long.toString(before.reports()), Long.toString(before.negatives()),
+                Long.toString(views), Long.toString(reports), Long.toString(negatives), scoreDue ? "1" : "0");
         if (out.isEmpty()) throw new NoSuchElementException("post " + post);
-        if (out.size() == 1) return null;
-        return new Activity(out.get(0), out.get(1), out.get(2), out.get(3), out.get(4), out.get(5), out.get(6) == 1L);
+        if (out.getFirst() == -1L) return new ActivityResult(Applied.REMOVED, false);
+        if (out.getFirst() == 0L) return new ActivityResult(Applied.CHANGED_MEANWHILE, false);
+        return new ActivityResult(Applied.ADDED, out.get(1) > out.get(2));
     }
 
-    /** A score is due: marked until {@link #recordScore} records one. */
-    public void markScorePending(String post) {
-        redis.hset(postKey(post), "pending", "1");
-    }
-
-    public void recordScore(String post, boolean heavy, boolean light, Long removeAt) {
+    /** Records a score that started when the post's due count was {@code generation}. */
+    public void recordScore(String post, long generation, boolean heavy, boolean light, Long removeAt) {
         redis.eval(RECORD_SCORE, ScriptOutputType.INTEGER, new String[] {postKey(post)},
-                heavy ? "1" : "0", light ? "1" : "0", removeAt == null ? "" : Long.toString(removeAt));
+                heavy ? "1" : "0", light ? "1" : "0", removeAt == null ? "" : Long.toString(removeAt),
+                Long.toString(generation));
     }
 
     public Post post(String id) {
@@ -113,7 +145,7 @@ public class OnlineStore {
         return new Post(id, h.get("creator"), Long.parseLong(h.get("uploaded_at")), Floats.decode(h.get("text")),
                 Floats.decode(h.get("image")), number(h, "views"), number(h, "reports"), number(h, "negatives"),
                 h.containsKey("removed_at") ? Long.valueOf(h.get("removed_at")) : null,
-                number(h, "requests"), number(h, "heavy"), number(h, "light"), h.containsKey("pending"));
+                number(h, "requests"), number(h, "heavy"), number(h, "light"), number(h, "due"), number(h, "done"));
     }
 
     public Creator creator(String id) {
@@ -129,7 +161,7 @@ public class OnlineStore {
     }
 
     public void cacheEmbedding(String contentHash, float[] embedding) {
-        redis.set("hc:embedding:" + contentHash, Floats.encode(embedding));
+        redis.set("hc:embedding:" + contentHash, Floats.encode(embedding));   // contentHash carries the encoder version
     }
 
     private static long number(Map<String, String> h, String field) {

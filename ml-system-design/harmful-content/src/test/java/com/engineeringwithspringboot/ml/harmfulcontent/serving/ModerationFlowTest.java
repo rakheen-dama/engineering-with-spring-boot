@@ -55,13 +55,49 @@ class ModerationFlowTest {
     @Test
     void anActivityUpdateCompletesAScoreThatFailed() {
         moderation.upload(c.post(), c.creator().id(), c.uploadedAt(), c.text(), c.image(), SERVED);
-        store.markScorePending(c.post());   // a milestone's score that failed after the counters moved
+        scoreBecomesDue();   // a milestone's score that failed after the counters moved
 
         var d = moderation.activity(c.post(), c.uploadedAt() + 60, 0, 0, 0, SERVED);
 
         assertThat(d.action()).isIn(Action.KEPT, Action.REMOVED);
         assertThat(store.post(c.post()).requests()).isEqualTo(2);
         assertThat(store.post(c.post()).pendingScore()).isFalse();
+    }
+
+    @Test
+    void aScoreThatFinishesLateDoesNotHideOneThatBecameDueWhileItRan() {
+        moderation.upload(c.post(), c.creator().id(), c.uploadedAt(), c.text(), c.image(), SERVED);
+        scoreBecomesDue();
+        long first = store.post(c.post()).scoresDue();   // request A starts scoring
+        scoreBecomesDue();                                // request B makes another score due, then fails
+        store.recordScore(c.post(), first, true, false, null);   // A finishes
+
+        assertThat(store.post(c.post()).pendingScore()).as("B's score is still owed").isTrue();
+        var d = moderation.activity(c.post(), c.uploadedAt() + 60, 0, 0, 0, SERVED);
+        assertThat(d.action()).isIn(Action.KEPT, Action.REMOVED);
+        assertThat(store.post(c.post()).pendingScore()).isFalse();
+    }
+
+    @Test
+    void activityAndTheScoreItMakesDueAreOneWriteOnTheCountersTheyWereDecidedOn() {
+        moderation.upload(c.post(), c.creator().id(), c.uploadedAt(), c.text(), c.image(), SERVED);
+        OnlineStore.Counters stale = store.counters(c.post());
+        store.addActivity(c.post(), stale, 5, 0, 0, false);          // another update lands first
+
+        var r = store.addActivity(c.post(), stale, 10, 0, 0, true);
+        assertThat(r.applied()).isEqualTo(OnlineStore.Applied.CHANGED_MEANWHILE);
+        assertThat(store.post(c.post()).views()).isEqualTo(5);
+        assertThat(store.post(c.post()).pendingScore()).isFalse();
+
+        r = store.addActivity(c.post(), store.counters(c.post()), 10, 0, 0, true);
+        assertThat(r.applied()).isEqualTo(OnlineStore.Applied.ADDED);
+        assertThat(r.pendingScore()).isTrue();
+        assertThat(store.post(c.post()).views()).isEqualTo(15);
+    }
+
+    /** A score becomes due and its scoring never records (the model threw, the process died). */
+    void scoreBecomesDue() {
+        redis.hincrby("hc:post:" + c.post(), "due", 1);
     }
 
     @Test

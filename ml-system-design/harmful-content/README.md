@@ -248,8 +248,10 @@ Runtime on the same machine: `train` 6.4 s, the Python suite about 11 s, the Jav
   the end of training, or when a new creator joins.
 - Two first requests for the same content at the same moment may both run the encoder. The replay runs posts with the
   same content one after the other, so the count is exact.
-- A score that fails (the model throws, the process dies) stays pending: the next upload retry or activity update for
-  the post completes it. An activity update delivered twice is counted twice: an idempotency key per update would fix
+- A score that fails (the model throws, the process dies) stays owed: the store counts scores that became due and the
+  ones recorded, so the next upload retry or activity update for the post completes it. An activity update and the
+  score it makes due are one write, applied only if the counters are still the ones the trigger policy decided on.
+  An activity update delivered twice is counted twice: an idempotency key per update would fix
   that ([api-design](../../core-concepts/api-design) episode 5 and [long-running-tasks](../../engineering-patterns/long-running-tasks)
   episode 5 build them).
 - Fairness across creator groups (the lesson mentions it briefly) is not measured.

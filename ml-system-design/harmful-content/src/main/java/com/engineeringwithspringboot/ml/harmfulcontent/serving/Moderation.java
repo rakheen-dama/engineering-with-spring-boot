@@ -81,17 +81,28 @@ public class Moderation {
     /**
      * Adds views, reports and negative reactions that arrived by {@code at}; scores again if a milestone passed, or
      * if an earlier score is still pending (it failed). An update with all zeros only completes a pending score.
+     * The counters and the score they make due are written in one step: the trigger policy decides on the counters as
+     * read, and the write goes through only if no other update moved them meanwhile (else read and decide again).
      */
     public Decision activity(String post, long at, long views, long reports, long negatives, Options options) {
         if (views < 0 || reports < 0 || negatives < 0) {
             throw new IllegalArgumentException("activity counts can't be negative");
         }
         Resolved o = resolve(options);
-        Activity a = store.addActivity(post, views, reports, negatives);
-        if (a == null) return new Decision(post, Action.ALREADY_REMOVED, null, null);
-        boolean due = o.trigger.onActivity(a);
-        if (due) store.markScorePending(post);
-        return due || a.pendingScore() ? score(post, at, o) : new Decision(post, Action.NOT_SCORED, null, null);
+        while (true) {
+            OnlineStore.Counters before = store.counters(post);
+            if (before.removed()) return new Decision(post, Action.ALREADY_REMOVED, null, null);
+            var a = new Activity(before.views(), before.reports(), before.negatives(), before.views() + views,
+                    before.reports() + reports, before.negatives() + negatives);
+            var r = store.addActivity(post, before, views, reports, negatives, o.trigger.onActivity(a));
+            switch (r.applied()) {
+                case CHANGED_MEANWHILE -> { continue; }
+                case REMOVED -> { return new Decision(post, Action.ALREADY_REMOVED, null, null); }
+                case ADDED -> {
+                    return r.pendingScore() ? score(post, at, o) : new Decision(post, Action.NOT_SCORED, null, null);
+                }
+            }
+        }
     }
 
     public Explanation explain(String postId, long at) {
@@ -106,7 +117,7 @@ public class Moderation {
         Post post = store.post(postId);
         float[] columns = vectorizer.columns(store.creator(post.creator()), post, at);
         Scoring.Score s = o.scoring.score(post, columns, o.threshold, o.embeddings);
-        store.recordScore(postId, s.heavy(), s.light(), s.remove() ? at : null);
+        store.recordScore(postId, post.scoresDue(), s.heavy(), s.light(), s.remove() ? at : null);
         return new Decision(postId, s.remove() ? Action.REMOVED : Action.KEPT, s.value(), s.threshold());
     }
 
