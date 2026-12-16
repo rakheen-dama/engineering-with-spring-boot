@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "storage-event.schema.json",
+  "title": "Storage event",
+  "description": "The parts of an S3 event notification processing-service reads (https://docs.aws.amazon.com/AmazonS3/latest/userguide/notification-content-structure.html). The object key is URL-encoded. Delivered at least once.",
+  "type": "object",
+  "required": ["Records"],
+  "properties": {
+    "Records": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["eventName", "s3"],
+        "properties": {
+          "eventName": { "type": "string", "examples": ["s3:ObjectCreated:CompleteMultipartUpload", "s3:ObjectCreated:Put"] },
+          "s3": {
+            "type": "object",
+            "properties": {
+              "bucket": { "type": "object", "properties": { "name": { "type": "string" } } },
+              "object": { "type": "object", "properties": { "key": { "type": "string", "examples": ["uploads%2F6f1c...-uuid"] } } }
+            }
+          }
+        }
+      }
+    }
+  }
+}

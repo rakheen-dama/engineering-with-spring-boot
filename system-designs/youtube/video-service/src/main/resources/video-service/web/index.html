@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ewsb · video platform demo</title>
+<link rel="stylesheet" href="/demo/demo.css">
+</head>
+<body>
+<main>
+  <header>
+    <h1>Video platform demo</h1>
+    <p>Upload a video straight to storage in 5&nbsp;MiB parts, watch it get processed into an HLS ladder, then stream it
+      from the edge. Throttle the network in your browser's dev tools and watch the rung change.</p>
+  </header>
+
+  <section id="upload">
+    <h2>1 · Upload</h2>
+    <form id="form">
+      <label>Title <input name="title" required value="My video"></label>
+      <label>File <input name="file" type="file" accept="video/*" required></label>
+      <button type="submit">Upload</button>
+    </form>
+    <progress id="progress" max="1" value="0" hidden></progress>
+    <p id="upload-status" class="status"></p>
+  </section>
+
+  <section id="watch" hidden>
+    <h2>2 · Watch</h2>
+    <p id="video-status" class="status"></p>
+    <video id="player" controls playsinline></video>
+    <dl id="stats">
+      <dt>Rung</dt><dd id="rung">–</dd>
+      <dt>Measured bandwidth</dt><dd id="bandwidth">–</dd>
+      <dt>Buffered ahead</dt><dd id="buffer">–</dd>
+      <dt>Playlist</dt><dd id="master" class="url">–</dd>
+    </dl>
+  </section>
+</main>
+<script src="/demo/vendor/hls-1.7.5.min.js"></script>
+<script src="/demo/demo.js"></script>
+</body>
+</html>
