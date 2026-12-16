@@ -50,8 +50,18 @@ public class ReadAfter {
             case PRIMARY -> accounts.balance(shard.db(), accountId, "primary");
             case REPLICA -> accounts.balance(replica.db(shard), accountId, "replica");
             case REPLICA_LSN -> token == null || replica.caughtUp(shard, token, properties.replica().replayWait())
-                    ? accounts.balance(replica.db(shard), accountId, "replica")
+                    ? fromReplicaOrPrimary(shard, accountId)
                     : accounts.balance(shard.db(), accountId, "primary");
         };
+    }
+
+    /** The replica's answer, or the primary's if the replica fails or is too slow (its 1 s statement timeout). */
+    private Accounts.Balance fromReplicaOrPrimary(com.engineeringwithspringboot.digitalwallet.wallet.shard.Shard shard,
+                                                  String accountId) {
+        try {
+            return accounts.balance(replica.db(shard), accountId, "replica");
+        } catch (org.springframework.dao.DataAccessException e) {
+            return accounts.balance(shard.db(), accountId, "primary");
+        }
     }
 }

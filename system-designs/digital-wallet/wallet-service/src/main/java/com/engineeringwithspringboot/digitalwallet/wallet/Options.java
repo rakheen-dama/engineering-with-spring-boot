@@ -87,7 +87,7 @@ class Options {
                                   Hooks hooks) {
         return switch (p.crossShard()) {
             case TWO_COMMITS -> new CrossShardTwoCommits(idempotency, postings, transactions, notifier, hooks, p.springIsolation());
-            case TWO_PHASE -> new TwoPhaseCommit(shards, idempotency, postings, transactions, notifier, hooks);
+            case TWO_PHASE -> new TwoPhaseCommit(shards, p.instanceId(), idempotency, postings, transactions, notifier, hooks);
             case SAGA -> new Saga(idempotency, postings, relay, traces, hooks, p.springIsolation());
         };
     }

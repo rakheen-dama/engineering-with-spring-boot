@@ -67,7 +67,7 @@ public class InternalPostings {
             case TOP_UP -> List.of(Leg.debit(FUNDING, r.amount()), Leg.credit(r.accountId(), r.amount()));
             case PAYOUT_HOLD -> List.of(Leg.debit(r.accountId(), r.amount()), Leg.credit(IN_TRANSIT, r.amount()));
             case PAYOUT_SETTLE -> List.of(Leg.debit(IN_TRANSIT, r.amount()), Leg.credit(PAID_OUT, r.amount()));
-            case PAYOUT_REVERSE -> List.of(Leg.debit(IN_TRANSIT, r.amount()), Leg.credit(r.accountId(), r.amount()));
+            case PAYOUT_REVERSE -> List.of(Leg.debit(IN_TRANSIT, r.amount()), Leg.refund(r.accountId(), r.amount()));
         };
         var shard = shards.ofAccount(r.accountId());
         var hash = new TransferRequest(r.kind() + ":" + r.accountId(), r.reference(), r.amount(), key).hash();

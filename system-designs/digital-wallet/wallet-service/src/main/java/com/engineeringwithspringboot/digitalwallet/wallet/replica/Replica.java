@@ -29,17 +29,31 @@ public class Replica implements DisposableBean {
         this.primary = (HikariDataSource) primary;
     }
 
+    /**
+     * The replica's copy of a shard's database. Its pool waits at most replay-wait for a connection, and every
+     * statement there at most 1 s: a stalled replica makes a read fall back to the primary, not hang.
+     */
     public JdbcClient db(Shard shard) {
-        return JdbcClient.create(pools.computeIfAbsent(shard.index(), n -> Shards.pool(primary,
-                Shards.withDatabase(properties.replica().url(), shard.database()), "wallet-replica-" + n)));
+        return JdbcClient.create(pools.computeIfAbsent(shard.index(), n -> {
+            var pool = Shards.pool(primary, Shards.withDatabase(properties.replica().url(), shard.database()),
+                    "wallet-replica-" + n);
+            pool.setConnectionTimeout(Math.max(250, properties.replica().replayWait().toMillis()));
+            pool.setConnectionInitSql("SET statement_timeout = '1s'");
+            return pool;
+        }));
     }
 
     /** Whether the replica has replayed the WAL up to {@code lsn}, waiting up to {@code wait} for it. */
     public boolean caughtUp(Shard shard, String lsn, Duration wait) {
         var deadline = Instant.now().plus(wait);
         while (true) {
-            Boolean replayed = db(shard).sql("SELECT pg_last_wal_replay_lsn() >= CAST(:lsn AS pg_lsn)")
-                    .param("lsn", lsn).query(Boolean.class).single();
+            Boolean replayed;
+            try {
+                replayed = db(shard).sql("SELECT pg_last_wal_replay_lsn() >= CAST(:lsn AS pg_lsn)")
+                        .param("lsn", lsn).query(Boolean.class).single();
+            } catch (RuntimeException e) {
+                return false;                    // the replica didn't answer in time: read the primary
+            }
             if (Boolean.TRUE.equals(replayed)) {
                 return true;
             }

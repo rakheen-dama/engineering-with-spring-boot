@@ -11,6 +11,7 @@ const completed = new Counter('transfers_completed');
 const serialization = new Counter('refused_40001');   // could not serialize access (episode 4b)
 const deadlock = new Counter('refused_40P01');        // deadlock victim (episode 4)
 const lockTimeout = new Counter('refused_55P03');     // waited past lock_timeout
+const noConnection = new Counter('refused_no_connection');  // the pool had no connection within 2 s
 const other = new Counter('refused_other');
 
 export const options = {
@@ -41,9 +42,10 @@ export default function () {
     completed.add(1);
     return;
   }
-  let state = null;
-  try { state = res.json('error.sqlState'); } catch (e) { /* not JSON */ }
-  if (state === '40001') serialization.add(1);
+  let state = null, type = null;
+  try { state = res.json('error.sqlState'); type = res.json('error.type'); } catch (e) { /* not JSON */ }
+  if (type === 'database_busy') noConnection.add(1);
+  else if (state === '40001') serialization.add(1);
   else if (state === '40P01') deadlock.add(1);
   else if (state === '55P03') lockTimeout.add(1);
   else other.add(1);

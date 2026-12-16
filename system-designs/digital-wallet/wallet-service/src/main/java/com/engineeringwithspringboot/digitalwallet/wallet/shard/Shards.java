@@ -72,6 +72,7 @@ public class Shards implements DisposableBean {
         pool.setMaximumPoolSize(base.getMaximumPoolSize());
         pool.setConnectionTimeout(base.getConnectionTimeout());
         pool.setConnectionInitSql(base.getConnectionInitSql());
+        pool.setDataSourceProperties(base.getDataSourceProperties());     // socketTimeout: no call waits forever
         return pool;
     }
 

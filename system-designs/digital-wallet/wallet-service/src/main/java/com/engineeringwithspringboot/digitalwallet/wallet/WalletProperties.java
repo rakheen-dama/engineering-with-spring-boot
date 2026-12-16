@@ -17,13 +17,28 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param balanceReads  episode 11: {@code primary} | {@code replica} ❌ | {@code replica-lsn}
  * @param crossShard    episode 12: {@code two-commits} ❌ | {@code two-phase} ❌ | {@code saga}
  * @param shards        how many databases the ledger is split over (1, or 4 in episode 12)
+ * @param instanceId    this instance's own, stable name: episode 12's two-phase coordinator recovers only the
+ *                      transactions it prepared itself, never another running instance's
  */
 @ConfigurationProperties("wallet")
 public record WalletProperties(Posting posting, Locking locking, LockOrder lockOrder, Isolation isolation,
                                Idempotency idempotency, Notify notifications, HotAccounts hotAccounts,
                                BalanceReads balanceReads, CrossShard crossShard, int shards, int hotAccountSlots,
                                Duration applyInterval, Duration relayInterval, String topic,
-                               NotificationService notificationService, Replica replica) {
+                               NotificationService notificationService, Replica replica, String instanceId) {
+
+    /** Checked when the properties bind, before any account (or sub-account) is made. */
+    public WalletProperties {
+        if (shards < 1 || shards > 4) {
+            throw new IllegalArgumentException("wallet.shards must be 1 to 4 (postgres/init.sql makes shards 1-3), not " + shards);
+        }
+        if (hotAccountSlots < 1) {
+            throw new IllegalArgumentException("wallet.hot-account-slots must be at least 1, not " + hotAccountSlots);
+        }
+        if (instanceId == null || instanceId.isBlank() || instanceId.contains(":")) {
+            throw new IllegalArgumentException("wallet.instance-id must be set, without ':'");
+        }
+    }
 
     public enum Posting { TWO_COMMITS, ONE_TRANSACTION }
 

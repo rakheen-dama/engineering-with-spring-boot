@@ -7,6 +7,9 @@
 #   3. deadlock:  transfers back and forth among four accounts, wallet.lock-order request ❌ / sorted (episode 4):
 #                 how many are deadlock victims (40P01)
 #
+# Refusals are counted by what the wallet answered: 40001 / 40P01 / 55P03 (the SQL state of a 503), "no conn" (a 503
+# database_busy: no pool connection free within 2 s), "other" (anything else).
+#
 # Needs the whole system in compose, with its images built:
 #   ./gradlew -p system-designs/digital-wallet bootBuildImage
 #   docker compose -f system-designs/digital-wallet/compose.yaml --profile app up -d

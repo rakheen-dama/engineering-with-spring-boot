@@ -36,9 +36,22 @@ public class CashOuts {
                 throw new ApiException(HttpStatus.UNPROCESSABLE_CONTENT, "idempotency_key_reused",
                         "key " + key + " was used for a different cash-out");
             }
-            return earlier;
+            return resume(earlier);
         }
         flow.run(payouts.find(id).orElseThrow());
         return payouts.find(id).orElseThrow();
+    }
+
+    /**
+     * Runs the flow again for a payout that never reached the network (a crash after the request was recorded, or
+     * after the hold): every step is a wallet posting or a network call under the payout's own keys, so running it
+     * again (or twice at once) does each step once. Any other payout is returned as it is.
+     */
+    public Payout resume(Payout payout) {
+        if (!Payouts.UNSENT.contains(payout.status())) {
+            return payout;
+        }
+        flow.run(payout);
+        return payouts.find(payout.id()).orElseThrow();
     }
 }

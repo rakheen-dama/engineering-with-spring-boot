@@ -90,7 +90,7 @@ public class SagaRelay {
                 transactions.insert(from.db(), new Transactions.Row(reversal, "TRANSFER_REVERSAL", dueTo(out.toShard()),
                         out.fromAccount(), out.amount(), "COMPLETED", null, null, transferId.toString()), false);
                 postings.post(from.db(), reversal, List.of(Leg.debit(dueTo(out.toShard()), out.amount()),
-                        Leg.credit(out.fromAccount(), out.amount())));
+                        Leg.refund(out.fromAccount(), out.amount())));
                 transactions.setStatus(from.db(), transferId, "REVERSED");
             }
             return status(from, transferId);
@@ -104,10 +104,16 @@ public class SagaRelay {
             return;
         }
         for (var shard : shards.all()) {
-            var open = shard.db().sql("""
-                    SELECT transfer_id FROM shard_transfers
-                    WHERE status = 'DEBITED' AND created_at < now() - interval '500 milliseconds'
-                    ORDER BY created_at LIMIT 100""").query(UUID.class).list();
+            List<UUID> open;
+            try {
+                open = shard.db().sql("""
+                        SELECT transfer_id FROM shard_transfers
+                        WHERE status = 'DEBITED' AND created_at < now() - interval '500 milliseconds'
+                        ORDER BY created_at LIMIT 100""").query(UUID.class).list();
+            } catch (RuntimeException e) {
+                log.warn("shard {} unavailable for the saga's scan; the others go on", shard.index(), e);
+                continue;
+            }
             for (var id : open) {
                 try {
                     deliver(shard, id);

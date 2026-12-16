@@ -36,7 +36,7 @@ public class Postings {
         var targets = new ArrayList<Target>();
         for (var leg : legs) {
             var account = meta.get(leg.account());
-            if (!leg.isDebit() && account.frozen()) {
+            if (!leg.isDebit() && account.frozen() && !leg.refund()) {
                 throw ApiException.unprocessable("account_frozen", leg.account() + " is frozen");
             }
             var check = leg.isDebit() && !account.allowNegative();

@@ -26,6 +26,8 @@ public class Payouts {
 
     /** The statuses in which the wallet holds the payout's money (or, payout-first, should). */
     private static final Set<String> OPEN = Set.of("HELD", "SENT", "UNKNOWN");
+    /** Not yet sent to the network (a crash, or a request still running): resumed by a retry or the reconciler. */
+    public static final Set<String> UNSENT = Set.of("REQUESTED", "HELD");
 
     private final JdbcClient db;
     private final WalletClient wallet;
@@ -44,7 +46,7 @@ public class Payouts {
             if (!e.type().equals("insufficient_funds")) {
                 throw e;
             }
-            status(p.id(), "REJECTED");
+            move(p.id(), Set.of("REQUESTED"), "REJECTED");
             return false;
         }
     }
@@ -71,7 +73,7 @@ public class Payouts {
         }
         try {
             wallet.post(kind, p.accountId(), p.amount(), p.id().toString(), keyPrefix + p.id());
-            status(p.id(), status);
+            move(p.id(), OPEN, status);
         } catch (WalletRefused e) {
             log.warn("wallet refused to {} payout {}: {}", kind, p.id(), e.getMessage());
             status(p.id(), "DISCREPANCY");
@@ -83,19 +85,37 @@ public class Payouts {
                 .param("status", status).param("id", id).update();
     }
 
+    /**
+     * Moves a payout to {@code status} only from one of {@code from}, in one statement: the flow's own writes (HELD,
+     * SENT, UNKNOWN) must never overwrite PAID or FAILED from a webhook that arrived while the network call ran.
+     */
+    public boolean move(UUID id, Set<String> from, String status) {
+        return db.sql("UPDATE payouts SET status = :status, updated_at = now() WHERE id = :id AND status IN (:from)")
+                .param("status", status).param("id", id).param("from", from).update() == 1;
+    }
+
+    /** The network has the payout: SENT, unless a webhook has already finished it. */
     public void sent(UUID id, String networkPayoutId) {
-        db.sql("UPDATE payouts SET status = 'SENT', network_payout_id = :network, updated_at = now() WHERE id = :id")
+        db.sql("UPDATE payouts SET network_payout_id = :network, updated_at = now() WHERE id = :id")
                 .param("network", networkPayoutId).param("id", id).update();
+        move(id, Set.of("REQUESTED", "HELD", "UNKNOWN"), "SENT");
     }
 
     public Optional<Payout> find(UUID id) {
         return db.sql("SELECT * FROM payouts WHERE id = :id").param("id", id).query(Payout.class).optional();
     }
 
+    /**
+     * Payouts with no outcome yet, untouched for {@code olderThan}: least recently looked at first, and each one
+     * returned is marked as looked at, so payouts that can't be settled yet don't keep later ones from their turn.
+     */
     public List<Payout> open(java.time.Duration olderThan) {
         return db.sql("""
-                SELECT * FROM payouts WHERE status IN ('SENT', 'UNKNOWN')
-                AND created_at < now() - make_interval(secs => :seconds) ORDER BY created_at LIMIT 100""")
+                UPDATE payouts SET updated_at = now()
+                WHERE id IN (SELECT id FROM payouts WHERE status IN ('REQUESTED', 'HELD', 'SENT', 'UNKNOWN')
+                             AND updated_at < now() - make_interval(secs => :seconds)
+                             ORDER BY updated_at LIMIT 100)
+                RETURNING *""")
                 .param("seconds", olderThan.toMillis() / 1000.0).query(Payout.class).list();
     }
 

@@ -28,13 +28,13 @@ public class SettleUnknown implements CashOutFlow {
         if (!payouts.hold(p)) {
             return;
         }
-        payouts.status(p.id(), "HELD");
+        payouts.move(p.id(), java.util.Set.of("REQUESTED"), "HELD");
         hooks.at(Point.CASH_OUT_FIRST_STEP_DONE, p.id());
         try {
             var sent = network.payout(p.id().toString(), p.amount(), p.bankAccount(), p.id().toString());
             payouts.sent(p.id(), sent.id());
         } catch (RestClientException e) {
-            payouts.status(p.id(), "UNKNOWN");
+            payouts.move(p.id(), java.util.Set.of("HELD"), "UNKNOWN");
         }
     }
 }

@@ -34,15 +34,17 @@ import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 public class TwoPhaseCommit implements CrossShardTransfer {
 
     private final Shards shards;
+    private final String instance;
     private final Idempotency idempotency;
     private final Postings postings;
     private final Transactions transactions;
     private final Notifier notifier;
     private final Hooks hooks;
 
-    public TwoPhaseCommit(Shards shards, Idempotency idempotency, Postings postings, Transactions transactions,
-                          Notifier notifier, Hooks hooks) {
+    public TwoPhaseCommit(Shards shards, String instance, Idempotency idempotency, Postings postings,
+                          Transactions transactions, Notifier notifier, Hooks hooks) {
         this.shards = shards;
+        this.instance = instance;
         this.idempotency = idempotency;
         this.postings = postings;
         this.transactions = transactions;
@@ -77,25 +79,52 @@ public class TwoPhaseCommit implements CrossShardTransfer {
                 throw e;
             }
             // Phase 1: both shards promise. Phase 2 starts once the decision is logged.
-            execute(a, "PREPARE TRANSACTION '" + gid(id, from) + "'");
-            execute(b, "PREPARE TRANSACTION '" + gid(id, to) + "'");
-            shards.get(0).db().sql("INSERT INTO two_phase_log (gid, decision) VALUES (:id, 'COMMIT')")
-                    .param("id", id.toString()).update();
+            boolean preparedA = false, preparedB = false;
+            try {
+                execute(a, "PREPARE TRANSACTION '" + gid(id, from) + "'");
+                preparedA = true;
+                execute(b, "PREPARE TRANSACTION '" + gid(id, to) + "'");
+                preparedB = true;
+                shards.get(0).db().sql("INSERT INTO two_phase_log (gid, decision) VALUES (:gid, 'COMMIT')")
+                        .param("gid", logKey(id)).update();
+            } catch (SQLException | RuntimeException e) {
+                // No decision was logged: undo whatever prepared now, rather than leave its locks until a restart.
+                abort(a, from, id, preparedA);
+                abort(b, to, id, preparedB);
+                throw e;
+            }
             hooks.at(Point.CROSS_SHARD_MIDWAY, id);
             a.setAutoCommit(true);
             b.setAutoCommit(true);
             execute(a, "COMMIT PREPARED '" + gid(id, from) + "'");
             execute(b, "COMMIT PREPARED '" + gid(id, to) + "'");
-            shards.get(0).db().sql("DELETE FROM two_phase_log WHERE gid = :id").param("id", id.toString()).update();
+            shards.get(0).db().sql("DELETE FROM two_phase_log WHERE gid = :gid").param("gid", logKey(id)).update();
         } catch (SQLException e) {
             throw new IllegalStateException("two-phase commit of " + id + " failed", e);
         }
         return new TransferResult(id, r.from(), r.to(), r.amount(), "COMPLETED", false);
     }
 
-    /** The prepared transaction's name: {@code wallet:<transaction id>:<shard>}. */
-    static String gid(UUID id, Shard shard) {
-        return "wallet:" + id + ":" + shard.index();
+    /** The prepared transaction's name: {@code wallet:<instance>:<transaction id>:<shard>}. */
+    private String gid(UUID id, Shard shard) {
+        return "wallet:" + instance + ":" + id + ":" + shard.index();
+    }
+
+    /** The decision's key in {@code two_phase_log}: {@code <instance>:<transaction id>}. */
+    private String logKey(UUID id) {
+        return instance + ":" + id;
+    }
+
+    private void abort(Connection connection, Shard shard, UUID id, boolean prepared) {
+        try {
+            if (prepared) {
+                shard.db().sql("ROLLBACK PREPARED '" + gid(id, shard) + "'").update();
+            } else {
+                connection.rollback();
+            }
+        } catch (SQLException | RuntimeException e) {
+            // left for TwoPhaseRecovery: with no decision logged, it rolls the transaction back
+        }
     }
 
     private static void execute(Connection connection, String sql) throws SQLException {

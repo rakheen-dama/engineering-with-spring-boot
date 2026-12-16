@@ -208,6 +208,11 @@ to them is what they put in.
   reconciler's lookup) says paid or failed. The wallet also refuses to settle a reversed payout or reverse a settled
   one: a partial unique index on the payout's reference.
 
+Two things hold for every option. The flow's own status writes move a payout only from the state it expects, so a
+webhook's PAID or FAILED is never overwritten by a late SENT or UNKNOWN. And a cash-out interrupted before it
+reached the network (REQUESTED or HELD) is finished by the client's retry with its key, or by the reconciler: every
+step is a posting or a call under the payout's own keys, so running the flow again does each step once.
+
 **10. Hot accounts.** A merchant everyone pays: eight customers pay at once, each transfer held once it has all its
 locks.
 - `locked`: one transfer holds the merchant's row, seven wait for it (`pg_stat_activity`, `wait_event_type = 'Lock'`).
@@ -239,7 +244,9 @@ payee's shard debits `sys:due-from:<m>`. Across both, those two cancel out once 
 - `two-phase` uses Postgres's own two-phase commit. Both shards do their side and `PREPARE TRANSACTION`, the
   coordinator logs its decision, then `COMMIT PREPARED` on both. No money is lost. But a prepared transaction keeps
   its row locks until it is finished. When the coordinator dies after the prepares, the payer's account stays locked
-  until it comes back (`TwoPhaseRecovery` at startup), and the payer's next transfer fails on its 3 s lock timeout.
+  until it comes back (`TwoPhaseRecovery` at startup, which finishes only its own instance's transactions, by the
+  `wallet.instance-id` in their names), and the payer's next transfer fails on its 3 s lock timeout. A failure
+  before the decision is logged rolls back whatever had prepared.
   The [PostgreSQL docs](https://www.postgresql.org/docs/18/sql-prepare-transaction.html) warn about exactly this. It
   is what the source means by calling 2PC a nightmare.
 - `saga` does two local transactions.
@@ -247,7 +254,8 @@ payee's shard debits `sys:due-from:<m>`. Across both, those two cancel out once 
   2. On the payee's shard, delivered at once and by a poller until done: debit `due-from`, credit the payee. It
      happens at most once, by the transfer's id.
 
-  If the payee's shard refuses, the compensating step gives the money back. A crash between the steps only delays
+  If the payee's shard refuses, the compensating step gives the money back, even to a payer frozen meanwhile (a
+  refund isn't new money coming in). A crash between the steps only delays
   step 2, and nothing is locked meanwhile. The payer sees the debit at once; the payee sees the credit one delivery
   later.
 
@@ -364,7 +372,74 @@ They are linked by the top-up's id, not by trace context: a real processor doesn
 
 ## Results
 
-RESULTS_PLACEHOLDER
+Measured with `load-tests/digital-wallet/measure.sh` on an Apple M1 Pro (10 cores, 32 GiB), Docker Desktop, the
+whole system in compose. Constraints on purpose: wallet-service has **one CPU** and a pool of **20 connections**, and
+a lock wait gives up after 3 s (`lock_timeout`). k6 runs a closed model: each client sends a transfer of one cent
+through the gateway and waits for the answer; 15 s per row. Refusals are counted by what the wallet answered: the SQL
+state of a 503, or `no conn` (no pool connection free within 2 s). Laptop numbers: read the ratios and where the
+curves bend, not the absolute rates.
+
+### Hot accounts (episode 10): 64 customers pay one merchant
+
+| option | clients | transfers/s | p50 ms | p99 ms | refused |
+|---|---:|---:|---:|---:|---:|
+| locked ❌ | 1 | 130 | 6.6 | 26.9 | 0 |
+| locked ❌ | 4 | 402 | 8.0 | 52.2 | 0 |
+| locked ❌ | 16 | 593 | 29.1 | 78.0 | 0 |
+| locked ❌ | 64 | 604 | 106.1 | 220.3 | 0 |
+| sub-accounts | 1 | 160 | 5.1 | 33.3 | 0 |
+| sub-accounts | 4 | 654 | 4.8 | 43.3 | 0 |
+| sub-accounts | 16 | 1,350 | 9.3 | 60.8 | 0 |
+| sub-accounts | 64 | 1,213 | 48.9 | 120.1 | 0 |
+| async-balance | 1 | 116 | 5.6 | 65.7 | 0 |
+| async-balance | 4 | 592 | 5.1 | 45.1 | 0 |
+| async-balance | 16 | 1,173 | 10.4 | 62.9 | 0 |
+| async-balance | 64 | 1,400 | 40.7 | 124.6 | 0 |
+
+`locked` levels off at about 600 transfers/s from 16 clients on, and its p50 grows with the queue (29 → 106 ms).
+One transfer at a time holds the merchant's row, from its lock to its commit, so throughput is at most 1 / (hold
+time): 600/s means each one holds it about 1.7 ms. Both fixes never lock the merchant's row, and run up to the next
+limit, wallet-service's one CPU: 2.0-2.3× `locked`'s ceiling, with a p99 about half of `locked`'s at 64 clients.
+None of the three refused a transfer. At this scale the hot row costs latency and a throughput ceiling, not errors;
+the contract's count (seven of eight payments waiting on one row) is the same queue seen from inside Postgres.
+
+### Isolation (episode 4b): 64 payers pay one ordinary account
+
+| option | clients | transfers/s | p50 ms | p99 ms | 40001 |
+|---|---:|---:|---:|---:|---:|
+| repeatable-read ❌ | 1 | 148 | 5.3 | 40.8 | 0 |
+| repeatable-read ❌ | 4 | 125 | 6.3 | 48.8 | 5,024 |
+| repeatable-read ❌ | 16 | 105 | 9.7 | 58.7 | 17,216 |
+| repeatable-read ❌ | 64 | 84 | 37.2 | 83.4 | 22,357 |
+| read-committed | 1 | 128 | 6.1 | 45.1 | 0 |
+| read-committed | 4 | 438 | 7.3 | 52.9 | 0 |
+| read-committed | 16 | 546 | 30.3 | 87.1 | 0 |
+| read-committed | 64 | 567 | 109.5 | 249.7 | 0 |
+
+The source's `REPEATABLE READ` + `FOR UPDATE` gets *slower* as clients are added: with 4 clients, 5,024 transfers
+were refused (40001) against 1,875 that went through; with 64, 22,357 against 1,260. Every refused one is work done
+and rolled back, so a retry loop would add load exactly when the account is busiest. At read committed the same
+transfers queue on the payee's row and go through (567/s at 64 clients, the same one-row ceiling as `locked` above).
+
+### Deadlocks (episode 4): transfers back and forth among four accounts
+
+| option | clients | transfers/s | p50 ms | p99 ms | 40P01 | 55P03 | no conn |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| request ❌ | 1 | 148 | 5.1 | 42.2 | 0 | 0 | 0 |
+| request ❌ | 4 | 20 | 9.5 | 2,015 | 15 | 0 | 0 |
+| request ❌ | 16 | 1 | 3,030 | 7,008 | 44 | 19 | 0 |
+| request ❌ | 64 | 1 | 2,018 | 8,038 | 46 | 48 | 260 |
+| sorted | 1 | 143 | 5.2 | 42.4 | 0 | 0 | 0 |
+| sorted | 4 | 418 | 7.0 | 55.4 | 0 | 0 | 0 |
+| sorted | 16 | 627 | 10.7 | 106.0 | 0 | 0 | 0 |
+| sorted | 64 | 694 | 74.8 | 193.1 | 0 | 0 | 0 |
+
+With four accounts, payer-first locking deadlocks almost at once. Each deadlock holds its transactions for the 1 s
+`deadlock_timeout` before Postgres picks a victim, and everyone queued behind those rows waits too. From 4 clients on
+the system mostly waits: 20 transfers/s, then 1/s, with lock waits past 3 s (55P03). At 64 clients the 20 pool
+connections are all held by waiting transactions, and 260 requests can't get a connection within 2 s. Sorted locking
+does the same work at 418-694 transfers/s with no refusals. The contract shows one deadlock; the sweep shows what
+deadlocks do to everyone else.
 
 ## Known limits
 
@@ -375,7 +450,11 @@ RESULTS_PLACEHOLDER
 - The webhook handler does its work before answering (Stripe recommends answering at once and queueing the work);
   a slow wallet makes the network retry, which the dedupe absorbs.
 - funding-service's reconciler finds a top-up the network never heard of, and leaves it PENDING for the client's
-  retry; nothing expires it.
+  retry; nothing expires it. It takes open rows least recently looked at first, so such rows don't block the rest.
+- notification-service retries a notice it can't store (its database down) in place, with backoff, until it can:
+  the partition waits behind it.
+- Every service's JDBC connections have a 30 s socket timeout (`socketTimeout`); replica reads, a 1 s statement
+  timeout and a primary fallback.
 - Episode 12's shards live on one Postgres server: the lesson is the transaction boundary, not the hardware. Episode
   11's replica reads are tested with one shard (the code opens one replica pool per shard's database).
 - Hot accounts are marked at creation (`"hot": true`); nothing detects one.

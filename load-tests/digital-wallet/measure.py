@@ -87,7 +87,7 @@ def k6(name, vus, accounts_file):
     latency = metrics.get("http_req_duration{name:transfer}", {})
     return {"per_s": count("transfers_completed") / seconds, "p50": latency.get("p(50)", 0),
             "p99": latency.get("p(99)", 0), "40001": count("refused_40001"), "40P01": count("refused_40P01"),
-            "55P03": count("refused_55P03"), "other": count("refused_other")}
+            "55P03": count("refused_55P03"), "no conn": count("refused_no_connection"), "other": count("refused_other")}
 
 
 def sweep(name, options, payers, target_hot, columns):
@@ -110,21 +110,22 @@ def sweep(name, options, payers, target_hot, columns):
 def hot():
     results = sweep("hot", [("locked", {"hot_accounts": "locked"}), ("sub-accounts", {"hot_accounts": "sub-accounts"}),
                             ("async-balance", {"hot_accounts": "async-balance"})],
-                    max(CONCURRENCY), True, ["55P03", "other"])
-    one = results[("locked", 1)]
-    print(f"\nPrediction for locked: one row lock at a time, so at most 1 / (time it is held) transfers/s. Held for "
-          f"about one transfer at 1 client (p50 {one['p50']:.1f} ms): at most {1000 / one['p50']:.0f}/s.")
+                    max(CONCURRENCY), True, ["55P03", "no conn", "other"])
+    ceiling = max(results[("locked", c)]["per_s"] for c in CONCURRENCY)
+    print(f"\nlocked: one transfer at a time holds the merchant's row, from its lock to its commit, so throughput is at "
+          f"most 1 / (that hold time). It levels off at {ceiling:.0f}/s: each transfer holds the row about "
+          f"{1000 / ceiling:.1f} ms. The other two options never lock the merchant's row and aren't bound by it.")
 
 
 def isolation():
     sweep("isolation", [("repeatable-read", {"isolation": "repeatable-read"}),
                         ("read-committed", {"isolation": "read-committed"})],
-          max(CONCURRENCY), False, ["40001", "other"])
+          max(CONCURRENCY), False, ["40001", "no conn", "other"])
 
 
 def deadlock():
     sweep("deadlock", [("request", {"lock_order": "request"}), ("sorted", {"lock_order": "sorted"})],
-          4, None, ["40P01", "55P03", "other"])
+          4, None, ["40P01", "55P03", "no conn", "other"])
 
 
 if __name__ == "__main__":

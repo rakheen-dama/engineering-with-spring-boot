@@ -18,6 +18,8 @@ import org.springframework.transaction.annotation.Isolation;
 @Component
 class OutboxRelay {
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(OutboxRelay.class);
+
     record Row(long id, String topic, String key, String payload, String traceparent) {
     }
 
@@ -34,7 +36,11 @@ class OutboxRelay {
     @Scheduled(fixedDelayString = "${wallet.relay-interval}")
     void relay() {
         for (var shard : shards.all()) {
-            relay(shard);
+            try {
+                relay(shard);           // its own transaction: a failed batch rolls back and is sent next time
+            } catch (RuntimeException e) {
+                log.warn("outbox relay of shard {} failed; the others go on, this one retries", shard.index(), e);
+            }
         }
     }
 

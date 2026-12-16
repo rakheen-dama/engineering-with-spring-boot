@@ -48,12 +48,14 @@ abstract class CrossShardContract extends SystemTest {
         books.assertLedgerAddsUp();
     }
 
+    /** The payer is frozen too (after funding): a freeze stops new money coming in, not their own coming back. */
     @Test
     void aTransferToAFrozenAccountComesBack() {
         var alice = accountOn(0, "alice");
         var dan = accountOn(2, "dan");
         api.fund(alice, 3_000);
-        Http.post(system.uri(Service.WALLET).resolve("/internal/accounts/" + dan + "/freeze"), Map.of(), Map.of()).ok();
+        freeze(dan);
+        freeze(alice);
 
         var transfer = api.transfer(alice, dan, 1_000);
 
@@ -77,6 +79,10 @@ abstract class CrossShardContract extends SystemTest {
         assertThat(transfer.status()).as("%s", transfer).isEqualTo(201);
         assertThat(api.balance(frank)).isEqualTo(500);
         assertThat(crossShardTransfers()).as("cross-shard transfers recorded on any shard").isEqualTo(before);
+    }
+
+    private void freeze(String account) {
+        Http.post(system.uri(Service.WALLET).resolve("/internal/accounts/" + account + "/freeze"), Map.of(), Map.of()).ok();
     }
 
     /** A new user whose account lands on {@code shard} (users are placed by a hash of their id). */

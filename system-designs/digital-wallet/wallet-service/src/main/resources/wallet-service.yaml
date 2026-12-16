@@ -18,6 +18,8 @@ spring:
       connection-timeout: 2000
       # A transfer that can't get a row lock within 3 s gives up (503, try again) rather than queue without end.
       connection-init-sql: SET lock_timeout = '3s'
+      data-source-properties:
+        socketTimeout: 30        # s: a database that stops answering frees the connection (pgJDBC's default: never)
   flyway:
     locations: classpath:db/wallet                   # not db/migration: every service's migrations share a classpath
   kafka:
@@ -56,6 +58,7 @@ wallet:
   balance-reads: primary        # episode 11: primary | replica ❌ | replica-lsn
   cross-shard: saga             # episode 12: two-commits ❌ | 2pc ❌ | saga
   shards: 1                     # episode 12: 4 (wallet, wallet_shard_1..3)
+  instance-id: wallet-1         # stable per instance: episode 12's two-phase recovery finishes only its own
   hot-account-slots: 8          # sub-accounts per hot account
   apply-interval: 1s            # async-balance: how often pending postings reach the cached balance
   relay-interval: 100ms         # outbox → Kafka, and the saga's delivery of cross-shard transfers

@@ -53,7 +53,7 @@ abstract class CashOutContract extends SystemTest {
         String id;
         try {
             var cashOut = Concurrently.start(1, i -> api.cashOut(user, 5_000, UUID.randomUUID().toString()));
-            await().atMost(Duration.ofSeconds(10)).until(() -> hold.held() == 1);
+            await().atMost(Duration.ofSeconds(10)).until(() -> hold.held() >= 1);
             api.transfer(user, friend, 5_000);
             seams.release("CASH_OUT_FIRST_STEP_DONE");
             id = cashOut.getFirst().get(15, TimeUnit.SECONDS).json().path("id").asString();
@@ -66,6 +66,23 @@ abstract class CashOutContract extends SystemTest {
                 .as("user %s + friend %s + paid out %s; the cash-out is %s", api.balance(user), api.balance(friend),
                         paidOut(id), api.cashOutStatus(id))
                 .isEqualTo(5_000);
+        books.assertAgreesWithNetwork();
+    }
+
+    @Test
+    void aCashOutInterruptedAfterItsFirstStepIsFinishedByTheClientsRetry() {
+        var user = api.openAccount("interrupted");
+        api.fund(user, 5_000);
+        var key = UUID.randomUUID().toString();
+
+        seams.crash("CASH_OUT_FIRST_STEP_DONE");
+        var crashed = api.cashOut(user, 2_000, key);
+        var retry = api.cashOut(user, 2_000, key);
+        var id = retry.json().path("id").asString();
+
+        await().atMost(Duration.ofSeconds(20)).pollInterval(Duration.ofMillis(100))
+                .until(() -> api.cashOutStatus(id).path("status").asString(), "PAID"::equals);
+        assertThat(api.balance(user) + paidOut(id)).as("after %s, then %s", crashed, retry).isEqualTo(5_000);
         books.assertAgreesWithNetwork();
     }
 
