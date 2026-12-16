@@ -48,11 +48,14 @@ class EgressDeadlineTest {
     @Test
     @Tag("timing")      // a wall-clock bound: timingTest runs it, on an idle machine
     void aHeldBackEndIsAbandonedAtTheDeadline() throws IOException {
-        // One more byte at 1.0 s, then nothing: the read that follows would give up by its own timeout only at
-        // 2.0 s, so returning by 1.8 s means the deadline interrupted a read that was blocked.
+        // Bytes at 0, 0.5 and 1.0 s (every gap well inside the 1 s read timeout), then nothing: the read that follows
+        // would give up by its own timeout only at 2.0 s, so returning by 1.8 s means the deadline (1.5 s)
+        // interrupted a read that was blocked.
         try (var server = server(out -> {
-            write(out, "almost done");
-            pause(1_000);
+            write(out, "almost");
+            pause(500);
+            write(out, " done");
+            pause(500);
             write(out, "!");
             pause(10_000);
         })) {
