@@ -150,25 +150,24 @@ public class Uploads {
             throw new Conflict("video " + id + " is " + video.status() + ", not UPLOADING");
         }
         cache.changed(id);
+        boolean completed = false;
         try {
             storage.completeMultipartUpload(video.sourceKey(), video.uploadId(), parts.stream()
                     .map(p -> CompletedPart.builder().partNumber(p.partNumber()).eTag(p.etag()).build())
                     .toList());
+            completed = true;
         } catch (NoSuchUploadException e) {
             // Completed already (a retried request, or an attempt that timed out here but succeeded in storage).
-            if (storage.size(video.sourceKey()).isEmpty()) {
-                giveBack(id);
+            completed = storage.size(video.sourceKey()).isPresent();
+            if (!completed) {
                 throw e;
             }
-        } catch (RuntimeException e) {
-            giveBack(id);
-            throw e;
+        } finally {
+            if (!completed) {                          // every way out but success hands the upload back
+                videos.releaseCompletion(id);
+                cache.changed(id);
+            }
         }
-    }
-
-    private void giveBack(UUID id) {
-        videos.releaseCompletion(id);
-        cache.changed(id);
     }
 
     /**
