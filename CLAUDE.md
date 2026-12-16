@@ -650,6 +650,28 @@ Everything runs in small local containers, so absolute throughput isn't the stor
   (works with 1.10; it warns about an experimental import), onnxruntime 1.32.0 (Python and Java). Device membership
   in the online store is a sorted set scored by registration time (read as of T); followers and creator decisions are
   current values (README "Known limits").
+- **`ml-system-design/harmful-content`** (episodes 1–13 + 11b; Hello Interview's harmful-content breakdown, the first
+  problem breakdown): module build green (Java + Python). `knownBroken` fails in exactly five Java classes (OnCreate,
+  PerScore, HeavyOnly, LightOnly, NoCache) and eleven Python tests (test_ep01_objective.test_accuracy,
+  test_ep01_objective.test_max_removals, test_ep02_imbalance.test_balanced_threshold, test_ep03_weak_labels.test_gold_only,
+  test_ep03_weak_labels.test_reports_as_labels, test_ep04_policies.test_softmax, test_ep05_modalities.test_unimodal_max,
+  test_ep06_creators.test_id_embedding, test_ep06_creators.test_transductive, test_ep13_online_eval.test_uniform,
+  test_ep13_online_eval.test_flagged_only). Episodes 7 (view-weighted loss), 8 (final vs trigger snapshots) and 12
+  (positive suppression) are measured findings with no ❌/fix pair: 7's effect is absent here, 8's reverses (final
+  snapshots win), 12's is real (a passing test checks the gap) but its fix, a holdout, isn't buildable at this scale
+  (README "The three measured findings"). Compose project `ewsb-ml-harmful-content`: `redis:8.12.1-alpine` on 6389.
+  World: 4 weeks, 25,000 posts/day, 1.5% harmful, 4 policies (scam only in text+image together), brigaded benign posts,
+  30 creator communities, behaviour on a 15-point age grid (`data.AGE_SECONDS`), 15% reposts. Heavy model: a numpy
+  late-fusion MLP (`mlp.py`; text/image towers = encoder.onnx, head.onnx with harm, policies, report/hide-rate heads),
+  exported by hand with `onnx.helper`; light model: Ridge distilled from the heavy harm logit (skl2onnx). Scores are
+  harm logits; thresholds aim at 97.5% precision on the calibration week (`per_score` at upload, `sequence` on each
+  post's highest re-score, light filter keeping 99% of heavy removals). `features.yaml` holds the head's columns and the
+  trigger rule (upload, report doublings, 1-2-5 view milestones). Java `Moderation` + Redis `OnlineStore` (Lua: atomic post creation; activity
+  updates that stop once removed, written with the score they make due only if the counters are unchanged since read;
+  `due`/`done` generations, so a failed score is completed by the next request about the post); options per request (`?trigger=`, `?threshold=`, `?scoring=`, `?embeddings=`). Java
+  contracts replay a weighted sample of the test week (`replay.json`, 6,275 posts) through `Moderation` and also assert
+  that Java removed exactly what Python's replay of the same options removed (Python scores through ONNX for that).
+  Thresholds from `evaluate.py` over seeds 0–4 and 7 (README). No k6: every lesson is a count or a replay.
 - **`system-designs/webhooks`** (episodes 1–10 + 9b): build green. `knownBroken` fails in exactly eleven classes
   (DualWritePublish, SyncLookup, InlinePipeline, ImmediateRetry, UnjitteredBackoff, NoBreaker, NoDedupe, ArrivalOrder,
   BodyHmac, ImmediateRotation, RegistrationCheck), all in `system-tests`. First design module: it added

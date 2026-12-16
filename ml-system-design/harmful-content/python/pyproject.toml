@@ -1,0 +1,29 @@
+[project]
+name = "ewsb-ml-harmful-content"
+version = "0.1.0"
+description = "Offline half of the harmful-content module: synthetic platform, training, calibration, evaluation, export."
+requires-python = ">=3.14,<3.15"
+dependencies = [
+    "numpy==2.5.5",
+    "scikit-learn==1.10.0",
+    "skl2onnx==1.21.0",
+    "onnx==1.23.2",
+    "onnxruntime==1.32.0",
+    "pyyaml==6.0.5",
+    "scipy==1.18.1",
+]
+
+[dependency-groups]
+dev = ["pytest==9.2.0"]
+
+[build-system]
+requires = ["uv_build>=0.9.6,<0.10"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# A bare `uv run pytest` skips the demos of each pitfall; `-m known_broken` runs only them (last -m wins).
+addopts = "-m 'not known_broken'"
+markers = [
+    "known_broken: shows a pitfall on purpose; expected to fail (./gradlew knownBroken, or pytest -m known_broken)",
+]

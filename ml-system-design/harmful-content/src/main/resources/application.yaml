@@ -1,0 +1,21 @@
+server:
+  address: 127.0.0.1            # loopback only: the endpoints write to the online store with no auth
+
+spring:
+  application:
+    name: harmful-content
+  threads:
+    virtual:
+      enabled: true
+  docker:
+    compose:
+      file: compose.yaml        # this module's own compose project (ewsb-ml-harmful-content)
+      lifecycle-management: start-only
+
+ewsb:
+  redis: redis://localhost:6389
+  moderation:                   # the options a request uses when it names none (the served system)
+    trigger: retrigger          # on-create | retrigger                     (episode 9)
+    threshold: sequence         # per-score | sequence                      (episode 10)
+    scoring: cascade            # heavy-only | light-only | cascade         (episode 11)
+    embeddings: content-cache   # no-cache | content-cache                  (episode 11b)
