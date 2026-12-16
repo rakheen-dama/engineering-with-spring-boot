@@ -73,7 +73,7 @@ public final class SystemUnderTest implements AutoCloseable {
         if (port == null) {
             throw new IllegalStateException(service + " has not started");
         }
-        return URI.create("http://localhost:" + port);
+        return URI.create("http://127.0.0.1:" + port);
     }
 
     public <T> T bean(Service service, Class<T> type) {
@@ -124,6 +124,10 @@ public final class SystemUnderTest implements AutoCloseable {
     private Map<String, String> properties(Service service) {
         var p = new LinkedHashMap<String, String>();
         p.put("server.port", String.valueOf(ports.getOrDefault(service, 0)));
+        // Loopback only, and called there (uri), never "localhost": with a wildcard listener, another process on this
+        // machine can bind 127.0.0.1 on the same port and answer instead. The news-aggregator design's tests once got
+        // a 503 "Proxy key is incorrect" that way; it may be what answered NoDedupeTest's unexplained 404.
+        p.put("server.address", "127.0.0.1");
         p.put("spring.kafka.bootstrap-servers", Infra.kafka());
         p.put("management.tracing.export.enabled", "false");
         p.put("management.otlp.metrics.export.enabled", "false");
@@ -136,7 +140,7 @@ public final class SystemUnderTest implements AutoCloseable {
             case ORDERS -> p.put("orders.topic", topic("orders.events"));
             case SUBSCRIPTIONS -> {
                 p.put("subscriptions.topic", topic("webhook.subscriptions"));
-                p.put("subscriptions.allowed-hosts", "localhost");   // the receiver runs on this machine
+                p.put("subscriptions.allowed-hosts", "localhost,127.0.0.1");   // the receiver runs on this machine
             }
             case DELIVERY -> {
                 p.put("delivery.topics.orders", topic("orders.events"));
@@ -144,7 +148,7 @@ public final class SystemUnderTest implements AutoCloseable {
                 p.put("delivery.groups.events", "delivery-service-" + id);
                 p.put("delivery.groups.replica", "delivery-service-replica-" + id);
                 p.put("delivery.subscription-service-url", uri(Service.SUBSCRIPTIONS).toString());
-                p.put("delivery.allowed-hosts", "localhost");
+                p.put("delivery.allowed-hosts", "localhost,127.0.0.1");
                 // Test-sized timings; an episode's options may override them.
                 p.put("delivery.timeout", "2s");
                 p.put("delivery.lease", "6s");

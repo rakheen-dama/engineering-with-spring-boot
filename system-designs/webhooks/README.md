@@ -304,7 +304,10 @@ event, fifty rows, fifty attempts. These are laptop numbers for comparing option
   the compacted endpoint topic an older snapshot could end up last and come back in a rebuilt replica.
 - One run of `NoDedupeTest` (the ❌ class) once failed with an HTTP 404 from `createOrder` instead of its assertion;
   not reproduced in four runs since. `Api` failures now print the request and the response headers, so a repeat
-  names the source.
+  names the source. A likely cause, seen for real in the news-aggregator design's tests: services listened on every
+  address and were called as `localhost`, so another process on the machine that bound 127.0.0.1 on the same port
+  answered instead (there, a 503 "Proxy key is incorrect"). The system tests now bind every service to 127.0.0.1
+  and call it there; a port taken by someone else then fails to bind instead of answering for us.
 
 ## Built in more depth in
 
