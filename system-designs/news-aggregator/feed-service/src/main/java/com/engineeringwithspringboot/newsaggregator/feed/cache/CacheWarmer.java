@@ -1,7 +1,7 @@
 package com.engineeringwithspringboot.newsaggregator.feed.cache;
 
 import com.engineeringwithspringboot.newsaggregator.feed.FeedProperties;
-import com.engineeringwithspringboot.newsaggregator.feed.articles.ReadModel;
+import com.engineeringwithspringboot.newsaggregator.feed.article.ReadModel;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.stereotype.Component;
 

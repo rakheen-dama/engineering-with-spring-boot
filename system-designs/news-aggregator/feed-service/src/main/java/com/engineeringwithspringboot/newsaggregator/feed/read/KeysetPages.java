@@ -1,7 +1,7 @@
 package com.engineeringwithspringboot.newsaggregator.feed.read;
 
-import com.engineeringwithspringboot.newsaggregator.feed.articles.ArticleView;
-import com.engineeringwithspringboot.newsaggregator.feed.articles.ReadModel;
+import com.engineeringwithspringboot.newsaggregator.feed.article.ArticleView;
+import com.engineeringwithspringboot.newsaggregator.feed.article.ReadModel;
 import java.util.List;
 
 /**

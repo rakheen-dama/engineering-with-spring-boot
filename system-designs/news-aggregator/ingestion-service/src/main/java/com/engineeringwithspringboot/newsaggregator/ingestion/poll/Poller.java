@@ -1,7 +1,7 @@
 package com.engineeringwithspringboot.newsaggregator.ingestion.poll;
 
 import com.engineeringwithspringboot.newsaggregator.ingestion.IngestionProperties;
-import com.engineeringwithspringboot.newsaggregator.ingestion.articles.Ingest;
+import com.engineeringwithspringboot.newsaggregator.ingestion.article.Ingest;
 import com.engineeringwithspringboot.newsaggregator.ingestion.publishers.Publisher;
 import com.engineeringwithspringboot.newsaggregator.ingestion.publishers.Publishers;
 import com.engineeringwithspringboot.newsaggregator.ingestion.push.WebSub;

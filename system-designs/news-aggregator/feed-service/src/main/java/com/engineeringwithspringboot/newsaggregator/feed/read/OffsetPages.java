@@ -1,6 +1,6 @@
 package com.engineeringwithspringboot.newsaggregator.feed.read;
 
-import com.engineeringwithspringboot.newsaggregator.feed.articles.ReadModel;
+import com.engineeringwithspringboot.newsaggregator.feed.article.ReadModel;
 
 /**
  * ❌ Episode 2. Pages by number: page n is {@code OFFSET (n-1)*limit}. While a reader scrolls, new articles land at

@@ -1,6 +1,6 @@
 package com.engineeringwithspringboot.newsaggregator.feed.read;
 
-import com.engineeringwithspringboot.newsaggregator.feed.articles.ReadModel;
+import com.engineeringwithspringboot.newsaggregator.feed.article.ReadModel;
 import com.engineeringwithspringboot.newsaggregator.feed.cache.FeedCache;
 import java.time.Duration;
 

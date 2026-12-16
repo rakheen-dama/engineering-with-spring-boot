@@ -1,7 +1,7 @@
 package com.engineeringwithspringboot.newsaggregator.feed.cache;
 
 import com.engineeringwithspringboot.newsaggregator.feed.FeedProperties;
-import com.engineeringwithspringboot.newsaggregator.feed.articles.ArticleView;
+import com.engineeringwithspringboot.newsaggregator.feed.article.ArticleView;
 import io.lettuce.core.KeyValue;
 import io.lettuce.core.ScriptOutputType;
 import io.lettuce.core.api.StatefulRedisConnection;

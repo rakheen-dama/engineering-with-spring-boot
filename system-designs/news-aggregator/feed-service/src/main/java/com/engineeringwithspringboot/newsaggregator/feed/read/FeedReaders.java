@@ -2,7 +2,7 @@ package com.engineeringwithspringboot.newsaggregator.feed.read;
 
 import com.engineeringwithspringboot.newsaggregator.feed.FeedProperties;
 import com.engineeringwithspringboot.newsaggregator.feed.FeedProperties.Pagination;
-import com.engineeringwithspringboot.newsaggregator.feed.articles.ReadModel;
+import com.engineeringwithspringboot.newsaggregator.feed.article.ReadModel;
 import com.engineeringwithspringboot.newsaggregator.feed.cache.FeedCache;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;

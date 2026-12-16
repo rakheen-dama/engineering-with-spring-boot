@@ -1,7 +1,7 @@
 package com.engineeringwithspringboot.newsaggregator.feed.web;
 
 import com.engineeringwithspringboot.newsaggregator.feed.FeedProperties;
-import com.engineeringwithspringboot.newsaggregator.feed.articles.ReadModel;
+import com.engineeringwithspringboot.newsaggregator.feed.article.ReadModel;
 import com.engineeringwithspringboot.newsaggregator.feed.cache.FeedCache;
 import com.engineeringwithspringboot.newsaggregator.feed.read.FeedReader;
 import com.engineeringwithspringboot.newsaggregator.feed.read.FeedStats;

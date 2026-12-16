@@ -1,6 +1,6 @@
 package com.engineeringwithspringboot.newsaggregator.feed.read;
 
-import com.engineeringwithspringboot.newsaggregator.feed.articles.ArticleView;
+import com.engineeringwithspringboot.newsaggregator.feed.article.ArticleView;
 import java.util.List;
 
 /** One page of a feed, and what to send for the next one (null at the end). */

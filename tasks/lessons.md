@@ -129,3 +129,15 @@ Java comments and Javadoc (`JobQueue`, `CdcRelay`, `ChoreographyCdcStrategy`, `W
 **Rule:**
 - A README or documentation fix changes README/Markdown files only. If the same wrong claim also sits in a Java
   comment or Javadoc, list it in the report and leave the code alone unless the user asks for it.
+
+## Compare the files on disk with the index before committing a new module (2026-12-16)
+
+**What happened:** The news-aggregator PR (#53) went up without its two `articles` Java packages: `.gitignore`'s
+`articles/` rule (meant for the blog posts) matched them too. My pre-commit check listed untracked files, and ignored
+files aren't untracked, so it looked complete. CI failed to compile; CodeRabbit flagged the missing packages.
+
+**Rule:**
+- Before committing a new module, compare what is on disk with what git will commit:
+  `comm -3 <(find <dirs> -type f -not -path '*/build/*' | sort) <(git ls-files -c <dirs> | sort)` after `git add`.
+  Any line is a file that won't be in the commit.
+- Don't name a package or folder `articles` (or anything else `.gitignore` lists without a leading `/`).
