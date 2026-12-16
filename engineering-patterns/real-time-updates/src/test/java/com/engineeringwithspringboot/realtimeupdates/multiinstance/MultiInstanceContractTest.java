@@ -64,7 +64,10 @@ public abstract class MultiInstanceContractTest extends RoomContractSupport {
 
         for (int i = 0; i < 10; i++) Http.post(a.base(), strategy(), room, "alice", "first-%d-%d".formatted(room, i));
         var firstTen = committedIds(room);
-        eventually(Duration.ofSeconds(5), () -> clientsOnB.stream().allMatch(c -> c.receivedIds().equals(firstTen)));
+        // Every client hears through the fanout, A's included: wait for all four, not just B's, before asserting.
+        eventually(Duration.ofSeconds(5), () -> clientsOnB.stream().allMatch(c -> c.receivedIds().size() >= firstTen.size())
+                && clientsOnA.stream().allMatch(c -> c.receivedIds().size() >= firstTen.size()));
+        settle();
 
         var softly = new SoftAssertions();
         for (var c : clientsOnA) softly.assertThat(c.receivedIds()).as("client on A, posted on A").isEqualTo(firstTen);
