@@ -1,0 +1,50 @@
+openapi: 3.1.0
+info:
+  title: ingestion-service
+  version: "1"
+  description: >
+    The WebSub subscriber callback that publishers' hubs call (through the gateway), and the operators' publisher
+    registry (internal: not routed by the gateway).
+paths:
+  /websub/{publisherId}:
+    parameters: [{ name: publisherId, in: path, required: true, schema: { type: string } }]
+    get:
+      summary: Verification of intent (WebSub 5.3)
+      parameters:
+        - { name: hub.mode, in: query, required: true, schema: { enum: [subscribe, unsubscribe] } }
+        - { name: hub.topic, in: query, required: true, schema: { type: string, format: uri } }
+        - { name: hub.challenge, in: query, required: true, schema: { type: string } }
+        - { name: hub.lease_seconds, in: query, required: false, schema: { type: integer } }
+      responses:
+        "200": { description: The challenge, echoed (we asked for this topic), content: { text/plain: { schema: { type: string } } } }
+        "404": { description: We didn't ask for this topic }
+    post:
+      summary: Content distribution (WebSub 7)
+      description: >
+        The new or changed items as an RSS document, signed with the secret given when subscribing. A missing or
+        wrong signature is acknowledged and ignored (WebSub 7.1).
+      parameters:
+        - name: X-Hub-Signature
+          in: header
+          required: true
+          schema: { type: string, pattern: "^(sha1|sha256|sha384|sha512)=[0-9a-f]+$" }
+      requestBody: { required: true, content: { application/rss+xml: { schema: { type: string } } } }
+      responses:
+        "202": { description: Accepted }
+  /publishers:
+    post:
+      summary: Register a publisher (internal). It is polled at once.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, region, feedUrl]
+              properties:
+                id: { type: string }
+                name: { type: string }
+                region: { type: string }
+                feedUrl: { type: string, format: uri }
+      responses:
+        "200": { description: The publisher and the state of collecting from it }

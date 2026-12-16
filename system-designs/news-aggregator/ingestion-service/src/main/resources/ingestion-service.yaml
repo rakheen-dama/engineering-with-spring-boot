@@ -1,0 +1,75 @@
+# ingestion-service: discovers articles. Named after the service (spring.config.name), not application.yaml: the
+# services share one classpath in system-tests.
+server:
+  port: 8501
+
+spring:
+  application:
+    name: ingestion-service
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: jdbc:postgresql://localhost:5456/ingestion   # its own database, as its own user (postgres/init.sql)
+    username: ingestion
+    password: ingestion
+  flyway:
+    locations: classpath:db/ingestion                # not db/migration: every service's migrations share a classpath
+  kafka:
+    bootstrap-servers: localhost:9098
+    producer:
+      acks: all
+    template:
+      observation-enabled: true                      # the record carries the trace (traceparent header)
+  docker:
+    compose:
+      file: ../compose.yaml                          # the design's compose project (ewsb-news-aggregator)
+      lifecycle-management: start-only
+
+management:
+  observations:
+    enable:
+      # No trace per scheduled run: the relays run every 100 ms and would bury everything else, and each poll (or
+      # outbox row) starts or continues its own trace instead (TraceContexts).
+      tasks.scheduled: false
+  otlp:
+    metrics:
+      export:
+        enabled: false     # traces only: Jaeger takes no metrics
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4319/v1/traces   # Jaeger in compose.yaml
+
+ingestion:
+  topic: news.articles
+  relay-interval-ms: 100
+  scheduler: true
+  tick: 1s
+  fetch-timeout: 5s
+  polling:
+    option: tiered-conditional     # episode 4: fixed-slow ❌ | fixed-fast ❌ | tiered-conditional
+    slow: 3h
+    fast: 5m
+    high: 5m
+    medium: 15m
+    low: 2h
+    high-per-day: 24
+    medium-per-day: 4
+  push:
+    option: push-fallback          # episode 5: push-only ❌ | push-fallback
+    callback-base: http://localhost:8500   # the gateway: hubs call /websub/{publisherId} through it
+    lease-seconds: 86400
+    renew-before: 6h
+    fallback: 30m
+  identity: canonical              # episode 6: per-discovery ❌ | canonical
+  egress:
+    allowed-hosts: localhost:8504   # host:port of the publishers stand-in under bootRun (compose: publishers:8504)
+  thumbnails:
+    option: async                  # episode 7: inline ❌ | async
+    media-url: http://localhost:8503
+    timeout: 10s
