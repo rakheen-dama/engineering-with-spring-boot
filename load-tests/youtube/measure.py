@@ -5,6 +5,8 @@ views:   k6 at 100 / 500 / 1,000 views a second for 10 s on one READY video, per
          p50 / p99, and Postgres scans of the videos table (the metadata reads), from pg_stat_user_tables.
 viewers: 1 / 10 / 50 / 100 people watching one new video from its start, per video.playback.mode: requests for
          media, and those that reached the origin.
+progress: 100 / 500 / 1,000 viewers reporting their position every second for 30 s, per video.progress.store: Postgres
+         rows written (pg_stat_user_tables) and WAL bytes (pg_current_wal_lsn); and write-behind's flush interval swept.
 
 It recreates video-service with each run's options (VIDEO_* in compose.yaml) and leaves the defaults behind.
 """
@@ -14,6 +16,7 @@ import subprocess
 import sys
 import time
 import urllib.request
+import uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 COMPOSE = ["docker", "compose", "-f", os.path.join(HERE, "../../system-designs/youtube/compose.yaml"), "--profile", "app"]
@@ -122,7 +125,39 @@ def viewers():
     restart_video_service()
 
 
+def progress_writes():
+    """Rows of watch_progress inserted or updated, and the server's WAL position (its bytes since are all writes)."""
+    time.sleep(11)
+    out = sh(*COMPOSE, "exec", "-T", "postgres", "psql", "-U", "postgres", "-d", "videos", "-tAc",
+             "SELECT coalesce(n_tup_ins + n_tup_upd, 0) || ' ' || pg_wal_lsn_diff(pg_current_wal_lsn(), '0/0')::bigint "
+             "FROM pg_stat_user_tables WHERE relname = 'watch_progress'", capture=True)
+    rows, wal = out.split()
+    return int(rows), int(wal)
+
+
+def progress():
+    print("\n### Episode 9: viewers reporting their position every second for 30 s\n")
+    print("| video.progress.store | flush every | viewers | reports | failed | Postgres rows written | per 1,000 reports | WAL bytes | WAL bytes per report |")
+    print("|---|---|---|---|---|---|---|---|---|")
+    runs = [("per-report", "5s", n) for n in (100, 500, 1000)] + \
+           [("write-behind", "5s", n) for n in (100, 500, 1000)] + \
+           [("write-behind", f, 500) for f in ("1s", "15s")]
+    for store, flush, n in runs:
+        restart_video_service(VIDEO_PROGRESS_STORE=store, VIDEO_PROGRESS_FLUSH_EVERY=flush)
+        rows_before, wal_before = progress_writes()
+        m = k6("progress.js", f"progress-{store}-{flush}-{n}", VIDEO=str(uuid.uuid4()),
+               VIEWERS=n, REPORTS=30, INTERVAL=1, RUN=f"{store}-{flush}-{n}-{int(time.time())}")
+        time.sleep(16)                                    # the last flush (at most 15 s), then the stats
+        rows_after, wal_after = progress_writes()
+        reports = int(m["reports_sent"]["count"])
+        failed = int(m["checks"].get("fails", 0))
+        rows, wal = rows_after - rows_before, wal_after - wal_before
+        print(f"| {store} | {flush if store == 'write-behind' else '–'} | {n} | {reports} | {failed} | {rows} | "
+              f"{1000 * rows / reports:.0f} | {wal} | {wal / reports:.0f} |", flush=True)
+    restart_video_service()
+
+
 if __name__ == "__main__":
-    which = sys.argv[2:] or ["views", "viewers"]
+    which = sys.argv[2:] or ["views", "viewers", "progress"]
     for name in which:
-        {"views": views, "viewers": viewers}[name]()
+        {"views": views, "viewers": viewers, "progress": progress}[name]()

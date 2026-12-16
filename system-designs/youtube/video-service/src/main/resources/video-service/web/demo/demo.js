@@ -42,12 +42,50 @@ async function upload(title, file) {
   return id;
 }
 
+// This design has no users: the browser keeps a random viewer id (episode 9's X-Viewer-Id).
+const viewer = localStorage.getItem('ewsb-viewer') || (() => {
+  const id = 'browser-' + Math.random().toString(36).slice(2, 10);
+  localStorage.setItem('ewsb-viewer', id);
+  return id;
+})();
+
+async function progress(method, path, body) {
+  const response = await fetch(path, {
+    method,
+    headers: { 'Content-Type': 'application/json', 'X-Viewer-Id': viewer },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  return response.ok ? response.json() : null;
+}
+
+// Resume where this viewer left off, then report the position every 5 s while playing (numbered within the viewing).
+async function resumeAndReport(id) {
+  const viewing = await progress('POST', `/me/progress/${id}/sessions`);
+  if (!viewing) return;
+  const element = $('player');
+  element.addEventListener('loadedmetadata', () => {
+    if (viewing.positionSeconds > 0 && viewing.positionSeconds < element.duration - 2) {
+      element.currentTime = viewing.positionSeconds;
+      $('resumed').textContent = `${viewing.positionSeconds.toFixed(0)} s (viewer ${viewer})`;
+    }
+  }, { once: true });
+  let seq = 0;
+  setInterval(() => {
+    if (!element.paused) {
+      progress('PUT', `/me/progress/${id}`, { session: viewing.session, seq: ++seq, positionSeconds: element.currentTime });
+    }
+  }, 5000);
+}
+
 async function watch(id) {
   $('watch').hidden = false;
   for (;;) {
     const video = await api('GET', `/videos/${id}`);
     $('video-status').textContent = `${video.title}: ${video.status}`;
-    if (video.status === 'READY') return play(video.playback);
+    if (video.status === 'READY') {
+      resumeAndReport(id);
+      return play(video.playback);
+    }
     if (['FAILED', 'ABANDONED'].includes(video.status)) return;
     await new Promise((r) => setTimeout(r, 1000));
   }

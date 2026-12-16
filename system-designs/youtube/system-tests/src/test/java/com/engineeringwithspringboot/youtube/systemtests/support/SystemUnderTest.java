@@ -116,6 +116,11 @@ public final class SystemUnderTest implements AutoCloseable {
         return "videos-s" + id;
     }
 
+    /** The prefix of this system's Redis keys (video-service's cache and playback positions). */
+    public String redisPrefix() {
+        return "s" + id + ":";
+    }
+
     public String taskQueue() {
         return "video-processing-s" + id;
     }
@@ -192,7 +197,7 @@ public final class SystemUnderTest implements AutoCloseable {
             case VIDEO -> {
                 p.put("spring.data.redis.host", Infra.redisHost());
                 p.put("spring.data.redis.port", String.valueOf(Infra.redisPort()));
-                p.put("video.cache.prefix", "s" + id + ":");
+                p.put("video.cache.prefix", redisPrefix());
                 p.put("video.storage.endpoint", Infra.rustfs());
                 p.put("video.storage.public-endpoint", Infra.rustfs());
                 p.put("video.storage.bucket", bucket());

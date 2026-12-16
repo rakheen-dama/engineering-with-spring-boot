@@ -16,6 +16,7 @@ dependencies {
     testImplementation("org.springframework:spring-web")                       // RestClient
     testImplementation("tools.jackson.core:jackson-databind")
     testImplementation("org.postgresql:postgresql")
+    testImplementation("io.lettuce:lettuce-core")                               // Redis keys lost (episode 9)
     testImplementation(libs.temporal.sdk)                                       // workflow history (episodes 4b, 6)
     testImplementation(platform(libs.aws.bom))
     testImplementation("software.amazon.awssdk:s3")                             // what storage holds (episode 5)

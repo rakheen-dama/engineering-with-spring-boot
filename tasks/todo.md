@@ -89,13 +89,30 @@ README says why; this measures where parallelism pays. Primary source for segmen
 - [ ] Deep treatment in: key-technologies/redis (INCR, persistence), key-technologies/dynamodb (sharded counter),
       engineering-patterns/scaling-writes (batching, hot keys); HyperLogLog has no module yet
 
-### F3. Resume where you left off (optional; overlaps scaling-writes)
-- [ ] Player reports its position every 5 s (`PUT /me/progress/{videoId}`, viewer id from a header: this design has
-      no users)
-- [ ] Ep 10 `progress.store` = `postgres-per-report` ❌ / `redis-write-behind`; and `progress.order` = `last-arrival`
-      ❌ / `client-sequence`. Contracts: 100 viewers x 10 min of reports -> Postgres rows written <= viewers x flushes;
-      a delayed report from a second device never moves the position backwards (Lua compare-and-set on the client's
-      sequence)
+### F3. Resume where you left off: episode 9 (approved 2026-12-16; numbered 9, F2 would become 10/10b)
+In video-service (its Redis and Postgres), package `progress`. Viewer identity: header `X-Viewer-Id` (no users here).
+- [x] `POST /me/progress/{videoId}/sessions` -> {session, positionSeconds}: starts a viewing (session = Redis INCR,
+      increasing across instances) and says where to resume; `PUT /me/progress/{videoId}` {session, seq, positionSeconds}
+- [x] Ep 9 `video.progress.store` = `per-report` ❌ (a Postgres upsert per report) / `write-behind` (Redis hash per
+      viewer and video + a dirty set; a flusher every `flush-every` SPOPs it and upserts the latest positions)
+- [x] Ep 9 `video.progress.order` = `last-arrival` ❌ / `session-sequence` (ordered by (session, seq): a Lua
+      compare-and-set in Redis, a row comparison in the per-report upsert)
+- [x] Contract (store): 50 viewers x 120 reports at once -> Postgres writes <= viewers x flushes, Postgres ends with each
+      viewer's last position; after a flush, losing Redis's keys loses nothing flushed
+- [x] Contract (order): a delayed report from an older viewing (phone, after the TV took over) doesn't move the position
+      back; a reordered report within a viewing is ignored; a rewind within a viewing is kept
+- [x] Gateway route `/me/**`; demo page reports every 5 s and resumes; k6 sweep (reports/s vs Postgres writes, WAL)
+- [x] Docs: README (episode, contracts, results), CLAUDE.md (13 known-broken classes), root README
+
+Review (2026-12-16): built as planned, numbered episode 9. Contracts green; PerReport and LastArrival fail for their
+reasons (6,000 writes for 6,000 reports; resumed at 55 s instead of 120 s); 13 of 13 known-broken classes in the
+design. The store contract caught my first flusher writing a viewer many times in one flush (fixed: at most once per
+flush). Code review: 9 findings, all fixed (in-flight set for taken marks, TTL only once flushed and compose Redis
+volatile-lru, comparison inside the Lua script on a cold key, 2^53 bounds, bounded flush, flush counted when it
+starts, malformed marks dropped, k6 session check); `WriteBehindMechanicsTest` covers the first two. k6: a burst of
+1,000 simultaneous starts made 5-7% of per-report requests fail at the gateway hop (noted in the README; starts now
+spread over a second). Demo page resumes in Chrome; its static files now revalidate (no-cache + ETag): the jar's 1980
+timestamps had Chrome caching an old demo.js.
 
 ### Not planned (listed in the source, larger than its lesson)
 - Pipelined upload + processing (the client segments while uploading): needs a segmenting client and garbage
