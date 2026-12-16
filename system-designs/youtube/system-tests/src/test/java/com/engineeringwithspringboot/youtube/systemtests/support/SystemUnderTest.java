@@ -23,6 +23,9 @@ public final class SystemUnderTest implements AutoCloseable {
 
     private static final AtomicInteger SYSTEMS = new AtomicInteger();
 
+    /** What processing-service presents on video-service's /internal/** (and the tests, to read its stats). */
+    public static final String INTERNAL_TOKEN = "test-internal-token";
+
     public static final class Builder {
 
         private final Map<Service, Map<String, String>> properties = new EnumMap<>(Service.class);
@@ -196,6 +199,7 @@ public final class SystemUnderTest implements AutoCloseable {
                 p.put("video.playback.edge-base-url", Infra.edge());
                 p.put("video.playback.edge-secret", Infra.EDGE_SECRET);
                 p.put("video.upload.sweep-every", "500ms");
+                p.put("video.internal-token", INTERNAL_TOKEN);
             }
             case PROCESSING -> {
                 p.put("processing.temporal.target", Infra.temporal());
@@ -208,6 +212,7 @@ public final class SystemUnderTest implements AutoCloseable {
                 p.put("processing.storage.events-target-arn", StorageEvents.TARGET_ARN);
                 p.put("processing.storage.events-token", StorageEvents.TOKEN);
                 p.put("processing.video-service.url", uri(Service.VIDEO).toString());
+                p.put("processing.video-service.token", INTERNAL_TOKEN);
                 p.put("processing.media.ffmpeg", Media.FFMPEG);
                 p.put("processing.media.ffprobe", Media.FFPROBE);
             }

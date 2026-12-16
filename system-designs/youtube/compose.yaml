@@ -157,6 +157,7 @@ services:
       VIDEO_STORAGE_PUBLIC_ENDPOINT: http://localhost:9020   # as the client's browser on this machine sees storage
       VIDEO_PLAYBACK_EDGE_BASE_URL: http://localhost:8810
       VIDEO_PLAYBACK_EDGE_SECRET: local-edge-secret
+      VIDEO_INTERNAL_TOKEN: local-internal-token          # processing-service presents it on /internal/**
       # The episodes' options, switchable per run: VIDEO_CACHE_MODE=none docker compose --profile app up -d
       # (VIDEO_CACHE_MODE, not VIDEO_CACHE: that one would bind to video.cache, the whole group, and be ignored)
       VIDEO_UPLOAD_MODE: ${VIDEO_UPLOAD_MODE:-multipart}
@@ -181,6 +182,7 @@ services:
       PROCESSING_STORAGE_ENDPOINT: http://rustfs:9000
       PROCESSING_STORAGE_EVENTS_TARGET_ARN: arn:rustfs:sqs:us-east-1:processing:webhook
       PROCESSING_VIDEO_SERVICE_URL: http://video-service:8801
+      PROCESSING_VIDEO_SERVICE_TOKEN: local-internal-token
       PROCESSING_OUTPUT: ${PROCESSING_OUTPUT:-abr}
       PROCESSING_PIPELINE: ${PROCESSING_PIPELINE:-dag}
       PROCESSING_HANDOFF: ${PROCESSING_HANDOFF:-urls}

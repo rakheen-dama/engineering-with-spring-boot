@@ -3,6 +3,7 @@ package com.engineeringwithspringboot.youtube.video.web;
 import com.engineeringwithspringboot.youtube.video.metadata.MetadataCache;
 import com.engineeringwithspringboot.youtube.video.metadata.Video.Status;
 import com.engineeringwithspringboot.youtube.video.metadata.Videos;
+import com.engineeringwithspringboot.youtube.video.web.ApiErrors.BadRequest;
 import com.engineeringwithspringboot.youtube.video.web.ApiErrors.Conflict;
 import java.util.Map;
 import java.util.UUID;
@@ -17,8 +18,8 @@ import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.JsonNode;
 
 /**
- * Called by processing-service (never routed by the gateway): a video's processing started or failed, or its media
- * is published. Both calls are idempotent, so processing can retry them.
+ * Called by processing-service (never routed by the gateway; {@link InternalAuth} checks its token): a video's
+ * processing started or failed, or its media is published. Both calls are idempotent, so processing can retry them.
  */
 @RestController
 @RequestMapping("/internal")
@@ -47,9 +48,24 @@ class InternalController {
         }
     }
 
+    /** A path under media/{id}/: segments of letters, digits, '_', '-' and '.', none of them "." or "..". */
+    private static final java.util.regex.Pattern MEDIA_PATH =
+            java.util.regex.Pattern.compile("(?!.*(^|/)\\.{1,2}(/|$))[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*");
+
     @PutMapping("/videos/{id}/media")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void media(@PathVariable UUID id, @RequestBody JsonNode media) {
+        // Viewers get URLs built from these paths: each must stay under the video's own media/{id}/.
+        var paths = new java.util.ArrayList<String>();
+        if (media.hasNonNull("master")) {
+            paths.add(media.get("master").asString());
+        }
+        for (var variant : media.path("variants")) {
+            paths.add(variant.path("path").asString(""));
+        }
+        if (paths.isEmpty() || !paths.stream().allMatch(path -> MEDIA_PATH.matcher(path).matches())) {
+            throw new BadRequest("media paths must be relative paths under the video's media: " + paths);
+        }
         if (videos.publish(id, media.toString())) {
             cache.changed(id);
         }

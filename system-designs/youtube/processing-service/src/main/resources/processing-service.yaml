@@ -55,6 +55,7 @@ processing:
     events-token: local-storage-events-token
   video-service:
     url: http://localhost:8801
+    token: local-internal-token   # video-service's video.internal-token
     connect-timeout: 1s
     read-timeout: 2s
   media:

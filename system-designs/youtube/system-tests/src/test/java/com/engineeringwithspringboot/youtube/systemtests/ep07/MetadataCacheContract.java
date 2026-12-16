@@ -57,7 +57,8 @@ public abstract class MetadataCacheContract extends SystemTest {
     }
 
     private long metadataReads() {
-        return RestClient.create(system.uri(Service.VIDEO).toString()).get().uri("/internal/stats").retrieve()
+        return RestClient.create(system.uri(Service.VIDEO).toString()).get().uri("/internal/stats")
+                .header("Authorization", "Bearer " + SystemUnderTest.INTERNAL_TOKEN).retrieve()
                 .body(tools.jackson.databind.JsonNode.class).get("metadataReads").asLong();
     }
 

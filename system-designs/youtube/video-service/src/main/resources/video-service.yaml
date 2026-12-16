@@ -50,6 +50,7 @@ management:
           endpoint: http://localhost:4322/v1/traces   # Jaeger in compose.yaml
 
 video:
+  internal-token: local-internal-token   # what processing-service presents on /internal/** (compose sets it on both)
   upload:
     mode: multipart            # episode 5: single-put ❌ | multipart
     part-size: 5MB             # S3's minimum part size (5 MiB); bigger files get bigger parts (at most 10,000 parts)

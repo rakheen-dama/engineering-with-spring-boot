@@ -807,7 +807,8 @@ Everything runs in small local containers, so absolute throughput isn't the stor
   processing-service's image is a Dockerfile (eclipse-temurin JRE + Ubuntu's ffmpeg) built by compose from the boot
   jar, and its `bootBuildImage` is disabled. Options (validated at startup): `processing.output|pipeline|handoff|dedupe`,
   `video.upload.mode`, `video.cache.mode` (env `VIDEO_CACHE_MODE`: `VIDEO_CACHE` would bind to the group and be
-  ignored), `video.playback.mode`. System tests: `SystemUnderTest` (bucket, database, task queue, Redis prefix per
+  ignored), `video.playback.mode`. video-service's `/internal/**` needs `video.internal-token` (processing-service
+  sends it; `GatewayRoutesTest` checks that no path spelling reaches it through the gateway). System tests: `SystemUnderTest` (bucket, database, task queue, Redis prefix per
   system), `StorageEvents` (a relay in the test JVM on a port fixed before RustFS starts; tests redeliver events
   from it), `Hooks` (counts every ffmpeg run across instances, holds one), `Player` (simulated-time player on the
   real published sizes), heartbeat timeout 10 s in tests (a held transcode doesn't heartbeat). Measured 0.96 GiB in

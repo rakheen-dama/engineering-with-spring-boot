@@ -5,7 +5,7 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
-/** 404 for an unknown video, 409 for a request the video's state refuses; both as problem details. */
+/** 400 for a malformed request, 404 for an unknown video, 409 for one its state refuses; as problem details. */
 @RestControllerAdvice
 public class ApiErrors {
 
@@ -19,6 +19,17 @@ public class ApiErrors {
         public Conflict(String message) {
             super(message);
         }
+    }
+
+    public static class BadRequest extends RuntimeException {
+        public BadRequest(String message) {
+            super(message);
+        }
+    }
+
+    @ExceptionHandler
+    ProblemDetail badRequest(BadRequest e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, e.getMessage());
     }
 
     @ExceptionHandler

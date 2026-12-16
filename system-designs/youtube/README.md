@@ -59,7 +59,9 @@ processing again (AWS warns about exactly that loop).
 - **Storage → processing-service:** a bucket event (webhook), delivered at least once; processing answers 2xx only
   once the video has a workflow, so a failure means storage tries again.
 - **processing-service → video-service:** sync HTTP from activities, each with a timeout, retried by Temporal with
-  backoff. Both calls are idempotent, so a retry is harmless.
+  backoff. Both calls are idempotent, so a retry is harmless. The internal API takes a shared token
+  (`video.internal-token`): the gateway doesn't route it, but that alone wouldn't stop a caller on the network.
+  Published media paths must be plain relative paths under the video's own `media/<id>/`.
 - **Workers → storage:** by key. Nothing larger than a key goes through Temporal (episode 4b).
 
 ## Episodes
@@ -139,6 +141,7 @@ relative URIs carry it to every segment.
 | Contract | Asserts | Options |
 |---|---|---|
 | `ep01/BaselineTest` | READY, 3 rungs covering the video, H.264/AAC by ffprobe, edge token checks | defaults |
+| `ep01/GatewayRoutesTest` | no spelling of `/videos/..` reaches `/internal/**` through the gateway; video-service refuses it without the token; published paths stay under the video | defaults |
 | `ep02/PlayableFormatsContract` | every device finds a playable stream (ffprobe of what was published) | OriginalOnly ❌, Renditions, Segments, Abr |
 | `ep03/StreamingContract` | startup ≤ playlists + one piece; zero stalls after the drop | WholeRenditions ❌, SingleBitrate ❌, AdaptiveBitrate |
 | `ep04/PipelineContract` | peak transcodes ≥ 2; redone after a crash ≤ 4 (the slots) | SingleJob ❌, Dag |

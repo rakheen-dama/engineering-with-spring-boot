@@ -63,8 +63,8 @@ public record ProcessingProperties(String output, String pipeline, String handof
                           String eventsTargetArn, String eventsToken) {
     }
 
-    /** video-service, for status and published media; every call has these timeouts. */
-    public record VideoService(URI url, Duration connectTimeout, Duration readTimeout) {
+    /** video-service, for status and published media; every call has these timeouts and presents {@code token}. */
+    public record VideoService(URI url, String token, Duration connectTimeout, Duration readTimeout) {
     }
 
     /** ffmpeg and ffprobe (on the PATH, or absolute paths) and where they work. */

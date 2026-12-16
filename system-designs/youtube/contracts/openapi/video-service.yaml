@@ -68,6 +68,7 @@ paths:
         content: { application/json: { schema: { type: object, required: [status], properties: { status: { enum: [PROCESSING, FAILED] } } } } }
       responses:
         "204": { description: Done }
+        "401": { description: No or wrong internal token }
   /internal/videos/{id}/media:
     put:
       summary: (processing-service) the video's media is published; it is READY. Idempotent
@@ -77,6 +78,8 @@ paths:
         content: { application/json: { schema: { $ref: "../events/media.schema.json" } } }
       responses:
         "204": { description: Done }
+        "400": { description: A path that isn't a plain relative path under the video's media (problem details) }
+        "401": { description: No or wrong internal token }
   /internal/stats:
     get:
       summary: Postgres reads of videos since start (episode 7)

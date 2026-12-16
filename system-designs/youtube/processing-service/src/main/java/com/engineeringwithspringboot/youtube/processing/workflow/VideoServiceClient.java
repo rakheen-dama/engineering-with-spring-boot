@@ -22,7 +22,9 @@ class VideoServiceClient {
         var factory = new JdkClientHttpRequestFactory(
                 HttpClient.newBuilder().connectTimeout(settings.connectTimeout()).build());
         factory.setReadTimeout(settings.readTimeout());
-        this.http = builder.baseUrl(settings.url().toString()).requestFactory(factory).build();
+        this.http = builder.baseUrl(settings.url().toString()).requestFactory(factory)
+                .defaultHeader("Authorization", "Bearer " + settings.token())
+                .build();
     }
 
     void status(String videoId, String status) {
