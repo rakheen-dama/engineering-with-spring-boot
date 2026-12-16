@@ -31,3 +31,26 @@ def test_the_exported_spec_is_the_one_the_models_were_trained_with(tmp_path):
     other = {**spec, "smoothing": {"pseudo_views": 99}}
     train.write_spec(other, tmp_path / "other.yaml")
     assert yaml.safe_load((tmp_path / "other.yaml").read_text()) == other
+
+
+def test_a_threshold_no_cut_reaches_is_refused_before_export(served):
+    import pytest
+    from ewsb_ml_harmful_content.models import Served, check_calibrated
+    check_calibrated(served)
+    for name in ("per_score", "sequence", "light_sequence"):
+        with pytest.raises(ValueError, match=name):
+            check_calibrated(Served(**{**served.__dict__, name: float("inf")}))
+
+
+def test_a_constant_column_standardizes_to_zero_not_nan(world, served):
+    import numpy as np
+    import pytest
+    rows = fx.Rows.at(np.flatnonzero(world.test)[:100], 14)
+    x = fx.inputs(world, rows, served.embeddings)
+    x["post.views"] = np.full(len(rows), 500.0)                 # every row: the same views
+    params = fx.fit_params(served.spec, x)
+    assert params["views"]["std"] == 1.0
+    assert np.isfinite(fx.columns(served.spec, x, params)).all()
+    x["post.views"] = np.zeros(len(rows))                       # no views anywhere: no rate prior to fit
+    with pytest.raises(ValueError, match="no post.views"):
+        fx.fit_params(served.spec, x)

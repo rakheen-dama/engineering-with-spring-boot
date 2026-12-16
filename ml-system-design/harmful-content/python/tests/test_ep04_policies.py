@@ -11,6 +11,7 @@ def contract(world, option):
           f"(one-policy posts {m['one_policy_recall']:.3f}), precision per policy "
           + ", ".join(f"{k} {v:.3f}" for k, v in m["precision"].items()))
     assert m["two_policy_recall"] >= policies.RECALL_BOUND
+    assert m["min_precision"] >= policies.MIN_POLICY_PRECISION
 
 
 @pytest.mark.known_broken

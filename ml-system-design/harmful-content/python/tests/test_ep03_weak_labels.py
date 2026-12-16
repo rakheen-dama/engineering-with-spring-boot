@@ -2,6 +2,7 @@
 
 import pytest
 
+from ewsb_ml_harmful_content import metrics as M
 from ewsb_ml_harmful_content import weak_labels
 
 
@@ -10,6 +11,7 @@ def contract(world, option):
     print(f"{option}: precision {m['precision']:.3f}, recall {m['recall']:.3f}, "
           f"brigaded posts removed {m['brigaded_removed']}")
     assert m["recall"] >= weak_labels.RECALL_BOUND, f"{option} removes {m['recall']:.3f} of harmful posts"
+    assert m["precision"] >= M.PRECISION_TARGET, f"{option}: removals {m['precision']:.3f} precise"
 
 
 @pytest.mark.known_broken

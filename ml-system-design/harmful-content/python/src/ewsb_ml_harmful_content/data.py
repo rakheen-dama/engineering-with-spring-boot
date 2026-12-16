@@ -204,9 +204,7 @@ def generate(config: Config = Config()) -> World:
     image += (half_i * 5.0)[:, None] * i_dirs[2]
     text += (controversial * 3.0)[:, None] * t_dirs[2]
 
-    # Reach: followers, then luck. ...and violence spreads furthest.
-    virality = np.exp(rng.normal(0, 0.7, n) + 1.0 * policies[:, VIOLENCE])
-    reach = np.maximum(np.round(3.0 * creators.followers[creator] ** 0.7 * virality), 1).astype(np.int64)
+    luck = rng.normal(0, 0.7, n)    # reach's luck term (reach itself waits for the reposts' copied labels)
 
     # Reposts: a copy of an earlier original's content (bytes and all), from a different creator.
     content_id = np.arange(n)
@@ -219,6 +217,10 @@ def generate(config: Config = Config()) -> World:
     source = originals[lo + np.floor(rng.random(len(copies)) * (hi - lo)).astype(np.int64)]
     text[copies], image[copies], content_id[copies] = text[source], image[source], source
     harmful[copies], policies[copies], controversial[copies] = harmful[source], policies[source], controversial[source]
+
+    # Reach: followers, then luck. ...and violence (the content's, a repost's included) spreads furthest.
+    virality = np.exp(luck + 1.0 * policies[:, VIOLENCE])
+    reach = np.maximum(np.round(3.0 * creators.followers[creator] ** 0.7 * virality), 1).astype(np.int64)
 
     kind = np.where(harmful, "harmful", np.where(controversial, "controversial", "benign"))
     views, reports, negatives = _behaviour(rng, reach, kind)

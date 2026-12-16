@@ -89,6 +89,14 @@ class Served:
         return self.light.predict(light_inputs(world, rows, self.other(world, rows)))
 
 
+def check_calibrated(served: Served) -> None:
+    """Every removal threshold must exist: inf (no cut reaches the target) can't be served, nor written as JSON."""
+    for name in ("per_score", "sequence", "light_sequence"):
+        if not np.isfinite(getattr(served, name)):
+            raise ValueError(f"calibration: no {name} threshold makes removals {CALIBRATION_TARGET:.1%} precise "
+                             f"on the calibration week")
+
+
 def light_inputs(world: World, rows: fx.Rows, other: np.ndarray) -> np.ndarray:
     p = world.posts
     return np.c_[p.text[rows.post], p.image[rows.post], other].astype(np.float32)
@@ -140,8 +148,7 @@ def fit_served(world: World, spec: dict | None = None) -> Served:
                                                  CALIBRATION_TARGET)
     served.sequence = sequence_threshold(y, cal, heavy_scores, week)
     served.light_sequence = sequence_threshold(y, cal, light_scores, week)
-    if not np.isfinite(served.sequence):
-        raise ValueError(f"calibration: no threshold makes removals {CALIBRATION_TARGET:.1%} precise on the calibration week")
+    check_calibrated(served)
     served.light_filter = float(np.quantile(light_scores[heavy_scores >= served.sequence], 1 - CASCADE_KEEP))
     prevalence = y[week].mean()
     served.prior_shift = float(np.log(prevalence / (1 - prevalence)))   # the labelled set is 50/50: log-odds 0

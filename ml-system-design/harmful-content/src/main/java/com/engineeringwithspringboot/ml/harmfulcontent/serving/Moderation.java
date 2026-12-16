@@ -1,6 +1,8 @@
 package com.engineeringwithspringboot.ml.harmfulcontent.serving;
 
 import com.engineeringwithspringboot.ml.harmfulcontent.model.ContentEncoder;
+import com.engineeringwithspringboot.ml.harmfulcontent.model.FeatureParams;
+import com.engineeringwithspringboot.ml.harmfulcontent.model.FeatureSpec;
 import com.engineeringwithspringboot.ml.harmfulcontent.model.HarmHead;
 import com.engineeringwithspringboot.ml.harmfulcontent.model.LightModel;
 import com.engineeringwithspringboot.ml.harmfulcontent.store.Creator;
@@ -37,8 +39,12 @@ public class Moderation {
     private final HarmHead head;
     private final LightModel light;
     private final Options defaults;
+    private final int textDim;
+    private final int imageDim;
+    private final int graphDim;
 
-    public Moderation(OnlineStore store, Vectorizer vectorizer, Map<String, TriggerPolicy> triggers,
+    public Moderation(OnlineStore store, Vectorizer vectorizer, FeatureSpec spec, FeatureParams params,
+                      Map<String, TriggerPolicy> triggers,
                       Map<String, RemovalThreshold> thresholds, Map<String, Scoring> scorings,
                       Map<String, EmbeddingSource> embeddings, ContentEncoder encoder, HarmHead head, LightModel light,
                       @Value("${ewsb.moderation.trigger}") String trigger,
@@ -55,22 +61,32 @@ public class Moderation {
         this.head = head;
         this.light = light;
         this.defaults = new Options(trigger, threshold, scoring, embedding);
+        this.textDim = params.textDim();
+        this.imageDim = params.imageDim();
+        this.graphDim = spec.passthroughWidth("creator.graph_embedding");
         resolve(defaults);   // fail at startup on a misspelt default
     }
 
+    /** Rejects a vector of the wrong width before anything is stored: it would fail every score of the creator. */
     public void registerCreator(Creator creator) {
+        checkWidth("graphEmbedding", creator.graphEmbedding(), graphDim);
         store.registerCreator(creator);
     }
 
     /**
      * Stores the post; scores it at upload if the trigger policy says so. Uploading the same post again (same creator,
-     * same time) completes an upload-time score that failed; anything else under a taken id is rejected.
+     * same time) completes an upload-time score that failed, as long as no score was ever recorded for it (a later,
+     * activity-time score that failed is completed by the next activity update, at its own time). Anything else under
+     * a taken id is rejected.
      */
     public Decision upload(String post, String creator, long uploadedAt, float[] text, float[] image, Options options) {
+        checkWidth("text", text, textDim);
+        checkWidth("image", image, imageDim);
         Resolved o = resolve(options);
         if (!store.uploadPost(post, creator, uploadedAt, text, image, o.trigger.onUpload())) {
             Post existing = store.post(post);
-            if (existing.pendingScore() && existing.creator().equals(creator) && existing.uploadedAt() == uploadedAt) {
+            if (existing.pendingScore() && existing.requests() == 0 && existing.creator().equals(creator)
+                    && existing.uploadedAt() == uploadedAt) {
                 return score(post, uploadedAt, o);
             }
             throw new IllegalArgumentException("post " + post + " exists");
@@ -128,6 +144,13 @@ public class Moderation {
         Options o = (options == null ? defaults : options.or(defaults));
         return new Resolved(pick(triggers, o.trigger(), "trigger"), pick(thresholds, o.threshold(), "threshold"),
                 pick(scorings, o.scoring(), "scoring"), pick(embeddings, o.embeddings(), "embeddings"));
+    }
+
+    private static void checkWidth(String name, float[] vector, int width) {
+        if (vector == null || vector.length != width) {
+            throw new IllegalArgumentException("%s needs %d values, got %s"
+                    .formatted(name, width, vector == null ? "none" : vector.length));
+        }
     }
 
     private static <T> T pick(Map<String, T> beans, String key, String option) {

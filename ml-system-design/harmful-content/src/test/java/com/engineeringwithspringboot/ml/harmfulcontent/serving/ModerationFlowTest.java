@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.engineeringwithspringboot.ml.harmfulcontent.HarmfulContentTest;
 import com.engineeringwithspringboot.ml.harmfulcontent.serving.Moderation.Action;
+import com.engineeringwithspringboot.ml.harmfulcontent.store.Creator;
 import com.engineeringwithspringboot.ml.harmfulcontent.store.OnlineStore;
 import com.engineeringwithspringboot.ml.harmfulcontent.support.Golden;
 import io.lettuce.core.api.sync.RedisCommands;
@@ -98,6 +99,30 @@ class ModerationFlowTest {
     /** A score becomes due and its scoring never records (the model threw, the process died). */
     void scoreBecomesDue() {
         redis.hincrby("hc:post:" + c.post(), "due", 1);
+    }
+
+    @Test
+    void reUploadingDoesNotStandInForALaterActivityScoreThatFailed() {
+        moderation.upload(c.post(), c.creator().id(), c.uploadedAt(), c.text(), c.image(), SERVED);
+        scoreBecomesDue();   // an activity-time score failed: the next activity update completes it, at its time
+
+        assertThatThrownBy(() -> moderation.upload(c.post(), c.creator().id(), c.uploadedAt(), c.text(), c.image(),
+                SERVED)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("exists");
+        assertThat(store.post(c.post()).requests()).isEqualTo(1);
+    }
+
+    @Test
+    void vectorsOfTheWrongWidthAreRejectedBeforeAnythingIsStored() {
+        var shortGraph = new Creator("c-short", 10, 0, new float[3]);
+        assertThatThrownBy(() -> moderation.registerCreator(shortGraph))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("graphEmbedding");
+        assertThat(redis.exists("hc:creator:c-short")).isZero();
+
+        assertThatThrownBy(() -> moderation.upload("p-short", c.creator().id(), c.uploadedAt(), new float[5], c.image(),
+                SERVED)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("text");
+        assertThatThrownBy(() -> moderation.upload("p-short", c.creator().id(), c.uploadedAt(), c.text(), null,
+                SERVED)).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("image");
+        assertThat(redis.exists("hc:post:p-short")).isZero();
     }
 
     @Test

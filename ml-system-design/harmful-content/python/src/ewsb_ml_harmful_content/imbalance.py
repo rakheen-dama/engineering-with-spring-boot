@@ -21,6 +21,7 @@ from .models import CALIBRATION_TARGET, Served
 
 OPTIONS = ("balanced-threshold", "prior-corrected")
 PRECISION_BOUND = M.PRECISION_TARGET
+RECALL_BOUND = 0.20              # ...while still removing harmful posts (removing nothing is always precise)
 
 
 def balanced_holdout(world: World, seed: int = 3) -> np.ndarray:

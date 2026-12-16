@@ -38,10 +38,10 @@ is too small, reverses, or has no buildable fix at this scale (see "The three me
 | # | Episode | Side | Options | Requirement (the contract's bound) | Status |
 |---|---|---|---|---|---|
 | 1 | What to optimise | Python | `accuracy` ❌, `max-removals` ❌, `precision-guardrail` | Removals at upload are at least **95%** precise and prevent at least **25%** of harmful views | ✅ |
-| 2 | Balanced labels, rare harm | Python | `balanced-threshold` ❌, `prior-corrected` | A removal threshold derived from the 50/50 labelled data holds **95%** precision on 1.5% live traffic | ✅ |
-| 3 | A few labels, a lot of reports | Python | `gold-only` ❌, `reports-as-labels` ❌, `multi-task` | With 600 labels and 150,000 posts' report and hide rates, recall at the guardrail at least **0.19** | ✅ |
-| 4 | Posts that break two policies | Python | `softmax` ❌, `sigmoid-heads` | Each policy's own 95%-precise threshold catches at least **20%** of the policies two-policy posts break | ✅ |
-| 5 | Text and image together | Python | `unimodal-max` ❌, `late-fusion` | At the guardrail, at least **10%** of scams (visible only in both modalities) are removed | ✅ |
+| 2 | Balanced labels, rare harm | Python | `balanced-threshold` ❌, `prior-corrected` | A removal threshold derived from the 50/50 labelled data holds **95%** precision on 1.5% live traffic, still removing at least 20% of harmful posts | ✅ |
+| 3 | A few labels, a lot of reports | Python | `gold-only` ❌, `reports-as-labels` ❌, `multi-task` | With 600 labels and 150,000 posts' report and hide rates, recall at least **0.19** with removals at least 95% precise | ✅ |
+| 4 | Posts that break two policies | Python | `softmax` ❌, `sigmoid-heads` | Each policy's own threshold catches at least **20%** of the policies two-policy posts break; the least precise policy stays at least 93% precise | ✅ |
+| 5 | Text and image together | Python | `unimodal-max` ❌, `late-fusion` | At least **10%** of scams (visible only in both modalities) are removed, with removals at least 95% precise | ✅ |
 | 6 | Who posted it | Python | `id-embedding` ❌, `transductive` ❌, `inductive` | The creator's vector alone ranks the posts of creators who joined after training with AUC at least **0.62** | ✅ |
 | 7 | Weighting the loss by views | Python | `unweighted`, `log-capped`, `raw-views` | (measured) | 📏 |
 | 8 | Behaviour arrives later: which moment should training rows show? | Python | `final-snapshot`, `trigger-snapshots` | (measured) | 📏 |
@@ -50,7 +50,7 @@ is too small, reverses, or has no buildable fix at this scale (see "The three me
 | 11 | Paying for the heavy model | Java | `heavy-only` ❌, `light-only` ❌, `cascade` | The heavy model runs on at most **30%** of score requests, recall at least **0.5** at 95% precision | ✅ |
 | 11b | Encode once | Java | `no-cache` ❌, `content-cache` | The encoder runs at most **once per distinct content** the heavy model scores | ✅ |
 | 12 | Positive suppression: retraining on your own logs | Python | `logged`, `full-information` | (measured; a test checks the gap is real) | 📏 |
-| 13 | Measuring a new system online | Python | `uniform` ❌, `flagged-only` ❌, `importance-sampled` | With 1,000 labels per arm, the prevalence estimate is unbiased within **5%** and within 25% of the truth in at least **80%** of 200 repeats | ✅ |
+| 13 | Measuring a new system online | Python | `uniform` ❌, `flagged-only` ❌, `importance-sampled` | With 1,000 labels per arm, the prevalence estimate is unbiased within **5%** and within 25% of the truth in at least **83%** of 200 repeats | ✅ |
 
 Java options are Spring beans named by their key and chosen per request (`?trigger=`, `?threshold=`, `?scoring=`,
 `?embeddings=`). Python options are named in each episode module's `OPTIONS`.
@@ -93,7 +93,7 @@ Java options are Spring beans named by their key and chosen per request (`?trigg
 
 **Contracts.**
 - **Python** contracts assert gaps and bounds on fixed-seed synthetic data.
-- **Java** contracts replay the test week through `Moderation`: a weighted sample of 5,399 posts and every activity
+- **Java** contracts replay the test week through `Moderation`: a weighted sample of 6,275 posts and every activity
   update, in time order. That covers every harmful post and every post an option removes or nearly removes (weight 1),
   plus one in a hundred of the rest (weight 100; those matter only for cost counts).
 - **Parity:** every Java contract also checks that Java removed exactly the posts Python's replay of the same options
@@ -108,51 +108,51 @@ between its ❌ and ✅ ranges.
 
 | Episode | Option | Metric | Seeds 0–4, 7 (min – max) | Seed 7 | Bound |
 |---|---|---|---|---|---|
-| 1 objective | `accuracy` ❌ | precision | 0.875 – 0.904 | 0.889 | ≥ 0.95 |
-| 1 objective | `max-removals` ❌ | precision | 0.078 – 0.148 | 0.090 | ≥ 0.95 |
-| 1 objective | `precision-guardrail` | precision / harmful views prevented | 0.961 – 0.979 / 0.319 – 0.417 | 0.961 / 0.412 | ≥ 0.95 / ≥ 0.25 |
-| 2 imbalance | `balanced-threshold` ❌ | live precision | 0.324 – 0.421 | 0.352 | ≥ 0.95 |
-| 2 imbalance | `prior-corrected` | live precision (recall) | 0.976 – 0.999 (0.301 – 0.430) | 0.999 (0.301) | ≥ 0.95 |
+| 1 objective | `accuracy` ❌ | precision | 0.848 – 0.921 | 0.881 | ≥ 0.95 |
+| 1 objective | `max-removals` ❌ | precision | 0.058 – 0.167 | 0.075 | ≥ 0.95 |
+| 1 objective | `precision-guardrail` | precision / harmful views prevented | 0.953 – 0.977 / 0.289 – 0.413 | 0.953 / 0.413 | ≥ 0.95 / ≥ 0.25 |
+| 2 imbalance | `balanced-threshold` ❌ | live precision | 0.344 – 0.456 | 0.351 | ≥ 0.95 |
+| 2 imbalance | `prior-corrected` | live precision (recall) | 0.981 – 1.000 (0.273 – 0.363) | 1.000 (0.273) | ≥ 0.95 (≥ 0.20) |
 | 3 weak labels | `gold-only` ❌ | recall at the guardrail | 0.098 – 0.173 | 0.145 | ≥ 0.19 |
-| 3 weak labels | `reports-as-labels` ❌ | recall at the guardrail | 0.001 – 0.131 | 0.037 | ≥ 0.19 |
-| 3 weak labels | `multi-task` | recall at the guardrail | 0.227 – 0.344 | 0.273 | ≥ 0.19 |
+| 3 weak labels | `reports-as-labels` ❌ | recall at the guardrail | 0.008 – 0.038 | 0.016 | ≥ 0.19 |
+| 3 weak labels | `multi-task` | recall (precision) | 0.218 – 0.302 (0.972 – 0.992) | 0.286 (0.992) | ≥ 0.19 (≥ 0.95) |
 | 4 policies | `softmax` ❌ | two-policy recall (one-policy) | 0.000 – 0.008 (0.096 – 0.214) | 0.008 (0.214) | ≥ 0.20 |
-| 4 policies | `sigmoid-heads` | two-policy recall (one-policy) | 0.439 – 0.522 (0.466 – 0.505) | 0.497 (0.497) | ≥ 0.20 |
+| 4 policies | `sigmoid-heads` | two-policy recall (least precise policy) | 0.439 – 0.522 (0.948 – 0.982) | 0.497 (0.955) | ≥ 0.20 (≥ 0.93) |
 | 5 modalities | `unimodal-max` ❌ | scam recall (all harm) | 0.000 – 0.000 (0.380 – 0.411) | 0.000 (0.411) | ≥ 0.10 |
-| 5 modalities | `late-fusion` | scam recall (all harm) | 0.172 – 0.405 (0.433 – 0.504) | 0.405 (0.504) | ≥ 0.10 |
+| 5 modalities | `late-fusion` | scam recall (precision) | 0.172 – 0.405 (0.963 – 0.982) | 0.405 (0.963) | ≥ 0.10 (≥ 0.95) |
 | 6 creators | `id-embedding` ❌ | AUC new creators / training | 0.500 – 0.500 / 0.878 – 0.914 | 0.500 / 0.879 | ≥ 0.62 |
 | 6 creators | `transductive` ❌ | AUC new / known creators | 0.500 – 0.500 / 0.695 – 0.712 | 0.500 / 0.704 | ≥ 0.62 |
 | 6 creators | `inductive` | AUC new / known creators | 0.707 – 0.746 / 0.695 – 0.713 | 0.729 / 0.705 | ≥ 0.62 |
-| 7 weighting 📏 | `unweighted` / `log-capped` / `raw-views` | harmful views served | 0.350 – 0.459 / 0.361 – 0.415 / 0.348 – 0.397 | 0.350 / 0.361 / 0.380 | |
-| 8 behaviour 📏 | `final-snapshot` / `trigger-snapshots` | harmful views served | 0.350 – 0.459 / 0.455 – 0.591 | 0.350 / 0.455 | |
-| 8 behaviour 📏 | `final-snapshot` / `trigger-snapshots` | recall at upload | 0.410 – 0.488 / 0.413 – 0.470 | 0.488 / 0.470 | |
-| 9 triggers | `on-create` ❌ | harmful views served | 0.583 – 0.681 | 0.588 | ≤ 0.45 |
-| 9 triggers | `retrigger` | harmful views served | 0.208 – 0.314 | 0.208 | ≤ 0.45 |
-| 10 guardrail | `per-score` ❌ | precision (recall) | 0.828 – 0.932 (0.748 – 0.821) | 0.828 (0.821) | ≥ 0.95 |
-| 10 guardrail | `sequence` | precision (recall) | 0.961 – 0.979 (0.604 – 0.679) | 0.969 (0.679) | ≥ 0.95 (≥ 0.5) |
-| 11 cascade | `heavy-only` ❌ | heavy share (recall) | 1.000 (0.604 – 0.679) | 1.000 (0.679) | ≤ 0.30 (≥ 0.5) |
-| 11 cascade | `light-only` ❌ | heavy share (recall) | 0.000 (0.177 – 0.278) | 0.000 (0.243) | ≤ 0.30 (≥ 0.5) |
-| 11 cascade | `cascade` | heavy share (recall) | 0.138 – 0.240 (0.603 – 0.676) | 0.180 (0.676) | ≤ 0.30 (≥ 0.5) |
-| 12 suppression 📏 | `logged` / `full-information` | recall on harmful posts reaching 200 views | 0.352 – 0.564 / 0.572 – 0.653 | 0.493 / 0.637 | gap ≥ 0.04 (pitfall is real) |
-| 13 online eval | `uniform` ❌ | within 25%, control / candidate | 0.600 – 0.725 / 0.510 – 0.605 | 0.725 / 0.570 | ≥ 0.80 |
-| 13 online eval | `flagged-only` ❌ | bias, control / candidate | −0.201 – −0.109 / −0.394 – −0.156 | −0.201 / −0.394 | within ±0.05 |
-| 13 online eval | `importance-sampled` | bias; within 25%, control / candidate | −0.015 – 0.017; 0.900 – 0.980 / 0.880 – 0.945 | 0.010, 0.015; 0.900 / 0.880 | ±0.05; ≥ 0.80 |
+| 7 weighting 📏 | `unweighted` / `log-capped` / `raw-views` | harmful views served | 0.377 – 0.448 / 0.361 – 0.433 / 0.365 – 0.412 | 0.377 / 0.361 / 0.365 | |
+| 8 behaviour 📏 | `final-snapshot` / `trigger-snapshots` | harmful views served | 0.377 – 0.448 / 0.495 – 0.617 | 0.377 / 0.495 | |
+| 8 behaviour 📏 | `final-snapshot` / `trigger-snapshots` | recall at upload | 0.362 – 0.456 / 0.374 – 0.487 | 0.449 / 0.487 | |
+| 9 triggers | `on-create` ❌ | harmful views served | 0.587 – 0.711 | 0.587 | ≤ 0.45 |
+| 9 triggers | `retrigger` | harmful views served | 0.168 – 0.283 | 0.168 | ≤ 0.45 |
+| 10 guardrail | `per-score` ❌ | precision (recall) | 0.695 – 0.910 (0.761 – 0.868) | 0.695 (0.868) | ≥ 0.95 |
+| 10 guardrail | `sequence` | precision (recall) | 0.972 – 0.983 (0.630 – 0.698) | 0.972 (0.698) | ≥ 0.95 (≥ 0.5) |
+| 11 cascade | `heavy-only` ❌ | heavy share (recall) | 1.000 (0.630 – 0.698) | 1.000 (0.698) | ≤ 0.30 (≥ 0.5) |
+| 11 cascade | `light-only` ❌ | heavy share (recall) | 0.000 (0.229 – 0.313) | 0.000 (0.235) | ≤ 0.30 (≥ 0.5) |
+| 11 cascade | `cascade` | heavy share (recall) | 0.157 – 0.214 (0.629 – 0.697) | 0.172 (0.697) | ≤ 0.30 (≥ 0.5) |
+| 12 suppression 📏 | `logged` / `full-information` | recall on harmful posts reaching 200 views | 0.418 – 0.590 / 0.533 – 0.643 | 0.483 / 0.600 | gap ≥ 0.04 (pitfall is real) |
+| 13 online eval | `uniform` ❌ | within 25%, control / candidate | 0.615 – 0.790 / 0.525 – 0.645 | 0.630 / 0.600 | ≥ 0.83 |
+| 13 online eval | `flagged-only` ❌ | bias, control / candidate | −0.180 – −0.101 / −0.368 – −0.166 | −0.180 / −0.368 | within ±0.05 |
+| 13 online eval | `importance-sampled` | bias; within 25%, control / candidate | −0.023 – 0.036; 0.925 – 0.985 / 0.870 – 0.985 | −0.014, 0.036; 0.925 / 0.870 | ±0.05; ≥ 0.83 |
 
-The Java replay of seed 7 (5,399 posts, each run about 4 s on one Redis container) gives Python's numbers exactly:
+The Java replay of seed 7 (6,275 posts, each run about 4 s on one Redis container) gives Python's numbers exactly:
 the same removals, precision, recall and harmful views served. Episode 11b's counts on that replay: the cascade's
-heavy model ran 10,640 times on 3,671 distinct contents. `no-cache` ran the encoder 10,640 times, `content-cache`
-3,671 times. The 200 parity cases match to the last bit (worst |Java − Python| 0.0).
+heavy model ran 13,249 times on 4,491 distinct contents. `no-cache` ran the encoder 13,249 times, `content-cache`
+4,491 times. The 200 parity cases match to the last bit (worst |Java − Python| 0.0).
 
 Runtime on the same machine: `train` 6.4 s, the Python suite about 11 s, the Java suite about 30 s.
 
 ### What the numbers say
 
 - **Episode 1.** Removing nothing is 98.5% accurate, and the best-accuracy threshold removes posts that are harmful
-  only 88–90% of the time. Accuracy can't see the guardrail because it can't see which errors cost what. "Remove as
-  much as possible" prevents 78–88% of harmful views at a precision of 8–15%.
+  only 85–92% of the time. Accuracy can't see the guardrail because it can't see which errors cost what. "Remove as
+  much as possible" prevents 76–85% of harmful views at a precision of 6–17%.
 - **Episode 2.** The labelled set is 50/50 on purpose (balanced sampling), so the model's score answers "harmful or
   benign, if they were equally common". On the balanced set, a 97.5%-precise cut faces one benign post per harmful
-  one; live, it faces 65. Its live precision is 0.32–0.42. Shifting the logit by the live prior turns the score into a
+  one; live, it faces 65. Its live precision is 0.34–0.46. Shifting the logit by the live prior turns the score into a
   live probability, and removing at 0.975 holds.
   - Reweighting the balanced set is the same correction on paper. In practice it is too noisy: each benign row stands
     for 65 live posts, and the three or four near the threshold decide it. We tried it first: 0.87 on seed 7.
@@ -169,39 +169,39 @@ Runtime on the same machine: `train` 6.4 s, the Python suite about 11 s, the Jav
     creator the average.
   - The neighbour mean works the same for old and new creators, because it is computed from the graph at serving time.
 - **Episode 9.** Most harmful views come from posts the content alone doesn't give away. Re-scoring as reports and
-  views arrive cuts harmful views served from 58–68% to 21–31%.
-- **Episode 10.** That improvement breaks the guardrail with the upload-time threshold: 0.83–0.93 precision. Each
-  re-score is another draw near the threshold. On seed 7, 88% of the 485 false removals happened at a re-score, not at
-  upload; brigaded posts are 5% of benign posts and 24% of the false removals.
-  - Calibrating on removals (each post's highest score over its replayed re-scores) restores 0.96–0.98.
-  - It gives back some of episode 9's gain: harmful views served 0.33–0.43, against 0.21–0.31 with the wrong threshold.
-- **Episode 11.** The distilled linear model alone removes a third as much as the heavy model at the same precision:
+  views arrive cuts harmful views served from 59–71% to 17–28%.
+- **Episode 10.** That improvement breaks the guardrail with the upload-time threshold: 0.70–0.91 precision. Each
+  re-score is another draw near the threshold. On seed 7, 94% of the 1,046 false removals happened at a re-score, not at
+  upload; brigaded posts are 5% of benign posts and 23% of the false removals.
+  - Calibrating on removals (each post's highest score over its replayed re-scores) restores 0.97–0.98.
+  - It gives back some of episode 9's gain: harmful views served 0.34–0.41, against 0.17–0.28 with the wrong threshold.
+- **Episode 11.** The distilled linear model alone removes a third to a half as much as the heavy model at the same precision:
   it can't express "both halves". As a filter tuned to pass what the heavy model would remove, it lets the heavy model
-  skip 76–86% of requests and loses almost nothing: recall within 0.005 of heavy-only.
+  skip 79–84% of requests and loses almost nothing: recall within 0.005 of heavy-only.
 - **Episode 11b.** Re-scoring multiplies score requests by 3.7, but the content never changes. Caching the embedding by
   content hash turns every re-score and repost into a cheap head run.
 - **Episode 13.** About 1% of served views are harmful, so 1,000 uniformly sampled impressions find a dozen. The
-  estimate is unbiased but swings by a third. Labelling only flagged posts is steady and wrong (11–39% low): the harm
+  estimate is unbiased but swings by a third. Labelling only flagged posts is steady and wrong (10–37% low): the harm
   the model missed is exactly what it can't see.
   - Sampling with probability proportional to the model's calibrated probability, and weighting each label back
-    (Hansen–Hurwitz), is unbiased and within 25% in 88–98% of repeats.
+    (Hansen–Hurwitz), is unbiased and within 25% in 87–99% of repeats.
   - It works best scoring each post as it left the feed (removed, or 48 hours old). Sampling with the control arm's
-    upload-time scores was worse than uniform: 52–66% within 25%.
+    upload-time scores was worse than uniform: 52–66% within 25% (measured during development).
 
 ### The three measured findings
 
 - **Episode 7, view-weighted loss.** The lesson weights each example's loss by min(log(1 + views), c), so the model
   cares about the posts people see, and warns that raw view counts would let a handful of viral posts dominate. Here,
-  all three weightings land within seed noise of each other: harmful views served 0.35–0.46 unweighted, 0.36–0.42
-  log-capped, 0.35–0.40 raw. We also checked a capacity-limited review queue (harmful views in the top 2% of scores):
-  0.674 / 0.676 / 0.675.
+  all three weightings land within seed noise of each other: harmful views served 0.38–0.45 unweighted, 0.36–0.43
+  log-capped, 0.37–0.41 raw. During development we also checked a capacity-limited review queue (harmful views in the
+  top 2% of scores): 0.674 / 0.676 / 0.675.
   - The network fits P(harm | content, creator, behaviour) well with or without weights. The removal threshold is set
     per removal, so reweighting the loss barely changes which posts cross it.
   - Weighting matters when a model must trade errors it can't avoid (far more varied content than this, or a smaller
     model). We could not build that into this world without contriving it.
 - **Episode 8, which moment training rows show.** We expected rows at every moment the model runs (trigger
-  snapshots) to beat rows at 48 hours. Final snapshots won on every seed instead: harmful views served 0.35–0.46
-  against 0.46–0.59, with the same recall at upload.
+  snapshots) to beat rows at 48 hours. Final snapshots won on every seed instead: harmful views served 0.38–0.45
+  against 0.50–0.62, with recall at upload within a few points (0.36–0.46 against 0.37–0.49).
   - The rates in `features.yaml` are smoothed per view: a post with no views reads as the prior rate, not as zero. The
     network also sees the view count.
   - So a model that learned behaviour from rich 48-hour rows carries over to thin early ones. Trigger rows spend most
@@ -212,8 +212,8 @@ Runtime on the same machine: `train` 6.4 s, the Python suite about 11 s, the Jav
 - **Episode 12, positive suppression.** Retraining on the deployed system's logs means each harmful post is logged as
   it stood at removal: young, with little behaviour. So in the logs, posts with rich behaviour are mostly benign. v2 is
   trained on four days of logs and calibrated on the other three days of the week.
-  - The retrained model catches fewer of the harmful posts that reach 200 views, on every seed: 0.35–0.56 against
-    0.57–0.65 for the same posts at 48 hours, a gap of 0.06–0.22. It serves 2–13 points more of their views.
+  - The retrained model catches fewer of the harmful posts that reach 200 views, on every seed: 0.42–0.59 against
+    0.53–0.64 for the same posts at 48 hours, a gap of 0.05–0.13. It serves up to 6 points more of their views.
   - It's no ❌/fix pair, because the fix isn't buildable at this scale. Full information comes only from a holdout, a
     slice of traffic the system scores but never acts on. A holdout big enough to train on costs a lot of exposure: a
     10% holdout of one week holds about 250 harmful posts, and a model trained on that alone was far worse (measured
@@ -278,12 +278,12 @@ image, and 24 for the creator's graph embedding. `build/ml/test/golden.json` has
 J='Content-Type: application/json'
 curl -X POST localhost:8080/creators -H "$J" -d '{"id":"c1","followers":50,"createdAt":1700000000,"graphEmbedding":[...24 floats]}'
 curl -X POST 'localhost:8080/posts?scoring=heavy-only' -H "$J" \
-     -d '{"id":"p1","creator":"c1","uploadedAt":1800000000,"text":[...32],"image":[...32]}'      # -> KEPT, score -5.53
+     -d '{"id":"p1","creator":"c1","uploadedAt":1800000000,"text":[...32],"image":[...32]}'      # -> KEPT, score -6.23
 curl -X POST localhost:8080/posts/p1/activity -H "$J" -d '{"at":1800003600,"views":120,"reports":4,"negatives":9}'
 curl localhost:8080/posts/p1          # counters, removedAt, score requests, heavy and light model runs
 ```
 
-Under bootRun, a harmful golden post scored −5.53 at upload (kept, threshold 6.55), then 9.63 after 4 reports in 120
+Under bootRun, a harmful golden post scored −6.23 at upload (kept, threshold 6.74), then 10.66 after 4 reports in 120
 views (removed), with the served defaults (re-scoring, sequence threshold, cascade, content cache).
 
 ## Further reading

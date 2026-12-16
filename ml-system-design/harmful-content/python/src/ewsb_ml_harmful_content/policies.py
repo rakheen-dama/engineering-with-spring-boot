@@ -16,6 +16,9 @@ from .models import at_upload, labelled_set
 
 OPTIONS = ("softmax", "sigmoid-heads")
 RECALL_BOUND = 0.20              # share of the policies broken by two-policy test posts that their thresholds catch
+# Each policy's threshold aims at 97.5% on the calibration week, but a policy has about 600 harmful test posts: over
+# six seeds the least precise policy lands at 0.948-0.982. Asserting 0.95 per policy would test sampling noise.
+MIN_POLICY_PRECISION = 0.93
 
 
 def fit(world: World, option: str) -> Mlp:
@@ -51,4 +54,4 @@ def measure(world: World, option: str) -> dict:
         caught_one += int((r["removed"] & p.policies[test, k] & one).sum())
     return {"two_policy_recall": caught_two / int(p.policies[test][two].sum()),
             "one_policy_recall": caught_one / int(p.policies[test][one].sum()),
-            "two_policy_posts": int(two.sum()), "precision": precision}
+            "two_policy_posts": int(two.sum()), "precision": precision, "min_precision": min(precision.values())}

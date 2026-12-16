@@ -30,11 +30,11 @@ def one_seed(seed: int) -> list[tuple[str, str, str, float]]:
     for o in imbalance.OPTIONS:
         add("2 imbalance", o, imbalance.measure(world, served, o), ("precision", "recall"))
     for o in weak_labels.OPTIONS:
-        add("3 weak labels", o, weak_labels.measure(world, o), ("recall",))
+        add("3 weak labels", o, weak_labels.measure(world, o), ("recall", "precision"))
     for o in policies.OPTIONS:
-        add("4 policies", o, policies.measure(world, o), ("two_policy_recall", "one_policy_recall"))
+        add("4 policies", o, policies.measure(world, o), ("two_policy_recall", "one_policy_recall", "min_precision"))
     for o in modalities.OPTIONS:
-        add("5 modalities", o, modalities.measure(world, o), ("scam_recall", "recall"))
+        add("5 modalities", o, modalities.measure(world, o), ("scam_recall", "recall", "precision"))
     for o in creators.OPTIONS:
         add("6 creators", o, creators.measure(world, o), ("new_creator_auc", "old_creator_auc", "train_auc"))
     for o in weighting.OPTIONS:

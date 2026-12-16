@@ -94,11 +94,8 @@ def inputs(world: World, rows: Rows, embeddings: np.ndarray) -> dict:
 def _raw(spec: dict, f: dict, x: dict, params: dict | None):
     v = x[f["input"]]
     if f.get("smoothed"):
-        prior = params[f["name"]]["prior"] if params else None
+        prior = params[f["name"]]["prior"]
         m = spec["smoothing"]["pseudo_views"]
-        if prior is None:   # fitting: the prior is the mean rate over training rows that have views
-            per = x[f["per"]]
-            prior = float(v[per > 0].sum() / per[per > 0].sum())
         v = (v + prior * m) / (x[f["per"]] + m)
     t = f.get("transform")
     v = np.log1p(v) if t == "log1p" else np.log(v) if t == "log" else v
@@ -111,12 +108,15 @@ def fit_params(spec: dict, x: dict) -> dict:
         if "passthrough" in f:
             continue
         entry = {}
-        if f.get("smoothed"):
+        if f.get("smoothed"):   # the prior: the mean rate over the rows' views
             per, v = x[f["per"]], x[f["input"]]
-            entry["prior"] = float(v[per > 0].sum() / per[per > 0].sum())
+            if per.sum() <= 0:
+                raise ValueError(f"{f['name']}: no {f['per']} in the rows, so no rate prior can be fitted")
+            entry["prior"] = float(v.sum() / per.sum())
         raw = _raw(spec, f, x, {f["name"]: entry})
         if f.get("standardize"):
-            entry["mean"], entry["std"] = float(raw.mean()), float(raw.std())
+            std = float(raw.std())   # a constant column (std 0, or rounding residue) would blow up: keep it, centred, as 0
+            entry["mean"], entry["std"] = float(raw.mean()), std if std > 1e-9 else 1.0
         params[f["name"]] = entry
     return params
 

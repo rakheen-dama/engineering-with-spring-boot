@@ -22,6 +22,13 @@ public record FeatureSpec(Triggers triggers, double pseudoViews, List<Feature> f
     public record Feature(String name, String input, String per, boolean smoothed, String transform,
                           boolean standardize, int passthrough) {}
 
+    /** The width of a vector input copied as is ({@code creator.graph_embedding}). */
+    public int passthroughWidth(String input) {
+        return features.stream().filter(f -> input.equals(f.input()) && f.passthrough() > 0)
+                .mapToInt(Feature::passthrough).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("no vector input " + input));
+    }
+
     public int columns() {
         return features.stream().mapToInt(f -> f.passthrough() > 0 ? f.passthrough() : 1).sum();
     }

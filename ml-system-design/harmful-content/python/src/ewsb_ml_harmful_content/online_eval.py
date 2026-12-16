@@ -32,7 +32,7 @@ REVIEW_PROBABILITY = 0.5
 FLOOR = 0.002
 MAX_BIAS = 0.05                  # |mean estimate / truth - 1|
 WITHIN = 0.25                    # an estimate within 25% of the truth...
-MIN_SHARE_WITHIN = 0.80          # ...in at least 80% of repeats
+MIN_SHARE_WITHIN = 0.83          # ...in at least 83% of repeats
 ARMS = {"control": dict(trigger="on-create", threshold="per-score"),
         "candidate": dict(trigger="retrigger", threshold="sequence")}
 

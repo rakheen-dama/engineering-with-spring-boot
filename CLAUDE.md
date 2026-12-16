@@ -669,7 +669,7 @@ Everything runs in small local containers, so absolute throughput isn't the stor
   trigger rule (upload, report doublings, 1-2-5 view milestones). Java `Moderation` + Redis `OnlineStore` (Lua: atomic post creation; activity
   updates that stop once removed, written with the score they make due only if the counters are unchanged since read;
   `due`/`done` generations, so a failed score is completed by the next request about the post); options per request (`?trigger=`, `?threshold=`, `?scoring=`, `?embeddings=`). Java
-  contracts replay a weighted sample of the test week (`replay.json`, 5,399 posts) through `Moderation` and also assert
+  contracts replay a weighted sample of the test week (`replay.json`, 6,275 posts) through `Moderation` and also assert
   that Java removed exactly what Python's replay of the same options removed (Python scores through ONNX for that).
   Thresholds from `evaluate.py` over seeds 0–4 and 7 (README). No k6: every lesson is a count or a replay.
 - **`system-designs/webhooks`** (episodes 1–10 + 9b): build green. `knownBroken` fails in exactly eleven classes

@@ -1,5 +1,5 @@
 """Episode 13: with 1,000 labels per arm, the prevalence estimate is unbiased (within 5%) and within 25% of the
-truth in at least 90% of repeats, in both arms of the A/B test."""
+truth in at least 83% of repeats, in both arms of the A/B test."""
 
 import pytest
 

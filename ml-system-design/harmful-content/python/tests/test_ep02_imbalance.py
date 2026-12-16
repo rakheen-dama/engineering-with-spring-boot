@@ -9,6 +9,7 @@ def contract(world, served, option):
     m = imbalance.measure(world, served, option)
     print(f"{option}: threshold {m['threshold']:.2f}, live precision {m['precision']:.3f}, recall {m['recall']:.3f}")
     assert m["precision"] >= imbalance.PRECISION_BOUND
+    assert m["recall"] >= imbalance.RECALL_BOUND, f"{option} removes only {m['recall']:.3f} of harmful posts"
 
 
 @pytest.mark.known_broken
