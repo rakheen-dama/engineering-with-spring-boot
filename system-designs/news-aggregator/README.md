@@ -270,10 +270,10 @@ touched:
 | 1 | 20 (index scan) | 3 | 20 (index scan) | 3 |
 | 10 | 200 (index scan) | 12 | 20 (index scan) | 4 |
 | 100 | 2,000 (index scan) | 113 | 20 (index scan) | 4 |
-| 250 | 5,000 (seq scan) | 127 | 20 (index scan) | 6 |
+| 250 | 5,000 (seq scan; an index scan, 255 buffers, in another run) | 127 | 20 (index scan) | 6 |
 
-Offset reads and throws away every row before the page (prediction: `20 × page`), until the planner gives up on
-the index and sorts the table; keyset reads 20 rows at any depth.
+Offset reads and throws away every row before the page (prediction: `20 × page`); near the end the planner may
+give up on the index and sort the whole table. Keyset reads 20 rows at any depth.
 
 ### Feed reads (episodes 2, 3, 8: k6 through the gateway)
 

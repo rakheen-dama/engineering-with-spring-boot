@@ -122,8 +122,9 @@ public class FeedCache {
 
     /**
      * Up to {@code limit} articles after {@code afterMember} (null: from the newest), newest first. Two commands:
-     * with replica reads they may go to different replicas, one a little behind the other, so an article in the
-     * set may be missing from the hash; then the page is reported incomplete.
+     * with replica reads they may go to different replicas, one a little behind the other, and an article may be
+     * corrected between them. If an article in the set is missing from the hash, or the hash holds it with another
+     * publication time than the member listed (it moved), the page is reported incomplete.
      */
     public Cached page(Keys keys, int limit, String afterMember) {
         var args = new CommandArgs<>(StringCodec.UTF8).addKey(keys.feed())
@@ -135,12 +136,19 @@ public class FeedCache {
         }
         var ids = members.stream().map(m -> m.substring(14)).toArray(String[]::new);
         var articles = new ArrayList<ArticleView>(ids.length);
-        for (KeyValue<String, String> entry : redis.hmget(keys.items(), ids)) {
-            if (entry.hasValue()) {
-                articles.add(json.readValue(entry.getValue(), ArticleView.class));
+        boolean complete = true;
+        var entries = redis.hmget(keys.items(), ids);
+        for (int i = 0; i < entries.size(); i++) {
+            KeyValue<String, String> entry = entries.get(i);
+            if (!entry.hasValue()) {
+                complete = false;
+                continue;
             }
+            var article = json.readValue(entry.getValue(), ArticleView.class);
+            complete &= member(article.publishedAt(), article.id()).equals(members.get(i));
+            articles.add(article);
         }
-        return new Cached(articles, articles.size() == ids.length);
+        return new Cached(articles, complete);
     }
 
     /** Whether older articles than the cache holds exist (they were trimmed, or never loaded). */

@@ -32,10 +32,8 @@ public final class Infra {
     static final KafkaContainer KAFKA = new KafkaContainer("apache/kafka:4.4.0");
 
     static final GenericContainer<?> REDIS_PRIMARY = redis("redis-primary");
-    static final GenericContainer<?> REDIS_REPLICA_1 = redis("redis-replica-1")
-            .withCommand(redisArgs("--replicaof", "redis-primary", "6379"));
-    static final GenericContainer<?> REDIS_REPLICA_2 = redis("redis-replica-2")
-            .withCommand(redisArgs("--replicaof", "redis-primary", "6379"));
+    static final GenericContainer<?> REDIS_REPLICA_1 = replica("redis-replica-1");
+    static final GenericContainer<?> REDIS_REPLICA_2 = replica("redis-replica-2");
 
     static final GenericContainer<?> RUSTFS = new GenericContainer<>("rustfs/rustfs:1.0.7")
             .withNetwork(NETWORK).withNetworkAliases("rustfs")
@@ -68,6 +66,12 @@ public final class Infra {
                 .withExposedPorts(6379)
                 .withCommand(redisArgs())
                 .waitingFor(Wait.forLogMessage(".*Ready to accept connections.*", 1));
+    }
+
+    /** A replica of redis-primary, ready once its first sync with the primary finished (not merely listening). */
+    private static GenericContainer<?> replica(String alias) {
+        return redis(alias).withCommand(redisArgs("--replicaof", "redis-primary", "6379"))
+                .waitingFor(Wait.forLogMessage(".*MASTER <-> REPLICA sync: Finished with success.*", 1));
     }
 
     private static String[] redisArgs(String... more) {

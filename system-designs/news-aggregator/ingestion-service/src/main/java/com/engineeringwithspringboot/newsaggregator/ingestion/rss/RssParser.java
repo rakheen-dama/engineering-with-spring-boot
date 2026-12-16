@@ -35,13 +35,17 @@ public final class RssParser {
             var document = factory.newDocumentBuilder().parse(new ByteArrayInputStream(xml));
             String hub = null;
             String self = null;
-            var links = document.getElementsByTagNameNS(ATOM, "link");
-            for (int i = 0; i < links.getLength(); i++) {
-                var link = (Element) links.item(i);
-                switch (link.getAttribute("rel")) {
-                    case "hub" -> hub = link.getAttribute("href");
-                    case "self" -> self = link.getAttribute("href");
-                    default -> { }
+            // The channel's own atom:links (WebSub discovery); an item may carry links of its own, which aren't these.
+            var channels = document.getElementsByTagName("channel");
+            var children = channels.getLength() == 0 ? null : channels.item(0).getChildNodes();
+            for (int i = 0; children != null && i < children.getLength(); i++) {
+                if (children.item(i) instanceof Element link && ATOM.equals(link.getNamespaceURI())
+                        && "link".equals(link.getLocalName())) {
+                    switch (link.getAttribute("rel")) {
+                        case "hub" -> hub = link.getAttribute("href");
+                        case "self" -> self = link.getAttribute("href");
+                        default -> { }
+                    }
                 }
             }
             var items = new ArrayList<FeedItem>();

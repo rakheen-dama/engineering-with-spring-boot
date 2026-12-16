@@ -37,6 +37,7 @@ CREATE TABLE articles (
     updated_at     timestamptz NOT NULL,
     UNIQUE (publisher_id, source_key)
 );
+CREATE INDEX articles_by_publisher ON articles (publisher_id, published_at);   -- tiers and the internal listing
 
 -- Articles go to Kafka from here, written in the same transaction as the article.
 CREATE TABLE outbox (

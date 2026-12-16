@@ -3,6 +3,7 @@ package com.engineeringwithspringboot.newsaggregator.feed.web;
 import com.engineeringwithspringboot.newsaggregator.feed.FeedProperties;
 import com.engineeringwithspringboot.newsaggregator.feed.article.ReadModel;
 import com.engineeringwithspringboot.newsaggregator.feed.cache.FeedCache;
+import com.engineeringwithspringboot.newsaggregator.feed.read.BadRequest;
 import com.engineeringwithspringboot.newsaggregator.feed.read.FeedReader;
 import com.engineeringwithspringboot.newsaggregator.feed.read.FeedStats;
 import com.engineeringwithspringboot.newsaggregator.feed.read.Page;
@@ -45,7 +46,7 @@ class FeedController {
     Page feed(@RequestParam String region, @RequestParam(defaultValue = "20") int limit,
               @RequestParam(required = false) String cursor) {
         if (limit < 1 || limit > 100) {
-            throw new IllegalArgumentException("limit must be between 1 and 100");
+            throw new BadRequest("limit must be between 1 and 100");
         }
         return reader.read(region, limit, cursor == null || cursor.isBlank() ? null : cursor);
     }
@@ -81,8 +82,9 @@ class FeedController {
         return ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, "feed unavailable: " + e.getMessage());
     }
 
-    @ExceptionHandler(IllegalArgumentException.class)
-    ProblemDetail badRequest(IllegalArgumentException e) {
+    /** Only this service's own validation: an IllegalArgumentException from a reader is a fault, answered 500. */
+    @ExceptionHandler(BadRequest.class)
+    ProblemDetail badRequest(BadRequest e) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, e.getMessage());
     }
 }

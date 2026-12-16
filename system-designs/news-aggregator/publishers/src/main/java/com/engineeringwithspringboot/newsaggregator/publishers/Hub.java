@@ -57,8 +57,15 @@ public class Hub {
         this.http = builder.requestFactory(requests).build();
     }
 
-    /** A subscription request (WebSub 5.1): answered 202 at once, verified afterwards (5.3). */
+    /**
+     * A subscription request (WebSub 5.1): answered 202 at once, verified afterwards (5.3). Only an http(s) callback
+     * is called; its address isn't restricted, since in compose and the tests it is the aggregator's gateway on a
+     * private address. This stand-in's port is published on loopback only.
+     */
     void request(String mode, String callback, String topic, Long leaseSeconds, String secret) {
+        if (callback == null || !callback.matches("(?i)https?://[^/\\s]+(/.*)?")) {
+            throw new IllegalArgumentException("hub.callback must be an http(s) URL");
+        }
         var lease = leaseSeconds == null ? 864_000L : leaseSeconds;
         verifying.incrementAndGet();
         Thread.ofVirtual().start(() -> {
@@ -126,9 +133,11 @@ public class Hub {
         }
     }
 
-    /** The live subscriptions to a topic (feed URL): what the admin API and the tests read. */
+    /** The live subscriptions to a topic (feed URL), leases not yet ended: what the admin API reports. */
     List<Subscription> subscriptions(String topic) {
-        return subscriptions.values().stream().filter(s -> s.topic().equals(topic)).toList();
+        var now = clock.instant();
+        return subscriptions.values().stream()
+                .filter(s -> s.topic().equals(topic) && s.expiresAt().isAfter(now)).toList();
     }
 
     static String hmac(String secret, String body) {

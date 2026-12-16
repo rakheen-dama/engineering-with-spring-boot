@@ -125,6 +125,12 @@ public class Articles {
         return Outcome.CHANGED;
     }
 
+    /** How many of a publisher's articles were published after {@code since} (episode 4's tiers). */
+    public int publishedSince(String publisherId, Instant since) {
+        return jdbc.sql("SELECT count(*) FROM articles WHERE publisher_id = :p AND published_at > :since")
+                .param("p", publisherId).param("since", Timestamp.from(since)).query(Integer.class).single();
+    }
+
     public List<Stored> byPublisher(String publisherId) {
         return jdbc.sql("""
                 SELECT id, publisher_id, source_key, url, title, category, published_at, image_url, version,

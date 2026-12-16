@@ -17,7 +17,7 @@ VUS = [1, 8, 32, 64]
 CONFIGS = [
     ("postgres, offset", {"FEED_CACHE": "none", "FEED_PAGINATION": "offset"}),
     ("postgres, keyset", {"FEED_CACHE": "none", "FEED_PAGINATION": "keyset"}),
-    ("ttl cache (30 min)", {"FEED_CACHE": "ttl", "FEED_PAGINATION": "keyset"}),
+    ("ttl cache (30 min)", {"FEED_CACHE": "ttl", "FEED_PAGINATION": "keyset", "FEED_TTL": "30m"}),
     # Expiring every 5 s: each expiry, every reader that misses loads the feed from Postgres (the stampede).
     ("ttl cache (5 s)", {"FEED_CACHE": "ttl", "FEED_PAGINATION": "keyset", "FEED_TTL": "5s"}),
     ("precomputed, primary", {"FEED_CACHE": "precomputed", "FEED_PAGINATION": "keyset", "FEED_REDIS_READS": "primary"}),
@@ -44,12 +44,16 @@ def seed():
     """5,000 articles in region BENCH, written straight into feed-service's read model (the pipeline isn't measured
     here), three to each second of publication time (as a batch shares one pubDate)."""
     if psql(f"SELECT count(*) FROM articles WHERE region = '{REGION}'") != str(ARTICLES):
+        # Anything else than exactly the benchmark's articles (an interrupted seed) is replaced, in one transaction.
         psql(f"""
+        BEGIN;
+        DELETE FROM articles WHERE region = '{REGION}';
         INSERT INTO articles (id, publisher_id, region, category, title, summary, url, published_at, version, rev)
         SELECT gen_random_uuid(), 'bench-' || (i % 50), '{REGION}', 'world', 'Bench story ' || i, 'About story ' || i,
                'http://publishers:8504/p/bench/articles/' || i,
                date_trunc('second', now()) - make_interval(secs => i / 3), 1, nextval('article_rev')
-        FROM generate_series(1, {ARTICLES}) AS i""")
+        FROM generate_series(1, {ARTICLES}) AS i;
+        COMMIT;""")
     # Statistics now, not when autovacuum gets to it: without them the planner sorts the whole table.
     psql("VACUUM ANALYZE articles")
 
@@ -120,6 +124,16 @@ def reads(run):
     print("\n### Feed reads (k6, 3 pages of 20 per iteration, 20 s per run; feed-service on 1 CPU)\n")
     print("| configuration | VUs | req/s | p50 ms | p99 ms | errors | Postgres queries | Redis reads (primary / r1 / r2) |")
     print("|---|---:|---:|---:|---:|---:|---:|---|")
+    try:
+        sweep(run)
+    finally:
+        try:
+            sh(COMPOSE + ["up", "-d", "--no-deps", "--force-recreate", "feed-service"])     # back to the defaults
+        except subprocess.CalledProcessError as e:     # don't hide the sweep's own error behind this one
+            print(f"could not restore feed-service's defaults: {e}", file=sys.stderr)
+
+
+def sweep(run):
     only = os.environ.get("ONLY", "")
     for name, env in CONFIGS:
         if only not in name:
@@ -144,7 +158,6 @@ def reads(run):
                   f"{m['http_req_failed']['values']['passes']} | {queries} | "
                   f"{per_node['redis-primary']} / {per_node['redis-replica-1']} / {per_node['redis-replica-2']} |",
                   flush=True)
-    sh(COMPOSE + ["up", "-d", "--no-deps", "--force-recreate", "feed-service"])     # back to the defaults
 
 
 if __name__ == "__main__":

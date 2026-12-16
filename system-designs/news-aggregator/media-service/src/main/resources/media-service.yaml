@@ -62,7 +62,7 @@ media:
   max-image-bytes: 5000000
   egress:
     allowed-hosts: localhost:8504   # host:port of the publishers stand-in under bootRun (compose: publishers:8504)
-  storage:
+  storage:                          # local-only defaults (compose's RustFS); set MEDIA_STORAGE_* anywhere else
     endpoint: http://localhost:9010   # RustFS (S3 API)
     region: us-east-1
     bucket: thumbnails

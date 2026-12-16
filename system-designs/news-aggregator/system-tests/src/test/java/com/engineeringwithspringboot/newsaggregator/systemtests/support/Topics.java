@@ -15,14 +15,17 @@ public final class Topics {
     private Topics() {
     }
 
-    /** Records of {@code topic} the group has not committed yet (a partition it never committed counts in full). */
+    /**
+     * Records of {@code topic} the group has not committed yet (a partition it never committed counts in full). The
+     * committed offsets are read first: a record appended after that is still counted, so 0 means caught up.
+     */
     public static long lag(String group, String topic) {
         try (var admin = admin()) {
             var partitions = admin.describeTopics(java.util.List.of(topic)).allTopicNames().get().get(topic)
                     .partitions().stream().map(p -> new TopicPartition(topic, p.partition())).toList();
+            var committed = admin.listConsumerGroupOffsets(group).partitionsToOffsetAndMetadata().get();
             var latest = partitions.stream().collect(Collectors.toMap(p -> p, p -> OffsetSpec.latest()));
             var ends = admin.listOffsets(latest).all().get();
-            var committed = admin.listConsumerGroupOffsets(group).partitionsToOffsetAndMetadata().get();
             long lag = 0;
             for (var partition : partitions) {
                 var at = committed.get(partition);

@@ -8,9 +8,15 @@ import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.UnaryOperator;
+import java.util.regex.Pattern;
 
 /** A publisher's state: its items (newest first in the feed), what it served, and the test knobs. */
 final class Publisher {
+
+    /** What a publisher id may be: it is written into URL paths and XML. */
+    static final Pattern ID = Pattern.compile("[a-z0-9][a-z0-9-]{0,62}");
 
     /** Items kept in the feed document, as most publishers trim theirs. */
     static final int FEED_SIZE = 50;
@@ -29,7 +35,7 @@ final class Publisher {
     final AtomicLong pushesSent = new AtomicLong();
     final AtomicLong pushesDropped = new AtomicLong();
     final AtomicInteger dropNextPushes = new AtomicInteger();
-    volatile CountDownLatch imageHold;
+    final AtomicReference<CountDownLatch> imageHold = new AtomicReference<>();
 
     Publisher(String id, String name, String region, boolean websub) {
         this.id = id;
@@ -47,6 +53,25 @@ final class Publisher {
 
     synchronized Item item(String guid) {
         return items.get(guid);
+    }
+
+    /** Changes one item in one step (read, change, write), so concurrent corrections don't undo each other. */
+    synchronized Item update(String guid, UnaryOperator<Item> change) {
+        var item = items.get(guid);
+        if (item == null) {
+            return null;
+        }
+        var changed = change.apply(item);
+        put(changed);
+        return changed;
+    }
+
+    /** The feed's items and its Last-Modified, read together (a publication can't fall between them). */
+    record Snapshot(List<Item> items, Instant lastModified) {
+    }
+
+    synchronized Snapshot snapshot() {
+        return new Snapshot(feed(), lastModified);
     }
 
     /** The newest {@link #FEED_SIZE} items, newest first (by publication time, then guid). */

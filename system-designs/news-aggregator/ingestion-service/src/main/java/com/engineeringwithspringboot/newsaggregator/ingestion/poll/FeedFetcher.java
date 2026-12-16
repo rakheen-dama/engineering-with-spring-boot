@@ -3,6 +3,7 @@ package com.engineeringwithspringboot.newsaggregator.ingestion.poll;
 import com.engineeringwithspringboot.newsaggregator.ingestion.IngestionProperties;
 import com.engineeringwithspringboot.newsaggregator.ingestion.egress.Egress;
 import java.time.Duration;
+import java.util.regex.Pattern;
 import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -15,9 +16,14 @@ import org.springframework.web.client.RestClient;
 @Component
 class FeedFetcher {
 
-    /** A 200 has a body and the validators to send next time; a 304 has neither. */
-    record Fetch(int status, byte[] body, String etag, String lastModified) {
+    /**
+     * A 200 has a body and the validators to send next time; a 304 has neither. {@code hub} and {@code self} come
+     * from the response's {@code Link} headers, which WebSub discovery checks before the links in the document.
+     */
+    record Fetch(int status, byte[] body, String etag, String lastModified, String hub, String self) {
     }
+
+    private static final Pattern LINK = Pattern.compile("<([^>]*)>\\s*;[^,]*?rel=\"?([^\";,]+)\"?");
 
     private final RestClient http;
 
@@ -46,8 +52,22 @@ class FeedFetcher {
                 })
                 .exchange((request, response) -> {
                     int status = response.getStatusCode().value();
+                    String hub = null;
+                    String self = null;
+                    for (var header : response.getHeaders().getOrEmpty(HttpHeaders.LINK)) {
+                        var m = LINK.matcher(header);
+                        while (m.find()) {
+                            for (var rel : m.group(2).trim().split("\\s+")) {
+                                if (rel.equals("hub")) {
+                                    hub = m.group(1);
+                                } else if (rel.equals("self")) {
+                                    self = m.group(1);
+                                }
+                            }
+                        }
+                    }
                     if (status == 304) {
-                        return new Fetch(304, null, etag, lastModified);
+                        return new Fetch(304, null, etag, lastModified, hub, self);
                     }
                     if (status != 200) {
                         throw new IllegalStateException("GET " + feedUrl + " answered " + status);
@@ -57,7 +77,7 @@ class FeedFetcher {
                         throw new IllegalStateException("GET " + feedUrl + ": feed larger than " + MAX_FEED_BYTES);
                     }
                     return new Fetch(200, body, response.getHeaders().getETag(),
-                            response.getHeaders().getFirst(HttpHeaders.LAST_MODIFIED));
+                            response.getHeaders().getFirst(HttpHeaders.LAST_MODIFIED), hub, self);
                 });
     }
 }

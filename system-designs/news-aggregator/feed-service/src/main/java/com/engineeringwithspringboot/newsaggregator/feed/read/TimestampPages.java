@@ -22,7 +22,7 @@ class TimestampPages implements FeedReader {
     public Page read(String region, int limit, String cursor) {
         stats.databaseQuery();
         var rows = cursor == null ? articles.firstPage(region, limit)
-                : articles.pageBefore(region, limit, Instant.ofEpochMilli(Long.parseLong(cursor.substring(7))));
+                : articles.pageBefore(region, limit, Instant.ofEpochMilli(Cursors.number(cursor, "before:")));
         return new Page(rows, rows.size() < limit ? null
                 : "before:" + rows.getLast().publishedAt().toEpochMilli());
     }

@@ -77,6 +77,9 @@ public class Poller {
             var fetch = fetcher.fetch(publisher.feedUrl(), conditional ? publisher.etag() : null,
                     conditional ? publisher.lastModified() : null);
             Feed feed = fetch.status() == 200 ? RssParser.parse(fetch.body()) : null;
+            if (feed != null && fetch.hub() != null && fetch.self() != null) {
+                feed = new Feed(feed.items(), fetch.hub(), fetch.self());    // Link headers come first (WebSub 4)
+            }
             if (feed != null) {
                 ingest.ingest(publisher, feed.items(), "poll");
             }

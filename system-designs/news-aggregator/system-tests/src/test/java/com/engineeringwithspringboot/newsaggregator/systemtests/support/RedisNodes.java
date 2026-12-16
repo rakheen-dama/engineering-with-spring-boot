@@ -41,6 +41,13 @@ public final class RedisNodes {
         return reads;
     }
 
+    /** How many members {@code key}'s sorted set has on each node: primary, replica-1, replica-2. */
+    public static Map<String, Long> sizes(String key) {
+        var sizes = new LinkedHashMap<String, Long>();
+        nodes().forEach((name, node) -> sizes.put(name, run(node, client -> client.connect().sync().zcard(key))));
+        return sizes;
+    }
+
     public static void pausePrimary() {
         var container = Infra.REDIS_PRIMARY;
         container.getDockerClient().pauseContainerCmd(container.getContainerId()).exec();

@@ -19,7 +19,7 @@ class OffsetPages implements FeedReader {
 
     @Override
     public Page read(String region, int limit, String cursor) {
-        int page = cursor == null ? 1 : Integer.parseInt(cursor.substring("page:".length()));
+        int page = cursor == null ? 1 : (int) Cursors.number(cursor, "page:");
         stats.databaseQuery();
         var rows = articles.pageByOffset(region, limit, (page - 1) * limit);
         return new Page(rows, rows.size() < limit ? null : "page:" + (page + 1));

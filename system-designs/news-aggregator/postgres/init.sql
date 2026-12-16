@@ -14,5 +14,6 @@ CREATE ROLE feed LOGIN PASSWORD 'feed';
 CREATE DATABASE feed OWNER feed;
 REVOKE CONNECT ON DATABASE feed FROM PUBLIC;
 
--- The default database stays open to the superuser only.
+-- The default database and the template stay open to the superuser only.
 REVOKE CONNECT ON DATABASE postgres FROM PUBLIC;
+REVOKE CONNECT ON DATABASE template1 FROM PUBLIC;

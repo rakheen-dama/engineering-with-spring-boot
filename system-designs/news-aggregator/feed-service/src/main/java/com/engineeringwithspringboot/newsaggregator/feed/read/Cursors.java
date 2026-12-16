@@ -23,9 +23,25 @@ final class Cursors {
 
     static Key parse(String cursor) {
         var parts = cursor.split("\\|", 2);
-        if (parts.length != 2 || parts[0].length() != 13) {
-            throw new IllegalArgumentException("not a feed cursor: " + cursor);
+        try {
+            if (parts.length != 2 || parts[0].length() != 13) {
+                throw new IllegalArgumentException(cursor);
+            }
+            return new Key(Instant.ofEpochMilli(Long.parseLong(parts[0])), UUID.fromString(parts[1]));
+        } catch (IllegalArgumentException e) {
+            throw new BadRequest("not a feed cursor: " + cursor);
         }
-        return new Key(Instant.ofEpochMilli(Long.parseLong(parts[0])), UUID.fromString(parts[1]));
+    }
+
+    /** A cursor with a prefix and a number ({@code page:3}, {@code before:1765...}), for the ❌ paginations. */
+    static long number(String cursor, String prefix) {
+        try {
+            if (!cursor.startsWith(prefix)) {
+                throw new NumberFormatException(cursor);
+            }
+            return Long.parseLong(cursor.substring(prefix.length()));
+        } catch (NumberFormatException e) {
+            throw new BadRequest("not a feed cursor: " + cursor);
+        }
     }
 }

@@ -9,10 +9,13 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Sends unsent outbox rows to Kafka, oldest first, and marks them sent in the same transaction: at least once (a
- * crash between the send and the commit sends a row again, which the consumers' version check makes harmless).
- * One relay at a time across instances (a transaction-scoped advisory lock), so an article's versions reach Kafka
- * in the order they were written. The deep treatment of the outbox is in multi-step-processes and webhooks.
+ * Sends unsent outbox rows to Kafka, oldest first, and marks them sent in the same transaction: at least once (a crash
+ * between the send and the commit sends a row again, which the consumers' version check makes harmless). One relay at a
+ * time across instances (a transaction-scoped advisory lock), so an article's versions reach Kafka in the order they
+ * were written. The price of that order: a row that can never be sent would hold up every row behind it, so nothing
+ * that can't be sent gets in (the RSS parser bounds every field, so an event stays a few kilobytes; the topic is
+ * fixed). A real system would also alert on an old unsent row. The deep treatment of the outbox is in
+ * multi-step-processes and webhooks.
  */
 @Component
 class OutboxRelay {

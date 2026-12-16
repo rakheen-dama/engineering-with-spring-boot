@@ -33,6 +33,9 @@ public class Newsroom {
     }
 
     Publisher create(String id, String name, String region, boolean websub) {
+        if (id == null || !Publisher.ID.matcher(id).matches()) {
+            throw new IllegalArgumentException("a publisher id is lower-case letters, digits and dashes: " + id);
+        }
         return publishers.computeIfAbsent(id, i -> new Publisher(i, name == null ? i : name, region, websub));
     }
 
@@ -72,18 +75,19 @@ public class Newsroom {
 
     Item correct(String publisherId, String guid, Correction correction) {
         var publisher = get(publisherId);
-        var item = publisher.item(guid);
-        if (item == null) {
+        var now = clock.instant();
+        var corrected = publisher.update(guid, item -> {
+            var image = item.image();
+            if (Boolean.TRUE.equals(correction.newImage()) && image != null) {
+                int version = Integer.parseInt(image.replaceAll(".*-v(\\d+)\\.jpg$", "$1"));
+                image = guid + "-v" + (version + 1) + ".jpg";
+            }
+            return new Item(guid, item.slug(), correction.title() == null ? item.title() : correction.title(),
+                    item.summary(), item.category(), item.publishedAt(), image, now);
+        });
+        if (corrected == null) {
             throw new NotFound("no item " + guid);
         }
-        var image = item.image();
-        if (Boolean.TRUE.equals(correction.newImage()) && image != null) {
-            int version = Integer.parseInt(image.replaceAll(".*-v(\\d+)\\.jpg$", "$1"));
-            image = guid + "-v" + (version + 1) + ".jpg";
-        }
-        var corrected = new Item(guid, item.slug(), correction.title() == null ? item.title() : correction.title(),
-                item.summary(), item.category(), item.publishedAt(), image, clock.instant());
-        publisher.put(corrected);
         hub.distribute(publisher, List.of(corrected));
         return corrected;
     }

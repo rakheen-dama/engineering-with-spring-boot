@@ -60,17 +60,18 @@ class AdminController {
         return newsroom.correct(id, guid, correction);
     }
 
-    /** Image requests to this publisher wait until released (or {@code publishers.image-hold-max}). */
+    /**
+     * Image requests to this publisher wait until released (or {@code publishers.image-hold-max}). Holding again
+     * keeps the hold that is there, so one release frees every request held before it.
+     */
     @PostMapping("/publishers/{id}/images/hold")
     void hold(@PathVariable String id) {
-        newsroom.get(id).imageHold = new CountDownLatch(1);
+        newsroom.get(id).imageHold.compareAndSet(null, new CountDownLatch(1));
     }
 
     @PostMapping("/publishers/{id}/images/release")
     void release(@PathVariable String id) {
-        var publisher = newsroom.get(id);
-        var hold = publisher.imageHold;
-        publisher.imageHold = null;
+        var hold = newsroom.get(id).imageHold.getAndSet(null);
         if (hold != null) {
             hold.countDown();
         }
@@ -94,6 +95,11 @@ class AdminController {
     @GetMapping("/hub")
     Map<String, Integer> hub() {
         return Map.of("verifying", hub.verifying.get());
+    }
+
+    @ExceptionHandler(IllegalArgumentException.class)
+    ProblemDetail badRequest(IllegalArgumentException e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, e.getMessage());
     }
 
     @ExceptionHandler(Newsroom.NotFound.class)

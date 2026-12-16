@@ -1,6 +1,7 @@
 package com.engineeringwithspringboot.newsaggregator.systemtests.ep08;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import com.engineeringwithspringboot.newsaggregator.systemtests.support.Api;
 import com.engineeringwithspringboot.newsaggregator.systemtests.support.Newsroom.Draft;
@@ -85,8 +86,10 @@ abstract class RedisReadsContract extends SystemTest {
         }
         newsroom.publish(publisher, drafts);
         awaitReceived(region, count);
-        // The cache is written after the read model, and replicas copy the primary a moment later.
-        awaitTitles(region, Duration.ofSeconds(10), titles -> titles.size() == count);
+        // The cache is written after the read model, and each replica copies the primary a moment later.
+        var key = system.redisPrefix() + "feed:" + region;
+        await().atMost(Duration.ofSeconds(10)).until(() -> RedisNodes.sizes(key),
+                sizes -> sizes.values().stream().allMatch(size -> size == count));
         return region;
     }
 }
