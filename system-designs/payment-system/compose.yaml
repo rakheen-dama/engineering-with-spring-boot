@@ -100,7 +100,7 @@ services:
     labels:
       org.springframework.boot.ignore: true
     ports:
-      - "127.0.0.1:6389:6379"   # 6379 is the root compose's, 6381-6388 belong to other modules
+      - "127.0.0.1:6390:6379"   # 6379 is the root compose's; 6381-6389 and 6391-6396 belong to other modules
     mem_limit: 64m
 
   jaeger:

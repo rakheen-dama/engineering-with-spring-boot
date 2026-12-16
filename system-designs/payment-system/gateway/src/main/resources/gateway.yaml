@@ -41,7 +41,7 @@ gateway:
     timeout: 500ms
     cache-ttl: 30s
   redis:
-    uri: redis://localhost:6389
+    uri: redis://localhost:6390
     prefix: ""
   services:
     payments: http://localhost:8601
