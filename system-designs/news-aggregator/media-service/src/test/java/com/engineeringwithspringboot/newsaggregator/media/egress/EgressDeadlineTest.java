@@ -48,8 +48,12 @@ class EgressDeadlineTest {
     @Test
     @Tag("timing")      // a wall-clock bound: timingTest runs it, on an idle machine
     void aHeldBackEndIsAbandonedAtTheDeadline() throws IOException {
+        // One more byte at 1.0 s, then nothing: the read that follows would give up by its own timeout only at
+        // 2.0 s, so returning by 1.8 s means the deadline interrupted a read that was blocked.
         try (var server = server(out -> {
             write(out, "almost done");
+            pause(1_000);
+            write(out, "!");
             pause(10_000);
         })) {
             assertAbandoned(server);
@@ -61,7 +65,7 @@ class EgressDeadlineTest {
         assertThatThrownBy(() -> Egress.within(DEADLINE, () -> get(server)))
                 .isInstanceOf(Egress.DeadlineExceeded.class);
         assertThat(Duration.ofNanos(System.nanoTime() - start)).as("time until the caller got its thread back")
-                .isLessThan(DEADLINE.plusMillis(500));
+                .isLessThan(DEADLINE.plusMillis(300));
     }
 
     /** A server that answers one request: headers without a length (the body ends when the connection closes). */
