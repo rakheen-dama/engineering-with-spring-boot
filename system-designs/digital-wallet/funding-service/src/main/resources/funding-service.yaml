@@ -1,0 +1,56 @@
+# funding-service: top-ups and cash-outs through the payment network.
+server:
+  port: 8702
+
+spring:
+  application:
+    name: funding-service
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: jdbc:postgresql://localhost:5458/funding
+    username: funding
+    password: funding
+    hikari:
+      maximum-pool-size: 10
+      connection-timeout: 2000
+  flyway:
+    locations: classpath:db/funding
+  docker:
+    compose:
+      file: ../compose.yaml
+      lifecycle-management: start-only
+
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: false
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4321/v1/traces
+
+funding:
+  credit: on-webhook            # episode 7:  on-accept ❌ | on-webhook
+  network-key: per-top-up       # episode 7b: per-attempt ❌ | per-top-up
+  webhooks: charge-id           # episode 8:  naive ❌ | event-id ❌ | charge-id
+  reconcile: poll               # episode 8b: off ❌ | poll
+  cash-out: settle-unknown      # episode 9:  payout-first ❌ | compensate-on-timeout ❌ | settle-unknown
+  reconcile-after: 30s          # a top-up or payout with no outcome this long is looked up at the network
+  reconcile-interval: 5s
+  webhook-secret: whsec_ewsb_digital_wallet_demo_secret
+  signature-tolerance: 5m       # as Stripe's default: an older signed timestamp is refused (replay)
+  wallet:
+    url: http://localhost:8701
+    timeout: 2s
+    attempts: 3                 # the same idempotency key every time: wallet postings are idempotent
+  network:
+    url: http://localhost:8704
+    timeout: 2s
+    attempts: 3

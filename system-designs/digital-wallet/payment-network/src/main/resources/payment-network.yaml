@@ -1,0 +1,35 @@
+# payment-network: the outside world's card processor and bank rails (a stand-in). In memory; nothing persists.
+server:
+  port: 8704
+
+spring:
+  application:
+    name: payment-network
+  threads:
+    virtual:
+      enabled: true
+
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: false
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4321/v1/traces
+
+network:
+  # Where events go: the wallet's public edge (the gateway routes /webhooks/payments to funding-service).
+  webhook-url: http://localhost:8700/webhooks/payments
+  webhook-secret: whsec_ewsb_digital_wallet_demo_secret   # shared with funding-service, as a real provider's would be
+  settle-delay: 500ms          # a charge or payout is "processing" this long, then succeeds or fails
+  lost-reply-delay: 6s         # the lost-replies fault: the work is done, the reply comes this late (past every timeout)
+  webhook-timeout: 2s
+  webhook-attempts: 8          # retries with backoff, as Stripe retries for up to three days
+  webhook-backoff: 500ms
+  webhook-max-backoff: 10s

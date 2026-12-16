@@ -1,0 +1,47 @@
+# notification-service: tells users about their completed transactions.
+server:
+  port: 8703
+
+spring:
+  application:
+    name: notification-service
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: jdbc:postgresql://localhost:5458/notification
+    username: notification
+    password: notification
+    hikari:
+      maximum-pool-size: 10
+      connection-timeout: 2000
+  flyway:
+    locations: classpath:db/notification
+  kafka:
+    bootstrap-servers: localhost:9100
+    consumer:
+      auto-offset-reset: earliest
+    listener:
+      observation-enabled: true
+  docker:
+    compose:
+      file: ../compose.yaml
+      lifecycle-management: start-only
+
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: false
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4321/v1/traces
+
+notification:
+  topic: wallet.transactions
+  group: notification-service

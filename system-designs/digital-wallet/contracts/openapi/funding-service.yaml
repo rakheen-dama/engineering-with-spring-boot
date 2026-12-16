@@ -1,0 +1,80 @@
+openapi: 3.1.0
+info:
+  title: funding-service
+  version: "1"
+  description: Top-ups and cash-outs through the payment network. Amounts in cents.
+paths:
+  /top-ups:
+    post:
+      parameters:
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [accountId, amount, card]
+              properties:
+                accountId: { type: string }
+                amount: { type: integer, minimum: 1 }
+                card: { type: string, description: "test cards: 4242424242424242 succeeds, 4000000000000002 is declined" }
+      responses:
+        "202": { description: "The top-up as it stands: PENDING until the charge settles", content: { application/json: { schema: { $ref: "#/components/schemas/TopUp" } } } }
+        "422": { description: idempotency_key_reused }
+  /top-ups/{id}:
+    get:
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: The top-up, content: { application/json: { schema: { $ref: "#/components/schemas/TopUp" } } } }
+  /cash-outs:
+    post:
+      parameters:
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [accountId, amount, bankAccount]
+              properties:
+                accountId: { type: string }
+                amount: { type: integer, minimum: 1 }
+                bankAccount: { type: string }
+      responses:
+        "202": { description: "The payout as it stands (HELD, SENT, UNKNOWN, ...)", content: { application/json: { schema: { $ref: "#/components/schemas/Payout" } } } }
+        "422": { description: "REJECTED: the wallet hasn't got the money" }
+  /cash-outs/{id}:
+    get:
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: The payout, content: { application/json: { schema: { $ref: "#/components/schemas/Payout" } } } }
+  /webhooks/payments:
+    post:
+      summary: The payment network's events (payment-network.md); signed
+      parameters:
+        - name: Network-Signature
+          in: header
+          required: true
+          schema: { type: string, description: "t=<unix seconds>,v1=<hex HMAC-SHA256 of t.body>" }
+      responses:
+        "200": { description: Handled (or seen before) }
+        "400": { description: Bad or stale signature }
+        "5XX": { description: Not handled; the network delivers it again }
+components:
+  schemas:
+    TopUp:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        accountId: { type: string }
+        amount: { type: integer }
+        status: { type: string, enum: [PENDING, CREDITED, FAILED] }
+        chargeId: { type: string }
+    Payout:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        accountId: { type: string }
+        amount: { type: integer }
+        status: { type: string, enum: [REQUESTED, HELD, SENT, UNKNOWN, PAID, FAILED, REJECTED, DISCREPANCY] }
+        networkPayoutId: { type: string }

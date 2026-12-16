@@ -1,0 +1,151 @@
+openapi: 3.1.0
+info:
+  title: wallet-service
+  version: "1"
+  description: |
+    Accounts, transfers and the double-entry ledger. Amounts are integers, in cents. The gateway routes the public
+    paths; /internal/** is for funding-service (and operators) only.
+paths:
+  /accounts:
+    post:
+      summary: Open the user's account (one per user; asking again returns it with 200)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId]
+              properties:
+                userId: { type: string }
+                hot: { type: boolean, description: "many concurrent credits expected (a merchant); episode 10" }
+      responses:
+        "201": { description: Opened, content: { application/json: { schema: { $ref: "#/components/schemas/Account" } } } }
+        "200": { description: The user's existing account }
+  /accounts/{id}/balance:
+    get:
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+        - name: Wallet-Read-After
+          in: header
+          description: A write's token (episode 11); the read reflects that write
+          schema: { type: string }
+      responses:
+        "200": { description: The balance, content: { application/json: { schema: { $ref: "#/components/schemas/Balance" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /accounts/{id}/entries:
+    get:
+      summary: The account's ledger entries, newest first (100)
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: Entries }
+  /transfers:
+    post:
+      summary: A P2P transfer
+      parameters:
+        - { name: Idempotency-Key, in: header, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [from, to, amount]
+              properties:
+                from: { type: string }
+                to: { type: string }
+                amount: { type: integer, minimum: 1 }
+      responses:
+        "201": { description: Completed, headers: { Wallet-Read-After: { schema: { type: string } } }, content: { application/json: { schema: { $ref: "#/components/schemas/Transfer" } } } }
+        "200": { description: "A retry of a completed transfer (header Idempotent-Replayed: true)" }
+        "202": { description: A cross-shard transfer on its way (episode 12); see GET /transfers/{id} }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { description: "insufficient_funds, idempotency_key_reused, account_frozen" }
+        "503": { description: "retry: Postgres refused (40001, 40P01, 55P03; error.sqlState says which)" }
+  /transfers/{id}:
+    get:
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: The transfer (PENDING, COMPLETED or REVERSED), content: { application/json: { schema: { $ref: "#/components/schemas/Transfer" } } } }
+  /internal/postings:
+    post:
+      summary: Money from or to the outside world (funding-service)
+      parameters:
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, accountId, amount, reference]
+              properties:
+                kind: { type: string, enum: [TOP_UP, PAYOUT_HOLD, PAYOUT_SETTLE, PAYOUT_REVERSE] }
+                accountId: { type: string }
+                amount: { type: integer, minimum: 1 }
+                reference: { type: string, description: funding-service's top-up or payout id }
+      responses:
+        "201": { description: Posted }
+        "200": { description: A retry with the same key }
+        "409": { description: "payout_outcome_recorded: the payout is already settled or reversed" }
+        "422": { description: "insufficient_funds, idempotency_key_reused" }
+  /internal/accounts/{id}/freeze:
+    post:
+      summary: The account takes no more credits
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: Frozen }
+  /internal/ledger/check:
+    get:
+      summary: The reconciliation report (every shard)
+      responses:
+        "200": { description: Report, content: { application/json: { schema: { $ref: "#/components/schemas/LedgerReport" } } } }
+components:
+  responses:
+    Error:
+      description: An error
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: object
+                properties:
+                  type: { type: string }
+                  message: { type: string }
+                  sqlState: { type: string }
+  schemas:
+    Account:
+      type: object
+      properties:
+        id: { type: string, description: "acc_<shard>_<random>" }
+        userId: { type: string }
+        shard: { type: integer }
+        hot: { type: boolean }
+    Balance:
+      type: object
+      properties:
+        accountId: { type: string }
+        balance: { type: integer }
+        pending: { type: integer, description: "episode 10's async-balance: written, not yet applied (not spendable)" }
+        servedBy: { type: string, enum: [primary, replica] }
+    Transfer:
+      type: object
+      properties:
+        transactionId: { type: string, format: uuid }
+        from: { type: string }
+        to: { type: string }
+        amount: { type: integer }
+        status: { type: string, enum: [COMPLETED, PENDING, REVERSED] }
+        replayed: { type: boolean }
+    LedgerReport:
+      type: object
+      properties:
+        unbalancedTransactions: { type: integer }
+        driftedAccounts: { type: array, items: { type: string } }
+        sumOfBalances: { type: integer }
+        pending: { type: integer }
+        fundedFromNetwork: { type: integer }
+        inTransit: { type: integer }
+        paidOut: { type: integer }
+        dueBetweenShards: { type: integer }
+        userBalances: { type: integer }

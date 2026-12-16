@@ -762,6 +762,28 @@ Everything runs in small local containers, so absolute throughput isn't the stor
   tagged submetric is exported only when a threshold names it): in-transaction charges cap at pool ÷ latency, `fail`
   double-charges about one order per lost answer, a 60 s Connect outage loses nothing. Jaeger 2.x's query API is
   `/api/v3` (no `/api/traces`).
+- **`system-designs/digital-wallet`** (episodes 1–12 + 4b, 7b, 8b; SpaceComplexity's digital-wallet walkthrough, a free
+  blog checked against the PostgreSQL docs, Stripe and Modern Treasury; capstone 12 = sharding by user): build green.
+  `knownBroken` fails in exactly eighteen classes (TwoCommits, NoLock, RequestOrder, RepeatableRead, NoIdempotency,
+  CheckFirst, InlineNotify, CreditOnAccept, PerAttemptKey, NaiveWebhooks, EventIdDedupe, NoReconcile, PayoutFirst,
+  CompensateOnTimeout, LockedHotAccount, ReplicaReads, CrossShardTwoCommits, TwoPhaseCommit; all `*Test`, in
+  `system-tests`). Compose project `ewsb-digital-wallet`: `postgres:18.7-alpine` on 5458 (databases wallet,
+  wallet_shard_1..3, funding, notification; `max_prepared_transactions=64`), profile `replica` adds a hot standby on 5459
+  (`postgres/replica-start.sh`: `pg_basebackup --checkpoint=fast`, then postgres with the primary's settings: a
+  standby refuses lower `max_connections`/`max_prepared_transactions`), `apache/kafka:4.4.0` on 9100, Jaeger UI 16689 /
+  OTLP 4321; `--profile app` adds gateway 8700 (published), wallet-service 8701 (`cpus: 1.0`), funding-service 8702,
+  notification-service 8703 and the `payment-network` stand-in 8704 (published: faults). Services: wallet (the
+  ledger: accounts, transactions with idempotency keys, append-only `ledger_entries` (its own user has UPDATE/DELETE
+  revoked, so `pending_postings` has no FK to it: FK checks lock with FOR KEY SHARE), cached balances, outbox →
+  `wallet.transactions`, `LedgerCheck` at `/internal/ledger/check`; system accounts `sys:funding`, `sys:in-transit`,
+  `sys:paid-out`, `sys:due-to|from:<n>`), funding (top-ups, cash-out saga, signed webhooks, reconciler), notification
+  (one row per transaction and account; declares the topic too, or its consumer auto-creates it with one partition).
+  Options are `wallet.*` and `funding.*` properties (`WalletProperties`, `FundingProperties`). Every contract ends with
+  `Books`: the ledger adds up and agrees with the network's totals. Races and crashes go through `Seams` (one object
+  implementing `WalletHooks`, `FundingHooks`, `NotificationHooks`: gate, hold, crash by point name). Hikari
+  `connection-init-sql: SET lock_timeout = '3s'` (gates time out at 1 s, under it). Measured 1.5 GiB in use with
+  `--profile app` (4.0 GB of limits). Results in its README (`load-tests/digital-wallet/measure.sh`: hot-account,
+  isolation and deadlock sweeps; k6 v2.4.0 has `__VU`/`__ITER`).
 - Never "fix" a failing contract test by weakening it. Fix the strategy, or document
   a real trade-off in the module README.
 - Next: key-technologies module ZooKeeper, with the `tech-module` skill (its own named compose project);
