@@ -10,7 +10,11 @@ import java.util.UUID;
 public record Video(UUID id, String title, Status status, long sizeBytes, String uploadMode, Long partSize,
                     String uploadId, String media, Instant createdAt, Instant updatedAt) {
 
-    public enum Status { UPLOADING, PROCESSING, READY, FAILED, ABANDONED }
+    /**
+     * UPLOADING → COMPLETING (storage is assembling the parts) → PROCESSING → READY | FAILED; an upload nobody
+     * finishes → ABANDONED.
+     */
+    public enum Status { UPLOADING, COMPLETING, PROCESSING, READY, FAILED, ABANDONED }
 
     /** The object the client uploads to. */
     public String sourceKey() {

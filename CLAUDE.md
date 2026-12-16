@@ -797,10 +797,12 @@ Everything runs in small local containers, so absolute throughput isn't the stor
   until a 2xx), `temporalio/temporal:1.10.1` dev server on 7253 / UI 8253 (SQLite in `/home/temporal`: the image's
   user can't write a new volume's root), Jaeger UI 16690 / OTLP 4322; `--profile app` adds gateway 8800 (published),
   video-service 8801, processing-service 8802 (`cpus: 2.0`). Services: video-service (metadata, presigned single PUT
-  or multipart with part reports checked by ListParts and completed from its own record, abandoned-upload sweep,
+  or multipart with part reports checked by ListParts and completed from its own record (claimed UPLOADING →
+  COMPLETING first), abandoned-upload sweep (conditional on the row as read; failed aborts retried, `UploadHooks` seams),
   playback URLs, Redis cache-aside, demo page with vendored hls.js 1.7.5 under `classpath:/video-service/web/`),
   processing-service (bucket-event webhook → Temporal workflow `process-<videoId>`: probe, split at keyframes, one
-  `Transcode` activity per chunk × rung, package HLS or MP4, publish to video-service from an activity; Temporal
+  `Transcode` activity per chunk × rung, at most `max-pending-transcodes` (500) scheduled at once (Temporal refuses past
+  2,000 pending per run), package HLS or MP4, publish to video-service from an activity, delete `work/`; Temporal
   tracing via `temporal-opentracing` + OTel's OpenTracing shim, so one trace per video). **ffmpeg** is a system
   dependency (`brew install ffmpeg`; CI installs it with apt; the system-tests' Gradle build passes the absolute
   paths): bytedeco's bundled binary needs libxcb/libpulse/libasound/libva that no Paketo run image has, so

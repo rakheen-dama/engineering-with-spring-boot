@@ -116,8 +116,11 @@ stays PROCESSING; the history has grown to 8.4 MB. With `urls` the same video's 
 **5. Resumable uploads.** An 18 MB upload, parts of 5 MiB (S3's minimum). The connection drops at 75%; a new client,
 knowing only the video's id, asks where the upload stands and sends the rest. `single-put` ❌ sent 31.0 MB for the
 17.7 MB file (1.75x: storage keeps nothing of an unfinished request); `multipart` 20.5 MB (1.16x). The second test
-starts an upload, sends one part and walks away: the sweep aborts it (`abandon-after`, 10 s in the test) and
-ListMultipartUploads no longer lists it.
+starts an upload, sends one part and walks away: the sweep aborts it (`abandon-after`, 15 s in the test) and
+ListMultipartUploads no longer lists it. `UploadRacesTest` builds the races around the sweep with seams: a client
+completes after the sweep read its upload as stale (the completion claims it first, UPLOADING → COMPLETING, and the
+sweep's change is conditional on the row as it read it, so the completion wins); and an abort that fails is retried
+(an ABANDONED row keeps its upload id until the abort succeeds).
 
 **6. Duplicate events.** The test delivers the upload's event twice more, the way storage would after losing
 processing-service's answer: while the first transcode is held, and after the run has finished. `random-id` ❌ started
@@ -145,8 +148,10 @@ relative URIs carry it to every segment.
 | `ep02/PlayableFormatsContract` | every device finds a playable stream (ffprobe of what was published) | OriginalOnly ❌, Renditions, Segments, Abr |
 | `ep03/StreamingContract` | startup ≤ playlists + one piece; zero stalls after the drop | WholeRenditions ❌, SingleBitrate ❌, AdaptiveBitrate |
 | `ep04/PipelineContract` | peak transcodes ≥ 2; redone after a crash ≤ 4 (the slots) | SingleJob ❌, Dag |
+| `ep04/DagWindowTest` | at most `max-pending-transcodes` scheduled at once (2 here, with 4 free slots); all 18 run | dag |
 | `ep04b/HandoffContract` | READY; history < 256 KB (Temporal's DescribeWorkflowExecution) | BytesHandoff ❌, UrlHandoff |
 | `ep05/ResumableUploadContract` | bytes sent ≤ size + one part; abandoned upload aborted in storage | SinglePut ❌, Multipart |
+| `ep05/UploadRacesTest` | a completion after the sweep read the upload wins; a failed abort is retried | multipart |
 | `ep06/DuplicateEventContract` | 18 transcodes and one run, whatever the duplicates | RandomWorkflowId ❌, VideoIdReuse ❌, VideoIdOnce |
 | `ep07/MetadataCacheContract` | ≤ 2 reads per 1,000 views; READY at once | NoCache ❌, TtlCache ❌, EvictOnUpdate |
 | `ep08/PlaybackOriginContract` | origin requests ≤ files of one viewing, for 20 viewers | Origin ❌, Cdn |
@@ -346,6 +351,12 @@ misses for one object wait for one fetch). Both hold exactly.
   not closed; engineering-patterns/scaling-reads closes it with versions.
 - **`video-id-once` holds for the namespace's retention** (how long Temporal keeps closed runs, set per namespace).
   video-service also refuses to move a READY video back to PROCESSING.
+- **Very long videos.** A run keeps at most 500 transcodes scheduled at once (`max-pending-transcodes`: Temporal
+  refuses an activity past 2,000 pending in one run and recommends 500 or fewer), but every activity still adds
+  events to the run's history, which Temporal caps at 51,200 events and 50 MB. Each transcode adds at least three
+  (scheduled, started, completed), so a run stops short of about 17,000 transcodes: under three hours of video at 2 s
+  segments and three rungs, less once the workflow's own task events count. Past that, the transcodes would go into
+  child workflows (one per batch of chunks).
 - **View counts, search, comments, recommendations and resume-where-you-left-off** are out of scope, as in the source.
 
 ## Built in more depth in

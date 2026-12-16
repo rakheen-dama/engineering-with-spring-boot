@@ -58,7 +58,7 @@ public class Starter {
         var workflow = client.newWorkflowStub(ProcessVideoWorkflow.class, options.build());
         var job = new VideoJob(videoId, sourceKey, properties.output(), properties.pipeline(), properties.handoff(),
                 properties.ladder(), properties.segment().toMillis() / 1000.0,
-                properties.temporal().heartbeat().toMillis());
+                properties.temporal().heartbeat().toMillis(), properties.temporal().maxPendingTranscodes());
         try {
             WorkflowClient.start(workflow::process, job);
         } catch (WorkflowExecutionAlreadyStarted e) {

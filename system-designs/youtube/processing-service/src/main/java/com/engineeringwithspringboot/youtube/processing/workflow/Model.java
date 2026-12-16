@@ -12,10 +12,11 @@ public final class Model {
     /**
      * One video's processing, with the options it runs under (taken from the configuration when it starts, so a run
      * keeps them whatever the configuration says later: the workflow code must be deterministic).
-     * {@code heartbeatMillis}: how soon an activity whose worker died is retried elsewhere.
+     * {@code heartbeatMillis}: how soon an activity whose worker died is retried elsewhere. {@code maxPendingTranscodes}:
+     * transcodes scheduled and not yet finished, at most (Temporal refuses more than 2,000 pending activities per run).
      */
     public record VideoJob(String videoId, String sourceKey, String output, String pipeline, String handoff,
-                           List<Rung> ladder, double segmentSeconds, long heartbeatMillis) {
+                           List<Rung> ladder, double segmentSeconds, long heartbeatMillis, int maxPendingTranscodes) {
     }
 
     /** A chunk of the source in object storage (work/). */

@@ -44,6 +44,7 @@ processing:
     task-queue: video-processing
     transcode-slots: 4         # ffmpeg processes per instance (compose gives the container 2 CPUs)
     heartbeat: 10s
+    max-pending-transcodes: 500   # per run; Temporal refuses past 2,000 pending activities and recommends <= 500
     workers-enabled: true
   storage:                     # local-only defaults (compose's RustFS); set PROCESSING_STORAGE_* anywhere else
     endpoint: http://localhost:9020

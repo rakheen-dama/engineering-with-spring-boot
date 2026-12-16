@@ -46,6 +46,18 @@ public final class Uploader {
         }
     }
 
+    /** Creates a video and uploads every part, reporting each, but doesn't ask to complete it; returns its id. */
+    public UUID uploadPartsOnly(String title, Path file) {
+        try {
+            var created = api.create(title, Files.size(file), "video/x-msvideo");
+            var id = UUID.fromString(created.get("id").asString());
+            send(id, created.get("upload"), file, Long.MAX_VALUE, false);
+            return id;
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     /**
      * A new client, knowing only the video's id (a new tab, another device): asks the server where the upload
      * stands and sends what is missing.
@@ -55,6 +67,10 @@ public final class Uploader {
     }
 
     private Attempt send(UUID id, JsonNode upload, Path file, long budget) {
+        return send(id, upload, file, budget, true);
+    }
+
+    private Attempt send(UUID id, JsonNode upload, Path file, long budget, boolean complete) {
         try {
             long size = Files.size(file);
             if (upload.get("mode").asString().equals("single-put")) {
@@ -75,8 +91,10 @@ public final class Uploader {
                 }
                 api.reportPart(id, n, sent.etag());
             }
-            api.complete(id);
-            return new Attempt(id, sentTotal, true);
+            if (complete) {
+                api.complete(id);
+            }
+            return new Attempt(id, sentTotal, complete);
         } catch (IOException e) {
             throw new IllegalStateException(e);
         }

@@ -50,9 +50,18 @@ public record ProcessingProperties(String output, String pipeline, String handof
      * @param transcodeSlots  activities one instance runs at once (each one an ffmpeg process)
      * @param heartbeat       a transcode that hasn't heartbeated for this long is retried elsewhere (worker died)
      * @param workersEnabled  false: this instance only starts workflows
+     * @param maxPendingTranscodes transcodes a run keeps scheduled at once, at most: Temporal refuses an activity past
+     *                        2,000 pending in one run, and recommends 500 or fewer
      */
     public record Temporal(String target, String namespace, String taskQueue, int transcodeSlots, Duration heartbeat,
-                           boolean workersEnabled) {
+                           boolean workersEnabled, int maxPendingTranscodes) {
+
+        public Temporal {
+            if (maxPendingTranscodes < 1 || maxPendingTranscodes > 2000) {
+                throw new IllegalArgumentException("processing.temporal.max-pending-transcodes is "
+                        + maxPendingTranscodes + ": Temporal allows 1 to 2,000 pending activities per run");
+            }
+        }
     }
 
     /**

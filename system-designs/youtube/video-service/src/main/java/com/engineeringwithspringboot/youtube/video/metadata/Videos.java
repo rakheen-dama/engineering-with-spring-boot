@@ -66,11 +66,52 @@ public class Videos {
                 .update() == 1;
     }
 
-    /** Marks an upload ABANDONED if it is still UPLOADING; returns whether it did (a racing completion wins). */
-    public boolean abandon(UUID id) {
-        return jdbc.sql("UPDATE videos SET status = 'ABANDONED', updated_at = now() WHERE id = ? AND status = 'UPLOADING'")
+    /**
+     * Claims an upload for completion: UPLOADING (or COMPLETING, a retried completion) becomes COMPLETING. Returns
+     * whether it did; the sweep abandons only from the status it read, so exactly one of the two wins.
+     */
+    public boolean claimCompletion(UUID id) {
+        return jdbc.sql("""
+                UPDATE videos SET status = 'COMPLETING', updated_at = now()
+                WHERE id = ? AND status IN ('UPLOADING', 'COMPLETING')""")
                 .param(id)
                 .update() == 1;
+    }
+
+    /** A completion that failed hands the upload back: COMPLETING becomes UPLOADING again. */
+    public void releaseCompletion(UUID id) {
+        jdbc.sql("UPDATE videos SET status = 'UPLOADING', updated_at = now() WHERE id = ? AND status = 'COMPLETING'")
+                .param(id)
+                .update();
+    }
+
+    /**
+     * Marks an upload ABANDONED if it is still UPLOADING and untouched since the sweep read it ({@code seen}, its
+     * updated_at then); returns whether it did. A completion or a part report in between wins.
+     */
+    public boolean abandon(UUID id, Instant seen) {
+        return jdbc.sql("""
+                UPDATE videos SET status = 'ABANDONED', updated_at = now()
+                WHERE id = ? AND status = 'UPLOADING' AND updated_at = ?""")
+                .params(id, java.sql.Timestamp.from(seen))
+                .update() == 1;
+    }
+
+    /**
+     * A completion claimed long ago and never finished (its process died): the upload goes back to UPLOADING, where
+     * the abandon clock starts again. Only if nothing touched it since the sweep read it.
+     */
+    public boolean releaseStaleCompletion(UUID id, Instant seen) {
+        return jdbc.sql("""
+                UPDATE videos SET status = 'UPLOADING', updated_at = now()
+                WHERE id = ? AND status = 'COMPLETING' AND updated_at = ?""")
+                .params(id, java.sql.Timestamp.from(seen))
+                .update() == 1;
+    }
+
+    /** The abandoned upload's parts are gone from storage: nothing left for the sweep to abort. */
+    public void partsAborted(UUID id) {
+        jdbc.sql("UPDATE videos SET upload_id = NULL WHERE id = ? AND status = 'ABANDONED'").param(id).update();
     }
 
     /** Records a part, and that the upload is alive (the abandoned-upload sweep goes by the last activity). */
@@ -93,9 +134,16 @@ public class Videos {
                 .list();
     }
 
-    /** Uploads unfinished and untouched (no part reported) since {@code before}, oldest first. */
+    /**
+     * What the sweep looks at, oldest first: uploads unfinished and untouched (no part reported, no completion) since
+     * {@code before}, and abandoned uploads whose parts weren't aborted yet (an earlier abort failed).
+     */
     public List<Video> uploadingSince(Instant before) {
-        return jdbc.sql("SELECT id FROM videos WHERE status = 'UPLOADING' AND updated_at < ? ORDER BY updated_at LIMIT 100")
+        return jdbc.sql("""
+                SELECT id FROM videos
+                WHERE (status IN ('UPLOADING', 'COMPLETING') AND updated_at < ?)
+                   OR (status = 'ABANDONED' AND upload_id IS NOT NULL)
+                ORDER BY updated_at LIMIT 100""")
                 .param(java.sql.Timestamp.from(before))
                 .query(UUID.class).list().stream()
                 .map(this::find).flatMap(Optional::stream).toList();

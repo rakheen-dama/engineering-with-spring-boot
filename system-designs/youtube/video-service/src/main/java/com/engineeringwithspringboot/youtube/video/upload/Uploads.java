@@ -16,6 +16,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import software.amazon.awssdk.services.s3.model.CompletedPart;
 import software.amazon.awssdk.services.s3.model.NoSuchUploadException;
@@ -45,11 +46,15 @@ public class Uploads {
     private final MetadataCache cache;
     private final VideoProperties.Upload settings;
 
-    public Uploads(Videos videos, Storage storage, MetadataCache cache, VideoProperties properties) {
+    private final UploadHooks hooks;
+
+    public Uploads(Videos videos, Storage storage, MetadataCache cache, VideoProperties properties,
+                   ObjectProvider<UploadHooks> hooks) {
         this.videos = videos;
         this.storage = storage;
         this.cache = cache;
         this.settings = properties.upload();
+        this.hooks = hooks.getIfAvailable(() -> UploadHooks.NONE);
     }
 
     public record PartUrl(int partNumber, String url) {
@@ -119,9 +124,13 @@ public class Uploads {
         videos.recordPart(id, partNumber, Storage.etag(stored.eTag()), stored.size());
     }
 
-    /** Completes a multipart upload from the server's own record of its parts; storage then announces the object. */
+    /**
+     * Completes a multipart upload from the server's own record of its parts; storage then announces the object. The
+     * upload is claimed first (COMPLETING), so the abandoned-upload sweep can't abandon it while storage assembles it;
+     * if completing fails, it goes back to UPLOADING and the client may try again.
+     */
     public void complete(UUID id) {
-        var video = uploading(id);
+        var video = videos.find(id).orElseThrow(() -> new NotFound("no video " + id));
         if (video.uploadId() == null) {
             throw new Conflict("not a multipart upload");
         }
@@ -137,6 +146,10 @@ public class Uploads {
             }
             throw new Conflict("parts missing: " + missing);
         }
+        if (!videos.claimCompletion(id)) {
+            throw new Conflict("video " + id + " is " + video.status() + ", not UPLOADING");
+        }
+        cache.changed(id);
         try {
             storage.completeMultipartUpload(video.sourceKey(), video.uploadId(), parts.stream()
                     .map(p -> CompletedPart.builder().partNumber(p.partNumber()).eTag(p.etag()).build())
@@ -144,31 +157,59 @@ public class Uploads {
         } catch (NoSuchUploadException e) {
             // Completed already (a retried request, or an attempt that timed out here but succeeded in storage).
             if (storage.size(video.sourceKey()).isEmpty()) {
+                giveBack(id);
                 throw e;
             }
+        } catch (RuntimeException e) {
+            giveBack(id);
+            throw e;
         }
     }
 
+    private void giveBack(UUID id) {
+        videos.releaseCompletion(id);
+        cache.changed(id);
+    }
+
     /**
-     * Aborts uploads nobody has touched for {@code abandon-after} (no part reported): their parts stay in storage (and
-     * are billed) until the upload is completed or aborted. A video whose object exists is left alone: it was
-     * uploaded, and processing will pick it up. The status changes first, and only from UPLOADING, so a completion
-     * racing the sweep either wins (the video moves on) or finds the video ABANDONED and is refused.
+     * Aborts uploads nobody has touched for {@code abandon-after} (no part reported, no completion): their parts stay
+     * in storage (and are billed) until the upload is completed or aborted. A video whose object exists is left
+     * alone: it was uploaded, and processing will pick it up. Every change is conditional on the row being as the
+     * sweep read it (status and updated_at), so a completion or a part report in between wins. A completion claimed
+     * that long ago and never finished goes back to UPLOADING (its process died). An abandoned upload keeps its upload
+     * id until the abort succeeds: an abort that fails is retried by the next sweep.
      */
     public int abandonStale() {
         int abandoned = 0;
         for (var video : videos.uploadingSince(Instant.now().minus(settings.abandonAfter()))) {
             try {
-                if (storage.size(video.sourceKey()).isPresent() || !videos.abandon(video.id())) {
+                if (video.status() != Status.ABANDONED && storage.size(video.sourceKey()).isPresent()) {
+                    continue;                              // uploaded: processing picks it up
+                }
+                if (video.status() == Status.COMPLETING) {
+                    if (videos.releaseStaleCompletion(video.id(), video.updatedAt())) {
+                        cache.changed(video.id());
+                    }
                     continue;
                 }
-                if (video.uploadId() != null) {
-                    storage.abortMultipartUpload(video.sourceKey(), video.uploadId());
+                if (video.status() == Status.UPLOADING) {
+                    hooks.beforeAbandon(video.id());
+                    if (!videos.abandon(video.id(), video.updatedAt())) {
+                        continue;
+                    }
+                    cache.changed(video.id());
+                    abandoned++;
                 }
-                cache.changed(video.id());
-                abandoned++;
+                if (video.uploadId() != null) {
+                    hooks.beforeAbort(video.id());
+                    storage.abortMultipartUpload(video.sourceKey(), video.uploadId());
+                    videos.partsAborted(video.id());
+                }
             } catch (RuntimeException e) {
                 log.warn("Video {}: abandoning its upload failed; the next sweep tries again", video.id(), e);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return abandoned;
             }
         }
         return abandoned;

@@ -58,7 +58,7 @@ paths:
       parameters: [{ $ref: "#/components/parameters/id" }]
       responses:
         "202": { description: Completed; storage announces the object, and processing starts from that }
-        "409": { description: Parts missing (problem details lists them), or not a multipart upload }
+        "409": { description: Parts missing (problem details lists them), not a multipart upload, or no longer UPLOADING }
   /internal/videos/{id}/status:
     put:
       summary: (processing-service) processing started or failed. Idempotent; never moves a READY video back
@@ -114,7 +114,7 @@ components:
       properties:
         id: { type: string, format: uuid }
         title: { type: string }
-        status: { enum: [UPLOADING, PROCESSING, READY, FAILED, ABANDONED] }
+        status: { enum: [UPLOADING, COMPLETING, PROCESSING, READY, FAILED, ABANDONED] }
         playback:
           description: >
             null until READY. The published media (media.schema.json), with `masterUrl` (abr only) and a `url` for each
