@@ -25,6 +25,27 @@ abstract class NotificationContract extends SystemTest {
         system.set(Service.PAYMENTS, "payments.notifications", option()).set(Service.WEBHOOKS, "webhooks.source", option());
     }
 
+    /**
+     * Not the episode's lesson, so both options pass it: a shop that restarts registers its endpoint again, and gets
+     * the same endpoint and secret back, not a second one (which would get every event twice, and whose secret the
+     * restarted shop no longer has).
+     */
+    @Test
+    void aRestartedShopKeepsOneEndpointAndItsSecret() {
+        await().atMost(Duration.ofSeconds(20)).until(shop::webhooksRegistered);
+        system.restart(Service.MERCHANT);
+        await().atMost(Duration.ofSeconds(20)).until(shop::webhooksRegistered);
+
+        assertThat(api.webhookEndpoints()).as("the shop's endpoints after a restart").hasSize(1);
+        var id = newIntent(650);
+        api.charge(id, Cards.APPROVED).ok();
+        await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> assertThat(shop.webhooks())
+                .filteredOn(w -> w.path("body").asString().contains(id))
+                .as("webhooks about %s after the restart", id)
+                .isNotEmpty()
+                .allMatch(w -> w.path("verified").asBoolean()));
+    }
+
     @Test
     void everyPaymentReachesTheShopOnceItsEndpointIsBack() {
         await().atMost(Duration.ofSeconds(20)).until(shop::webhooksRegistered);

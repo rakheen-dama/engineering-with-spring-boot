@@ -61,10 +61,14 @@ class ShopController {
         return session;
     }
 
-    record Pay(String paymentIntent, String token, JsonNode card) {
+    /** {@code idempotencyKey}: made by the page once per payment attempt, and sent again if it resends the attempt. */
+    record Pay(String paymentIntent, String token, JsonNode card, String idempotencyKey) {
     }
 
-    /** Pays the order. The raw body is recorded first, as any server's request log would keep it. */
+    /**
+     * Pays the order, with the page's idempotency key: a resent attempt (its response was lost) gets the first
+     * result rather than a refusal. The raw body is recorded first, as any server's request log would keep it.
+     */
     @PostMapping("/pay")
     ResponseEntity<JsonNode> pay(@RequestBody String body) {
         recorder.received("/pay", body);
@@ -78,7 +82,8 @@ class ShopController {
         }
         try {
             return ResponseEntity.ok(api.post("/v1/payment-intents/" + pay.paymentIntent() + "/transactions",
-                    json.writeValueAsString(charge), UUID.randomUUID().toString()));
+                    json.writeValueAsString(charge),
+                    pay.idempotencyKey() != null ? pay.idempotencyKey() : UUID.randomUUID().toString()));
         } catch (HttpStatusCodeException e) {
             return ResponseEntity.status(e.getStatusCode()).body(e.getResponseBodyAs(JsonNode.class));
         }

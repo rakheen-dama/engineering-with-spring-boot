@@ -206,7 +206,7 @@ one service: `Gate` and `Crash` (payment-service's `ChargeHooks`), `WireTap` (th
 | 9 | `NotificationContract` | `InRequestNotifyTest` |
 
 Unit tests: the request signature against a vector computed in Python (`SignaturesTest`), the Luhn check
-(`LuhnTest`).
+(`LuhnTest`), and a vault error that isn't the vault's JSON still giving the charge an outcome (`VaultClientTest`).
 
 ## Claims checked against primary sources
 

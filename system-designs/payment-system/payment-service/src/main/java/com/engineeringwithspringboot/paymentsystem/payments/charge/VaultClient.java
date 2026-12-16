@@ -53,7 +53,7 @@ public class VaultClient {
                     ? new Outcome.Approved(response.token(), response.last4(), response.authCode())
                     : new Outcome.Failed(response.token(), response.last4(), response.declineCode(), "network");
         } catch (HttpStatusCodeException e) {
-            var body = e.getResponseBodyAs(AuthorizeResponse.class);
+            var body = body(e);
             if (e.getStatusCode().is4xxClientError()) {      // a bad token or card: the network never saw it
                 return new Outcome.Failed(body == null ? null : body.token(), body == null ? null : body.last4(),
                         body == null || body.declineCode() == null ? "invalid_payment_method" : body.declineCode(),
@@ -65,6 +65,18 @@ public class VaultClient {
         } catch (RuntimeException e) {                       // our own timeout, or the connection broke
             log.warn("no answer from card-vault for {}: {}", tx.id(), e.toString());
             return new Outcome.NoAnswer(null, null, e.getClass().getSimpleName());
+        }
+    }
+
+    /**
+     * The vault's JSON body of an error response, or null: a body that isn't the vault's (a proxy's plain-text 502)
+     * would make Spring throw while decoding, and the charge would end with no outcome to record.
+     */
+    private static AuthorizeResponse body(HttpStatusCodeException e) {
+        try {
+            return e.getResponseBodyAs(AuthorizeResponse.class);
+        } catch (RuntimeException notTheVaultsJson) {
+            return null;
         }
     }
 

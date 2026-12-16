@@ -35,6 +35,12 @@ public final class Shop {
         return Http.post(shop.resolve("/pay"), Map.of("paymentIntent", paymentIntent, "token", token));
     }
 
+    /** The same, with the key the page made for this payment attempt (a retry of the attempt sends it again). */
+    public Http.Response payWithToken(String paymentIntent, String token, String idempotencyKey) {
+        return Http.post(shop.resolve("/pay"), Map.of("paymentIntent", paymentIntent, "token", token,
+                "idempotencyKey", idempotencyKey));
+    }
+
     /** Every request body the shop's server received. */
     public List<String> received() {
         return StreamSupport.stream(Http.get(shop.resolve("/admin/received")).ok().spliterator(), false)

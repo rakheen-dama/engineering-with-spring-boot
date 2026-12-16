@@ -9,7 +9,8 @@ paths:
       summary: Register an endpoint (http(s); private addresses refused unless allowed by host)
       requestBody: { content: { application/json: { schema: { type: object, required: [url], properties: { url: { type: string, format: uri } } } } } }
       responses:
-        "201": { description: "{id: we_..., object: webhook_endpoint, url, secret: whsec_...}: the secret is shown once" }
+        "201": { description: "{id: we_..., object: webhook_endpoint, url, secret: whsec_...}" }
+        "200": { description: "The URL was registered already: the same endpoint and its secret (a restarted server registers again)" }
         "400": { description: The URL was refused }
     get:
       summary: The merchant's endpoints (no secrets)

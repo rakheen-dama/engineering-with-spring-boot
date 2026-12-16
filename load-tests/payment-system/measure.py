@@ -151,6 +151,14 @@ def customer(results):
     results.append((intent["id"], attempts, None))
 
 
+def finished(futures, run):
+    """Raises the first worker's exception: a purchase or charge that failed half-way would otherwise be missing from
+    the counts (an order charged twice, uncounted), and a table printed without it would look complete."""
+    failed = [f.exception() for f in futures if f.exception() is not None]
+    if failed:
+        raise SystemExit(f"{len(failed)} of {len(futures)} workers failed in {run}, nothing printed for it: {failed[0]!r}")
+
+
 def timeout_sweep():
     purchases = 300
     print(f"\n2. Lost network answers, {purchases} purchases by customers who pay again when told it failed")
@@ -162,9 +170,9 @@ def timeout_sweep():
             conditions(lost=lost)
             results = []
             with concurrent.futures.ThreadPoolExecutor(max_workers=30) as pool:
-                for _ in range(purchases):
-                    pool.submit(customer, results)
+                customers = [pool.submit(customer, results) for _ in range(purchases)]
             conditions()
+            finished(customers, f"{option} at {lost:.0%}")
             doubles = sum(1 for order, _, _ in results if charged(order) > 1)
             paid = [secs for _, _, secs in results if secs is not None]
             extra = sum(a - 1 for _, a, _ in results if a > 1)
@@ -187,13 +195,15 @@ def charges_for(seconds, rate, stop):
             with lock:
                 ids.append(intent["id"])
 
+    submitted = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=50) as pool:
         end = time.time() + seconds
         while time.time() < end and not stop.is_set():
             tick = time.time()
             for _ in range(rate):
-                pool.submit(one)
+                submitted.append(pool.submit(one))
             time.sleep(max(0.0, 1 - (time.time() - tick)))
+    finished(submitted, f"charging at {rate}/s")
     return ids
 
 

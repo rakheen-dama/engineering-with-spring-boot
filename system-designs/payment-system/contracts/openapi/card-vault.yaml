@@ -9,7 +9,7 @@ paths:
   /v1/elements/card.html:
     get: { summary: "The card fields, an iframe: ?pk=<publishable key>&mode=hosted|encrypted&parent=<page origin>", responses: { "200": { description: HTML } } }
   /v1/elements/card.js:
-    get: { summary: The iframe's script (tokenizes on postMessage {type tokenize}), responses: { "200": { description: JavaScript } } }
+    get: { summary: "The iframe's script (tokenizes on postMessage {type: tokenize})", responses: { "200": { description: JavaScript } } }
   /v1/elements/key:
     get: { summary: "The public key the iframe encrypts with: a JWK (RSA, alg RSA-OAEP-256)", responses: { "200": { description: JWK } } }
   /v1/tokens:

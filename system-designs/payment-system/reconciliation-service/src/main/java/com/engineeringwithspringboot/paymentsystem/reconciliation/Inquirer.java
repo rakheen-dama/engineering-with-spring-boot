@@ -49,42 +49,22 @@ class Inquirer {
                 WHERE state = 'open' AND next_at <= ? ORDER BY next_at LIMIT 20""")
                 .param(Timestamp.from(clock.instant())).query(Due.class).list());
         for (var inquiry : due) {
-            traces.continueTrace(inquiry.traceparent(), "inquiry " + inquiry.transactionId(), () -> {
-                inquire(inquiry);
-                return null;
-            });
+            try {
+                traces.continueTrace(inquiry.traceparent(), "inquiry " + inquiry.transactionId(), () -> {
+                    inquire(inquiry);
+                    return null;
+                });
+            } catch (RuntimeException e) {     // even recording the retry failed (our database): the rest still run
+                log.warn("inquiry {} not recorded, retried next run: {}", inquiry.transactionId(), e.toString());
+            }
         }
     }
 
+    /** One inquiry; anything that fails along the way, the conflict handling included, is retried with backoff. */
     private void inquire(Due inquiry) {
         var id = inquiry.transactionId();
-        String verdict = null;
         try {
-            var found = clients.inquire(id);
-            String result;
-            if (found.isEmpty()) {
-                clients.reverse(id);
-                verdict = "failed";
-                clients.resolve(id, verdict, null, "not_received", "inquiry");
-                result = "not_received";
-            } else if ("APPROVED".equals(found.get().status())) {
-                verdict = "succeeded";
-                clients.resolve(id, verdict, found.get().authCode(), null, "inquiry");
-                result = "approved";
-            } else {
-                verdict = "failed";
-                clients.resolve(id, verdict, null, found.get().declineCode() == null
-                        ? found.get().status().toLowerCase(java.util.Locale.ROOT) : found.get().declineCode(), "inquiry");
-                result = found.get().status().toLowerCase(java.util.Locale.ROOT);
-            }
-            close(id, "resolved", result);
-        } catch (Clients.AlreadySettled e) {
-            var ours = clients.status(id);
-            if (!ours.equals(verdict)) {
-                jdbc.sql("INSERT INTO discrepancies (reference, kind, ours, theirs) VALUES (?, 'settled_differently', ?, ?)")
-                        .params(id, ours, verdict).update();
-            }
-            close(id, "resolved", "already settled: " + ours);
+            settle(id);
         } catch (RuntimeException e) {
             int attempts = inquiry.attempts() + 1;
             if (attempts >= settings.maxAttempts()) {
@@ -95,6 +75,40 @@ class Inquirer {
             var wait = settings.backoff().multipliedBy(1L << Math.min(attempts - 1, 10));
             jdbc.sql("UPDATE inquiries SET attempts = ?, next_at = ?, result = ? WHERE transaction_id = ?")
                     .params(attempts, Timestamp.from(clock.instant().plus(wait)), e.toString(), id).update();
+        }
+    }
+
+    /** Asks the network, has payment-service record its answer, and closes the inquiry. */
+    private void settle(String id) {
+        var found = clients.inquire(id);
+        String verdict;
+        String declineCode = null;
+        String authCode = null;
+        String result;
+        if (found.isEmpty()) {
+            clients.reverse(id);
+            verdict = "failed";
+            declineCode = "not_received";
+            result = "not_received";
+        } else if ("APPROVED".equals(found.get().status())) {
+            verdict = "succeeded";
+            authCode = found.get().authCode();
+            result = "approved";
+        } else {
+            verdict = "failed";
+            result = found.get().status().toLowerCase(java.util.Locale.ROOT);
+            declineCode = found.get().declineCode() == null ? result : found.get().declineCode();
+        }
+        try {
+            clients.resolve(id, verdict, authCode, declineCode, "inquiry");
+            close(id, "resolved", result);
+        } catch (Clients.AlreadySettled e) {
+            var ours = clients.status(id);
+            if (!ours.equals(verdict)) {
+                jdbc.sql("INSERT INTO discrepancies (reference, kind, ours, theirs) VALUES (?, 'settled_differently', ?, ?)")
+                        .params(id, ours, verdict).update();
+            }
+            close(id, "resolved", "already settled: " + ours);
         }
     }
 

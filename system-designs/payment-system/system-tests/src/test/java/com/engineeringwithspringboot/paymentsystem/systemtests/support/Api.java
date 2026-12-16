@@ -86,6 +86,10 @@ public final class Api {
         return send(prepare("POST", "/v1/webhook-endpoints", Http.json(Map.of("url", url.toString())), null)).ok();
     }
 
+    public JsonNode webhookEndpoints() {
+        return send(prepare("GET", "/v1/webhook-endpoints", null, null)).ok();
+    }
+
     public static String chargeBody(String card) {
         var cardFields = new LinkedHashMap<String, Object>();
         cardFields.put("number", card);

@@ -67,6 +67,22 @@ abstract class RetryContract extends SystemTest {
         assertThat(network.charged(id)).isEqualTo(1);
     }
 
+    /** The checkout page resends an attempt whose response it lost: the shop must answer with the first result. */
+    @Test
+    void aPaymentResentFromTheCheckoutGetsTheFirstResult() {
+        var session = shop.checkout();
+        var intent = session.path("paymentIntent").asString();
+        var token = browser.tokenize(session.path("publishableKey").asString(), Cards.APPROVED, true);
+        var key = UUID.randomUUID().toString();
+        var first = shop.payWithToken(intent, token, key).ok();
+
+        var resent = shop.payWithToken(intent, token, key);
+
+        assertThat(resent.status()).as(resent.text()).isEqualTo(200);
+        assertThat(resent.json().path("id").asString()).isEqualTo(first.path("id").asString());
+        assertThat(network.charged(intent)).isEqualTo(1);
+    }
+
     @Test
     void aKeyUsedForAnotherRequestIsRefused() {
         var key = UUID.randomUUID().toString();

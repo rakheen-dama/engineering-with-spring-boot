@@ -54,6 +54,9 @@
   const payButton = document.getElementById('pay');
   const result = document.getElementById('result');
   let session, frame, elementsOrigin;
+  // The attempt in flight: its idempotency key and its exact body (the token included). Kept until a definite answer,
+  // so pressing Pay again after a lost response resends the same attempt, and gets its result, not a refusal.
+  let attempt = null;
 
   function show(text, cls) {
     result.className = cls || '';
@@ -106,19 +109,21 @@
     payButton.disabled = true;
     show('Paying…');
     try {
-      let body;
-      if (session.checkout === 'merchant-server') {
+      if (attempt) {
+        // resend the attempt whose answer never came
+      } else if (session.checkout === 'merchant-server') {
         const [month, year] = document.getElementById('exp').value.split('/').map(s => parseInt(s.trim(), 10));
-        body = { paymentIntent: session.paymentIntent, card: {
+        attempt = { paymentIntent: session.paymentIntent, idempotencyKey: crypto.randomUUID(), card: {
           number: document.getElementById('number').value.replace(/\s/g, ''),
           expMonth: month, expYear: year < 100 ? 2000 + year : year,
           cvc: document.getElementById('cvc').value.trim() } };
       } else {
-        body = { paymentIntent: session.paymentIntent, token: await tokenize() };
+        attempt = { paymentIntent: session.paymentIntent, idempotencyKey: crypto.randomUUID(), token: await tokenize() };
       }
       const response = await fetch('/pay', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body) });
+        body: JSON.stringify(attempt) });
       const tx = await response.json();
+      attempt = null;                          // a definite answer: the next press is a new attempt
       if (!response.ok) throw new Error((tx.error && tx.error.message) || response.status);
       if (tx.status === 'succeeded') {
         show('Paid. Transaction ' + tx.id + ', card ending ' + tx.last4 + '.', 'ok');
