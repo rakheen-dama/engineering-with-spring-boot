@@ -734,7 +734,7 @@ Everything runs in small local containers, so absolute throughput isn't the stor
   AuditTable, TimeoutFails, InquiryOnly, InRequestNotify, BalanceTable), all in `system-tests`. Compose project `ewsb-payment-system`:
   `postgres:18.7-alpine` on 5457 (`wal_level=logical`; databases payments, vault, reconciliation, webhooks; role
   `payments_cdc` with REPLICATION for Debezium), `apache/kafka:4.4.0` on 9099, `quay.io/debezium/connect:3.7.1.Final`
-  on 8084 (1 GiB: idle it used 743 MiB of a 768 MiB limit), `redis:8.12.1-alpine` on 6389 (gateway nonces), Jaeger UI 16688 / OTLP 4320; `--profile app` adds gateway
+  on 8084 (1 GiB: idle it used 743 MiB of a 768 MiB limit), `redis:8.12.1-alpine` on 6390 (gateway nonces), Jaeger UI 16688 / OTLP 4320; `--profile app` adds gateway
   8600 (published), payment-service 8601 (`cpus: 1.0`), card-vault 8602, reconciliation-service 8603, webhook-service
   8604, and the stand-ins network 8605 (card network: faults, inquiries, reversals, settlement files; published) and
   merchant 8606 (the shop: a real checkout page with card-vault's iframe; published). Services: gateway (signed
@@ -758,7 +758,7 @@ Everything runs in small local containers, so absolute throughput isn't the stor
   `Gate`/`Crash` (payment-service `ChargeHooks`), `WireTap` (gateway `ExchangeObserver`), `TestClock` (gateway). Static
   files are served from `classpath:card-vault/elements` and `classpath:merchant/` (never `static/`: shared classpath).
   Run with `./gradlew -p system-designs/payment-system build`. Measured 2.6 GiB in use with `--profile app` (5.3 GB of
-  limits). Results in its README (`load-tests/payment-system/measure.sh`, k6 2.x: no `__VU`/`__ITER` globals; a
+  limits). Results in its README (`load-tests/payment-system/measure.sh`; in k6 a
   tagged submetric is exported only when a threshold names it): in-transaction charges cap at pool ÷ latency, `fail`
   double-charges about one order per lost answer, a 60 s Connect outage loses nothing. Jaeger 2.x's query API is
   `/api/v3` (no `/api/traces`).
@@ -783,7 +783,7 @@ Everything runs in small local containers, so absolute throughput isn't the stor
   implementing `WalletHooks`, `FundingHooks`, `NotificationHooks`: gate, hold, crash by point name). Hikari
   `connection-init-sql: SET lock_timeout = '3s'` (gates time out at 1 s, under it). Measured 1.5 GiB in use with
   `--profile app` (4.0 GB of limits). Results in its README (`load-tests/digital-wallet/measure.sh`: hot-account,
-  isolation and deadlock sweeps; k6 v2.4.0 has `__VU`/`__ITER`).
+  isolation and deadlock sweeps).
 - Never "fix" a failing contract test by weakening it. Fix the strategy, or document
   a real trade-off in the module README.
 - Next: key-technologies module ZooKeeper, with the `tech-module` skill (its own named compose project);

@@ -10,7 +10,7 @@ services:
     # The online store: creators, posts with their content and behaviour counters, the content-embedding cache.
     image: redis:8.12.1-alpine
     ports:
-      - "127.0.0.1:6389:6379"   # 6379 is the root compose.yaml's; 6381-6388 and 6391-6396 belong to other modules
+      - "127.0.0.1:6389:6379"   # 6379 is the root compose.yaml's; 6381-6388 and 6390-6396 belong to other modules
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 2s

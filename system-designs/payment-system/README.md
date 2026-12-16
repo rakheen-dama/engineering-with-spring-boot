@@ -249,7 +249,7 @@ Unit tests: the request signature against a vector computed in Python (`Signatur
 ## Running it
 
 ```bash
-# Infra only (Postgres 5457, Kafka 9099, Kafka Connect 8084, Redis 6389, Jaeger UI 16688 / OTLP 4320), then any
+# Infra only (Postgres 5457, Kafka 9099, Kafka Connect 8084, Redis 6390, Jaeger UI 16688 / OTLP 4320), then any
 # service from the IDE or bootRun (each one's docker-compose support starts this project if needed):
 docker compose -f system-designs/payment-system/compose.yaml up -d
 ./gradlew :system-designs:payment-system:payment-service:bootRun
