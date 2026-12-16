@@ -1,0 +1,20 @@
+openapi: 3.1.0
+info:
+  title: webhook-service
+  version: "1"
+  description: Merchants' webhook endpoints, and deliveries of events/webhook-event.schema.json.
+paths:
+  /v1/webhook-endpoints:
+    post:
+      summary: Register an endpoint (http(s); private addresses refused unless allowed by host)
+      requestBody: { content: { application/json: { schema: { type: object, required: [url], properties: { url: { type: string, format: uri } } } } } }
+      responses:
+        "201": { description: "{id: we_..., object: webhook_endpoint, url, secret: whsec_...}: the secret is shown once" }
+        "400": { description: The URL was refused }
+    get:
+      summary: The merchant's endpoints (no secrets)
+      responses: { "200": { description: "[{id, url, createdAt}]" } }
+  /internal/deliver-now:
+    post:
+      summary: "Episode 9's in-request ❌: post this intent's event to the merchant's endpoints once, now; nothing stored"
+      responses: { "204": { description: Delivered (or nothing to tell) }, "502": { description: An endpoint failed; the notification is dropped } }

@@ -1,0 +1,41 @@
+# merchant: the shop stand-in (the outside world). Named after itself (spring.config.name): the services share a
+# classpath in system-tests.
+server:
+  port: 8606
+
+spring:
+  application:
+    name: merchant
+  threads:
+    virtual:
+      enabled: true
+  web:
+    resources:
+      add-mappings: false
+
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: false
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4320/v1/traces
+
+merchant:
+  gateway-url: http://localhost:8600
+  public-gateway-url: http://localhost:8600
+  public-url: http://localhost:8606
+  # The demo merchant's keys (payment-service creates the account with the same: payments.demo-merchant).
+  publishable-key: pk_test_demo00000000000000000000
+  secret-key: sk_test_demo0000000000000000000000000000
+  auth: signed                     # match the gateway's gateway.auth
+  checkout: encrypted-fields       # episode 3: merchant-server ❌ | hosted-fields | encrypted-fields
+  register-webhooks: true
+  price: 2499
+  currency: usd

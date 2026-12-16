@@ -1,0 +1,141 @@
+<!doctype html>
+<!--
+  Demo Mugs' checkout page (the merchant stand-in). How the card is collected depends on merchant.checkout
+  (episode 3):
+    merchant-server ❌  card inputs on this page; the card goes to this shop's server, which forwards it
+    hosted-fields       card inputs in an iframe from the payment system's origin; this page gets a token only
+    encrypted-fields    the same iframe, which also encrypts the card with card-vault's public key before sending it
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Demo Mugs: checkout</title>
+  <style>
+    :root { --ink: #1d2430; --muted: #5b6472; --line: #d9dde3; --accent: #2b5fd9; --ok: #1f7a4d; --bad: #b3261e; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f5f6f8; color: var(--ink); font: 15px/1.5 system-ui, sans-serif; }
+    main { max-width: 440px; margin: 48px auto; padding: 0 16px; }
+    .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 24px; }
+    h1 { font-size: 20px; margin: 0 0 4px; }
+    .price { font-size: 28px; font-weight: 600; margin: 8px 0 16px; }
+    .mode { font-size: 13px; color: var(--muted); border-left: 3px solid var(--accent); padding: 4px 10px;
+            margin-bottom: 16px; background: #f0f4fe; }
+    .mode.bad { border-color: var(--bad); background: #fdf1f0; }
+    input { width: 100%; padding: 10px 12px; border: 1px solid #c9ced6; border-radius: 6px; font: inherit;
+            margin-bottom: 8px; }
+    .row { display: flex; gap: 8px; }
+    iframe { width: 100%; height: 120px; border: 0; }
+    button { width: 100%; padding: 12px; border: 0; border-radius: 6px; background: var(--accent); color: #fff;
+             font: inherit; font-weight: 600; cursor: pointer; margin-top: 8px; }
+    button:disabled { opacity: .6; cursor: default; }
+    #result { margin-top: 16px; font-size: 14px; }
+    .ok { color: var(--ok); } .bad-text { color: var(--bad); }
+    .hint { font-size: 12px; color: var(--muted); margin-top: 16px; }
+    code { font-size: 12px; }
+  </style>
+</head>
+<body>
+<main>
+  <div class="card">
+    <h1>Demo Mugs</h1>
+    <div>One mug, ceramic</div>
+    <div class="price" id="price">…</div>
+    <div class="mode" id="mode"></div>
+    <div id="fields"></div>
+    <button id="pay" disabled>Pay</button>
+    <div id="result"></div>
+    <div class="hint">Test cards: <code>4242 4242 4242 4242</code> approves, <code>4000 0000 0000 0002</code> is
+      declined, <code>4000 0000 0000 9995</code> lacks funds.</div>
+  </div>
+</main>
+<script>
+  const fields = document.getElementById('fields');
+  const payButton = document.getElementById('pay');
+  const result = document.getElementById('result');
+  let session, frame, elementsOrigin;
+
+  function show(text, cls) {
+    result.className = cls || '';
+    result.textContent = text;
+  }
+
+  async function start() {
+    session = await (await fetch('/checkout/sessions', { method: 'POST' })).json();
+    document.getElementById('price').textContent =
+      (session.amount / 100).toFixed(2) + ' ' + session.currency.toUpperCase();
+    const mode = document.getElementById('mode');
+    if (session.checkout === 'merchant-server') {
+      mode.classList.add('bad');
+      mode.textContent = 'merchant-server: the card is sent to this shop\'s server, which forwards it.';
+      fields.innerHTML =
+        '<input id="number" placeholder="Card number" value="4242 4242 4242 4242">' +
+        '<div class="row"><input id="exp" placeholder="MM / YY" value="12 / 30">' +
+        '<input id="cvc" placeholder="CVC" value="123"></div>';
+    } else {
+      const encrypted = session.checkout === 'encrypted-fields';
+      mode.textContent = encrypted
+        ? 'encrypted-fields: the card is encrypted in your browser for the card vault; this shop gets a token.'
+        : 'hosted-fields: the card goes from the payment system\'s iframe to the payment system; this shop gets a token.';
+      const url = new URL(session.elementsUrl);
+      url.searchParams.set('pk', session.publishableKey);
+      url.searchParams.set('mode', encrypted ? 'encrypted' : 'hosted');
+      url.searchParams.set('parent', location.origin);
+      elementsOrigin = url.origin;
+      frame = document.createElement('iframe');
+      frame.src = url.toString();
+      frame.title = 'Card details';
+      fields.appendChild(frame);
+    }
+    payButton.disabled = false;
+  }
+
+  function tokenize() {
+    return new Promise((resolve, reject) => {
+      function onMessage(event) {
+        if (event.origin !== elementsOrigin) return;
+        window.removeEventListener('message', onMessage);
+        event.data.type === 'token' ? resolve(event.data.token) : reject(new Error(event.data.message));
+      }
+      window.addEventListener('message', onMessage);
+      frame.contentWindow.postMessage({ type: 'tokenize' }, elementsOrigin);
+    });
+  }
+
+  async function pay() {
+    payButton.disabled = true;
+    show('Paying…');
+    try {
+      let body;
+      if (session.checkout === 'merchant-server') {
+        const [month, year] = document.getElementById('exp').value.split('/').map(s => parseInt(s.trim(), 10));
+        body = { paymentIntent: session.paymentIntent, card: {
+          number: document.getElementById('number').value.replace(/\s/g, ''),
+          expMonth: month, expYear: year < 100 ? 2000 + year : year,
+          cvc: document.getElementById('cvc').value.trim() } };
+      } else {
+        body = { paymentIntent: session.paymentIntent, token: await tokenize() };
+      }
+      const response = await fetch('/pay', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body) });
+      const tx = await response.json();
+      if (!response.ok) throw new Error((tx.error && tx.error.message) || response.status);
+      if (tx.status === 'succeeded') {
+        show('Paid. Transaction ' + tx.id + ', card ending ' + tx.last4 + '.', 'ok');
+      } else if (tx.status === 'failed') {
+        show('Declined (' + tx.declineCode + '). Try another card.', 'bad-text');
+        payButton.disabled = false;
+      } else {
+        show('Processing (' + tx.status + '): we will know shortly. Order ' + session.paymentIntent + '.');
+      }
+    } catch (error) {
+      show('Could not pay: ' + error.message, 'bad-text');
+      payButton.disabled = false;
+    }
+  }
+
+  payButton.addEventListener('click', pay);
+  start().catch(error => show('Checkout unavailable: ' + error.message, 'bad-text'));
+</script>
+</body>
+</html>

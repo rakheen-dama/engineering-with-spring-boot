@@ -1,0 +1,28 @@
+<!doctype html>
+<!--
+  The card fields: a page on the payment system's origin, embedded by the merchant's checkout page as an iframe.
+  The browser's same-origin policy keeps the merchant's scripts out of it, so the card number never passes through
+  the merchant's page or server. card.js turns the fields into a token when the page asks (postMessage).
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Card</title>
+  <style>
+    body { margin: 0; font: 15px/1.4 system-ui, sans-serif; }
+    input { box-sizing: border-box; width: 100%; padding: 10px 12px; border: 1px solid #c9ced6; border-radius: 6px;
+            font: inherit; margin-bottom: 8px; }
+    .row { display: flex; gap: 8px; }
+    .note { color: #5b6472; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <input id="number" autocomplete="cc-number" inputmode="numeric" placeholder="Card number" value="4242 4242 4242 4242">
+  <div class="row">
+    <input id="exp" autocomplete="cc-exp" placeholder="MM / YY" value="12 / 30">
+    <input id="cvc" autocomplete="cc-csc" inputmode="numeric" placeholder="CVC" value="123">
+  </div>
+  <div class="note" id="note"></div>
+  <script src="card.js"></script>
+</body>
+</html>

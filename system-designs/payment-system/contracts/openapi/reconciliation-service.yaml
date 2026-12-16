@@ -1,0 +1,21 @@
+openapi: 3.1.0
+info:
+  title: reconciliation-service
+  version: "1"
+  description: The audit history and reconciliation, built from payment-service's change stream.
+paths:
+  /v1/payment-intents/{id}/history:
+    get:
+      summary: "Every committed change of the payment, in WAL order (through the gateway: the merchant's own only)"
+      responses:
+        "200": { description: "[{entity: payment_intent|transaction, entityId, op, status, lsn, committedAt}]" }
+        "404": { description: Nothing recorded (yet) }
+  /internal/history/{id}:
+    get: { summary: The same, unscoped, responses: { "200": { description: OK } } }
+  /internal/inquiries/{transactionId}:
+    get: { summary: "An unknown transaction's inquiry: {state: open|resolved|gave_up, attempts, result}", responses: { "200": { description: OK }, "404": { description: none } } }
+  /internal/settlement/{date}:
+    post:
+      summary: Process the network's settlement file for a UTC date now (also runs daily at 00:15 UTC for yesterday)
+      responses:
+        "200": { description: "{date, lines, matched, resolved, discrepancies: [{reference, kind, ours, theirs}]}; {skipped} with reconciliation.sources=inquiry-only" }

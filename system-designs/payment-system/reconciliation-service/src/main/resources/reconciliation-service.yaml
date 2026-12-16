@@ -1,0 +1,68 @@
+# reconciliation-service: audit history and reconciliation, from payment-service's change stream. Named after the
+# service (spring.config.name): the services share a classpath in system-tests.
+server:
+  port: 8603
+
+spring:
+  application:
+    name: reconciliation-service
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: jdbc:postgresql://localhost:5457/reconciliation
+    username: reconciliation
+    password: reconciliation
+  flyway:
+    locations: classpath:db/reconciliation
+  kafka:
+    bootstrap-servers: localhost:9099
+    consumer:
+      auto-offset-reset: earliest     # a new consumer group reads the stream from its start: the history is complete
+      properties:
+        metadata.max.age.ms: 5000     # notice a topic created after this consumer started within seconds, not 5 min
+    listener:
+      concurrency: 3                  # one per partition
+      observation-enabled: true
+  docker:
+    compose:
+      file: ../compose.yaml
+      lifecycle-management: start-only
+
+management:
+  observations:
+    enable:
+      tasks.scheduled: false          # each inquiry continues its charge's trace instead (TraceContexts)
+  otlp:
+    metrics:
+      export:
+        enabled: false
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4320/v1/traces
+
+reconciliation:
+  sources: settlement-file            # episode 8: inquiry-only ❌ | settlement-file
+  group: reconciliation-service
+  topics:
+    intents: payments.public.payment_intents
+    transactions: payments.public.transactions
+  network:
+    url: http://localhost:8605
+    timeout: 2s
+  payments:
+    url: http://localhost:8601
+    timeout: 2s
+  inquiry:
+    delay: 10s                        # after the outcome became unknown: time for a slow authorization to land
+    backoff: 5s
+    max-attempts: 5
+    interval: 1s
+  settlement:
+    margin: 10m
+    enabled: true

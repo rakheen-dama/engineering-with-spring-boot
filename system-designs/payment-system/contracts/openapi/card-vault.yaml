@@ -1,0 +1,44 @@
+openapi: 3.1.0
+info:
+  title: card-vault
+  version: "1"
+  description: >
+    The PCI zone: the only service that holds card numbers. /v1 through the gateway (the card iframe, in the
+    customer's browser, on the payment system's origin); /internal for payment-service only.
+paths:
+  /v1/elements/card.html:
+    get: { summary: "The card fields, an iframe: ?pk=<publishable key>&mode=hosted|encrypted&parent=<page origin>", responses: { "200": { description: HTML } } }
+  /v1/elements/card.js:
+    get: { summary: The iframe's script (tokenizes on postMessage {type tokenize}), responses: { "200": { description: JavaScript } } }
+  /v1/elements/key:
+    get: { summary: "The public key the iframe encrypts with: a JWK (RSA, alg RSA-OAEP-256)", responses: { "200": { description: JWK } } }
+  /v1/tokens:
+    post:
+      summary: Tokenize a card (Authorization Bearer pk_...)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - { type: object, required: [card], properties: { card: { type: object, properties: { number: { type: string }, expMonth: { type: integer }, expYear: { type: integer }, cvc: { type: string } } } } }
+                - { type: object, required: [encryptedCard], properties: { encryptedCard: { type: string, description: "base64 of RSA-OAEP (SHA-256, MGF1-SHA-256) over the card JSON" } } }
+      responses:
+        "201": { description: "{id: tok_..., object: token, card: {last4, brand, expMonth, expYear}}" }
+        "400": { description: "Invalid card (Luhn, expiry, CVC shape) or undecryptable ciphertext" }
+  /internal/authorize:
+    post:
+      summary: Authorize a transaction at the network, by token or card (tokenized first)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties: { reference: { type: string }, order: { type: string }, merchantId: { type: string }, amount: { type: integer }, currency: { type: string }, token: { type: string }, card: { type: object } }
+      responses:
+        "200": { description: "{status: approved|declined, token, last4, authCode, declineCode}" }
+        "400": { description: Unknown token or invalid card }
+        "504": { description: "No answer from the network within 3 s (outcome unknown); {token, last4}" }
+  /internal/reversals:
+    post:
+      summary: Reverse an authorization by reference
+      responses: { "200": { description: Reversed }, "404": { description: The network has no such authorization }, "504": { description: No answer } }

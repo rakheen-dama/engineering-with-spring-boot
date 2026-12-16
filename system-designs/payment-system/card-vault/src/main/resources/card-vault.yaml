@@ -1,0 +1,45 @@
+# card-vault: the PCI zone. Named after the service (spring.config.name): the services share a classpath in
+# system-tests.
+server:
+  port: 8602
+
+spring:
+  application:
+    name: card-vault
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: jdbc:postgresql://localhost:5457/vault      # its own database, as its own user (postgres/init.sql)
+    username: vault
+    password: vault
+  flyway:
+    locations: classpath:db/vault
+  web:
+    resources:
+      add-mappings: false       # no static/ folders: the elements are served by ElementsController
+  docker:
+    compose:
+      file: ../compose.yaml
+      lifecycle-management: start-only
+
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: false
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4320/v1/traces
+
+vault:
+  # Stands in for a key in an HSM or KMS. Never a real key in config: this one is public, in a teaching repo.
+  data-key: ZXdzYi1wYXltZW50LXN5c3RlbS1kYXRhLWtleS0zMmI=
+  network:
+    url: http://localhost:8605
+    timeout: 3s                 # shorter than payment-service's 5 s, so the vault reports "no answer" first

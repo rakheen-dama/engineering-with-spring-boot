@@ -729,6 +729,35 @@ Everything runs in small local containers, so absolute throughput isn't the stor
   Postgres transactions, read 11 s after each run since idle backends publish stats late, and Redis reads per node).
   On the laptop Postgres answers a warm region faster than the cached feed (feed-service on 1 CPU is the bottleneck),
   so the read results are counts: where the load lands, and the TTL stampede at a 5 s TTL.
+- **`system-designs/payment-system`** (episodes 1–9; Hello Interview's Stripe-like breakdown): build green. `knownBroken`
+  fails in exactly nine classes (ApiKey, MerchantServer, HostedFields, CheckThenAct, InTransactionCall, AuditTable,
+  TimeoutFails, InquiryOnly, InRequestNotify), all in `system-tests`. Compose project `ewsb-payment-system`:
+  `postgres:18.7-alpine` on 5457 (`wal_level=logical`; databases payments, vault, reconciliation, webhooks; role
+  `payments_cdc` with REPLICATION for Debezium), `apache/kafka:4.4.0` on 9099, `quay.io/debezium/connect:3.7.1.Final`
+  on 8084 (1 GiB: idle it used 743 MiB of a 768 MiB limit), `redis:8.12.1-alpine` on 6389 (gateway nonces), Jaeger UI 16688 / OTLP 4320; `--profile app` adds gateway
+  8600 (published), payment-service 8601 (`cpus: 1.0`), card-vault 8602, reconciliation-service 8603, webhook-service
+  8604, and the stand-ins network 8605 (card network: faults, inquiries, reversals, settlement files; published) and
+  merchant 8606 (the shop: a real checkout page with card-vault's iframe; published). Services: gateway (signed
+  requests, AWS-style HMAC + timestamp + nonce, or Stripe's bearer secret key; credentials from payment-service cached
+  30 s), payment-service (the source's PaymentIntent and Transaction services merged; registers its own Debezium
+  connector at startup and waits until Connect has saved a position: heartbeats, or a connector killed before its first
+  change snapshots again; `heartbeat.action.query` updates the one-row `cdc_heartbeat` (V2, in the publication, in no
+  topic), or a quiet payments database lets the slot hold the other databases' WAL (`QuietDatabaseTest`); topics `payments.public.*` keyed by PaymentIntent id via `message.key.columns`, created as
+  NewTopics), card-vault (the PCI zone: tokens, AES-GCM card numbers, RSA-OAEP key for browser encryption, which needs
+  `OAEPParameterSpec` with MGF1-SHA256 in Java; the only service connected to the network), reconciliation-service
+  (append-only history from the stream, inquiries for `unknown` transactions, settlement-file matching, discrepancies),
+  webhook-service (endpoints, stored deliveries with backoff, `Payments-Signature`). Options: `gateway.auth`,
+  `merchant.checkout`, `payments.idempotency|network-call|audit|on-timeout|notifications`, `reconciliation.sources`,
+  `webhooks.source` (set with `payments.notifications`: the stream consumer exists only with `stream`).
+  `SystemUnderTest` gives each test class its own databases, slot, connector and topics (`payments.s<n>`), drops the
+  connector and slot on close; `Infra` can kill Kafka Connect and start a new one (`ConnectorOutageTest`). Seams:
+  `Gate`/`Crash` (payment-service `ChargeHooks`), `WireTap` (gateway `ExchangeObserver`), `TestClock` (gateway). Static
+  files are served from `classpath:card-vault/elements` and `classpath:merchant/` (never `static/`: shared classpath).
+  Run with `./gradlew -p system-designs/payment-system build`. Measured 2.6 GiB in use with `--profile app` (5.3 GB of
+  limits). Results in its README (`load-tests/payment-system/measure.sh`, k6 2.x: no `__VU`/`__ITER` globals; a
+  tagged submetric is exported only when a threshold names it): in-transaction charges cap at pool ÷ latency, `fail`
+  double-charges about one order per lost answer, a 60 s Connect outage loses nothing. Jaeger 2.x's query API is
+  `/api/v3` (no `/api/traces`).
 - Never "fix" a failing contract test by weakening it. Fix the strategy, or document
   a real trade-off in the module README.
 - Next: key-technologies module ZooKeeper, with the `tech-module` skill (its own named compose project);

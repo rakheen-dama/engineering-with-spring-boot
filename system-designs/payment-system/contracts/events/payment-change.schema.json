@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "payment-change.schema.json",
+  "title": "PaymentChange",
+  "description": "One committed change of a payment_intents or transactions row, as Debezium (Kafka Connect, JSON converter without schemas) reads it from payment-service's write-ahead log. Topics payments.public.payment_intents and payments.public.transactions, 3 partitions each, keyed by {\"payment_intent_id\": ...} (message.key.columns) for both tables, so a payment's changes are in commit order within its partition. Delivered at least once; consumers make their writes idempotent on (table, row id, source.lsn).",
+  "type": "object",
+  "required": ["op", "source"],
+  "properties": {
+    "op": { "enum": ["c", "u", "d", "r"], "description": "insert, update, delete, or a read during a snapshot (a connector that started without a saved position)." },
+    "before": { "type": ["object", "null"], "description": "The whole row before the change (REPLICA IDENTITY FULL); null for an insert." },
+    "after": {
+      "type": ["object", "null"],
+      "description": "The whole row after the change; null for a delete. Columns as in payment-service's V1 migration: timestamps as ISO-8601 strings, amounts as integers (minor units).",
+      "properties": {
+        "id": { "type": "string" },
+        "merchant_id": { "type": "string" },
+        "payment_intent_id": { "type": "string", "description": "transactions only" },
+        "amount": { "type": "integer" },
+        "currency": { "type": "string" },
+        "status": { "type": "string", "description": "payment_intents: requires_payment_method | processing | succeeded | canceled. transactions: pending | succeeded | failed | unknown." },
+        "last_error": { "type": ["string", "null"], "description": "payment_intents only" },
+        "decline_code": { "type": ["string", "null"], "description": "transactions only" },
+        "resolved_by": { "type": ["string", "null"], "description": "transactions only: network | timeout | reversal | inquiry | settlement" },
+        "traceparent": { "type": ["string", "null"], "description": "W3C trace context of the request that made the change: consumers continue its trace." },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
+      }
+    },
+    "source": {
+      "type": "object",
+      "required": ["table", "lsn", "ts_ms"],
+      "properties": {
+        "table": { "enum": ["payment_intents", "transactions"] },
+        "lsn": { "type": "integer", "description": "The change's position in the WAL: orders all of the database's changes." },
+        "ts_ms": { "type": "integer", "description": "When the change was committed (Unix ms)." },
+        "txId": { "type": "integer" }
+      }
+    },
+    "ts_ms": { "type": "integer", "description": "When Debezium processed it." }
+  }
+}

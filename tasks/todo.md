@@ -1,3 +1,58 @@
+# system-designs/payment-system (design-module skill)
+
+Status: **approved 2026-12-16** (payment-service = intents + transactions merged; card-vault = PCI zone with the network
+link; reconciliation-service also holds the audit history; webhook-service owns endpoints; Debezium on Kafka Connect;
+request signing kept, labelled AWS-style; real browser checkout page). Ledger (double-entry, clearing accounts that net
+to zero, Stripe's Ledger post) is a possible follow-up. Source: Hello Interview "Payment System" breakdown; claims checked
+against Stripe docs (auth, idempotency, PaymentIntent lifecycle, webhooks, security), AWS SigV4, PCI SSC, Adyen JWE,
+Worldpay ISO 8583 (timeout reversal), Cybersource timeouts, Debezium and PostgreSQL docs. Base package
+`com.engineeringwithspringboot.paymentsystem.<service>`.
+
+Services (bootRun ports): gateway 8600 (published), payment-service 8601, card-vault 8602, reconciliation-service 8603,
+webhook-service 8604; stand-ins network 8605 and merchant 8606 (the outside world, published). Compose
+`ewsb-payment-system`: Postgres 18.7 (5457, `wal_level=logical`; databases payments, vault, reconciliation, webhooks;
+role `payments_cdc` with REPLICATION for Debezium), Kafka 4.4.0 (9099), Debezium Connect 3.7.1.Final (8084), Redis
+8.12.1 (6389, gateway nonces), Jaeger 2.23.0 (16688, OTLP 4320).
+
+Data: payment-service owns merchants (pk_/sk_ keys), payment_intents (requires_payment_method → processing → succeeded
+| canceled), transactions (pending | succeeded | failed | unknown; traceparent), idempotency_keys, audit_log (ep 6 ❌).
+Publication `payments` FOR TABLE payment_intents, transactions (REPLICA IDENTITY FULL), created by Flyway; payment-service
+registers the connector (slot `payments`, topics `payments.public.<table>`, `message.key.columns` = payment_intent_id,
+3 partitions). card-vault owns tokens (PAN AES-GCM, key from config = HSM stand-in) and the RSA-OAEP key pair.
+reconciliation-service: history (from CDC, ordered by source LSN), transactions copy, inquiries, settlement lines,
+discrepancies. webhook-service: endpoints (url, whsec_ secret), deliveries.
+
+- [x] Skeleton: 5 services + 2 stand-ins, contracts/, system-tests (SystemUnderTest, Infra with Connect), compose.yaml,
+      init.sql, tracing; build green
+- [x] Ep 1 baseline: create intent → merchant server charges card → network → status; declined → requires_payment_method
+- [x] Ep 2 `gateway.auth` api-key ❌ / signed (HMAC-SHA256 over ts, nonce, method, path, body hash; 5 min; Redis nonce)
+- [x] Ep 3 `merchant.checkout` merchant-server ❌ / hosted-fields ❌ (only-vault check) / encrypted-fields (RSA-OAEP-256
+      in the browser; Java needs OAEPParameterSpec with MGF1-SHA256); real checkout page + iframe
+- [x] Ep 4 `payments.idempotency` check-then-act ❌ / key (unique (merchant,key), answered from the attempt as it is now, 409 in flight, 422
+      different body, conditional status change)
+- [x] Ep 5 `payments.network-call` in-transaction ❌ / record-then-call (network hold, pool 5, status reads succeed)
+- [x] Ep 6 `payments.audit` audit-table ❌ / cdc (operator's psql fix shows only in CDC history) + ConnectorOutageTest
+- [x] Ep 7 `payments.on-timeout` fail ❌ / inquire / reverse (drop-response and drop-request)
+- [x] Ep 8 `reconciliation.sources` inquiry-only ❌ / settlement-file (crash after approval; crash before the call)
+- [x] Ep 9 `payments.notifications` + `webhooks.source` in-request ❌ / stream (merchant endpoint down, then up; Stripe-style signature)
+- [x] Measurements: latency sweep (ep 5), dropped-response sweep (ep 7), CDC lag and outage (ep 6)
+- [x] Verify: build, knownBroken (exactly 9 classes), compose --profile app (docker stats, curl, browser, trace)
+- [x] Docs: README, root README, CLAUDE.md current state
+
+## Review (2026-12-16)
+
+- All 9 episodes built as planned; `verifyKnownBroken`: 9 of 9 known-broken classes fail, each for the episode's
+  reason (failure messages read). Passing options and `BaselineTest`, `ConnectorOutageTest`, `QuietDatabaseTest` green.
+- Deviations: ep 9's option spans two services (`payments.notifications` + `webhooks.source`: the stream consumer
+  must not exist in the ❌ option, else it delivers anyway); Kafka Connect 1 GiB, not 768 MiB.
+- Found while building: a connector killed before its first change re-snapshots (heartbeats + wait for a saved
+  position); a quiet captured database holds every other database's WAL (`heartbeat.action.query`); the gateway's
+  auth filter could be skipped by a path the router normalises (`/%761/...`; found by the security review, test first).
+- Code review: 13 findings, 11 fixed, 2 documented (signature doesn't cover `Idempotency-Key`; duplicate deliveries
+  with two webhook-service instances).
+- Compose: 2.6 GiB in use; browser checkout with encrypted fields paid; a 19-span trace across 7 processes.
+- Follow-up offered: a double-entry ledger (the user asked about it).
+
 # system-designs/news-aggregator (design-module skill)
 
 Status: **approved 2026-12-15** (outbox relay, bonus deep dives 6/7 dropped, episode 8 replicas only). Source: Hello

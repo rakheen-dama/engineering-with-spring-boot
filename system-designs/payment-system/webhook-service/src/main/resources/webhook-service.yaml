@@ -1,0 +1,59 @@
+# webhook-service: merchants' webhook endpoints and deliveries. Named after the service (spring.config.name): the
+# services share a classpath in system-tests.
+server:
+  port: 8604
+
+spring:
+  application:
+    name: webhook-service
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: jdbc:postgresql://localhost:5457/webhooks
+    username: webhooks
+    password: webhooks
+  flyway:
+    locations: classpath:db/webhooks
+  kafka:
+    bootstrap-servers: localhost:9099
+    consumer:
+      auto-offset-reset: earliest
+      properties:
+        metadata.max.age.ms: 5000
+    listener:
+      concurrency: 3
+      observation-enabled: true
+  docker:
+    compose:
+      file: ../compose.yaml
+      lifecycle-management: start-only
+
+management:
+  observations:
+    enable:
+      tasks.scheduled: false
+  otlp:
+    metrics:
+      export:
+        enabled: false
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4320/v1/traces
+
+webhooks:
+  source: stream                      # episode 9: in-request ❌ | stream (with payment-service's payments.notifications)
+  topic: payments.public.payment_intents
+  group: webhook-service
+  allowed-hosts: localhost:8606       # the merchant stand-in under bootRun (compose: merchant:8606)
+  delivery:
+    timeout: 5s
+    backoff: 5s
+    max-backoff: 1h
+    max-attempts: 12
+    interval: 500ms
