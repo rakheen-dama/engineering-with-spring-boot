@@ -48,9 +48,29 @@ record LinkHeader(String hub, String self) {
         return new LinkHeader(hub, self);
     }
 
+    /**
+     * RFC 3986 section 5.2.2. {@link URI#resolve} follows the older RFC 2396 for an empty reference and a query-only
+     * one (it drops the last path segment), so those, and a fragment-only one, are resolved here: they keep the
+     * base's path (and, for a fragment, its query).
+     */
     private static String resolve(String base, String target) {
         try {
-            return URI.create(base).resolve(target).toString();
+            var uri = URI.create(base);
+            var path = uri.getScheme() + "://" + uri.getRawAuthority()
+                    + (uri.getRawPath() == null ? "" : uri.getRawPath());
+            var query = uri.getRawQuery() == null ? "" : "?" + uri.getRawQuery();
+            if (target.isEmpty()) {
+                return path + query;
+            }
+            if (target.startsWith("?")) {
+                URI.create(target);     // still a valid reference
+                return path + target;
+            }
+            if (target.startsWith("#")) {
+                URI.create(target);
+                return path + query + target;
+            }
+            return uri.resolve(target).toString();
         } catch (IllegalArgumentException e) {
             return null;
         }

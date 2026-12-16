@@ -38,6 +38,16 @@ class LinkHeaderTest {
     }
 
     @Test
+    void queryOnlyAndEmptyTargetsKeepTheFeedsPath() {
+        assertThat(LinkHeader.parse(List.of("<?view=full>; rel=self"), FEED).self())
+                .isEqualTo("https://news.example.com/feeds/rss?view=full");
+        assertThat(LinkHeader.parse(List.of("<>; rel=self"), FEED + "?x=1").self())
+                .isEqualTo("https://news.example.com/feeds/rss?x=1");
+        assertThat(LinkHeader.parse(List.of("<#top>; rel=self"), FEED).self())
+                .isEqualTo("https://news.example.com/feeds/rss#top");
+    }
+
+    @Test
     void aTargetThatIsNotAUriIsIgnored() {
         assertThat(LinkHeader.parse(List.of("<http://bad host/>; rel=hub"), FEED))
                 .isEqualTo(new LinkHeader(null, null));
