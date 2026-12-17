@@ -3,6 +3,7 @@ package com.engineeringwithspringboot.topk.systemtests.support;
 import java.net.URI;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.web.client.RestClient;
 import tools.jackson.databind.JsonNode;
@@ -28,18 +29,22 @@ public final class Api {
         this.http = RestClient.builder().baseUrl(gateway.toString()).requestFactory(Http.timeouts()).build();
     }
 
-    /** Sends views as a player does, in batches of up to 5,000 (one request each, 202 once Kafka has them). */
+    /**
+     * Sends views as a player does, in batches of up to 5,000: one request each, with an {@code Idempotency-Key} of
+     * its own (202 once Kafka has them).
+     */
     public void send(List<View> views) {
         for (int i = 0; i < views.size(); i += 5000) {
             var batch = views.subList(i, Math.min(views.size(), i + 5000)).stream()
                     .map(v -> Map.of("videoId", v.videoId(), "viewerId", v.viewerId(),
                             "viewedAt", v.viewedAt().toString()))
                     .toList();
-            http.post().uri("/v1/views").body(batch).retrieve().toBodilessEntity();
+            http.post().uri("/v1/views").header("Idempotency-Key", UUID.randomUUID().toString()).body(batch)
+                    .retrieve().toBodilessEntity();
         }
     }
 
-    /** Sends one request of views with an {@code Idempotency-Key} (null: none); returns the status. */
+    /** Sends one request of views with an {@code Idempotency-Key} (null: none, refused); returns the status. */
     public int send(List<View> views, String idempotencyKey) {
         var batch = views.stream()
                 .map(v -> Map.of("videoId", v.videoId(), "viewerId", v.viewerId(), "viewedAt", v.viewedAt().toString()))

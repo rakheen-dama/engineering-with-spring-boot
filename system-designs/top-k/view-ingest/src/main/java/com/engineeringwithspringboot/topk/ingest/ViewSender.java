@@ -5,7 +5,7 @@ import java.util.List;
 /** Episode 11: how a request's views go to Kafka. Returns once Kafka has all of them, or throws. */
 interface ViewSender {
 
-    /** @param requestKey the request's {@code Idempotency-Key}, or null */
+    /** @param requestKey the request's {@code Idempotency-Key} and a fingerprint of its views (never null) */
     void send(List<ViewEvent> views, String requestKey);
 
     /** The request's views are not (all) recorded: answered 503, and the player sends the request again. */

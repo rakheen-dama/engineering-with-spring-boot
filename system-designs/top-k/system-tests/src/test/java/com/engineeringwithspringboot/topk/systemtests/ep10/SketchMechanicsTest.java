@@ -11,12 +11,15 @@ import com.engineeringwithspringboot.topk.systemtests.support.View;
 import io.lettuce.core.RedisClient;
 import io.lettuce.core.RedisURI;
 import io.lettuce.core.ScanArgs;
+import io.lettuce.core.ScanIterator;
 import io.lettuce.core.ScriptOutputType;
 import io.lettuce.core.api.sync.RedisCommands;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.Function;
 import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
@@ -62,8 +65,14 @@ class SketchMechanicsTest extends SystemTest {
         }
         send(views);
         counter.awaitApplied();
-        var hourSketches = redis(r -> r.scan(ScanArgs.Builder.matches(system.sketchPrefix() + "cms:hour:*")
-                .limit(10_000)).getKeys());   // SCAN, not KEYS: KEYS is @dangerous, refused to the service users
+        // SCAN, not KEYS (KEYS is @dangerous, refused to the service users), followed to the end of its cursor: one
+        // page may hold only some of the matches.
+        Set<String> hourSketches = redis(r -> {
+            var keys = new HashSet<String>();
+            ScanIterator.scan(r, ScanArgs.Builder.matches(system.sketchPrefix() + "cms:hour:*").limit(1_000))
+                    .forEachRemaining(keys::add);
+            return keys;
+        });
         assertThat(hourSketches).as("hour sketches in Redis").hasSizeLessThanOrEqualTo(2);
         assertThat(api.top("all-time", 2)).contains(new Ranked("v-old", 200));
     }

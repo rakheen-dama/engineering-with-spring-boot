@@ -1,5 +1,6 @@
 package com.engineeringwithspringboot.topk.ingest;
 
+import io.micrometer.observation.ObservationRegistry;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -15,7 +16,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Episode 11: a request is one Kafka transaction, so its views are recorded all together or not at all (consumers
- * read {@code read_committed}): after a 503 nothing of it was recorded. Each record carries the request's
+ * read {@code read_committed}): after a 503 it was recorded whole or not at all (not at all when a send failed; whole
+ * is possible when a commit timed out with its outcome unknown). Each record carries the request's
  * {@code Idempotency-Key} and an id of this attempt, so counter-service can count a key's first copy and skip the
  * copies a player sends when a 202 was lost.
  *
@@ -33,11 +35,13 @@ final class TransactionalSends implements ViewSender, DisposableBean {
     private final List<SendHooks> hooks;
 
     TransactionalSends(java.util.Map<String, Object> producerProperties, JsonMapper json,
-                       IngestProperties properties, List<SendHooks> hooks) {
+                       IngestProperties properties, List<SendHooks> hooks, ObservationRegistry observations) {
         this.producers = new DefaultKafkaProducerFactory<>(producerProperties, new StringSerializer(),
                 new StringSerializer());
         this.producers.setTransactionIdPrefix(properties.transactionIdPrefix());
         this.kafka = new KafkaTemplate<>(producers);
+        // Not a bean, so Spring doesn't hand it the registry: without it, records would carry no trace.
+        this.kafka.setObservationRegistry(observations);
         this.kafka.setObservationEnabled(true);
         this.json = json;
         this.properties = properties;
@@ -55,9 +59,7 @@ final class TransactionalSends implements ViewSender, DisposableBean {
                 deadline.check();
                 var view = views.get(i);
                 var headers = new RecordHeaders();
-                if (requestKey != null) {
-                    headers.add(REQUEST_KEY, requestKey.getBytes(StandardCharsets.UTF_8));
-                }
+                headers.add(REQUEST_KEY, requestKey.getBytes(StandardCharsets.UTF_8));
                 headers.add(COPY, copy.getBytes(StandardCharsets.UTF_8));
                 sends.add(ops.send(new ProducerRecord<>(properties.topic(), null, properties.key().of(view),
                         json.writeValueAsString(view), headers)));

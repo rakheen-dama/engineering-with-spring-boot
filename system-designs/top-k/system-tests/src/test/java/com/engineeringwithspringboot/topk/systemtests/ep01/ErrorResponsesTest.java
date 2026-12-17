@@ -11,6 +11,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Instant;
+import java.util.UUID;
 import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
@@ -53,6 +54,15 @@ class ErrorResponsesTest extends SystemTest {
     }
 
     @Test
+    @Order(1)
+    void aRequestWithoutAnIdempotencyKeyIsRefused() throws Exception {
+        // Without a key, a resend after a lost 202 (or an uncertain commit) would count the views twice.
+        var response = post("{\"videoId\":\"v\",\"viewerId\":\"u\"}", null);
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(response.body()).as("the detail names the header").contains("Idempotency-Key");
+    }
+
+    @Test
     @Order(2)
     void aBodyOverTheSizeLimitIsRefusedWhileItIsRead() throws Exception {
         var response = post("[{\"videoId\":\"v\",\"viewerId\":\"" + "u".repeat(5 * 1024 * 1024) + "\"}]");
@@ -81,10 +91,18 @@ class ErrorResponsesTest extends SystemTest {
         }
     }
 
+    /** Posts views with a fresh {@code Idempotency-Key}, so each case is refused for what it tests, not the key. */
     private HttpResponse<String> post(String json) throws Exception {
+        return post(json, UUID.randomUUID().toString());
+    }
+
+    private HttpResponse<String> post(String json, String idempotencyKey) throws Exception {
         var request = HttpRequest.newBuilder(URI.create(system.uri(Service.GATEWAY) + "/v1/views"))
-                .timeout(Http.READ).header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(json)).build();
-        return http.send(request, HttpResponse.BodyHandlers.ofString());
+                .timeout(Http.READ).header("Content-Type", "application/json");
+        if (idempotencyKey != null) {
+            request.header("Idempotency-Key", idempotencyKey);
+        }
+        return http.send(request.POST(HttpRequest.BodyPublishers.ofString(json)).build(),
+                HttpResponse.BodyHandlers.ofString());
     }
 }

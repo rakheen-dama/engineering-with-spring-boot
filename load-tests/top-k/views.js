@@ -47,7 +47,10 @@ export default function () {
   for (let i = 0; i < BATCH; i++) {
     views.push({ videoId: video(), viewerId: `u-${Math.floor(Math.random() * 1e6)}` });
   }
-  const res = http.post(`${BASE}/v1/views`, JSON.stringify(views), { headers: { 'Content-Type': 'application/json' } });
+  // view-ingest requires an Idempotency-Key: a new one per request (k6 never resends a request).
+  const key = `k6-${__VU}-${__ITER}-${Math.random().toString(36).slice(2, 10)}`;
+  const res = http.post(`${BASE}/v1/views`, JSON.stringify(views),
+    { headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key } });
   check(res, { 'status 202': (r) => r.status === 202 });
 }
 

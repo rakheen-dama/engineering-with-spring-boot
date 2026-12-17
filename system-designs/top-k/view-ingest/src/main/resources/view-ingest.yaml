@@ -45,6 +45,9 @@ ingest:
   partitions: 4
   key: video              # episode 7: viewer ❌ | video
   max-skew: 1m            # the contracts' "a minute ahead at most" is this default
-  send-timeout: 5s        # one deadline: handing a request's views to the producer, and their acknowledgements
+  # One deadline: handing a request's views to the producer, and their acknowledgements. A send started just before
+  # it can still block up to max.block.ms (1 s), and the transaction's commit or abort up to 1 s more: an answer
+  # within 2 + 1 + 1 = 4 s, under the gateway's 5 s read timeout. A late outcome is resent with the same key.
+  send-timeout: 2s
   requests: transactional # episode 11: independent ❌ | transactional
   transaction-id-prefix: view-ingest-${random.uuid}-   # unique per instance

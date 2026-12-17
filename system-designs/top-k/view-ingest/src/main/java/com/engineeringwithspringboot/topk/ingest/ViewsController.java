@@ -34,9 +34,10 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * {@code POST /v1/views}: one view, or an array of them (players batch their beacons), with an optional
- * {@code Idempotency-Key} (episode 11). 202 once Kafka has every view of the request ({@code acks=all}); 503 if it
- * can't take them in time, so the player sends them again, with the same key.
+ * {@code POST /v1/views}: one view, or an array of them (players batch their beacons), with an
+ * {@code Idempotency-Key} (episode 11), required: without one, a resend after a lost 202 would count twice. 202 once
+ * Kafka has every view of the request ({@code acks=all}); 503 if it can't take them in time, so the player sends
+ * them again, with the same key.
  *
  * <p>The body is read here, by a parser of its own, as a stream: a request is refused at its 10,001st view, or once
  * it passes 4 MiB (room for 10,000 views of the longest ids), while it is read, not after the whole of it has been
@@ -75,13 +76,16 @@ class ViewsController {
     ResponseEntity<Map<String, Integer>> record(HttpServletRequest request,
                                                 @RequestHeader(name = "Idempotency-Key", required = false)
                                                 String idempotencyKey) throws IOException {
-        if (idempotencyKey != null && !ID.matcher(idempotencyKey).matches()) {
+        if (idempotencyKey == null) {
+            throw new BadView("Idempotency-Key header required (one per request, sent again with every resend)");
+        }
+        if (!ID.matcher(idempotencyKey).matches()) {
             throw new BadView("Idempotency-Key must be 1-64 of A-Z a-z 0-9 _ . : -");
         }
         var batch = read(request.getInputStream(), clock.instant());
         // The key counts once only with the views it was first sent with: another player using the same key, or a
         // key reused with other views, is a new request, not a resend to drop.
-        var requestKey = idempotencyKey == null ? null : idempotencyKey + ":" + batch.fingerprint();
+        var requestKey = idempotencyKey + ":" + batch.fingerprint();
         sender.send(batch.views(), requestKey);
         return ResponseEntity.accepted().body(Map.of("accepted", batch.views().size()));
     }
@@ -188,7 +192,8 @@ class ViewsController {
      */
     @ExceptionHandler({ViewSender.NotRecorded.class, KafkaException.class})
     ProblemDetail kafkaUnavailable(Exception e) {
-        log.warn("views not recorded", e);
-        return ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, "views not recorded; send them again");
+        log.warn("views not recorded (or not known to be)", e);
+        return ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE,
+                "views not recorded, or not known to be; send them again with the same Idempotency-Key");
     }
 }

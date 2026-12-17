@@ -65,7 +65,7 @@ database. So the precomputation runs inside counter-service (`SnapshotPublisher`
 | Arrow | Kind | Why | Timeout / retries |
 |---|---|---|---|
 | gateway → view-ingest, topk-service | sync HTTP | client requests | 2 s connect, 5 s read (more than topk-service's own call below), none retried at the edge; 502 if a service can't be reached, 504 if it's too slow |
-| view-ingest → `views` | async | the firehose must not wait for counting | one 5 s deadline for sending and acknowledging (`max.block.ms` 1 s per send); one Kafka transaction per request (episode 11); 202 only once Kafka has every view (`acks=all`), else 503 and the player resends with the same `Idempotency-Key` |
+| view-ingest → `views` | async | the firehose must not wait for counting | one 2 s deadline for sending and acknowledging, checked before each send; a send started just before it can block up to `max.block.ms` (1 s), and the transaction's commit or abort up to 1 s more, so an answer within 4 s (send-timeout + 2 × `max.block.ms`), under the gateway's 5 s; one Kafka transaction per request (episode 11); 202 only once Kafka has every view (`acks=all`), else 503 and the player resends with the same `Idempotency-Key` (required) |
 | counter-service → `topk.snapshots` | async | reads keep working when counting is down | idempotent producer; a failed publish is skipped, the next one replaces it |
 | topk-service → counter-service `/internal/top-k` | sync HTTP, episodes 1-2's options only | the source's on-demand and cache-aside reads | 2 s connect, 2 s read, never retried (a retry sends a second expensive query to shards already too slow); 503 |
 
@@ -203,19 +203,25 @@ when it got no 202, and exact counts must survive that. Two cases:
 
 The options:
 - *independent / none* ❌: each view is its own record and nothing tells a resend from new views. Both cases count
-  views twice (v-1: 297 instead of 197).
-- *transactional / request-key*: the fix, in two parts.
+  views twice: the first resend already doubles every count (v-1: 132 instead of 66).
+- *transactional / request-key*: the fix.
+  - Every request carries an `Idempotency-Key`; view-ingest refuses one without (400). Without a key, a resend
+    after a lost 202 would count twice.
   - view-ingest sends a request as one Kafka transaction, with the request's `Idempotency-Key` and an id for this
-    attempt in each record's headers. counter-service reads `read_committed`, so after a 503 nothing of that
-    attempt is ever seen.
+    attempt in each record's headers. counter-service reads `read_committed`, so an attempt is seen whole or not
+    at all. After a 503 it is usually not at all, but not always: a commit that times out may still have gone
+    through at the broker, so an attempt whose commit outcome is unknown may be recorded. Either way the player
+    resends with the same key, and the request is counted once.
   - In the flush's transaction, each shard claims a key for the first copy it sees and skips the views of any
     other copy (`counted_requests`). That costs one row per request, not per view, so episode 4's savings stay.
   - The same views under a new key are new views and count again.
-  - The key is scoped to the views sent with it. view-ingest dedupes on `Idempotency-Key` plus a fingerprint of the
-    views as sent (each view's video, viewer and `viewedAt`, before `viewedAt` defaults to "now").
+  - The key is scoped to the views sent with it. view-ingest scopes it: each record carries `Idempotency-Key` plus
+    a fingerprint of the views as sent (each view's video, viewer and `viewedAt`, before `viewedAt` defaults to
+    "now") and the attempt's id, and every copy is published, so resends do reach the topic. counter-service
+    deduplicates: it counts the first copy of each key and skips the rest.
     - A key reused with other views (another player's key, or a careless reuse) is a new request: it counts.
-    - Without it, the key was one global namespace: a second request under someone else's key would be dropped,
-      and knowing a key would let anyone suppress the request it belonged to.
+    - Without the fingerprint, the key was one global namespace: a second request under someone else's key would be
+      dropped, and knowing a key would let anyone suppress the request it belonged to.
     - The design has no client identity to scope by; scoping by content needs none. (A security review found it.)
 - Why not an id per view? It would close the same gaps, but counter-service would then write a row per view to
   remember them: episode 4's cost again.
@@ -230,7 +236,7 @@ The options:
 | Contract | Asserts | Options |
 |---|---|---|
 | `ep01/BaselineTest` | every window's top 5 equals the truth (boundaries: 23:00:00 and 23:59:59 in, 00:00:00 out); k and window validated | baseline |
-| `ep01/ErrorResponsesTest` | a 503 names no internal host, port or path; a body over 4 MiB is refused while it is read; 10,001 views are refused | on-demand (to make a 503) |
+| `ep01/ErrorResponsesTest` | a 503 names no internal host, port or path; a body over 4 MiB is refused while it is read; 10,001 views are refused; a request without an `Idempotency-Key` is refused | on-demand (to make a 503) |
 | `ep01/GatewayUpstreamTest` | 504 when topk-service answers after the gateway's read timeout, 502 when it's down; never 500 | cache-aside (to hold a read) |
 | `ep02/ReadsContract` | ≤ 1 computation for 100 readers of a new window; a late view counted within a minute | OnDemandReads ❌, CacheAsideReads ❌, PrecomputedReads |
 | `ep03/CounterDownContract` | 200 with the last snapshot (labelled 09:00) while counter-service is down; fresh after it is back | ExpiringSnapshot ❌, ServeStale |
@@ -244,7 +250,7 @@ The options:
 | `ep09/RollingHourContract` | exact at 10:06, with late views at 09:06 (in) and 09:05:59 (out); a refresh reads ≤ 1,200 rows | TumblingRollingHour ❌, MinuteSum ❌, RunningSum |
 | `ep01/RedisOwnershipTest` | neither service's Redis user may touch the other's keys or run `FLUSHALL`, `ACL SETUSER`, `CONFIG SET` | – |
 | `ep10/SketchMechanicsTest` | ties keep the lower video id at the trim; views of expired buckets make no sketch but count for all time; all-time cells are 8 bytes | cms |
-| `ep11/ResendContract` | exact after a resend of a delivered request and of a request that failed partway; the same views under a new key count again | IndependentSends ❌, RequestOnce |
+| `ep11/ResendContract` | exact after a resend of a delivered request (once its first copy has been flushed, then again at the end) and of a request that failed partway; the same views under a new key count again; RequestOnce: every record carries the request's trace (`traceparent`) | IndependentSends ❌, RequestOnce |
 | `ep10/SketchContract` | the true top 10 found; every estimate in [true, true + error × views] | UndersizedSketch ❌, SizedSketch |
 
 The truth is the test's own: every view it sent (`Truth`), with the window definitions written again on the test's
@@ -281,7 +287,8 @@ docker compose -f system-designs/top-k/compose.yaml up -d
 # The whole system: images first, then the app profile. The gateway is http://localhost:8900.
 ./gradlew -p system-designs/top-k bootBuildImage
 docker compose -f system-designs/top-k/compose.yaml --profile app up -d
-curl -X POST localhost:8900/v1/views -H 'Content-Type: application/json' -d '{"videoId":"v1","viewerId":"u1"}'
+curl -X POST localhost:8900/v1/views -H 'Content-Type: application/json' -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"videoId":"v1","viewerId":"u1"}'
 curl 'localhost:8900/v1/views/top-k?window=all-time&k=10'
 
 # An episode's options, per run (COUNTER_*, TOPK_*, INGEST_KEY, INGEST_REQUESTS in compose.yaml):
@@ -360,8 +367,10 @@ grows with every new video.
 
 ### Write cost (episode 4)
 
-k6 players through the gateway (one Kafka transaction per request, episode 11; no `Idempotency-Key`, so no
-dedupe rows): batches of 100 views, 20 s per run, 10,000 videos chosen by Zipf popularity,
+k6 players through the gateway (one Kafka transaction per request, episode 11; measured before the
+`Idempotency-Key` became required, so no dedupe rows; `views.js` now sends a key per request, which adds one
+`counted_requests` row per request per shard to the WAL, not to the rows counted here): batches of 100 views,
+20 s per run, 10,000 videos chosen by Zipf popularity,
 with the final layout (hour, day, month, all-time, minute and running rows: up to six rows per (video, minute)).
 Rows written come from `pg_stat_user_tables`, WAL from `pg_current_wal_lsn()` (server-wide), and lag from the
 consumer group (counter-service commits its positions there too, for monitoring).
@@ -380,6 +389,17 @@ consumer group (counter-service commits its positions there too, for monitoring)
 | batched | 1.2 | 1,000 | 20,000 | 1.546 | 496 | 0 | 2 s |
 | batched | 1.2 | 4,000 | 80,100 | 1.079 | 334 | 0 | 1 s |
 | batched | 1.2 | 16,000 | 320,100 | 0.701 | 210 | 0 | 2 s |
+
+Per-view over batched, for the same skew and rate (computed from the table above, not a new run):
+
+| Zipf s | views/s offered | rows written / view | WAL bytes / view |
+|---:|---:|---:|---:|
+| 0.8 | 1,000 | 1.5× | 1.2× |
+| 0.8 | 4,000 | 2.0× | 2.4× |
+| 0.8 | 16,000 | 3.4× | 3.9× |
+| 1.2 | 1,000 | 3.2× | 4.5× |
+| 1.2 | 4,000 | 5.1× | 6.1× |
+| 1.2 | 16,000 | 8.4× | 10.1× |
 
 - **Per-view** writes five to six rows per view: one per table, except the running count's when the view's minute
   hasn't entered the rolling window yet. That's the current minute, until the next slide. Behind a backlog, views
@@ -469,6 +489,9 @@ So now:
     shards under different copies.
   - Episode 10's sketches add every copy.
 - **Snapshots hold the top 1,000;** K up to 1,000, as the requirements say.
+- **All-time sketches made before 8-byte cells keep 4-byte cells.** counter-service creates a sketch only when its
+  key is missing, and the all-time key never expires. To move to 8-byte cells, delete the `approx:*` keys, losing
+  the approximate all-time counts. Upgrades from such sketches are not supported.
 
 ## Built in more depth in
 

@@ -143,6 +143,7 @@ def writes(run):
     print("| ingest | Zipf s | views/s offered | views taken | rows written / view | WAL bytes / view "
           "| lag at the end | drained in |")
     print("|---|---:|---:|---:|---:|---:|---:|---:|")
+    costs = {}                                                       # (ingest, skew, rate) -> (rows, WAL) per view
     try:
         for ingest in ["per-view", "batched"]:
             recreate("counter-service", {"COUNTER_INGEST": ingest})
@@ -162,8 +163,16 @@ def writes(run):
                     drained = drain()
                     time.sleep(11)
                     rows, wal_bytes = rows_written() - rows0, wal() - wal0
+                    costs[(ingest, skew, rate)] = (rows / max(taken, 1), wal_bytes / max(taken, 1))
                     print(f"| {ingest} | {skew} | {rate:,} | {taken:,} | {rows / max(taken, 1):.3f} "
                           f"| {wal_bytes / max(taken, 1):,.0f} | {behind} | {drained:.0f} s |", flush=True)
+        print("\nPer-view over batched, for the same skew and rate:\n")
+        print("| Zipf s | views/s offered | rows written / view | WAL bytes / view |")
+        print("|---:|---:|---:|---:|")
+        for (ingest, skew, rate), (rows, wal_bytes) in costs.items():
+            batched = costs.get(("batched", skew, rate))
+            if ingest == "per-view" and batched and batched[0] > 0 and batched[1] > 0:
+                print(f"| {skew} | {rate:,} | {rows / batched[0]:.1f}× | {wal_bytes / batched[1]:.1f}× |")
     finally:
         restore_defaults()
 

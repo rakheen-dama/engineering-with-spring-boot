@@ -105,6 +105,12 @@ public class ViewConsumer implements SmartLifecycle {
                         rewinding = false;
                     }
                     var polled = poll(c);
+                    if (rewinding) {
+                        // Partitions were lost inside this poll (onPartitionsLost), which may still have returned
+                        // records. They follow positions the rewind is about to replace: adding them would sum
+                        // views that are read again from the stored positions, counting them twice. Drop them.
+                        continue;
+                    }
                     write(c, ingest.add(polled));
                     if (ingest.idle()) {
                         caughtUp(c);
@@ -198,8 +204,12 @@ public class ViewConsumer implements SmartLifecycle {
         }
     }
 
-    /** After a failure: read again from the last position that was written (what was summed is dropped). */
+    /**
+     * After a failure or a loss: read again from the last position that was written. What was summed is dropped
+     * here too, whatever set the rewind: it lies past those positions and is read again.
+     */
     private void rewind(KafkaConsumer<String, String> c) {
+        ingest.reset();
         var assigned = c.assignment();
         var stored = startPositions(c, assigned);
         for (var partition : assigned) {

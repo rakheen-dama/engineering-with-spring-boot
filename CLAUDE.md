@@ -839,19 +839,25 @@ Everything runs in small local containers, so absolute throughput isn't the stor
   `time`, `windows` hour-rows/rollups/continuous-aggregates, `rolling-hour` tumbling/minute-sum/running, `mode`
   exact/cms, `dedupe` none/request-key), `topk.reads`, `topk.on-stale`, `ingest.key`, `ingest.requests`
   (independent/transactional). Episode 11 (a review finding): view-ingest sends a request as one Kafka transaction (its
-  own producer factory copied from Boot's `ProducerFactory`, not a bean; transactional-id prefix random per instance)
-  with headers `request-key` (`Idempotency-Key` + `:` + a SHA-256 fingerprint of the views as sent, so a key reused with
+  own producer factory copied from Boot's `ProducerFactory`, not a bean; transactional-id prefix random per instance;
+  its template is handed the app's `ObservationRegistry`, or records carry no trace) with headers `request-key`
+  (`Idempotency-Key`, required: 400 without, + `:` + a SHA-256 fingerprint of the views as sent, so a key reused with
   other views is a new request) and `copy` (per attempt); counter-service reads `read_committed` and, in the flush's
   transaction, claims each key for the first copy it sees in `counted_requests` (V4, one row per request per shard,
   deleted after `counter.dedupe-window`), counting only that copy. Commit markers take offsets, so the consumer reports
   and commits its position once nothing is pending (`Stats.reached`), or the tests' `awaitApplied` never reaches the end
-  offset. On lost partitions (`onPartitionsLost`) pending views are dropped and the rest rewound. The rolling hour
+  offset. On lost partitions (`onPartitionsLost`) pending views are dropped and the rest rewound; records returned by
+  the poll that lost them are discarded, and every rewind resets the buffer. The rolling hour
   slides and is read in one transaction holding the slide row (`RollingHour.read`). Sketch candidates are scored with
   the estimate negated (ties keep the lower id), buckets past retention are not written, all-time cells are 8 bytes
-  (`SketchMechanicsTest`). Shard pools have a 30 s `socketTimeout`; view-ingest uses one deadline for sending and
-  acknowledging (`max.block.ms` 1 s). A failed write or position lookup makes the consumer rewind to the stored
-  positions and retry (`DatabaseOutageTest`). Connect timeouts are 2 s (above TCP's 1 s first SYN retransmission: at 500
-  ms a burst of 256 new connections overflowing topk-service's accept queue became failed reads), topk-service and the
+  (`SketchMechanicsTest`). Shard pools have a 30 s `socketTimeout`; view-ingest uses one 2 s deadline
+  (`ingest.send-timeout`) for sending and acknowledging, checked before each send: a send started just before it, then
+  the commit or abort, can each block `max.block.ms` (1 s), so ≤ 4 s, under the gateway's 5 s read timeout. System
+  tests turn tracing off (`management.tracing.export.enabled=false`), which also stops trace propagation;
+  `RequestOnceTest` turns it on for view-ingest with sampling 0. A failed write or position lookup makes the consumer
+  rewind to the stored positions and retry (`DatabaseOutageTest`). Connect timeouts are 2 s (above TCP's 1 s first
+  SYN retransmission: at 500 ms a burst of 256 new connections overflowing topk-service's accept queue became failed
+  reads), topk-service and the
   gateway run `server.tomcat.accept-count: 1024` (the gateway's at 100 dropped SYNs from k6 bursts too: a 1 s
   retransmission each, behind Docker Desktop's port forwarder), and the gateway's `UpstreamErrors` answers 502/504
   instead of 500 (`GatewayUpstreamTest`). view-ingest reads bodies with its own streaming parser (4 MiB

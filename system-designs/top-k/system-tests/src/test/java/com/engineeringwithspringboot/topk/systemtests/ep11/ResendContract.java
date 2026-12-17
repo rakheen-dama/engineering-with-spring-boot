@@ -45,10 +45,15 @@ abstract class ResendContract extends SystemTest {
     @Test
     void aResendCountsOnceAndANewRequestCountsAgain() {
         // A lost acknowledgement: the request went through, the player never saw the 202, and sends it again.
+        // The resend comes after the first copy has been counted and flushed: the key is remembered across flushes,
+        // not only within one.
         var first = Workload.zipf("v", 20, 200, 1.1, 11, at("09:10"), Duration.ofMinutes(10));
         assertThat(api.send(first, "request-1")).isEqualTo(202);
-        assertThat(api.send(first, "request-1")).as("the resend").isEqualTo(202);
         truth.add(first);
+        counter.awaitApplied();
+        assertThat(api.send(first, "request-1")).as("the resend").isEqualTo(202);
+        counter.awaitApplied();
+        assertExact("after a resend in a later flush");
 
         // A send fails partway: 503. Some views may be on their way already; the player sends them all again.
         var second = Workload.zipf("v", 20, 200, 1.1, 12, at("09:30"), Duration.ofMinutes(10));
@@ -68,8 +73,13 @@ abstract class ResendContract extends SystemTest {
         truth.add(other);
 
         counter.awaitApplied();
+        assertExact("at the end");
+    }
+
+    private void assertExact(String when) {
         for (var window : List.of("hour", "all-time")) {
-            assertThat(api.top(window, 20)).as(window).isEqualTo(truth.top(window, clock.instant(), 20));
+            assertThat(api.top(window, 20)).as("%s, %s", window, when)
+                    .isEqualTo(truth.top(window, clock.instant(), 20));
         }
     }
 
