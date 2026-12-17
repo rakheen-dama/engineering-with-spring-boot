@@ -28,8 +28,9 @@ import org.junit.jupiter.api.TestMethodOrder;
 
 /**
  * Episode 10's sketches, beyond the error bound: ties keep the answer's order (most views, then the lower video id)
- * when the candidates are trimmed; views of long-gone hours don't make sketches for those hours (each is 80 KB here,
- * and nobody reads them), though they still count for all time; and all time's counters can hold any total.
+ * when the candidates are trimmed; views of long-gone hours don't make sketches for those hours (each is 160 KB here,
+ * and nobody reads them), though they still count for all time; and every window's counters are 8 bytes, so they can
+ * hold any total.
  */
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class SketchMechanicsTest extends SystemTest {
@@ -79,10 +80,14 @@ class SketchMechanicsTest extends SystemTest {
 
     @Test
     @Order(3)
-    void allTimeCountersAreEightBytes() {
-        List<Object> info = redis(r -> r.eval("return redis.call('CMS.INFO', KEYS[1])", ScriptOutputType.MULTI,
-                system.sketchPrefix() + "cms:all-time:0"));
-        assertThat(info.get(info.indexOf("cell_size") + 1)).as("CMS.INFO %s", info).isEqualTo(8L);
+    void everyWindowsCountersAreEightBytes() {
+        // Test 1's views made the 09:00 hour's sketch, and every test's views the all-time one.
+        var hour = Instant.parse("2026-12-01T09:00:00Z").getEpochSecond();
+        for (var key : List.of("cms:hour:" + hour, "cms:all-time:0")) {
+            List<Object> info = redis(r -> r.eval("return redis.call('CMS.INFO', KEYS[1])", ScriptOutputType.MULTI,
+                    system.sketchPrefix() + key));
+            assertThat(info.get(info.indexOf("cell_size") + 1)).as("%s: CMS.INFO %s", key, info).isEqualTo(8L);
+        }
     }
 
     private <T> T redis(Function<RedisCommands<String, String>, T> command) {

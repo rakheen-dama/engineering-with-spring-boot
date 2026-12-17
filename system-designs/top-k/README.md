@@ -65,7 +65,7 @@ database. So the precomputation runs inside counter-service (`SnapshotPublisher`
 | Arrow | Kind | Why | Timeout / retries |
 |---|---|---|---|
 | gateway → view-ingest, topk-service | sync HTTP | client requests | 2 s connect, 5 s read (more than topk-service's own call below), none retried at the edge; 502 if a service can't be reached, 504 if it's too slow |
-| view-ingest → `views` | async | the firehose must not wait for counting | one 2 s deadline for sending and acknowledging, checked before each send; a send started just before it can block up to `max.block.ms` (1 s), and the transaction's commit or abort up to 1 s more, so an answer within 4 s (send-timeout + 2 × `max.block.ms`), under the gateway's 5 s; one Kafka transaction per request (episode 11); 202 only once Kafka has every view (`acks=all`), else 503 and the player resends with the same `Idempotency-Key` (required) |
+| view-ingest → `views` | async | the firehose must not wait for counting | one 2 s deadline for sending and acknowledging, checked before each send; a send started just before it can block up to `max.block.ms` (1 s), and the transaction's commit or abort up to 1 s more, so an answer within 4 s (send-timeout + 2 × `max.block.ms`), under the gateway's 5 s. On a cold start a new producer's `initTransactions()` counts against the deadline; one that fails answers within about 2 s (`max.block.ms`, then 1 s to close that producer, not Spring Kafka's default 30 s); one Kafka transaction per request (episode 11); 202 only once Kafka has every view (`acks=all`), else 503 and the player resends with the same `Idempotency-Key` (required) |
 | counter-service → `topk.snapshots` | async | reads keep working when counting is down | idempotent producer; a failed publish is skipped, the next one replaces it |
 | topk-service → counter-service `/internal/top-k` | sync HTTP, episodes 1-2's options only | the source's on-demand and cache-aside reads | 2 s connect, 2 s read, never retried (a retry sends a second expensive query to shards already too slow); 503 |
 
@@ -184,16 +184,19 @@ highest estimates, the source's sketch and heap.
 - Old buckets expire some time after their window.
 - *1%* ❌: 200 counters a row, a size copied from an example. Every estimate carries a hundred or so other videos'
   views: v-11 displaces v-10.
-- *0.01%*: 20,000 counters a row, 800 KB a sketch whatever the number of videos. Every top-10 estimate is exact
-  here.
+- *0.01%*: 20,000 counters a row, 1.6 MB a sketch (10 rows of 8-byte counters) whatever the number of videos.
+  Every top-10 estimate is exact here.
 - Redis sizes a sketch as width = 2 / error and depth = ⌈log₂(1 / probability)⌉ (seen in `CMS.INFO`). Cormode and
   Muthukrishnan's bounds use e / ε and ln(1 / δ).
 - `SketchMechanicsTest`:
   - Candidates are scored with the estimate negated, so trimming keeps the answer's order (most views, then the
     lower video id).
   - Views of buckets past their retention make no sketch, but still count for all time.
-  - All-time counters are 8 bytes. A 4-byte counter refuses an increment past 4,294,967,295, and at YouTube's scale
-    an all-time counter, which sums every video hashed to it, passes that.
+  - Every window's counters are 8 bytes (an hour's and all time's are checked). A 4-byte counter refuses an
+    increment past 4,294,967,295. A counter sums every video hashed to it, and an even spread is an average, not a
+    bound: a few big videos sharing a counter can pass that in any window. A refused increment fails the flush's
+    script after earlier increments, with the offsets unrecorded, so the consumer would replay that flush forever.
+    8 bytes double the memory (1.6 MB a sketch at 0.01%, not 800 KB).
 
 **11. A resend counts once.** Not in the source; a review of this design found it. A player resends a request
 when it got no 202, and exact counts must survive that. Two cases:
@@ -249,7 +252,7 @@ The options:
 | `ep08b/NewestDayStatisticsTest` | the newest day's top 10 reads ≤ 20 rows with statistics taken before that day was materialized | continuous-aggregates |
 | `ep09/RollingHourContract` | exact at 10:06, with late views at 09:06 (in) and 09:05:59 (out); a refresh reads ≤ 1,200 rows | TumblingRollingHour ❌, MinuteSum ❌, RunningSum |
 | `ep01/RedisOwnershipTest` | neither service's Redis user may touch the other's keys or run `FLUSHALL`, `ACL SETUSER`, `CONFIG SET` | – |
-| `ep10/SketchMechanicsTest` | ties keep the lower video id at the trim; views of expired buckets make no sketch but count for all time; all-time cells are 8 bytes | cms |
+| `ep10/SketchMechanicsTest` | ties keep the lower video id at the trim; views of expired buckets make no sketch but count for all time; every window's cells are 8 bytes (hour, all time) | cms |
 | `ep11/ResendContract` | exact after a resend of a delivered request (once its first copy has been flushed, then again at the end) and of a request that failed partway; the same views under a new key count again; RequestOnce: every record carries the request's trace (`traceparent`) | IndependentSends ❌, RequestOnce |
 | `ep10/SketchContract` | the true top 10 found; every estimate in [true, true + error × views] | UndersizedSketch ❌, SizedSketch |
 
@@ -351,17 +354,18 @@ The prediction holds:
 
 ### Count-Min Sketch in Redis (episode 10)
 
-200,000 Zipf views (s = 1.0) of 50,000 videos, probability 0.001, each view followed by a `ZADD` of its estimate to a
-candidate set kept at 1,000. Run inside Redis.
+200,000 Zipf views (s = 1.0) of 50,000 videos, probability 0.001, 8-byte counters (as counter-service's), each view
+followed by a `ZADD` of its estimate to a candidate set kept at 1,000. Run inside Redis. The views are drawn afresh
+each run, so the recall and overestimate columns move a little between runs.
 
 | error | width x depth | sketch bytes | true top 10 found | true top 100 found | largest overestimate (true top 1,000) | bound: error x views |
 |---:|---|---:|---:|---:|---:|---:|
-| 1.00% | 200 x 10 | 8,080 | 10/10 | 82/100 | 639 | 2,000 |
-| 0.10% | 2,000 x 10 | 80,080 | 10/10 | 98/100 | 57 | 200 |
-| 0.01% | 20,000 x 10 | 800,080 | 10/10 | 100/100 | 2 | 20 |
+| 1.00% | 200 x 10 | 16,080 | 10/10 | 84/100 | 657 | 2,000 |
+| 0.10% | 2,000 x 10 | 160,080 | 10/10 | 99/100 | 52 | 200 |
+| 0.01% | 20,000 x 10 | 1,600,080 | 10/10 | 100/100 | 2 | 20 |
 
 Every overestimate is far inside its bound, a third of it or less, because the bound is for the worst case over
-all items. The head of a Zipf curve is far apart, so even 8 KB finds the top 10. The top 100's tail is close
+all items. The head of a Zipf curve is far apart, so even 16 KB finds the top 10. The top 100's tail is close
 together, and there the error shows. The sketch's size is set by its error and probability alone; an exact table
 grows with every new video.
 
@@ -489,9 +493,10 @@ So now:
     shards under different copies.
   - Episode 10's sketches add every copy.
 - **Snapshots hold the top 1,000;** K up to 1,000, as the requirements say.
-- **All-time sketches made before 8-byte cells keep 4-byte cells.** counter-service creates a sketch only when its
-  key is missing, and the all-time key never expires. To move to 8-byte cells, delete the `approx:*` keys, losing
-  the approximate all-time counts. Upgrades from such sketches are not supported.
+- **Sketches made before 8-byte cells keep 4-byte cells.** counter-service creates a sketch only when its key is
+  missing. An hour's, day's or month's sketch expires with its bucket, but the all-time key never expires. To move to
+  8-byte cells, delete the `approx:*` keys, losing the approximate counts. Upgrades from such sketches are not
+  supported.
 
 ## Built in more depth in
 

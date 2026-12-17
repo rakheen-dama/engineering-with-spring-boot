@@ -68,7 +68,7 @@ counter:
   dedupe-window: 1h           # a resend must come within it
   cms:
     error: 0.0001             # width 2 / error = 20,000 counters a row: an estimate is at most 0.01% of views high
-    probability: 0.001        # depth ceil(log2(1 / probability)) = 10 rows; 800 KB a sketch (4-byte counters)
+    probability: 0.001        # depth ceil(log2(1 / probability)) = 10 rows; 1.6 MB a sketch (8-byte counters)
   redis:
     uri: redis://localhost:6398
     username: counter

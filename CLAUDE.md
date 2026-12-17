@@ -849,10 +849,12 @@ Everything runs in small local containers, so absolute throughput isn't the stor
   offset. On lost partitions (`onPartitionsLost`) pending views are dropped and the rest rewound; records returned by
   the poll that lost them are discarded, and every rewind resets the buffer. The rolling hour
   slides and is read in one transaction holding the slide row (`RollingHour.read`). Sketch candidates are scored with
-  the estimate negated (ties keep the lower id), buckets past retention are not written, all-time cells are 8 bytes
-  (`SketchMechanicsTest`). Shard pools have a 30 s `socketTimeout`; view-ingest uses one 2 s deadline
+  the estimate negated (ties keep the lower id), buckets past retention are not written, every window's cells are
+  8 bytes (`SketchMechanicsTest`: colliding big videos can overflow 4 bytes in any window; 1.6 MB a sketch at 0.01%).
+  Shard pools have a 30 s `socketTimeout`; view-ingest uses one 2 s deadline
   (`ingest.send-timeout`) for sending and acknowledging, checked before each send: a send started just before it, then
-  the commit or abort, can each block `max.block.ms` (1 s), so ≤ 4 s, under the gateway's 5 s read timeout. System
+  the commit or abort, can each block `max.block.ms` (1 s), so ≤ 4 s, under the gateway's 5 s read timeout; its
+  producer factory closes a producer whose `initTransactions()` failed within 1 s (default 30 s). System
   tests turn tracing off (`management.tracing.export.enabled=false`), which also stops trace propagation;
   `RequestOnceTest` turns it on for view-ingest with sampling 0. A failed write or position lookup makes the consumer
   rewind to the stored positions and retry (`DatabaseOutageTest`). Connect timeouts are 2 s (above TCP's 1 s first

@@ -161,11 +161,14 @@ def writes(run):
                     except LagUnknown:
                         behind = "unknown"
                     drained = drain()
+                    if taken == 0:   # a cost per view needs views: every request failed, so there is no sample
+                        raise RuntimeError(f"no views accepted ({ingest}, Zipf s = {skew}, {rate:,} views/s); "
+                                           f"see {summary}")
                     time.sleep(11)
                     rows, wal_bytes = rows_written() - rows0, wal() - wal0
-                    costs[(ingest, skew, rate)] = (rows / max(taken, 1), wal_bytes / max(taken, 1))
-                    print(f"| {ingest} | {skew} | {rate:,} | {taken:,} | {rows / max(taken, 1):.3f} "
-                          f"| {wal_bytes / max(taken, 1):,.0f} | {behind} | {drained:.0f} s |", flush=True)
+                    costs[(ingest, skew, rate)] = (rows / taken, wal_bytes / taken)
+                    print(f"| {ingest} | {skew} | {rate:,} | {taken:,} | {rows / taken:.3f} "
+                          f"| {wal_bytes / taken:,.0f} | {behind} | {drained:.0f} s |", flush=True)
         print("\nPer-view over batched, for the same skew and rate:\n")
         print("| Zipf s | views/s offered | rows written / view | WAL bytes / view |")
         print("|---:|---:|---:|---:|")
@@ -288,7 +291,7 @@ SKETCH = """
 local views, videos, s = tonumber(ARGV[1]), tonumber(ARGV[2]), tonumber(ARGV[3])
 local sketch, candidates = KEYS[1], KEYS[2]
 redis.call('DEL', sketch, candidates)
-redis.call('CMS.INITBYPROB', sketch, ARGV[4], ARGV[5])
+redis.call('CMS.INITBYPROB', sketch, ARGV[4], ARGV[5], 'CELL_SIZE', 8)   -- 8-byte counters, as counter-service's
 local cumulative, total = {}, 0
 for i = 1, videos do total = total + 1 / i ^ s; cumulative[i] = total end
 local exact = {}

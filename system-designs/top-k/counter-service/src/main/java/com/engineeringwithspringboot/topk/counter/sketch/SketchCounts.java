@@ -25,10 +25,10 @@ import java.util.function.UnaryOperator;
 import org.springframework.core.io.ClassPathResource;
 
 /**
- * Episode 10: approximate counts. Per window bucket (an hour, a day, a month, all time) one Count-Min Sketch, whose
- * memory is fixed by its error and probability whatever the number of videos, and a sorted set of the {@code keep}
- * videos with the highest estimates (the source's sketch-plus-heap). A flush is one Lua script: sketches, candidates
- * and the partitions' offsets change together, so a replay after a crash is recognised and skipped.
+ * Episode 10: approximate counts. Per window bucket (an hour, a day, a month, all time) one Count-Min Sketch of 8-byte
+ * counters, whose memory is fixed by its error and probability whatever the number of videos, and a sorted set of the
+ * {@code keep} videos with the highest estimates (the source's sketch-plus-heap). A flush is one Lua script: sketches,
+ * candidates and the partitions' offsets change together, so a replay after a crash is recognised and skipped.
  */
 public final class SketchCounts implements Counts {
 
@@ -76,7 +76,6 @@ public final class SketchCounts implements Counts {
                 keys.add(candidatesKey(window, bucket.getKey()));
                 args.add(String.valueOf(bucket.getValue().size()));
                 args.add(String.valueOf(ttl.toSeconds()));
-                args.add(window == Window.ALL_TIME ? "8" : "4");
                 bucket.getValue().forEach((video, n) -> {
                     args.add(video);
                     args.add(String.valueOf(n));

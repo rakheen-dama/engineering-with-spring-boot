@@ -39,10 +39,15 @@ final class TransactionalSends implements ViewSender, DisposableBean {
         this.producers = new DefaultKafkaProducerFactory<>(producerProperties, new StringSerializer(),
                 new StringSerializer());
         this.producers.setTransactionIdPrefix(properties.transactionIdPrefix());
+        // A new producer whose initTransactions() fails (within max.block.ms) is closed with this timeout, inside the
+        // request: 1 s, not the default 30 s, so a cold start that fails still answers within the request's bound.
+        this.producers.setPhysicalCloseTimeout(1);   // seconds
         this.kafka = new KafkaTemplate<>(producers);
         // Not a bean, so Spring doesn't hand it the registry: without it, records would carry no trace.
         this.kafka.setObservationRegistry(observations);
         this.kafka.setObservationEnabled(true);
+        // And after a failed begin, commit or abort, the template closes the producer: 1 s, not its default 5 s.
+        this.kafka.setCloseTimeout(java.time.Duration.ofSeconds(1));
         this.json = json;
         this.properties = properties;
         this.hooks = hooks;

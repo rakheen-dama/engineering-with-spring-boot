@@ -34,7 +34,8 @@ paths:
             be recorded. Either way: send the same views again with the same Idempotency-Key, and they are counted
             once. view-ingest answers within ingest.send-timeout + 2 x max.block.ms (2 + 1 + 1 = 4 s by default): a
             send started just before the deadline, then the transaction's commit or abort, can each block up to
-            max.block.ms.
+            max.block.ms. That includes a cold start: a new producer's transaction set-up counts against the deadline,
+            and a set-up that fails answers within about max.block.ms + 1 s (closing that producer), 2 s by default.
 components:
   schemas:
     View:
