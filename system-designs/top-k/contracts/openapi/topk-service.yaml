@@ -20,7 +20,7 @@ paths:
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TopK" } } } }
         "400": { description: An unknown window or a k out of range (problem details) }
-        "503": { description: No answer to give - no snapshot yet (or, episode 3's ❌, it expired), or counter-service unreachable for the on-demand and cache-aside options (problem details) }
+        "503": { description: "No answer to give - no snapshot yet (or, episode 3's ❌, it expired), or counter-service unreachable for the on-demand and cache-aside options (problem details; nothing about what is behind the gateway)" }
 components:
   schemas:
     TopK:

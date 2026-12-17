@@ -189,6 +189,7 @@ highest estimates, the source's sketch and heap.
 | Contract | Asserts | Options |
 |---|---|---|
 | `ep01/BaselineTest` | every window's top 5 equals the truth (boundaries: 23:00:00 and 23:59:59 in, 00:00:00 out); k and window validated | baseline |
+| `ep01/ErrorResponsesTest` | a 503 names no internal host, port or path; a body over 4 MiB is refused while it is read; 10,001 views are refused | on-demand (to make a 503) |
 | `ep01/GatewayUpstreamTest` | 504 when topk-service answers after the gateway's read timeout, 502 when it's down; never 500 | cache-aside (to hold a read) |
 | `ep02/ReadsContract` | ≤ 1 computation for 100 readers of a new window; a late view counted within a minute | OnDemandReads ❌, CacheAsideReads ❌, PrecomputedReads |
 | `ep03/CounterDownContract` | 200 with the last snapshot (labelled 09:00) while counter-service is down; fresh after it is back | ExpiringSnapshot ❌, ServeStale |

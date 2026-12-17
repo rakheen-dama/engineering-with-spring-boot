@@ -1,0 +1,69 @@
+package com.engineeringwithspringboot.topk.systemtests.ep01;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.engineeringwithspringboot.topk.systemtests.support.Service;
+import com.engineeringwithspringboot.topk.systemtests.support.SystemTest;
+import com.engineeringwithspringboot.topk.systemtests.support.SystemUnderTest;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Instant;
+import org.junit.jupiter.api.MethodOrderer;
+import org.junit.jupiter.api.Order;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestMethodOrder;
+
+/**
+ * What players and readers are told when something goes wrong: enough to know what to do (send again, read later),
+ * nothing about what is behind the gateway (hosts, ports, internal paths). And a request is refused for its size
+ * while it is read, not after it has been read whole.
+ */
+@TestMethodOrder(MethodOrderer.OrderAnnotation.class)
+class ErrorResponsesTest extends SystemTest {
+
+    private final HttpClient http = HttpClient.newHttpClient();
+
+    @Override
+    protected void configure(SystemUnderTest.Builder system) {
+        system.set(Service.TOPK, "topk.reads", "on-demand");
+    }
+
+    @Test
+    @Order(1)
+    void aBatchOverTenThousandViewsIsRefused() throws Exception {
+        var body = new StringBuilder("[");
+        for (int i = 0; i <= 10_000; i++) {
+            body.append(i == 0 ? "" : ",").append("{\"videoId\":\"v\",\"viewerId\":\"u").append(i).append("\"}");
+        }
+        var response = post(body.append(']').toString());
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(response.body()).contains("at most 10000 views");
+    }
+
+    @Test
+    @Order(2)
+    void aBodyOverTheSizeLimitIsRefusedWhileItIsRead() throws Exception {
+        var response = post("[{\"videoId\":\"v\",\"viewerId\":\"" + "u".repeat(5 * 1024 * 1024) + "\"}]");
+        assertThat(response.statusCode()).isEqualTo(400);
+        assertThat(response.body()).as("the detail names the size limit").contains("larger than");
+    }
+
+    @Test
+    @Order(3)
+    void anUnreachableCounterServiceIsNotDescribedToReaders() {
+        send(views("v-a", 1, Instant.parse("2026-11-30T23:30:00Z")));
+        system.stop(Service.COUNTER);
+        var response = api.topK("hour", 5);
+        assertThat(response.status()).isEqualTo(503);
+        assertThat(response.body().toString()).as("no internal host, port or path")
+                .doesNotContain("127.0.0.1", "internal", "counter-service:", "I/O error");
+    }
+
+    private HttpResponse<String> post(String json) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create(system.uri(Service.GATEWAY) + "/v1/views"))
+                .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(json)).build();
+        return http.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+}
