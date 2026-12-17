@@ -1,0 +1,25 @@
+# The one local Kubernetes cluster for every showcase app: k3d cluster `showcase` (showcase/CLAUDE.md, "Deployment").
+# Create or start it with ./platform.sh up. One app is installed at a time, so one node is enough.
+#
+# Versions checked 2026-12-17. k3s v1.36.8 sits inside every operator's supported range: Envoy Gateway 1.10
+# (Kubernetes 1.34-1.37), CloudNativePG 1.31 (1.35-1.37), Strimzi 1.4 (1.32 and newer).
+apiVersion: k3d.io/v1alpha5
+kind: Simple
+metadata:
+  name: showcase
+servers: 1
+agents: 0
+image: rancher/k3s:v1.36.8-k3s1
+ports:
+  # http://<app>.localhost:38080 -> the k3d load balancer -> port 80 on the node, where Envoy Gateway's proxy listens.
+  - port: 127.0.0.1:38080:80
+    nodeFilters: [loadbalancer]
+options:
+  k3s:
+    extraArgs:
+      # Routing is Gateway API with Envoy Gateway (platform.sh), so k3s's bundled Traefik is turned off.
+      - arg: --disable=traefik
+        nodeFilters: [server:*]
+  kubeconfig:
+    updateDefaultKubeconfig: true    # adds the context k3d-showcase ...
+    switchCurrentContext: false      # ... without changing the current one: every command names --context k3d-showcase

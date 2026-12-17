@@ -1,0 +1,86 @@
+{{- /*
+Only the calls the architecture has (README "Architecture"):
+  the Gateway's proxy -> gateway -> orders / subscription / delivery (/ merchant-app, the demo route), their API and
+    their actuator (the gateway's health view reads each readiness probe)
+  orders, subscription, delivery -> Postgres, Kafka;   merchant-app -> Postgres
+  subscription (handshakes), delivery (webhooks) -> the internet, never private ranges (and the demo merchant locally)
+  everyone -> DNS, the trace collector
+Each pod is denied everything else, in and out.
+*/ -}}
+{{- if .Values.networkPolicy.enabled }}
+{{- $root := . }}
+{{- $np := .Values.networkPolicy }}
+{{- $demo := .Values.demoMerchant.enabled }}
+{{- range $name, $svc := .Values.services }}
+{{- if include "webhooks.enabled" (dict "root" $root "svc" $svc) }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "webhooks.labels" $root | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "webhooks.selector" (dict "root" $root "name" $name) | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    {{- if eq $name "gateway" }}
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ $np.gatewayNamespace }} } }
+      ports: [{ port: http }]
+    {{- else }}
+    - from:                              # the gateway: the API, and readiness for its health view
+        - podSelector: { matchLabels: { {{ include "webhooks.selector" (dict "root" $root "name" "gateway") | replace "\n" ", " }} } }
+      ports: [{ port: http }, { port: management }]
+    {{- if eq $name "merchant-app" }}
+    - from:                              # webhooks and handshakes (the demo merchant, local only)
+        - podSelector: { matchLabels: { {{ include "webhooks.selector" (dict "root" $root "name" "delivery-service") | replace "\n" ", " }} } }
+        - podSelector: { matchLabels: { {{ include "webhooks.selector" (dict "root" $root "name" "subscription-service") | replace "\n" ", " }} } }
+      ports: [{ port: http }]
+    {{- end }}
+    {{- end }}
+  egress:
+    - to:                                # DNS
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }
+          podSelector: { matchLabels: { k8s-app: kube-dns } }
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+    - to:                                # traces
+        {{- toYaml $np.otlp | nindent 8 }}
+      ports: [{ port: 4318 }]
+    {{- if eq $name "gateway" }}
+    - to:
+        {{- range $target := list "orders-service" "subscription-service" "delivery-service" "merchant-app" }}
+        {{- if or (ne $target "merchant-app") $demo }}
+        - podSelector: { matchLabels: { {{ include "webhooks.selector" (dict "root" $root "name" $target) | replace "\n" ", " }} } }
+        {{- end }}
+        {{- end }}
+      ports: [{ port: http }, { port: management }]
+    {{- end }}
+    {{- if $svc.database }}
+    - to:
+        {{- toYaml $np.postgres | nindent 8 }}
+      ports: [{ port: {{ $root.Values.database.port }} }]
+    {{- end }}
+    {{- if $svc.kafka }}
+    - to:
+        {{- toYaml $np.kafka | nindent 8 }}
+      ports: [{ port: {{ $root.Values.kafka.port }} }]
+    {{- end }}
+    {{- if $svc.internetEgress }}
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              {{- toYaml $np.internetExcept | nindent 14 }}
+      ports: [{ port: 80 }, { port: 443 }]
+    {{- if $demo }}
+    - to:                                # the demo merchant, inside the cluster (local only)
+        - podSelector: { matchLabels: { {{ include "webhooks.selector" (dict "root" $root "name" "merchant-app") | replace "\n" ", " }} } }
+      ports: [{ port: http }]
+    {{- end }}
+    {{- end }}
+---
+{{- end }}
+{{- end }}
+{{- end }}

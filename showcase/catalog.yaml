@@ -22,8 +22,10 @@ apps:
     lesson_infra: [postgres, kafka, jaeger]
     pilot: true
     ui_idea: "Endpoint registry; live delivery timeline per event; failing endpoint simulator; DLQ with replay"
-    status: planned
-    source_commit: null
+    status: done                             # 2026-12-17: qa-local 8/8, qa-k3d 8/8; 17 QA findings fixed (qa/QA.md)
+    approved_at: 2026-12-17
+    may_commit: true
+    source_commit: 851e60b9e49cb439208724c5a861224a1084b598
 
   - id: payment-system
     title: "Payment system: a Stripe-like processor"

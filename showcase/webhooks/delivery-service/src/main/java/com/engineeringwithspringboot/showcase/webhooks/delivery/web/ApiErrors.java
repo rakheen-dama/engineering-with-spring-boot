@@ -1,0 +1,134 @@
+package com.engineeringwithspringboot.showcase.webhooks.delivery.web;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.validation.FieldError;
+import org.springframework.validation.ObjectError;
+import org.springframework.validation.method.ParameterErrors;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
+import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.exc.MismatchedInputException;
+
+/**
+ * Errors are ProblemDetail (RFC 9457). Spring's {@link ResponseEntityExceptionHandler} turns its own exceptions (bad
+ * input, {@code ResponseStatusException}, 404, 405) into ProblemDetail; this subclass also names what was wrong. Bad
+ * input answers 400 with an {@code errors} list of {@code {field, message}} (a body field such as {@code url} or
+ * {@code eventTypes[0]}, or a path or query parameter), and the detail repeats it in one line. A body over the size
+ * limit ({@link BodyLimit}) is 413. Anything else is a 500 without its internals.
+ */
+@RestControllerAdvice
+class ApiErrors extends ResponseEntityExceptionHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(ApiErrors.class);
+
+    /** One invalid input: where it is and what is wrong with it. */
+    record FieldProblem(String field, String message) {
+    }
+
+    @Override
+    protected ResponseEntity<Object> handleMethodArgumentNotValid(MethodArgumentNotValidException ex,
+            HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        var errors = ex.getBindingResult().getAllErrors().stream().map(ApiErrors::problem).toList();
+        return invalid(ex, errors, headers, request);
+    }
+
+    @Override
+    protected ResponseEntity<Object> handleHandlerMethodValidationException(HandlerMethodValidationException ex,
+            HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        var errors = new ArrayList<FieldProblem>();
+        for (var result : ex.getParameterValidationResults()) {
+            if (result instanceof ParameterErrors body) {
+                body.getAllErrors().forEach(e -> errors.add(problem(e)));
+            } else {
+                var name = result.getMethodParameter().getParameterName();
+                result.getResolvableErrors().forEach(e -> errors.add(new FieldProblem(name, e.getDefaultMessage())));
+            }
+        }
+        return invalid(ex, errors, headers, request);
+    }
+
+    /** Unreadable bodies: too large (413), a value of the wrong type (named), or not JSON at all. */
+    @Override
+    protected ResponseEntity<Object> handleHttpMessageNotReadable(HttpMessageNotReadableException ex,
+            HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        if (BodyLimit.exceeded(ex)) {
+            var problem = BodyLimit.problem();
+            return handleExceptionInternal(ex, problem, headers, HttpStatus.CONTENT_TOO_LARGE, request);
+        }
+        for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
+            if (cause instanceof MismatchedInputException mismatch && !mismatch.getPath().isEmpty()) {
+                var field = path(mismatch);
+                return invalid(ex, List.of(new FieldProblem(field, expected(mismatch.getTargetType()))), headers,
+                        request);
+            }
+        }
+        var problem = createProblemDetail(ex, HttpStatus.BAD_REQUEST, "the request body is not valid JSON", null,
+                null, request);
+        return handleExceptionInternal(ex, problem, headers, HttpStatus.BAD_REQUEST, request);
+    }
+
+    @ExceptionHandler(Exception.class)
+    ProblemDetail unexpected(Exception e) {
+        log.error("unexpected error", e);
+        return ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR, "unexpected error; see the logs");
+    }
+
+    private ResponseEntity<Object> invalid(Exception ex, List<FieldProblem> errors, HttpHeaders headers,
+                                           WebRequest request) {
+        var detail = errors.isEmpty() ? "invalid request"
+                : errors.stream().map(e -> e.field() + ": " + e.message()).collect(Collectors.joining("; "));
+        var problem = createProblemDetail(ex, HttpStatus.BAD_REQUEST, detail, null, null, request);
+        problem.setDetail(detail);
+        problem.setProperty("errors", errors);
+        return handleExceptionInternal(ex, problem, headers, HttpStatus.BAD_REQUEST, request);
+    }
+
+    private static FieldProblem problem(ObjectError error) {
+        var field = error instanceof FieldError f ? f.getField() : error.getObjectName();
+        return new FieldProblem(field, error.getDefaultMessage());
+    }
+
+    /** {@code items[2].amountCents}, from Jackson's path to the value it couldn't read. */
+    private static String path(JacksonException e) {
+        var path = new StringBuilder();
+        for (var ref : e.getPath()) {
+            if (ref.getPropertyName() != null) {
+                path.append(path.isEmpty() ? "" : ".").append(ref.getPropertyName());
+            } else if (ref.getIndex() >= 0) {
+                path.append('[').append(ref.getIndex()).append(']');
+            }
+        }
+        return path.toString();
+    }
+
+    private static String expected(Class<?> type) {
+        if (type == null) {
+            return "has the wrong type";
+        }
+        if (type == Long.class || type == long.class || type == Integer.class || type == int.class
+                || type == Short.class || type == short.class) {
+            return "must be a whole number";
+        }
+        if (type == Boolean.class || type == boolean.class) {
+            return "must be true or false";
+        }
+        if (type.isEnum() || type == String.class) {
+            return "must be a string";
+        }
+        return "has the wrong type";
+    }
+}

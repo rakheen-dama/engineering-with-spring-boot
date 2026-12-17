@@ -29,6 +29,50 @@ a React UI and a deployment plan. The lesson modules are the *story*; the showca
   The pilot creates `templates/`, `build-logic/`, `k3d/` and then `dashboard/`. Apps copy templates; they
   never import from each other.
 
+## Build plugins and templates (created by the pilot, webhooks)
+
+- **`build-logic/`** is an included build (named `showcase-build-logic`; the repo's own `build-logic` keeps
+  `:build-logic`). Every service applies `id("ewsb.spring-boot-module")` (the lessons' Java 25 + Boot BOM
+  convention) and then:
+  - `id("showcase.service")`: the production-default dependencies (actuator, Prometheus registry, the
+    OpenTelemetry starter, validation, springdoc; Testcontainers for tests) and the image name
+    `showcase-<app>/<service>` for `bootBuildImage`. Versions only the showcase uses are in `ShowcaseVersions.kt`.
+  - `id("showcase.ui")`, on the entry service only: `uiInstall` (`npm ci`) and `uiBuild` (`npm run build`,
+    cacheable) for `../ui`, with `ui/dist` put into the jar under `static/`. Node is the `showcase.nodeDir`
+    property, else `SHOWCASE_NODE_HOME` / `NODE_HOME`, else nvm's install of `ui/.nvmrc`, else PATH. Its version is
+    checked against `engines.node` in `ui/package.json` before npm runs.
+- **`templates/run.sh`**: the shared logic of `run.sh` (`up [--replace] [--no-build]`, `down`, `status`, `logs`,
+  `reset`, `infra`). An app's `run.sh` sets `APP_ID`, `APP_DIR`, `IMAGES`, `HEALTH_URL`, `INFRA`, `URLS`,
+  `SECRET_VARS` and sources it (see `webhooks/run.sh`). It counts as running: a compose project `showcase-*`, or a
+  Helm release in a namespace `showcase-*` on the `k3d-showcase` context. `up` generates `.env` from
+  `.env.example` with random secrets on the first run.
+- **`templates/qa/`**: the Playwright project (one worker, no retries; screenshots and video for every test;
+  reports in `qa/reports/<date>-<env>/`). `support/api.ts` records each call's `X-Trace-Id` on the test;
+  `support/infra.ts` stops, kills (SIGKILL) or starts a service with docker locally or kubectl on k3d.
+  `support/capture.sh start|stop <dir>` records every container's log (restarts and new pods included) and
+  stats for the observer.
+- **`k3d/`** (the local cluster, shared by every app):
+  - `cluster.yaml`: k3d cluster `showcase`, one node, k3s pinned, Traefik disabled, host `127.0.0.1:38080` → the
+    node's port 80. It adds the context `k3d-showcase` without switching to it: every command names it.
+  - `platform.sh up | status | down | delete`: creates or starts the cluster, then installs (OCI charts, versions
+    pinned with the date checked) **Envoy Gateway** (the Gateway implementation, chosen by the pilot: a conformant
+    implementation installed by its own chart, independent of the Traefik version k3s bundles; it brings the
+    Gateway API CRDs), CloudNativePG, Strimzi (watching every namespace) and Jaeger (`manifests/jaeger.yaml`, OTLP at
+    `jaeger.observability:4318`, UI at `http://jaeger.localhost:38080`). ECK and Temporal are added by the first app
+    that needs them.
+  - `manifests/gateway.yaml`: GatewayClass `envoy` and the one Gateway, `showcase` in `envoy-gateway-system`, port 80
+    for `*.localhost`, routes from every namespace. Each app adds an `HTTPRoute` for `<id>.localhost`. Its
+    `ClientTrafficPolicy` `showcase-clients` keeps escaped slashes (`%2F`) unchanged, so the app refuses them itself
+    as it does under compose (Envoy's default answered a 307 to the unescaped, normalized path), and states the
+    header limit (60 KiB, above an app's 8 KB, so the app answers its own 431).
+- **An app on k3d:** namespace `showcase-<id>`; charts `helm/<id>` (the app) and `helm/<id>-data` (local data
+  stores, which also creates the Secrets the app chart reads); `deploy/k3d.sh up [--replace] [--no-build] | down |
+  reset | status` runs the documented commands (images, `k3d image import`, data chart, app chart, health) and
+  refuses while another showcase app runs, like `run.sh`. Pods carry `app.kubernetes.io/name=<service>`, which the
+  QA template's `infra.ts` uses.
+- **Health for `run.sh`:** containers built by Paketo have no shell tools, so compose healthchecks cover only the
+  infra. The entry point answers `/api/system/health` from every service's readiness probe; `up` waits for it.
+
 ## What changes from the lesson modules
 
 | Lessons | Showcase |
@@ -65,7 +109,11 @@ Java package: `com.engineeringwithspringboot.showcase.<id>.<service>` (no hyphen
 ## Production defaults (every service)
 
 - Config from environment variables only. `.env.example` lists them; nothing secret is committed.
-- Actuator health groups wired to liveness/readiness, plus metrics (Prometheus endpoint).
+- Actuator health groups wired to liveness/readiness, plus metrics (Prometheus endpoint), on a **management port of
+  its own** in every service, never the port the entry point forwards to.
+- The entry point **refuses paths that aren't plain** (dot segments, `;` path parameters, encoded dots) with a 400
+  before routing: routes match the raw path and forward it, and the service behind would normalize it into a path
+  the route never matched (webhooks' `PlainPaths`, security review of #63).
 - Structured JSON logs (Spring Boot structured logging) carrying the trace id.
 - OpenTelemetry traces exported over OTLP (as the lessons do: `spring-boot-starter-opentelemetry`
   to Jaeger).
@@ -137,9 +185,9 @@ It is the first thing the pilot phase builds after the pilot app.
 ## Deployment (Kubernetes + Helm; planned, verified locally, never deployed)
 
 - One local cluster for all apps: **k3d cluster `showcase`**, with one app installed at a
-  time, entry at `http://<id>.localhost:38080`, routed by **Gateway API** (`HTTPRoute` per app). The pilot
-  records the Gateway implementation chosen (Envoy Gateway, or k3s's Traefik with its Gateway
-  API provider) and the k3d config under `showcase/k3d/`.
+  time, entry at `http://<id>.localhost:38080`, routed by **Gateway API** (`HTTPRoute` per app) with **Envoy
+  Gateway** (k3s's Traefik is disabled). The cluster and platform are in `showcase/k3d/` (see "Build plugins and
+  templates").
 - **App charts never install data stores.** They take connection details from values and
   Secrets, so the same chart works locally and in production.
 

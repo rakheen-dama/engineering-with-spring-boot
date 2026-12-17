@@ -1,0 +1,48 @@
+{{- /*
+HPAs where scaling helps (the gateway, delivery-service: fan-out and attempts), and a PodDisruptionBudget for every
+workload that runs more than one pod. A single pod gets none: minAvailable 1 on one pod would block every node drain.
+*/ -}}
+{{- $root := . }}
+{{- range $name, $svc := .Values.services }}
+{{- if include "webhooks.enabled" (dict "root" $root "svc" $svc) }}
+{{- if and $svc.autoscaling $svc.autoscaling.enabled }}
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "webhooks.labels" $root | nindent 4 }}
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: {{ $name }} }
+  minReplicas: {{ $svc.autoscaling.minReplicas }}
+  maxReplicas: {{ $svc.autoscaling.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: {{ $svc.autoscaling.cpu }} }
+  behavior:
+    # Scale up only on load that lasts: a JVM's start-up (close to a core for about a minute) must not count. Over
+    # the window the HPA takes the lowest recommendation, so a spike shorter than the window adds no pod.
+    scaleUp:
+      stabilizationWindowSeconds: {{ $svc.autoscaling.scaleUpStabilizationSeconds | default 180 }}
+    scaleDown:
+      stabilizationWindowSeconds: 300
+---
+{{- end }}
+{{- if gt (int (include "webhooks.minReplicas" (dict "svc" $svc))) 1 }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "webhooks.labels" $root | nindent 4 }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      {{- include "webhooks.selector" (dict "root" $root "name" $name) | nindent 6 }}
+---
+{{- end }}
+{{- end }}
+{{- end }}

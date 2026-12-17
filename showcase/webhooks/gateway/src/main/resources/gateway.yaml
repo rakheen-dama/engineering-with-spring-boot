@@ -1,0 +1,92 @@
+# gateway: the entry point (Spring Cloud Gateway Server Web MVC) and the UI. Values that differ between
+# environments come from environment variables (.env.example); defaults are for bootRun on this machine.
+server:
+  port: ${PORT:31100}
+  shutdown: graceful
+
+spring:
+  application:
+    name: gateway
+  jackson:                                        # numbers are read as sent: 1.5 is not a whole number,
+    deserialization:                               # and "12" is not a number (no silent truncation)
+      accept-float-as-int: false
+    mapper:
+      allow-coercion-of-scalars: false
+  threads:
+    virtual:
+      enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  mvc:
+    problemdetails:
+      enabled: true
+  http:
+    clients:
+      connect-timeout: 1s      # every call through the gateway has a timeout; none is retried at the edge
+      read-timeout: 10s        # registering an endpoint waits for its handshake (up to 5 s)
+
+management:
+  server:
+    port: ${MANAGEMENT_PORT:31150}   # actuator on its own port: probes and Prometheus, never on the public one
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  otlp:
+    metrics:
+      export:
+        enabled: false
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING:1.0}
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTLP_TRACES_ENDPOINT:http://localhost:31131/v1/traces}
+
+logging:
+  structured:
+    format:
+      console: ${LOG_FORMAT:ecs}
+
+springdoc:
+  api-docs:
+    enabled: ${API_DOCS_ENABLED:true}                # stated, not defaulted (springdoc warns otherwise)
+    path: /api/docs/gateway
+  swagger-ui:
+    enabled: ${SWAGGER_UI_ENABLED:true}              # stated, not defaulted (springdoc warns otherwise)
+    path: /swagger-ui.html
+    urls:
+      - name: orders
+        url: /api/docs/orders
+      - name: endpoints (subscription-service)
+        url: /api/docs/subscriptions
+      - name: deliveries (delivery-service)
+        url: /api/docs/delivery
+      - name: demo merchant (local only)
+        url: /api/docs/demo-merchant
+      - name: gateway
+        url: /api/docs/gateway
+
+gateway:
+  environment: ${SHOWCASE_ENV:local}
+  jaeger-url: ${JAEGER_URL:http://localhost:31130}
+  lesson-url: ${LESSON_URL:https://github.com/rakheen-dama/engineering-with-spring-boot/tree/main/system-designs/webhooks}
+  services:
+    orders: ${ORDERS_URL:http://localhost:31101}
+    subscriptions: ${SUBSCRIPTIONS_URL:http://localhost:31102}
+    delivery: ${DELIVERY_URL:http://localhost:31103}
+    demo-merchant: ${DEMO_MERCHANT_URL:}     # empty: no demo route (production)
+  health:                                   # each service's readiness probe, on its management port (never routed)
+    orders: ${ORDERS_HEALTH_URL:http://localhost:31151}
+    subscriptions: ${SUBSCRIPTIONS_HEALTH_URL:http://localhost:31152}
+    delivery: ${DELIVERY_HEALTH_URL:http://localhost:31153}
+    demo-merchant: ${DEMO_MERCHANT_HEALTH_URL:http://localhost:31154}   # probed only when the demo route exists
+
+api:
+  max-body-size: ${API_MAX_BODY_SIZE:64KB}           # larger request bodies are refused with 413 (BodyLimit)

@@ -1,0 +1,65 @@
+# The webhooks chart on the local k3d cluster (showcase/k3d), next to the webhooks-data chart. Installed and verified:
+#   helm --kube-context k3d-showcase -n showcase-webhooks upgrade --install webhooks-data helm/webhooks-data --create-namespace --wait
+#   helm --kube-context k3d-showcase -n showcase-webhooks upgrade --install webhooks helm/webhooks -f values-local.yaml --wait
+# DEPLOYMENT.md has the whole sequence (images, import, smoke test).
+
+environment: k3d
+
+route:
+  hostname: webhooks.localhost       # http://webhooks.localhost:38080
+
+jaegerUrl: http://jaeger.localhost:38080
+
+observability:
+  otlpTracesEndpoint: http://jaeger.observability:4318/v1/traces   # showcase/k3d/manifests/jaeger.yaml
+  tracingSampling: "1.0"
+
+database:
+  host: webhooks-pg-rw               # the CloudNativePG cluster's read-write Service (webhooks-data)
+  port: 5432
+
+kafka:
+  bootstrapServers: webhooks-kafka-bootstrap:9092
+  replicationFactor: 1               # one broker
+  manageTopics: true                 # Strimzi KafkaTopic resources in webhooks-data
+
+demoMerchant:
+  enabled: true                      # the demo merchant, its /api/demo-merchant route, and the egress exception
+
+delivery:
+  retry: { maxAttempts: 8, base: 1s, cap: 1h }   # PLAN.md decision 2: the short local schedule (dead letters in minutes)
+
+# Smaller than production: one pod each, two delivery-service pods (several instances claiming from one table is the
+# design's normal case), HPAs only where they matter.
+services:
+  gateway:
+    replicas: 1
+    autoscaling: { enabled: false }
+    resources:
+      requests: { cpu: 100m, memory: 384Mi }
+      limits: { cpu: "1", memory: 384Mi }
+  orders-service:
+    replicas: 1
+    resources:
+      requests: { cpu: 100m, memory: 384Mi }
+      limits: { cpu: "1", memory: 384Mi }
+  subscription-service:
+    replicas: 1
+    resources:
+      requests: { cpu: 100m, memory: 384Mi }
+      limits: { cpu: "1", memory: 384Mi }
+  delivery-service:
+    autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 3, cpu: 80 }
+    resources:
+      # Idle, each pod's pollers use 26-55m. At a 100m request that read 30-55% of it, and a JVM start (close to a
+      # core for a minute) pushed the HPA to its maximum with no load (QA 2026-12-17, K3). At 250m idle reads 10-22%.
+      requests: { cpu: 250m, memory: 448Mi }
+      limits: { cpu: "1", memory: 448Mi }
+  merchant-app:
+    replicas: 1
+
+networkPolicy:
+  postgres:
+    - podSelector: { matchLabels: { cnpg.io/cluster: webhooks-pg } }
+  kafka:
+    - podSelector: { matchLabels: { strimzi.io/cluster: webhooks } }
