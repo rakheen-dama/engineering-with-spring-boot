@@ -211,6 +211,12 @@ The options:
   - In the flush's transaction, each shard claims a key for the first copy it sees and skips the views of any
     other copy (`counted_requests`). That costs one row per request, not per view, so episode 4's savings stay.
   - The same views under a new key are new views and count again.
+  - The key is scoped to the views sent with it. view-ingest dedupes on `Idempotency-Key` plus a fingerprint of the
+    views as sent (each view's video, viewer and `viewedAt`, before `viewedAt` defaults to "now").
+    - A key reused with other views (another player's key, or a careless reuse) is a new request: it counts.
+    - Without it, the key was one global namespace: a second request under someone else's key would be dropped,
+      and knowing a key would let anyone suppress the request it belonged to.
+    - The design has no client identity to scope by; scoping by content needs none. (A security review found it.)
 - Why not an id per view? It would close the same gaps, but counter-service would then write a row per view to
   remember them: episode 4's cost again.
 - Why not a transaction alone? It closes the partial failure but not the lost acknowledgement, which is what any

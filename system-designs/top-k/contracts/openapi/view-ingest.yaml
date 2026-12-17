@@ -13,7 +13,8 @@ paths:
           required: false
           description: >-
             One key per request (episode 11). Send it again, unchanged, with every resend of the same views: a resend
-            within counter-service's dedupe window (1 h) is counted once. The same views under a new key are new views.
+            within counter-service's dedupe window (1 h) is counted once. The key is scoped to the views sent with it:
+            the same views under a new key, or the key with other views, are a new request and count.
           schema: { type: string, pattern: "^[A-Za-z0-9_.:-]{1,64}$" }
       requestBody:
         required: true

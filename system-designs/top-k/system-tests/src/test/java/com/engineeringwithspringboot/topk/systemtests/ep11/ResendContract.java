@@ -15,7 +15,8 @@ import org.junit.jupiter.api.Test;
 /**
  * Episode 11: a player resends a request when it got no 202: after a 503 (some of its views may have reached Kafka
  * before a send failed), or after a timeout (all of them may have been counted, the answer lost). With exact counts,
- * a resend must count once. A request with a new key is new views, and counts again.
+ * a resend must count once. A request with a new key is new views, and counts again; so is a key sent again with
+ * other views.
  */
 abstract class ResendContract extends SystemTest {
 
@@ -59,6 +60,12 @@ abstract class ResendContract extends SystemTest {
         // The same views again under a new key: a new request, counted again.
         assertThat(api.send(first, "request-3")).isEqualTo(202);
         truth.add(first);
+
+        // A key used again with other views (another player's, or a careless one's): not a resend. Counted, not
+        // silently dropped; the key is scoped to the views it was sent with.
+        var other = Workload.zipf("v", 20, 100, 1.1, 13, at("09:50"), Duration.ofMinutes(5));
+        assertThat(api.send(other, "request-1")).isEqualTo(202);
+        truth.add(other);
 
         counter.awaitApplied();
         for (var window : List.of("hour", "all-time")) {

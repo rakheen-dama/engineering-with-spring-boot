@@ -3,9 +3,13 @@ package com.engineeringwithspringboot.topk.ingest;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -54,7 +58,8 @@ class ViewsController {
             .streamReadConstraints(StreamReadConstraints.builder().maxDocumentLength(MAX_BYTES).build())
             .build()).disable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).build();
 
-    private static final Set<String> FIELDS = Set.of("videoId", "viewerId", "viewedAt");
+    private static final List<String> FIELDS_IN_ORDER = List.of("videoId", "viewerId", "viewedAt");
+    private static final Set<String> FIELDS = Set.copyOf(FIELDS_IN_ORDER);
 
     private final ViewSender sender;
     private final InstantSource clock;
@@ -73,24 +78,35 @@ class ViewsController {
         if (idempotencyKey != null && !ID.matcher(idempotencyKey).matches()) {
             throw new BadView("Idempotency-Key must be 1-64 of A-Z a-z 0-9 _ . : -");
         }
-        var views = read(request.getInputStream(), clock.instant());
-        sender.send(views, idempotencyKey);
-        return ResponseEntity.accepted().body(Map.of("accepted", views.size()));
+        var batch = read(request.getInputStream(), clock.instant());
+        // The key counts once only with the views it was first sent with: another player using the same key, or a
+        // key reused with other views, is a new request, not a resend to drop.
+        var requestKey = idempotencyKey == null ? null : idempotencyKey + ":" + batch.fingerprint();
+        sender.send(batch.views(), requestKey);
+        return ResponseEntity.accepted().body(Map.of("accepted", batch.views().size()));
+    }
+
+    /**
+     * A request's views, and a fingerprint of them as sent (each view's videoId, viewerId and viewedAt, or nothing
+     * where viewedAt was left out, before it defaults to "now"): a resend has the same one.
+     */
+    record Batch(List<ViewEvent> views, String fingerprint) {
     }
 
     /** One view (an object) or an array of them, refused at the first view over {@code MAX_VIEWS}. */
-    private List<ViewEvent> read(InputStream body, Instant now) {
+    private Batch read(InputStream body, Instant now) {
         var views = new ArrayList<ViewEvent>();
+        var digest = sha256();
         try (var parser = BODIES.createParser(body)) {
             var first = parser.nextToken();
             if (first == JsonToken.START_OBJECT) {
-                views.add(parse(BODIES.readTree(parser), now));
+                views.add(parse(fingerprinted(BODIES.readTree(parser), digest), now));
             } else if (first == JsonToken.START_ARRAY) {
                 while (parser.nextToken() == JsonToken.START_OBJECT) {
                     if (views.size() == MAX_VIEWS) {
                         throw new BadView("at most " + MAX_VIEWS + " views per request");
                     }
-                    views.add(parse(BODIES.readTree(parser), now));
+                    views.add(parse(fingerprinted(BODIES.readTree(parser), digest), now));
                 }
                 if (parser.currentToken() != JsonToken.END_ARRAY) {
                     throw new BadView("an array of views must hold objects only");
@@ -104,7 +120,25 @@ class ViewsController {
         } catch (StreamConstraintsException e) {
             throw new BadView("request body larger than " + MAX_BYTES / (1024 * 1024) + " MiB");
         }
-        return views;
+        return new Batch(views, HexFormat.of().formatHex(digest.digest(), 0, 16));   // 128 bits
+    }
+
+    private static JsonNode fingerprinted(JsonNode node, MessageDigest digest) {
+        for (var field : FIELDS_IN_ORDER) {
+            var value = node.hasNonNull(field) ? node.get(field).asString() : "";
+            digest.update(value.getBytes(StandardCharsets.UTF_8));
+            digest.update((byte) 0);
+        }
+        digest.update((byte) 1);
+        return node;
+    }
+
+    private static MessageDigest sha256() {
+        try {
+            return MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private ViewEvent parse(JsonNode node, Instant now) {
