@@ -33,6 +33,7 @@ ml-system-design/<topic>/       feature-engineering, embeddings, ..., bot-detect
 engineering-patterns/<pattern>/ contention, scaling-reads, real-time-updates, ...
 key-technologies/<tech>/        dynamodb, redis, kafka, ... (lowercase; each has its own compose.yaml)
 system-designs/<design>/        ticketmaster, webhooks, ... (design-module skill; several services per design)
+showcase/<app>/                 final, best version per design/pattern: React UI, Helm plan; separate Gradle build, not in CI (see showcase/CLAUDE.md)
 load-tests/<module>/            k6 scripts
 articles/<area>/<module>/       blog series per module (module-article skill; voice in articles/STYLE.md)
 build-logic/                    Gradle convention plugin(s)
@@ -200,6 +201,24 @@ services**, not one app.
 - For sources that aren't primary (blogs, course write-ups), technical claims are
   checked against RFCs, official docs or the engineering blogs of companies that
   run such systems before the build relies on them.
+
+## Showcase (final versions)
+
+`showcase/` holds the final, best version of each system design and engineering pattern:
+only the approach the lessons concluded is right, with production defaults, a React UI,
+`run.sh`, and a Helm deployment plan verified on a local k3d cluster.
+
+- **It is a separate Gradle build** (`./gradlew -p showcase …`). CI and the root build
+  never see it.
+- **Its rules are in `showcase/CLAUDE.md`,** and they replace this file's lesson rules
+  there: no ❌ strategies, no strategy switches, no demo hooks.
+- **Skills:** `showcase-app`, `qa-run`, `deploy-plan`, `showcase-orchestrator`
+  (catalog, batches, worktrees, sweeps, portal) and `showcase-refresh`.
+- **One showcase app runs at a time** (locally or on k3d). The dashboard
+  (`showcase/dashboard/`, 127.0.0.1:31000) shows what's running and starts or stops apps
+  from `showcase/catalog.yaml`.
+- Every app uses the same ports (entry at 31100). Host ports from 31000 up belong to the
+  showcase; lesson modules stay below 30000.
 
 ## Articles
 

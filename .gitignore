@@ -29,3 +29,11 @@ load-tests/**/results/
 .serena/
 
 articles/
+
+# Showcase: UI builds, dependencies and heavy QA artifacts (qa/QA.md summaries are committed)
+showcase/**/node_modules/
+showcase/**/ui/dist/
+showcase/**/qa/reports/
+showcase/**/qa/test-results/
+showcase/**/qa/playwright-report/
+showcase/**/.env

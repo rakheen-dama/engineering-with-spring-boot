@@ -71,3 +71,10 @@ Every module follows the same arc:
 Spring Boot 4 · Spring Framework 7 · Java 25 (virtual threads) · PostgreSQL 18 ·
 Redis 8 · Kafka 4 · Flyway · Testcontainers · Gradle Kotlin DSL · k6 ·
 ML modules: Python 3.14 (uv) · numpy · scikit-learn · skl2onnx · ONNX Runtime (in the JVM)
+
+## Showcase
+
+The [`showcase/`](showcase/) folder holds the **final, best version** of each system design and
+engineering pattern: production-shaped services, a React UI, one-command local runs, and a
+Kubernetes deployment plan verified on a local cluster. Each one links back to the lessons that
+led to its design.

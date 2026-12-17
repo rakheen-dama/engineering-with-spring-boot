@@ -1,0 +1,188 @@
+# showcase/CLAUDE.md
+
+Rules for everything under `showcase/`. They **replace** the lesson rules in the root
+`CLAUDE.md` wherever the two differ (Claude Code loads this file when working here).
+
+## What the showcase is
+
+For each system design and engineering pattern in this repo, the **final, best version**:
+only the approach the lessons concluded is right, built the way a team would ship it, with
+a React UI and a deployment plan. The lesson modules are the *story*; the showcase is the
+*product*.
+
+- **Local only.** Not in CI, never deployed. It must run on the laptop with one command.
+- **One app runs at a time,** locally or on k3d, never both and never two. The **showcase
+  dashboard** (`dashboard/`, at `http://127.0.0.1:31000`) is the single place that shows
+  what's running and starts or stops any app from the catalogue. Starting an app stops the
+  running one first. `run.sh` enforces the same rule from the command line.
+- **A separate Gradle build** (`showcase/settings.gradle.kts`). The root build and CI never
+  see it. Run it with the root wrapper: `./gradlew -p showcase ...`.
+- **`catalog.yaml`** lists every app, its status, its source lesson and its port block.
+  Keep it current.
+- **Shared tooling, not shared code:**
+  - `ui-kit/` (look and tokens);
+  - `templates/` (`run.sh`, the Playwright `qa/` project);
+  - `build-logic/` (showcase-only Gradle plugins);
+  - `k3d/` (the local cluster and its operators);
+  - `dashboard/` (start, stop and watch apps).
+
+  The pilot creates `templates/`, `build-logic/`, `k3d/` and then `dashboard/`. Apps copy templates; they
+  never import from each other.
+
+## What changes from the lesson modules
+
+| Lessons | Showcase |
+|---|---|
+| Several strategies behind `?strategy=` or config switches | **Only the chosen approach.** No strategy switches |
+| ❌ strategies and `@Tag("known-broken")` tests | **None** |
+| Demo hooks (`FailureInjector`, crash switches, test-only knobs) | **None** in main code. QA breaks things from the outside (stop a container, cut a network link, make a fake partner fail) |
+| Contracts prove a point | Tests protect the product: unit tests, a few integration tests, Playwright journeys. Run locally |
+
+**Stand-alone.** An app never depends on lesson code. It may start from a copy and is then
+reshaped. `ORIGIN.md` records:
+- the source module and its commit;
+- the strategies kept, and the scenario assumptions behind each choice (scale,
+  consistency, latency);
+- "if X, switch to Y" notes linking back to the lesson episode.
+
+## App layout
+
+```
+showcase/<id>/
+  README.md          what it is, screenshots, how to run, architecture, links to the lesson
+  ORIGIN.md          source module + commit, choices kept and why
+  ACCEPTANCE.md      user journeys + acceptance criteria (approved with the plan; fix agents may not edit it)
+  run.sh             up | down | status | logs [service] | reset   (one command, prints the URLs)
+  compose.yaml       name: showcase-<id>
+  <service>/ ...     Spring Boot services (system designs), or app/ (patterns)
+  ui/                React + Vite + TypeScript
+  qa/                Playwright project (journeys from ACCEPTANCE.md), QA reports
+  deploy/            Helm chart, values-local.yaml (k3d), values-production.yaml, DEPLOYMENT.md
+```
+
+Java package: `com.engineeringwithspringboot.showcase.<id>.<service>` (no hyphens).
+
+## Production defaults (every service)
+
+- Config from environment variables only. `.env.example` lists them; nothing secret is committed.
+- Actuator health groups wired to liveness/readiness, plus metrics (Prometheus endpoint).
+- Structured JSON logs (Spring Boot structured logging) carrying the trace id.
+- OpenTelemetry traces exported over OTLP (as the lessons do: `spring-boot-starter-opentelemetry`
+  to Jaeger).
+- Validated inputs, and errors as `ProblemDetail`.
+- OpenAPI docs for every public API.
+- Timeouts on every outbound call; retries bounded and only for idempotent operations.
+- Graceful shutdown. Flyway migrations. One database per service (system designs).
+- Container images via `bootBuildImage`. Every JVM gets a memory limit.
+
+## Ports
+
+Only one app runs at a time, so **every app uses the same ports**: the base is **31100**
+(`defaults.port_base` in `catalog.yaml`). "The showcase" is always at
+`http://localhost:31100`. The dashboard uses 31000 (127.0.0.1 only) and can run alongside
+any app.
+
+| Slot | Use |
+|---|---|
+| +00 (31100) | entry point: UI + API (gateway for system designs, the app for patterns) |
+| +01 … +19 | each service's `bootRun` port, in catalog order |
+| +20 | Postgres (or TimescaleDB) |
+| +21 | Valkey / Redis |
+| +22 | Kafka |
+| +23 / +24 | object storage S3 API / console |
+| +25 | Elasticsearch |
+| +26 / +27 | Temporal frontend / UI |
+| +30 / +31 | Jaeger UI / OTLP HTTP |
+| +40 … +79 | anything else (Debezium Connect, fake partners), listed in the app's README |
+| +90 | Vite dev server (proxies `/api` to +00) |
+
+## UI
+
+React + Vite + TypeScript, Tailwind, shadcn/ui components. Follow `ui-kit/README.md`
+(the shared look; copy `ui-kit/tokens.css` into each app).
+
+- In normal use, the built UI is served by the entry point from inside its jar. One process,
+  one URL. `ui/` builds into the entry service's static resources during the Gradle build.
+- In development, the Vite dev server runs on +90.
+- Every screen has the collapsible **"Behind the scenes" panel** described in `ui-kit/README.md`.
+- Check current versions of Vite, React, Tailwind and shadcn/ui when creating an app's `ui/`;
+  pin them in its `package.json` and lockfile.
+
+## Running locally
+
+- `run.sh up` refuses to start if another showcase app is running (any compose project
+  named `showcase-*` that isn't this one, or a showcase release on k3d), and names it.
+  `run.sh up --replace` stops that one first. `up` builds images, starts `compose.yaml`,
+  waits for health checks and prints the URLs (UI, Jaeger, any consoles). `run.sh down`
+  stops it; `run.sh reset` also removes volumes; `run.sh status` reports health.
+- `compose.yaml` sets `mem_limit` on every container, and the README states the total.
+  One app at a time means the budget is per app: it must fit next to an IDE and the dashboard.
+
+## The dashboard
+
+`showcase/dashboard/` is a small Spring Boot + React app (same UI kit), bound to
+`127.0.0.1:31000` only, and never deployed. It reads `catalog.yaml` and shows:
+- **what's running:** which app, where (`local` or `k3d`), its health, its containers or
+  pods, and memory in use;
+- **every app in the catalogue:** status, last QA result, and **Start / Stop** buttons.
+  Start runs the app's `run.sh up --replace` (locally), or installs its charts on k3d after
+  uninstalling whatever is there. Stop runs `run.sh down` or uninstalls the charts;
+- **links** to the app's UI, its Jaeger, its lesson module, `DEPLOYMENT.md` and the latest
+  QA report;
+- a log tail for the running app.
+
+It runs only the app's `run.sh` and the documented Helm/k3d commands, nothing else.
+It is the first thing the pilot phase builds after the pilot app.
+
+## Deployment (Kubernetes + Helm; planned, verified locally, never deployed)
+
+- One local cluster for all apps: **k3d cluster `showcase`**, with one app installed at a
+  time, entry at `http://<id>.localhost:38080`, routed by **Gateway API** (`HTTPRoute` per app). The pilot
+  records the Gateway implementation chosen (Envoy Gateway, or k3s's Traefik with its Gateway
+  API provider) and the k3d config under `showcase/k3d/`.
+- **App charts never install data stores.** They take connection details from values and
+  Secrets, so the same chart works locally and in production.
+
+| Need | `values-local.yaml` (k3d, installed and verified) | `values-production.yaml` (documented only) |
+|---|---|---|
+| PostgreSQL | CloudNativePG `Cluster`; a database + role per service | Managed Postgres (RDS/Aurora, Cloud SQL, Azure), or CloudNativePG |
+| Cache | Valkey (official chart). If an app uses Redis-only commands, a small StatefulSet with the lesson's `redis` image | Managed Valkey/Redis |
+| Kafka | Strimzi (`v1` API, KRaft) | Managed Kafka (MSK, Confluent), or Strimzi |
+| Search | ECK | Elastic Cloud, or ECK |
+| Object storage | The lesson's RustFS image | S3 / GCS / Azure Blob (same S3 API) |
+| Temporal | Temporal's Helm chart | Temporal Cloud, or self-hosted |
+| Traces | Jaeger | OpenTelemetry Collector to the team's tracing backend |
+
+- **Never use Bitnami charts or images,** and **never use ingress-nginx** (retired). Use
+  Gateway API.
+- Operators (CloudNativePG, Strimzi, ECK, Gateway implementation) are installed **once per
+  cluster** by `showcase/k3d/platform.sh`, not by app charts.
+- Images reach k3d with `k3d image import`; no registry is needed.
+- Every chart has resource requests/limits, liveness/readiness probes, ConfigMaps and
+  Secrets, and a PodDisruptionBudget, plus an HPA where scaling makes sense. `DEPLOYMENT.md`
+  covers architecture, environments, secrets (production: an external secrets manager),
+  scaling, SLOs, a runbook and a monthly cost estimate.
+- Verify with `helm lint`, `helm template | kubeconform`, then a real install on k3d and the
+  QA journeys against it.
+
+## QA, observer and fix agents
+
+- **QA agent:** runs `run.sh up` (or the k3d install), then the Playwright journeys from
+  `ACCEPTANCE.md` and API checks. It saves screenshots, short videos and a report to
+  `qa/reports/<date>-<env>/` and a summary to `qa/QA.md`.
+- **Observer agent:** during the same run, watches container logs (errors, exceptions), Jaeger
+  (failed or slow spans, via its HTTP API), actuator metrics and container health
+  (restarts, memory). It links what it finds to QA steps by trace id.
+- **Fix agent:** gets one finding with its evidence, fixes it in the app's worktree, and asks
+  QA to re-run that journey.
+- **Limits:**
+  - fix agents never edit `ACCEPTANCE.md` and never weaken a journey or test to make it pass;
+  - at most 3 fix rounds per finding, then escalate to the user;
+  - **one app at a time,** through build, QA and deployment, so there's never more than
+    one app running.
+
+## Rules carried over from the lessons
+
+- `tasks/lessons.md` applies here too.
+- Content rules apply to READMEs: own words, credit sources, no copied course material.
+- Don't commit or push unless the user asks. One app per branch and pull request.

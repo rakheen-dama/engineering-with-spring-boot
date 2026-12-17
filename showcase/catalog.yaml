@@ -1,0 +1,140 @@
+# The showcase catalogue: one entry per final version. Maintained by the
+# showcase-orchestrator skill; read by every showcase skill.
+#
+# status:   planned -> plan-ready -> approved -> building -> qa-local -> deploy-plan -> qa-k3d -> done
+#           (or blocked, with a reason in notes)
+# Only one app runs at a time (locally or on k3d), so all apps share the same ports.
+# The dashboard (showcase/dashboard, 127.0.0.1:31000) starts and stops them from this file.
+# source_commit: the lesson commit the final version was built from (also in the app's ORIGIN.md).
+
+defaults:
+  port_base: 31100                           # every app: entry at http://localhost:31100; slots in showcase/CLAUDE.md
+  dashboard: http://127.0.0.1:31000
+  k3d_entry: http://<id>.localhost:38080     # one shared k3d cluster, one app installed at a time
+
+apps:
+  # ── System designs ────────────────────────────────────────────────
+  - id: webhooks
+    title: "Webhooks: a delivery system"
+    type: system-design
+    source: system-designs/webhooks
+    lesson_services: [gateway, orders-service, subscription-service, delivery-service, receiver]
+    lesson_infra: [postgres, kafka, jaeger]
+    pilot: true
+    ui_idea: "Endpoint registry; live delivery timeline per event; failing endpoint simulator; DLQ with replay"
+    status: planned
+    source_commit: null
+
+  - id: payment-system
+    title: "Payment system: a Stripe-like processor"
+    type: system-design
+    source: system-designs/payment-system
+    lesson_services: [gateway, merchant, card-vault, payment-service, network, reconciliation-service, webhook-service]
+    lesson_infra: [postgres, kafka, redis, debezium-connect, jaeger]
+    ui_idea: "Merchant checkout with hosted card field; payments list with state machine; reconciliation report"
+    status: planned
+    source_commit: null
+
+  - id: digital-wallet
+    title: "Digital wallet: a ledger that never loses a cent"
+    type: system-design
+    source: system-designs/digital-wallet
+    lesson_services: [gateway, wallet-service, funding-service, notification-service, payment-network]
+    lesson_infra: [postgres, kafka, jaeger]
+    ui_idea: "Wallet balances; transfer between users; ledger view with double entries; funding top-up"
+    status: planned
+    source_commit: null
+
+  - id: youtube
+    title: "YouTube: upload, process, stream"
+    type: system-design
+    source: system-designs/youtube
+    lesson_services: [gateway, edge, video-service, processing-service, storage-events]
+    lesson_infra: [postgres, redis, rustfs, temporal, nginx, jaeger]
+    ui_idea: "Upload with progress; processing status per rendition; adaptive player that resumes where you left off"
+    status: planned
+    source_commit: null
+
+  - id: top-k
+    title: "YouTube top K: the most viewed videos"
+    type: system-design
+    source: system-designs/top-k
+    lesson_services: [gateway, view-ingest, counter-service, topk-service]
+    lesson_infra: [kafka, redis, timescaledb, jaeger]
+    ui_idea: "Live leaderboard per window (hour/day/all-time); view traffic generator; freshness indicator"
+    status: planned
+    source_commit: null
+
+  - id: news-aggregator
+    title: "News aggregator: Google News, service by service"
+    type: system-design
+    source: system-designs/news-aggregator
+    lesson_services: [gateway, edge, ingestion-service, feed-service, media-service, publishers]
+    lesson_infra: [postgres, kafka, redis, rustfs, nginx, jaeger]
+    ui_idea: "Personalised feed with infinite scroll; categories; publisher ingestion status"
+    status: planned
+    source_commit: null
+
+  # ── Engineering patterns ──────────────────────────────────────────
+  - id: contention
+    title: "Ticket booking: selling the last seat"
+    type: pattern
+    source: engineering-patterns/contention
+    lesson_infra: [postgres, redis]
+    ui_idea: "Event seat map with live holds; checkout with a 10-minute hold timer; flash-sale inventory counter"
+    status: planned
+    source_commit: null
+
+  - id: long-running-tasks
+    title: "Report exports: accept quickly, work later"
+    type: pattern
+    source: engineering-patterns/long-running-tasks
+    lesson_infra: [postgres, redis, kafka]
+    ui_idea: "Request an export; job list with live progress, retries and DLQ; download when done"
+    status: planned
+    source_commit: null
+
+  - id: real-time-updates
+    title: "Chat rooms: tell the client the moment something changes"
+    type: pattern
+    source: engineering-patterns/real-time-updates
+    lesson_infra: [postgres, redis]
+    ui_idea: "Chat rooms over WebSocket with SSE fallback; presence; reconnect without losing messages"
+    status: planned
+    source_commit: null
+
+  - id: blob-storage
+    title: "File uploads: large files, direct to storage"
+    type: pattern
+    source: engineering-patterns/blob-storage
+    lesson_infra: [postgres, rustfs]
+    ui_idea: "Drag-and-drop multipart upload with progress and resume; file list; signed download links"
+    status: planned
+    source_commit: null
+
+  - id: multi-step-processes
+    title: "Order fulfilment: an order that survives crashes"
+    type: pattern
+    source: engineering-patterns/multi-step-processes
+    lesson_infra: [postgres, kafka, temporal]
+    ui_idea: "Place an order; step-by-step timeline (payment, inventory, shipping, email); compensation on failure"
+    status: planned
+    source_commit: null
+
+  - id: scaling-reads
+    title: "Product catalogue: reads at scale"
+    type: pattern
+    source: engineering-patterns/scaling-reads
+    lesson_infra: [postgres, redis]
+    ui_idea: "Product pages with reviews; cache hit/miss badge per request; hot-product traffic generator"
+    status: planned
+    source_commit: null
+
+  - id: scaling-writes
+    title: "Likes and engagement: writes at scale"
+    type: pattern
+    source: engineering-patterns/scaling-writes
+    lesson_infra: [postgres, kafka]
+    ui_idea: "Feed of posts with live like counts; burst generator; lag and freshness gauges"
+    status: planned
+    source_commit: null
