@@ -1,0 +1,47 @@
+# view-ingest: takes views from players. Named after the service (spring.config.name), not application.yaml: the
+# services share one classpath in system-tests.
+server:
+  port: 8901
+
+spring:
+  application:
+    name: view-ingest
+  threads:
+    virtual:
+      enabled: true
+  kafka:
+    bootstrap-servers: localhost:9101
+    producer:
+      acks: all                                    # 202 means the view is on the broker
+      properties:
+        enable.idempotence: true                   # a retried send doesn't add the view twice
+        linger.ms: 5                               # batch a request's views into few produce requests
+        delivery.timeout.ms: 5000
+        request.timeout.ms: 4000
+    template:
+      observation-enabled: true                    # the record carries the trace (traceparent header)
+  docker:
+    compose:
+      file: ../compose.yaml                        # the design's compose project (ewsb-top-k)
+      lifecycle-management: start-only
+
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: false     # traces only: Jaeger takes no metrics
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4323/v1/traces   # Jaeger in compose.yaml
+
+ingest:
+  topic: views
+  partitions: 4
+  key: video              # episode 7: viewer ❌ | video
+  max-skew: 1m
+  send-timeout: 5s

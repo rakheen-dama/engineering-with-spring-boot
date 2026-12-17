@@ -1,0 +1,157 @@
+name: ewsb-top-k
+
+# YouTube's top-K most viewed videos (system-designs/top-k).
+#
+#   docker compose up -d                  infra only: TimescaleDB, Kafka, Redis and Jaeger (run services with bootRun)
+#   docker compose --profile app up -d    + the four services, built first with
+#                                           ./gradlew -p system-designs/top-k bootBuildImage   (see README)
+#
+# Every container has a memory limit and every JVM an -Xmx (README "Memory budget"). Under the app profile only the
+# gateway (8900) is published; the services talk over the compose network.
+
+x-jvm: &jvm
+  # Paketo's memory calculator checks that heap + metaspace + code cache + thread stacks fit in mem_limit. Its
+  # defaults (240 MB code cache, 1 MB stacks) don't fit in 384 MB, so JAVA_TOOL_OPTIONS sizes every region.
+  # 50 platform threads: Tomcat runs on virtual threads.
+  BPL_JVM_THREAD_COUNT: "50"
+  MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://jaeger:4318/v1/traces
+
+services:
+  postgres:
+    # counter-service's shard databases. TimescaleDB (Postgres 18 + the extension) for episode 8b's continuous
+    # aggregates and the minute hypertable of episode 9; Community Edition, not -oss (continuous aggregates need it).
+    image: timescale/timescaledb:2.32.2-pg18
+    labels:
+      # counter-service connects as its own user to its shard databases (its config file), not as the superuser.
+      org.springframework.boot.ignore: true
+    environment:
+      POSTGRES_PASSWORD: postgres
+      TIMESCALEDB_TELEMETRY: "off"   # the image phones home by default
+    volumes:
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/zz-init.sql:ro   # after the image's own timescaledb setup
+    ports:
+      - "127.0.0.1:5461:5432"   # 5432 is the root compose's, 5442-5460 belong to other modules
+    cpus: 1.0                   # on purpose: one core, so the write and query costs show in the measurements
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  kafka:
+    image: apache/kafka:4.4.0
+    labels:
+      # Spring Boot would connect to the container's in-network listener; the config files name localhost:9101.
+      org.springframework.boot.ignore: true
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      # `kafka:9092` for the services inside the compose network, `localhost:9101` for bootRun on the host.
+      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093,HOST://:9101
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,HOST://localhost:9101
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT,HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"   # topics are declared by the services, with their partitions
+      KAFKA_HEAP_OPTS: -Xmx384m -Xms384m
+    ports:
+      - "127.0.0.1:9101:9101"   # 9092 is the root compose's, 9095-9100 belong to other modules
+    mem_limit: 768m
+
+  redis:
+    # topk-service's snapshots (keys topk:*) and, in episode 10, counter-service's sketches (keys approx:*). One
+    # server, two ACL users, each allowed only its own keys: ownership is enforced as in Postgres. No persistence:
+    # snapshots are republished every few seconds; episode 10's sketches are approximate by design (README).
+    image: redis:8.12.1-alpine
+    labels:
+      org.springframework.boot.ignore: true
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "96mb",
+              "--maxmemory-policy", "noeviction",
+              "--user", "default", "off",
+              "--user", "topk", "on", ">topk", "~topk:*", "+@all",
+              "--user", "counter", "on", ">counter", "~approx:*", "+@all"]
+    ports:
+      - "127.0.0.1:6398:6379"   # 6379 is the root compose's, 6381-6397 belong to other modules
+    mem_limit: 128m
+
+  jaeger:
+    # Trace viewer. Every service and the gateway export OTLP over HTTP to it.
+    image: jaegertracing/jaeger:2.23.0
+    labels:
+      org.springframework.boot.ignore: true
+    ports:
+      - "127.0.0.1:16691:16686"   # the UI: http://localhost:16691 (16686-16690 are the other designs')
+      - "127.0.0.1:4323:4318"     # OTLP over HTTP, for services started with bootRun (4318-4322 are theirs)
+    mem_limit: 512m               # traces are kept in memory: restart it after long load runs
+
+  # ── The services (profile app) ─────────────────────────────────────
+
+  view-ingest:
+    profiles: [app]
+    image: ewsb-top-k/view-ingest
+    depends_on:
+      kafka: { condition: service_started }
+    environment:
+      <<: *jvm
+      JAVA_TOOL_OPTIONS: -Xmx128m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=40m -Xss512k
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      INGEST_KEY: ${INGEST_KEY:-video}                   # episode 7: viewer ❌ | video
+    mem_limit: 384m
+
+  counter-service:
+    profiles: [app]
+    image: ewsb-top-k/counter-service
+    depends_on:
+      postgres: { condition: service_healthy }
+      kafka: { condition: service_started }
+      redis: { condition: service_started }
+    environment:
+      <<: *jvm
+      JAVA_TOOL_OPTIONS: -Xmx320m -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=48m -Xss512k
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      # The four shards (episode 7), as counter-service's own user (postgres/init.sql).
+      COUNTER_DATABASE_URLS: jdbc:postgresql://postgres:5432/counter_0,jdbc:postgresql://postgres:5432/counter_1,jdbc:postgresql://postgres:5432/counter_2,jdbc:postgresql://postgres:5432/counter_3
+      COUNTER_REDIS_URI: redis://redis:6379
+      # The episodes' options, switchable per run: COUNTER_INGEST=per-view docker compose --profile app up -d
+      COUNTER_INGEST: ${COUNTER_INGEST:-batched}                  # episode 4: per-view ❌ | batched
+      COUNTER_OFFSETS: ${COUNTER_OFFSETS:-database}               # episode 5: kafka ❌ | database
+      COUNTER_TIME: ${COUNTER_TIME:-event}                        # episode 6: arrival ❌ | event
+      COUNTER_WINDOWS: ${COUNTER_WINDOWS:-rollups}                # episode 8: hour-rows ❌ | rollups | continuous-aggregates
+      COUNTER_ROLLING_HOUR: ${COUNTER_ROLLING_HOUR:-running}      # episode 9: tumbling ❌ | minute-sum ❌ | running
+      COUNTER_MODE: ${COUNTER_MODE:-exact}                        # episode 10: exact | cms
+    cpus: 1.0                   # on purpose: one core, so the write path's limits show in the measurements
+    mem_limit: 640m
+
+  topk-service:
+    profiles: [app]
+    image: ewsb-top-k/topk-service
+    depends_on:
+      kafka: { condition: service_started }
+      redis: { condition: service_started }
+    environment:
+      <<: *jvm
+      JAVA_TOOL_OPTIONS: -Xmx128m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=40m -Xss512k
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      TOPK_REDIS_URI: redis://redis:6379
+      TOPK_COUNTER_URL: http://counter-service:8902
+      TOPK_READS: ${TOPK_READS:-precomputed}                      # episode 2: on-demand ❌ | cache-aside ❌ | precomputed
+      TOPK_ON_STALE: ${TOPK_ON_STALE:-serve}                      # episode 3: expire ❌ | serve
+    mem_limit: 384m
+
+  gateway:
+    profiles: [app]
+    image: ewsb-top-k/gateway
+    depends_on: [view-ingest, topk-service]
+    environment:
+      <<: *jvm
+      JAVA_TOOL_OPTIONS: -Xmx128m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=40m -Xss512k
+      GATEWAY_SERVICES_INGEST: http://view-ingest:8901
+      GATEWAY_SERVICES_TOPK: http://topk-service:8903
+    ports:
+      - "127.0.0.1:8900:8900"   # the system's entry point
+    mem_limit: 384m

@@ -1,0 +1,61 @@
+# topk-service: answers top-K reads. Named after the service (spring.config.name), not application.yaml: the
+# services share one classpath in system-tests.
+server:
+  port: 8903
+  tomcat:
+    # Connections waiting to be accepted (the listen backlog; Tomcat's default is 100, capped by the kernel's
+    # net.core.somaxconn). A burst of 256 readers opening connections at once overflowed 100, and the kernel dropped
+    # the rest of the SYNs (README, "Reads").
+    accept-count: 1024
+
+spring:
+  application:
+    name: topk-service
+  threads:
+    virtual:
+      enabled: true
+  kafka:
+    bootstrap-servers: localhost:9101
+    consumer:
+      auto-offset-reset: earliest                  # a new instance reads every window's newest snapshot
+      properties:
+        allow.auto.create.topics: false            # counter-service declares the topic
+    listener:
+      observation-enabled: true                    # continue the publish's trace (traceparent header)
+  docker:
+    compose:
+      file: ../compose.yaml                        # the design's compose project (ewsb-top-k)
+      lifecycle-management: start-only
+
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: false     # traces only: Jaeger takes no metrics
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4323/v1/traces   # Jaeger in compose.yaml
+
+topk:
+  reads: precomputed          # episode 2: on-demand ❌ | cache-aside ❌ | precomputed
+  cache-ttl: 2h               # cache-aside: "a couple of hours", as the source suggests
+  on-stale: serve             # episode 3: expire ❌ | serve
+  snapshot-ttl: 2m            # with on-stale: expire
+  counter:
+    url: http://localhost:8902
+    connect-timeout: 2s       # longer than TCP's first SYN retransmission (1 s): a dropped SYN is retried, not fatal
+    read-timeout: 2s
+  redis:
+    uri: redis://localhost:6398
+    username: topk
+    password: topk
+    prefix: "topk:"           # the ACL lets this user touch keys under topk:* only
+    timeout: 500ms
+  topics:
+    snapshots: topk.snapshots
+  group: topk-service

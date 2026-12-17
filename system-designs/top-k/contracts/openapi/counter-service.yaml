@@ -1,0 +1,28 @@
+openapi: 3.1.0
+info:
+  title: counter-service (internal)
+  version: "1"
+  description: Not routed by the gateway. counter-service's public output is the topk.snapshots topic.
+paths:
+  /internal/top-k:
+    get:
+      summary: Compute a window's top K now (one computation on every shard)
+      parameters:
+        - { name: window, in: query, required: true, schema: { enum: [hour, day, month, all-time, rolling-hour] } }
+        - { name: k, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 1000, default: 1000 } }
+      responses:
+        "200": { description: Same shape as topk-service's TopK }
+        "400": { description: Unknown window, or one this mode doesn't keep }
+  /internal/explain:
+    get:
+      summary: What computing a window's top K reads, each query under EXPLAIN ANALYZE on each shard
+      parameters:
+        - { name: window, in: query, required: true, schema: { type: string } }
+        - { name: k, in: query, required: false, schema: { type: integer, default: 10 } }
+      responses:
+        "200": { description: "{ rowsRead, queries: [{ shard, sql, rowsRead }] }" }
+  /internal/stats:
+    get:
+      summary: Views applied, rows written, flushes, top-K computations (by request and by publish) and the written position of each partition
+      responses:
+        "200": { description: OK }

@@ -1,0 +1,30 @@
+openapi: 3.1.0
+info:
+  title: view-ingest
+  version: "1"
+  description: Players report views. A stand-in for the playback logging the source assumes already writes the views topic.
+paths:
+  /v1/views:
+    post:
+      summary: Record one view, or a batch of up to 10,000
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - { $ref: "#/components/schemas/View" }
+                - { type: array, maxItems: 10000, items: { $ref: "#/components/schemas/View" } }
+      responses:
+        "202": { description: Every view of the request is on the views topic (acks=all), content: { application/json: { schema: { type: object, properties: { accepted: { type: integer } } } } } }
+        "400": { description: A bad id, a malformed time, or a view more than a minute in the future (problem details) }
+        "503": { description: Kafka didn't take the views in time; send them again (problem details) }
+components:
+  schemas:
+    View:
+      type: object
+      required: [videoId, viewerId]
+      properties:
+        videoId: { type: string, pattern: "^[A-Za-z0-9_.:-]{1,64}$" }
+        viewerId: { type: string, pattern: "^[A-Za-z0-9_.:-]{1,64}$" }
+        viewedAt: { type: string, format: date-time, description: "When the view happened; now if absent." }

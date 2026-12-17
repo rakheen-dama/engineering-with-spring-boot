@@ -1,0 +1,77 @@
+# counter-service: counts views and publishes each window's top K. Named after the service (spring.config.name),
+# not application.yaml: the services share one classpath in system-tests.
+server:
+  port: 8902
+
+spring:
+  application:
+    name: counter-service
+  threads:
+    virtual:
+      enabled: true
+  autoconfigure:
+    # Several shard databases, not one: ShardDatabases makes a pool per shard and migrates each.
+    exclude:
+      - org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration
+      - org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration
+  kafka:
+    bootstrap-servers: localhost:9101
+    producer:
+      acks: all
+      properties:
+        max.request.size: 1048576                  # a snapshot of 1,000 videos is about 50 KB
+    template:
+      observation-enabled: true                    # snapshots carry the publish's trace to topk-service
+  docker:
+    compose:
+      file: ../compose.yaml                        # the design's compose project (ewsb-top-k)
+      lifecycle-management: start-only
+
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: false     # traces only: Jaeger takes no metrics
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4323/v1/traces   # Jaeger in compose.yaml
+
+counter:
+  topics:
+    views: views
+    snapshots: topk.snapshots
+  partitions: 4
+  group: counter-service
+  database:
+    urls:                     # the shards, in order (episode 7); its own user only (postgres/init.sql)
+      - jdbc:postgresql://localhost:5461/counter_0
+      - jdbc:postgresql://localhost:5461/counter_1
+      - jdbc:postgresql://localhost:5461/counter_2
+      - jdbc:postgresql://localhost:5461/counter_3
+    username: counter
+    password: counter
+    pool-size: 4
+  ingest: batched             # episode 4: per-view ❌ | batched
+  flush-interval: 1s
+  flush-max-views: 50000
+  offsets: database           # episode 5: kafka ❌ | database
+  time: event                 # episode 6: arrival ❌ | event
+  windows: rollups            # episode 8: hour-rows ❌ | rollups | continuous-aggregates (8b)
+  rolling-hour: running       # episode 9: tumbling ❌ | minute-sum ❌ | running
+  mode: exact                 # episode 10: exact | cms
+  cms:
+    error: 0.0001             # width 2 / error = 20,000 counters a row: an estimate is at most 0.01% of views high
+    probability: 0.001        # depth ceil(log2(1 / probability)) = 10 rows; 800 KB a sketch (4-byte counters)
+  redis:
+    uri: redis://localhost:6398
+    username: counter
+    password: counter
+    prefix: "approx:"         # the ACL lets this user touch keys under approx:* only
+    timeout: 2s
+  publish-interval: 5s
+  keep: 1000
