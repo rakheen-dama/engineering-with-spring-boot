@@ -41,7 +41,8 @@ def redis(*args, user="counter"):
 
 
 def recreate(service, env):
-    sh(COMPOSE + ["up", "-d", "--no-deps", "--force-recreate", service], env=env)
+    """Recreates one service with compose.yaml's defaults plus `env`: options exported in this shell don't leak in."""
+    sh(COMPOSE + ["up", "-d", "--no-deps", "--force-recreate", service], env=env, inherit_options=False)
 
 
 def restore_defaults():
@@ -91,23 +92,48 @@ def wal():
     return int(psql("SELECT pg_current_wal_lsn() - '0/0'::pg_lsn"))
 
 
+class LagUnknown(RuntimeError):
+    """The group has no position on some partition yet (a counter-service just started)."""
+
+
 def lag():
+    """counter-service's lag on `views`, summed over the partitions. Fails, rather than answering 0, if the group
+    can't be described or a partition has no committed position yet."""
     out = sh(COMPOSE + ["exec", "-T", "kafka", "/opt/kafka/bin/kafka-consumer-groups.sh", "--bootstrap-server",
-                        "localhost:9092", "--describe", "--group", "counter-service"], check=False)
-    total = 0
+                        "localhost:9092", "--describe", "--group", "counter-service"])
+    partitions, total = 0, 0
     for line in out.splitlines():
         cols = line.split()
-        if len(cols) > 5 and cols[1] == "views" and cols[5].isdigit():
+        if len(cols) > 5 and cols[1] == "views":
+            if not cols[5].isdigit():
+                raise LagUnknown(f"no lag for partition {cols[2]} yet: {line}")
+            partitions += 1
             total += int(cols[5])
+    if partitions == 0:
+        raise LagUnknown(f"counter-service's group has no positions on views:\n{out}")
     return total
 
 
 def drain(limit_s=600):
-    """Waits until counter-service has caught up; returns how long that took."""
-    start = time.time()
-    while lag() > 0 and time.time() - start < limit_s:
+    """Waits until counter-service has caught up; returns how long that took. A run that doesn't catch up within the
+    limit is not a measurement: it stops the sweep."""
+    start = last = time.time()
+    while True:
+        try:
+            behind = lag()
+        except LagUnknown as e:
+            behind = str(e)
+        now = time.time()
+        # Polls are ~2 s apart. A much longer gap means this machine (and Docker's VM) was paused, e.g. asleep: the
+        # wall clock ran on while counter-service didn't, so the sample is not a throughput measurement.
+        if now - last > 30:
+            raise RuntimeError(f"the host paused for {now - last:.0f} s during the drain (asleep?); rerun")
+        last = now
+        if behind == 0:
+            return now - start
+        if now - start > limit_s:
+            raise RuntimeError(f"counter-service did not catch up within {limit_s} s ({behind})")
         time.sleep(2)
-    return time.time() - start
 
 
 # ── 1. writes ────────────────────────────────────────────────────────────────
@@ -129,12 +155,15 @@ def writes(run):
                     summary = os.path.join(run, f"writes-{ingest}-{skew}-{rate}.json")
                     m = k6("views.js", summary, RATE=rate // BATCH, BATCH=BATCH, SKEW=skew, DURATION="20s")
                     taken = int(m["checks"]["values"]["passes"]) * BATCH
-                    behind = lag()
+                    try:
+                        behind = f"{lag():,}"
+                    except LagUnknown:
+                        behind = "unknown"
                     drained = drain()
                     time.sleep(11)
                     rows, wal_bytes = rows_written() - rows0, wal() - wal0
                     print(f"| {ingest} | {skew} | {rate:,} | {taken:,} | {rows / max(taken, 1):.3f} "
-                          f"| {wal_bytes / max(taken, 1):,.0f} | {behind:,} | {drained:.0f} s |", flush=True)
+                          f"| {wal_bytes / max(taken, 1):,.0f} | {behind} | {drained:.0f} s |", flush=True)
     finally:
         restore_defaults()
 

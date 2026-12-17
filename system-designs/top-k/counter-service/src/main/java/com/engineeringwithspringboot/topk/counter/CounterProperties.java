@@ -11,6 +11,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param partitions      partitions of the views topic; partition p is counted on shard p % shards
  * @param flushInterval   batched ingest: how long views are summed in memory before one write per shard
  * @param flushMaxViews   batched ingest: flush earlier once this many views are pending
+ * @param dedupeWindow    episode 11: how long a counted request's key is kept, so a resend within it is skipped
  * @param publishInterval how often every window's top K is published
  * @param keep            how many videos a snapshot holds (the most a reader may ask for)
  */
@@ -19,6 +20,7 @@ public record CounterProperties(
         Topics topics, int partitions, String group, Database database,
         Ingest ingest, Duration flushInterval, int flushMaxViews,
         Offsets offsets, Time time, Windows windows, RollingHour rollingHour, Mode mode,
+        Dedupe dedupe, Duration dedupeWindow,
         Cms cms, Redis redis, Duration publishInterval, int keep) {
 
     public record Topics(String views, String snapshots) {
@@ -45,6 +47,12 @@ public record CounterProperties(
 
     /** Episode 10. */
     public enum Mode { EXACT, CMS }
+
+    /**
+     * Episode 11: whether a resent request (same {@code Idempotency-Key}) is told from new views. Exact counts only:
+     * episode 10's sketches add every copy.
+     */
+    public enum Dedupe { NONE, REQUEST_KEY }
 
     /**
      * Episode 10's sketch: {@code CMS.INITBYPROB key error probability}. Redis sizes it as width = 2 / error,

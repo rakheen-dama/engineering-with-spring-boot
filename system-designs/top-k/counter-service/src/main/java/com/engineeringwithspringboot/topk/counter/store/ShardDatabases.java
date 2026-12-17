@@ -34,6 +34,7 @@ public class ShardDatabases implements AutoCloseable {
             pool.setMaximumPoolSize(database.poolSize());
             pool.setPoolName("shard-" + shards.size());
             pool.setConnectionTimeout(5_000);       // a shard that's down fails a flush in 5 s, not Hikari's 30
+            pool.addDataSourceProperty("socketTimeout", "30");   // and a shard that stops answering, within 30 s
             pools.add(pool);
             Flyway.configure().dataSource(pool).locations("classpath:db/counter").load().migrate();
             shards.add(new Shard(shards.size(), JdbcClient.create(pool),

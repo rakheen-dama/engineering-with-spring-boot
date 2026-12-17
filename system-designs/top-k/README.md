@@ -50,18 +50,22 @@ database. So the precomputation runs inside counter-service (`SnapshotPublisher`
   `REVOKE CONNECT ... FROM PUBLIC`). TimescaleDB is created in `template1`, so every shard (and every test system's
   shards) has it, and the `counter` user creates its own hypertables and continuous aggregates.
 - **Redis**: one server, two ACL users (`compose.yaml`). `topk` may touch `topk:*` only, `counter` `approx:*` only,
-  and the default user is off. Ownership is enforced the same way as in Postgres.
+  and the default user is off. Neither may run `@admin` or `@dangerous` commands (`FLUSHALL`, `ACL`, `CONFIG`,
+  `KEYS`), which key patterns don't restrict (`RedisOwnershipTest`). Ownership is enforced the same way as in
+  Postgres.
 - **The copy**: each window's top 1,000 goes from counter-service to topk-service on `topk.snapshots`, a compacted
   topic keyed by window. A new topk-service instance starts from the newest snapshots. How stale a copy is: the
   publish interval (5 s) plus consumer lag. Every answer carries its window's `start`/`end` and its `asOf`.
-- **The source of truth** is the `views` topic (7 days' retention). The counts can be rebuilt from it.
+- **The `views` topic keeps 7 days.** Replaying it rebuilds only what those 7 days cover: the hours and days
+  inside them. All time and the month need the counts themselves (database backups); the topic is not a full
+  history.
 
 ### Calls
 
 | Arrow | Kind | Why | Timeout / retries |
 |---|---|---|---|
 | gateway → view-ingest, topk-service | sync HTTP | client requests | 2 s connect, 5 s read (more than topk-service's own call below), none retried at the edge; 502 if a service can't be reached, 504 if it's too slow |
-| view-ingest → `views` | async | the firehose must not wait for counting | 202 only once Kafka has every view (`acks=all`); 503 after 5 s, and the player resends |
+| view-ingest → `views` | async | the firehose must not wait for counting | one 5 s deadline for sending and acknowledging (`max.block.ms` 1 s per send); one Kafka transaction per request (episode 11); 202 only once Kafka has every view (`acks=all`), else 503 and the player resends with the same `Idempotency-Key` |
 | counter-service → `topk.snapshots` | async | reads keep working when counting is down | idempotent producer; a failed publish is skipped, the next one replaces it |
 | topk-service → counter-service `/internal/top-k` | sync HTTP, episodes 1-2's options only | the source's on-demand and cache-aside reads | 2 s connect, 2 s read, never retried (a retry sends a second expensive query to shards already too slow); 503 |
 
@@ -80,6 +84,7 @@ database. So the precomputation runs inside counter-service (`SnapshotPublisher`
 | 8b | The database keeps the rollups (deep dive 6: TimescaleDB) | counter | `counter.windows`: continuous-aggregates | ✅ |
 | 9 | The sliding last 60 minutes (deep dive 4) | counter | `counter.rolling-hour`: tumbling ❌, minute-sum ❌, running | ✅ |
 | 10 | Approximate counts (deep dive 5) | counter, Redis | `counter.mode=cms`, `counter.cms.error`: 1% ❌, 0.01% | ✅ |
+| 11 | A resend counts once (a review finding: exact counts across retries) | view-ingest, counter | `ingest.requests` + `counter.dedupe`: independent / none ❌, transactional / request-key | ✅ |
 
 ### What each episode shows
 
@@ -183,6 +188,36 @@ highest estimates, the source's sketch and heap.
   here.
 - Redis sizes a sketch as width = 2 / error and depth = ⌈log₂(1 / probability)⌉ (seen in `CMS.INFO`). Cormode and
   Muthukrishnan's bounds use e / ε and ln(1 / δ).
+- `SketchMechanicsTest`:
+  - Candidates are scored with the estimate negated, so trimming keeps the answer's order (most views, then the
+    lower video id).
+  - Views of buckets past their retention make no sketch, but still count for all time.
+  - All-time counters are 8 bytes. A 4-byte counter refuses an increment past 4,294,967,295, and at YouTube's scale
+    an all-time counter, which sums every video hashed to it, passes that.
+
+**11. A resend counts once.** Not in the source; a review of this design found it. A player resends a request
+when it got no 202, and exact counts must survive that. Two cases:
+- **Partial failure:** a send fails partway, so some views are on the topic and the player is told to send them
+  all again.
+- **Lost acknowledgement:** the request went through, but the 202 never arrived.
+
+The options:
+- *independent / none* ❌: each view is its own record and nothing tells a resend from new views. Both cases count
+  views twice (v-1: 297 instead of 197).
+- *transactional / request-key*: the fix, in two parts.
+  - view-ingest sends a request as one Kafka transaction, with the request's `Idempotency-Key` and an id for this
+    attempt in each record's headers. counter-service reads `read_committed`, so after a 503 nothing of that
+    attempt is ever seen.
+  - In the flush's transaction, each shard claims a key for the first copy it sees and skips the views of any
+    other copy (`counted_requests`). That costs one row per request, not per view, so episode 4's savings stay.
+  - The same views under a new key are new views and count again.
+- Why not an id per view? It would close the same gaps, but counter-service would then write a row per view to
+  remember them: episode 4's cost again.
+- Why not a transaction alone? It closes the partial failure but not the lost acknowledgement, which is what any
+  timeout produces.
+- A side effect of transactions: commit markers and aborted records take offsets, so counter-service reports its
+  consumer's *position* once everything polled is written. Reporting the last record's offset + 1 would never reach
+  the topic's end.
 
 ## Contracts
 
@@ -201,6 +236,9 @@ highest estimates, the source's sketch and heap.
 | `ep08/WindowQueryContract` | exact; a month's, day's and all time's top 10 read ≤ 20 rows | HourRowsQuery ❌, RollupsQuery, ContinuousAggregatesQuery (8b) |
 | `ep08b/NewestDayStatisticsTest` | the newest day's top 10 reads ≤ 20 rows with statistics taken before that day was materialized | continuous-aggregates |
 | `ep09/RollingHourContract` | exact at 10:06, with late views at 09:06 (in) and 09:05:59 (out); a refresh reads ≤ 1,200 rows | TumblingRollingHour ❌, MinuteSum ❌, RunningSum |
+| `ep01/RedisOwnershipTest` | neither service's Redis user may touch the other's keys or run `FLUSHALL`, `ACL SETUSER`, `CONFIG SET` | – |
+| `ep10/SketchMechanicsTest` | ties keep the lower video id at the trim; views of expired buckets make no sketch but count for all time; all-time cells are 8 bytes | cms |
+| `ep11/ResendContract` | exact after a resend of a delivered request and of a request that failed partway; the same views under a new key count again | IndependentSends ❌, RequestOnce |
 | `ep10/SketchContract` | the true top 10 found; every estimate in [true, true + error × views] | UndersizedSketch ❌, SizedSketch |
 
 The truth is the test's own: every view it sent (`Truth`), with the window definitions written again on the test's
@@ -240,12 +278,12 @@ docker compose -f system-designs/top-k/compose.yaml --profile app up -d
 curl -X POST localhost:8900/v1/views -H 'Content-Type: application/json' -d '{"videoId":"v1","viewerId":"u1"}'
 curl 'localhost:8900/v1/views/top-k?window=all-time&k=10'
 
-# An episode's options, per run (COUNTER_*, TOPK_*, INGEST_KEY in compose.yaml):
+# An episode's options, per run (COUNTER_*, TOPK_*, INGEST_KEY, INGEST_REQUESTS in compose.yaml):
 COUNTER_INGEST=per-view TOPK_READS=on-demand docker compose -f system-designs/top-k/compose.yaml --profile app up -d
 
 # Contracts:
 ./gradlew -p system-designs/top-k build                       # everything that passes
-./gradlew :system-designs:top-k:system-tests:knownBroken      # watch the eleven ❌ options fail
+./gradlew :system-designs:top-k:system-tests:knownBroken      # watch the twelve ❌ options fail
 load-tests/top-k/measure.sh                                   # the results below
 ```
 
@@ -316,31 +354,32 @@ grows with every new video.
 
 ### Write cost (episode 4)
 
-k6 players through the gateway: batches of 100 views, 20 s per run, 10,000 videos chosen by Zipf popularity,
+k6 players through the gateway (one Kafka transaction per request, episode 11; no `Idempotency-Key`, so no
+dedupe rows): batches of 100 views, 20 s per run, 10,000 videos chosen by Zipf popularity,
 with the final layout (hour, day, month, all-time, minute and running rows: up to six rows per (video, minute)).
 Rows written come from `pg_stat_user_tables`, WAL from `pg_current_wal_lsn()` (server-wide), and lag from the
 consumer group (counter-service commits its positions there too, for monitoring).
 
 | ingest | Zipf s | views/s offered | views taken | rows written / view | WAL bytes / view | lag at the end | drained in |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| per-view | 0.8 | 1,000 | 20,100 | 5.301 | 2,198 | 0 | 1 s |
-| per-view | 0.8 | 4,000 | 80,000 | 5.701 | 2,336 | 62,600 | 68 s |
-| per-view | 0.8 | 16,000 | 320,000 | 5.938 | 2,266 | 307,600 | 326 s |
-| per-view | 1.2 | 1,000 | 20,000 | 5.126 | 1,945 | 0 | 1 s |
-| per-view | 1.2 | 4,000 | 80,100 | 5.577 | 2,052 | 62,000 | 62 s |
-| per-view | 1.2 | 16,000 | 320,100 | 5.867 | 2,138 | 302,235 | 304 s |
-| batched | 0.8 | 1,000 | 20,100 | 3.594 | 1,559 | 0 | 1 s |
-| batched | 0.8 | 4,000 | 80,100 | 2.849 | 919 | 0 | 1 s |
-| batched | 0.8 | 16,000 | 320,100 | 1.768 | 581 | 0 | 1 s |
-| batched | 1.2 | 1,000 | 20,100 | 2.036 | 617 | 0 | 1 s |
-| batched | 1.2 | 4,000 | 80,100 | 1.073 | 375 | 0 | 1 s |
-| batched | 1.2 | 16,000 | 320,000 | 0.686 | 235 | 0 | 1 s |
+| per-view | 0.8 | 1,000 | 20,100 | 5.440 | 2,227 | 4,160 | 5 s |
+| per-view | 0.8 | 4,000 | 80,100 | 5.775 | 2,242 | 65,540 | 68 s |
+| per-view | 0.8 | 16,000 | 320,000 | 5.932 | 2,234 | 318,700 | 360 s |
+| per-view | 1.2 | 1,000 | 20,000 | 5.000 | 2,216 | 0 | 2 s |
+| per-view | 1.2 | 4,000 | 80,100 | 5.486 | 2,040 | 68,975 | 72 s |
+| per-view | 1.2 | 16,000 | 320,100 | 5.890 | 2,128 | 319,576 | 365 s |
+| batched | 0.8 | 1,000 | 20,100 | 3.630 | 1,811 | 0 | 1 s |
+| batched | 0.8 | 4,000 | 80,000 | 2.888 | 930 | 0 | 2 s |
+| batched | 0.8 | 16,000 | 320,000 | 1.746 | 567 | 0 | 2 s |
+| batched | 1.2 | 1,000 | 20,000 | 1.546 | 496 | 0 | 2 s |
+| batched | 1.2 | 4,000 | 80,100 | 1.079 | 334 | 0 | 1 s |
+| batched | 1.2 | 16,000 | 320,100 | 0.701 | 210 | 0 | 2 s |
 
 - **Per-view** writes five to six rows per view: one per table, except the running count's when the view's minute
   hasn't entered the rolling window yet. That's the current minute, until the next slide. Behind a backlog, views
-  are read after their minute has entered, so the number rises toward six. It is a transaction per view, and one CPU sustains about 930 views a second
-  (320,000 views drained in 20 + 326 s). Past that, the lag grows by the difference.
-- **Batched** kept up at 16,000 views a second with no lag. Its rows per view fall as the rate and the skew rise,
+  are read after their minute has entered, so the number rises toward six. It is a transaction per view, and one CPU sustains about 850 views a second
+  (320,000 views drained in 20 + 360 s). Past that, the lag grows by the difference.
+- **Batched** kept up at 16,000 views a second, with no lag at the end of any run. Its rows per view fall as the rate and the skew rise,
   as predicted (rows ≤ 6 × distinct (video, minute) per flush): more views per flush land on rows already in the
   batch. At s = 1.2 and 16,000 views/s it writes fewer rows than there are views, while per-view writes six per view.
 
@@ -417,8 +456,12 @@ So now:
 - **Late views are counted whenever they come.** An hour's row is amended even days later (good for precision). A
   published snapshot is "final" only a minute after its window ends.
 - **The sketch keeps no rolling hour,** though Redis 8.12 could now decrement one (see the claims table).
-- **No view deduplication.** A player that reports one view twice is counted twice; YouTube's view counting (spam,
-  bots) is out of scope, as in the source.
+- **Deduplication is per request, within an hour.** Episode 11 skips a resent request (same key) for
+  `counter.dedupe-window` (1 h). A player that sends the same view in two requests is counted twice. YouTube's view
+  validation (spam, bots) is out of scope, as in the source.
+  - Two copies of one request sent *at the same time* (not one after the other) could be counted on different
+    shards under different copies.
+  - Episode 10's sketches add every copy.
 - **Snapshots hold the top 1,000;** K up to 1,000, as the requirements say.
 
 ## Built in more depth in

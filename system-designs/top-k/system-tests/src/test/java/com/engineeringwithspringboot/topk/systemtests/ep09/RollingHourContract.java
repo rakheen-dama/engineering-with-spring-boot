@@ -65,6 +65,16 @@ abstract class RollingHourContract extends SystemTest {
         counter.awaitApplied();
         eventually(() -> api.top("rolling-hour", K), truth.top("rolling-hour", now, K), Duration.ofSeconds(10));
 
+        // Views in the current minute (10:06) are not in the window yet; a minute later they are, and 09:06's are out.
+        send(views("v-now", 300, Instant.parse("2026-12-01T10:06:10Z")));
+        counter.awaitApplied();
+        assertThat(truth.top("rolling-hour", now, K)).extracting(r -> r.videoId()).doesNotContain("v-now");
+        eventually(() -> api.top("rolling-hour", K), truth.top("rolling-hour", now, K), Duration.ofSeconds(10));
+        var later = clock.set(Instant.parse("2026-12-01T10:07:30Z"));
+        var slid = truth.top("rolling-hour", later, K);
+        assertThat(slid).extracting(r -> r.videoId()).contains("v-now").doesNotContain("v-late");
+        eventually(() -> api.top("rolling-hour", K), slid, Duration.ofSeconds(10));
+
         Analyze.shards(system);
         long rows = counter.explain("rolling-hour", K).get("rowsRead").asLong();
         long windowRows = 60L * 200;

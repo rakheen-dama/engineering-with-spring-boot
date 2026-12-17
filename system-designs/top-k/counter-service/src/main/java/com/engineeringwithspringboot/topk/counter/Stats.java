@@ -29,6 +29,11 @@ public class Stats {
         applied.put(partition, offset);
     }
 
+    /** Every view before {@code offset} on the partition is written (the consumer is idle there). */
+    public void reached(int partition, long offset) {
+        applied.merge(partition, offset, Math::max);
+    }
+
     public void computed(boolean byRequest) {
         (byRequest ? requestComputations : publishComputations).incrementAndGet();
     }

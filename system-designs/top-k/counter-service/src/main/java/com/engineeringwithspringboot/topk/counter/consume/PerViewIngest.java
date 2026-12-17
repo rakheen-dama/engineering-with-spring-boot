@@ -20,7 +20,7 @@ public final class PerViewIngest implements Ingest {
         return views.stream().map(v -> {
             var deltas = new Deltas();
             deltas.add(v.key(), 1);
-            return new Flush(shards.of(v.partition()), deltas, Map.of(v.partition(), v.offset() + 1));
+            return new Flush(shards.of(v.partition()), Map.of(v.copy(), deltas), Map.of(v.partition(), v.offset() + 1));
         }).toList();
     }
 
@@ -31,5 +31,10 @@ public final class PerViewIngest implements Ingest {
 
     @Override
     public void reset() {
+    }
+
+    @Override
+    public boolean idle() {
+        return true;
     }
 }

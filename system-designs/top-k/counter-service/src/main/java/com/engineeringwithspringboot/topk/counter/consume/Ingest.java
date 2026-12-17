@@ -13,4 +13,7 @@ public interface Ingest {
 
     /** Forgets pending views: a write failed, and the consumer goes back to the last written position. */
     void reset();
+
+    /** True when every view polled so far has been written. */
+    boolean idle();
 }

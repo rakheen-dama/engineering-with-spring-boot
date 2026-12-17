@@ -21,7 +21,8 @@ public final class Counter {
     }
 
     private RestClient http() {
-        return RestClient.create(system.uri(Service.COUNTER).toString());
+        return RestClient.builder().baseUrl(system.uri(Service.COUNTER).toString()).requestFactory(Http.timeouts())
+                .build();
     }
 
     public JsonNode stats() {

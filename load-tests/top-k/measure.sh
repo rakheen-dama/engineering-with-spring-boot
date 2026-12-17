@@ -25,4 +25,10 @@ cd "$(dirname "$0")"
 RUN="${OUT:-results}/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$RUN"
 echo "k6 summaries: $RUN"
-python3 measure.py "$RUN" "$@"
+# A per-view sweep drains for minutes with nobody at the keyboard: keep the Mac (and so the Docker VM) awake. A sleep
+# mid-drain once stopped counter-service for 13 minutes and looked like slow throughput.
+if command -v caffeinate >/dev/null; then
+  caffeinate -i python3 measure.py "$RUN" "$@"
+else
+  python3 measure.py "$RUN" "$@"
+fi

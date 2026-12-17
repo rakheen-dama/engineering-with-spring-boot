@@ -64,7 +64,8 @@ class Options {
             case CONTINUOUS_AGGREGATES -> new ContinuousAggregates();
         };
         return new ExactCounts(databases.getObject(), layout, rollingHour(properties, layout),
-                properties.offsets() == CounterProperties.Offsets.DATABASE, properties.topics().views());
+                properties.offsets() == CounterProperties.Offsets.DATABASE, properties.topics().views(),
+                properties.dedupe() == CounterProperties.Dedupe.REQUEST_KEY ? properties.dedupeWindow() : null);
     }
 
     private static RollingHour rollingHour(CounterProperties properties, WindowLayout layout) {

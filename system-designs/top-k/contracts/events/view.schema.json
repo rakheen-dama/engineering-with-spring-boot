@@ -2,13 +2,33 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "view.schema.json",
   "title": "View",
-  "description": "Published on views (4 partitions; key: videoId, or viewerId with episode 7's ❌ option) for every view a player reports. Delivered at least once to the topic (idempotent producer: a retried send isn't duplicated); counter-service counts each record once by storing its position with its counts (episode 5).",
+  "description": "Published on views (4 partitions; key: videoId, or viewerId with episode 7's ❌ option) for every view a player reports. Delivered at least once to the topic (idempotent producer: a retried send isn't duplicated); counter-service counts each record once by storing its position with its counts (episode 5). With ingest.requests=transactional, a request is one Kafka transaction and each record carries two headers: request-key (the request's Idempotency-Key, if any) and copy (an id of this attempt); counter-service reads read_committed and counts one copy per request key (episode 11).",
   "type": "object",
-  "required": ["videoId", "viewerId", "viewedAt", "receivedAt"],
+  "required": [
+    "videoId",
+    "viewerId",
+    "viewedAt",
+    "receivedAt"
+  ],
   "properties": {
-    "videoId": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,64}$" },
-    "viewerId": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,64}$" },
-    "viewedAt": { "type": "string", "format": "date-time", "description": "When the view happened, by the player (event time): the hour it is counted in (episode 6). At most a minute ahead of view-ingest's clock." },
-    "receivedAt": { "type": "string", "format": "date-time", "description": "When view-ingest took it." }
-  }
+    "videoId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.:-]{1,64}$"
+    },
+    "viewerId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.:-]{1,64}$"
+    },
+    "viewedAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the view happened, by the player (event time): the hour it is counted in (episode 6). At most ingest.max-skew (default 1 minute) ahead of view-ingest's clock."
+    },
+    "receivedAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When view-ingest took it."
+    }
+  },
+  "additionalProperties": false
 }

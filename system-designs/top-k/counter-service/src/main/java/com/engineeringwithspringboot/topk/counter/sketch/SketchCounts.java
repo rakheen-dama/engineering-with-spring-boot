@@ -68,10 +68,15 @@ public final class SketchCounts implements Counts {
         keys.add(prefix + "offsets");
         for (var window : WINDOWS) {
             for (var bucket : byBucket(flush, grain(window)).entrySet()) {
+                var ttl = ttl(window, bucket.getKey());
+                if (ttl.isNegative()) {
+                    continue;   // a bucket past its retention: nobody reads it, and making it would cost a sketch
+                }
                 keys.add(sketchKey(window, bucket.getKey()));
                 keys.add(candidatesKey(window, bucket.getKey()));
                 args.add(String.valueOf(bucket.getValue().size()));
-                args.add(String.valueOf(ttl(window, bucket.getKey()).toSeconds()));
+                args.add(String.valueOf(ttl.toSeconds()));
+                args.add(window == Window.ALL_TIME ? "8" : "4");
                 bucket.getValue().forEach((video, n) -> {
                     args.add(video);
                     args.add(String.valueOf(n));
@@ -101,8 +106,8 @@ public final class SketchCounts implements Counts {
 
     /**
      * How long a bucket's keys live: until some time after its window has passed (an hour's 2 h, a day's 2 days, a
-     * month's 32 days), by this service's clock; never less than a minute (a late view of an old bucket). All time
-     * never expires.
+     * month's 32 days), by this service's clock. Zero for all time (never expires); negative for a bucket already past
+     * that, which isn't written at all (old views still count for all time).
      */
     private Duration ttl(Window window, Instant bucket) {
         var end = switch (window) {
@@ -115,7 +120,10 @@ public final class SketchCounts implements Counts {
             return Duration.ZERO;
         }
         var left = Duration.between(clock.instant(), end);
-        return left.compareTo(Duration.ofMinutes(1)) < 0 ? Duration.ofMinutes(1) : left;
+        if (!left.isPositive()) {
+            return Duration.ofSeconds(-1);
+        }
+        return left.compareTo(Duration.ofSeconds(1)) < 0 ? Duration.ofSeconds(1) : left;
     }
 
     public String sketchKey(Window window, Instant bucket) {
@@ -146,9 +154,9 @@ public final class SketchCounts implements Counts {
     @Override
     public List<Ranked> top(Window window, Instant now, int k) {
         var bucket = window == Window.ALL_TIME ? Instant.EPOCH : window.bounds(now).start();
-        return redis.zrangeWithScores(candidatesKey(window, bucket), 0, -1).stream()     // at most `keep` members
-                .map(s -> new Ranked(s.getValue(), (long) s.getScore()))
-                .sorted(Ranked.ORDER).limit(k).toList();
+        return redis.zrangeWithScores(candidatesKey(window, bucket), 0, k - 1).stream()   // scored -estimate
+                .map(s -> new Ranked(s.getValue(), (long) -s.getScore()))
+                .toList();
     }
 
     @Override

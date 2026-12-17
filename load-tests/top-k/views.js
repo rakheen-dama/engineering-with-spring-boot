@@ -51,6 +51,14 @@ export default function () {
   check(res, { 'status 202': (r) => r.status === 202 });
 }
 
+// measure.py reads the whole summary from SUMMARY; run on its own, the main numbers go to the terminal.
 export function handleSummary(data) {
-  return __ENV.SUMMARY ? { [__ENV.SUMMARY]: JSON.stringify(data) } : {};
+  if (__ENV.SUMMARY) {
+    return { [__ENV.SUMMARY]: JSON.stringify(data) };
+  }
+  const m = data.metrics, d = m.http_req_duration.values;
+  return {
+    stdout: `requests ${m.http_reqs.values.count} (${m.http_reqs.values.rate.toFixed(0)}/s), `
+      + `failed ${m.http_req_failed.values.passes}, p50 ${d['p(50)'].toFixed(1)} ms, p99 ${d['p(99)'].toFixed(1)} ms\n`,
+  };
 }

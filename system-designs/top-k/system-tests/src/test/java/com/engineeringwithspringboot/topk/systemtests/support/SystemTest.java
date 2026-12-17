@@ -68,9 +68,12 @@ public abstract class SystemTest {
         truth.add(views);
     }
 
-    /** Waits (a little) until {@code actual} equals {@code expected}; returns the last value seen. */
+    /**
+     * Waits (a little) until {@code actual} equals {@code expected}; returns the last value seen. A read that fails
+     * meanwhile (a 503 before the first snapshot) counts as "not yet"; the last failure is reported at the timeout.
+     */
     protected static <T> T eventually(Supplier<T> actual, T expected, Duration within) {
         return await().alias("expected " + expected).atMost(within).pollInterval(Duration.ofMillis(100))
-                .until(actual::get, expected::equals);
+                .ignoreExceptions().until(actual::get, expected::equals);
     }
 }

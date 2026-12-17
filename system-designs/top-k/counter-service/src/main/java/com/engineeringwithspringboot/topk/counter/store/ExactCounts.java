@@ -3,6 +3,7 @@ package com.engineeringwithspringboot.topk.counter.store;
 import com.engineeringwithspringboot.topk.counter.consume.Flush;
 import com.engineeringwithspringboot.topk.counter.window.Ranked;
 import com.engineeringwithspringboot.topk.counter.window.Window;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -23,23 +24,27 @@ public final class ExactCounts implements Counts {
     private final RollingHour rollingHour;
     private final boolean offsetsHere;
     private final String topic;
+    /** Episode 11: null when every copy of a request counts. */
+    private final Duration dedupeWindow;
     private final ReentrantLock preparing = new ReentrantLock();
 
     public ExactCounts(ShardDatabases shards, WindowLayout layout, RollingHour rollingHour, boolean offsetsHere,
-                       String topic) {
+                       String topic, Duration dedupeWindow) {
         this.shards = shards;
         this.layout = layout;
         this.rollingHour = rollingHour;
         this.offsetsHere = offsetsHere;
         this.topic = topic;
+        this.dedupeWindow = dedupeWindow;
     }
 
     @Override
     public long write(Flush flush) {
         var shard = shards.get(flush.shard());
         return shard.tx().execute(status -> {
-            long rows = rollingHour.write(shard.db(), flush.deltas());
-            rows += layout.write(shard.db(), flush.deltas());
+            var deltas = dedupeWindow == null ? flush.deltas() : RequestKeys.counted(shard.db(), flush);
+            long rows = rollingHour.write(shard.db(), deltas);
+            rows += layout.write(shard.db(), deltas);
             if (offsetsHere) {
                 storePositions(shard, flush.offsets());
             }
@@ -74,6 +79,9 @@ public final class ExactCounts implements Counts {
         preparing.lock();
         try {
             for (var shard : shards.all()) {
+                if (dedupeWindow != null) {
+                    RequestKeys.forget(shard.db(), dedupeWindow);
+                }
                 layout.prepare(shard.db(), now);
                 shard.tx().executeWithoutResult(status -> rollingHour.prepare(shard.db(), now));
             }
@@ -92,8 +100,16 @@ public final class ExactCounts implements Counts {
         var bounds = window.bounds(now);
         var lists = new ArrayList<List<Ranked>>();
         for (var shard : shards.all()) {
-            var query = window == Window.ROLLING_HOUR ? rollingHour.top(bounds, k) : layout.top(window, bounds, k);
-            lists.add(query.ranked(shard.db()));
+            if (window == Window.ROLLING_HOUR) {
+                // Slide and read in one transaction: the slide row stays locked, so the rows read are the window
+                // the answer is labelled with, whoever else is preparing.
+                lists.add(shard.tx().execute(status -> {
+                    rollingHour.prepare(shard.db(), now);
+                    return rollingHour.read(shard.db(), bounds, k);
+                }));
+            } else {
+                lists.add(layout.top(window, bounds, k).ranked(shard.db()));
+            }
         }
         return Ranked.merge(lists, k);
     }

@@ -7,6 +7,14 @@ paths:
   /v1/views:
     post:
       summary: Record one view, or a batch of up to 10,000
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: >-
+            One key per request (episode 11). Send it again, unchanged, with every resend of the same views: a resend
+            within counter-service's dedupe window (1 h) is counted once. The same views under a new key are new views.
+          schema: { type: string, pattern: "^[A-Za-z0-9_.:-]{1,64}$" }
       requestBody:
         required: true
         content:
@@ -16,15 +24,16 @@ paths:
                 - { $ref: "#/components/schemas/View" }
                 - { type: array, maxItems: 10000, items: { $ref: "#/components/schemas/View" } }
       responses:
-        "202": { description: Every view of the request is on the views topic (acks=all), content: { application/json: { schema: { type: object, properties: { accepted: { type: integer } } } } } }
-        "400": { description: "A bad id, a malformed time, a view more than a minute in the future, more than 10,000 views, or a body over 4 MiB: refused while it is read (problem details)" }
-        "503": { description: "Kafka didn't take the views in time; send them again (problem details, without the cause)" }
+        "202": { description: "Every view of the request is on the views topic, in one transaction (acks=all)", content: { application/json: { schema: { type: object, additionalProperties: false, required: [accepted], properties: { accepted: { type: integer } } } } } }
+        "400": { description: "A bad id or Idempotency-Key, an unknown field, a malformed time, a view further in the future than ingest.max-skew (default 1 minute), more than 10,000 views, or a body over 4 MiB: refused while it is read (problem details)" }
+        "503": { description: "Not recorded in time, and none of the request's views will be counted: send them again with the same Idempotency-Key (problem details, without the cause)" }
 components:
   schemas:
     View:
       type: object
+      additionalProperties: false   # refused, not ignored: a misspelt viewedAt would count the view at "now"
       required: [videoId, viewerId]
       properties:
         videoId: { type: string, pattern: "^[A-Za-z0-9_.:-]{1,64}$" }
         viewerId: { type: string, pattern: "^[A-Za-z0-9_.:-]{1,64}$" }
-        viewedAt: { type: string, format: date-time, description: "When the view happened; now if absent." }
+        viewedAt: { type: string, format: date-time, description: "When the view happened; now if absent. At most ingest.max-skew (default 1 minute) ahead of view-ingest's clock." }

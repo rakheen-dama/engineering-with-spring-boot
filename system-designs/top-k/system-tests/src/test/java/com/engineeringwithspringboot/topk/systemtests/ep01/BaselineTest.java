@@ -23,6 +23,8 @@ class BaselineTest extends SystemTest {
                 .set(Service.COUNTER, "counter.offsets", "kafka")
                 .set(Service.COUNTER, "counter.windows", "hour-rows")
                 .set(Service.COUNTER, "counter.rolling-hour", "tumbling")
+                .set(Service.COUNTER, "counter.dedupe", "none")
+                .set(Service.INGEST, "ingest.requests", "independent")
                 .set(Service.TOPK, "topk.reads", "on-demand");
     }
 

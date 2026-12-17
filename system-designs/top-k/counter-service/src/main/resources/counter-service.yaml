@@ -64,6 +64,8 @@ counter:
   windows: rollups            # episode 8: hour-rows ❌ | rollups | continuous-aggregates (8b)
   rolling-hour: running       # episode 9: tumbling ❌ | minute-sum ❌ | running
   mode: exact                 # episode 10: exact | cms
+  dedupe: request-key         # episode 11: none ❌ | request-key (exact counts only)
+  dedupe-window: 1h           # a resend must come within it
   cms:
     error: 0.0001             # width 2 / error = 20,000 counters a row: an estimate is at most 0.01% of views high
     probability: 0.001        # depth ceil(log2(1 / probability)) = 10 rows; 800 KB a sketch (4-byte counters)

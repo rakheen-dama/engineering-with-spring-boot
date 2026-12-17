@@ -1,0 +1,17 @@
+package com.engineeringwithspringboot.topk.ingest;
+
+import java.util.List;
+
+/** Episode 11: how a request's views go to Kafka. Returns once Kafka has all of them, or throws. */
+interface ViewSender {
+
+    /** @param requestKey the request's {@code Idempotency-Key}, or null */
+    void send(List<ViewEvent> views, String requestKey);
+
+    /** The request's views are not (all) recorded: answered 503, and the player sends the request again. */
+    final class NotRecorded extends RuntimeException {
+        NotRecorded(String message, Throwable cause) {
+            super(message, cause);
+        }
+    }
+}

@@ -21,6 +21,10 @@ public final class Deltas {
         views += n;
     }
 
+    public void addAll(Deltas other) {
+        other.counts.forEach(this::add);
+    }
+
     public long views() {
         return views;
     }

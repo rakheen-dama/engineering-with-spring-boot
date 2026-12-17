@@ -19,6 +19,14 @@ public interface RollingHour {
     /** The shard's top K of the rolling hour. */
     Query top(Bounds rolling, int k);
 
+    /**
+     * Reads the top K of exactly {@code rolling}, in the same transaction as the {@link #prepare} that brought the
+     * window there (so nothing slides it in between).
+     */
+    default List<com.engineeringwithspringboot.topk.counter.window.Ranked> read(JdbcClient db, Bounds rolling, int k) {
+        return top(rolling, k).ranked(db);
+    }
+
     /** Every read a refresh of the window makes, for EXPLAIN: by default just the top K. */
     default List<Query> reads(Bounds rolling, int k) {
         return List.of(top(rolling, k));

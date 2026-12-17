@@ -821,40 +821,51 @@ Everything runs in small local containers, so absolute throughput isn't the stor
   real published sizes), heartbeat timeout 10 s in tests (a held transcode doesn't heartbeat). Measured 0.96 GiB in
   use with `--profile app` (3.3 GB of limits). Results in its README (`load-tests/youtube/measure.sh`: the
   `measure` task's sweeps, k6 views and viewers).
-- **`system-designs/top-k`** (episodes 1–10 + 8b; Hello Interview's YouTube Top K breakdown): build green. `knownBroken`
-  fails in exactly eleven classes (OnDemandReads, CacheAsideReads, ExpiringSnapshot, PerViewWrites, KafkaCommitCrash,
-  ArrivalTime, ViewerKeyShards, HourRowsQuery, TumblingRollingHour, MinuteSum, UndersizedSketch; all `*Test`, in
-  `system-tests`). Compose project `ewsb-top-k`: `timescale/timescaledb:2.32.2-pg18` on 5461 (`postgres/init.sql`:
-  TimescaleDB created in `template1`, user `counter` owning shard databases `counter_0..3`; the image is Postgres 18),
-  `apache/kafka:4.4.0` on 9101 (auto topic creation off: topics are `NewTopic` beans, `views` declared by both its
-  producer and its consumer), `redis:8.12.1-alpine` on 6398 with two ACL users (`topk` → `~topk:*`, `counter` →
-  `~approx:*`, default off), Jaeger UI 16691 / OTLP 4323; `--profile app` adds gateway 8900 (published), view-ingest
-  8901, counter-service 8902 (`cpus: 1.0`), topk-service 8903. Services: view-ingest (views topic, key by `ingest.key`),
-  counter-service (a plain `KafkaConsumer` on one thread, `Ingest` per-view/batched, offsets per partition in the
-  shard's `offsets` table in the flush's transaction; Boot's DataSource/Flyway auto-config off, `ShardDatabases` makes a
-  Hikari pool per shard (5 s connection timeout) and runs Flyway `db/counter` on each; `SnapshotPublisher` publishes
-  every window's top 1,000 to compacted `topk.snapshots`; `/internal/top-k|explain|stats`), topk-service (Reads
-  on-demand/ cache-aside/precomputed; `SnapshotListener` with a group per instance copies snapshots to Redis). Options
-  are `counter.*` (`ingest`, `offsets`, `time`, `windows` hour-rows/rollups/continuous-aggregates, `rolling-hour`
-  tumbling/minute-sum/running, `mode` exact/cms), `topk.reads`, `topk.on-stale`, `ingest.key`. A failed write or
-  position lookup makes the consumer rewind to the stored positions and retry (`DatabaseOutageTest`). Connect timeouts
-  are 2 s (above TCP's 1 s first SYN retransmission: at 500 ms a burst of 256 new connections overflowing topk-service's
-  accept queue became failed reads), topk-service and the gateway run `server.tomcat.accept-count: 1024` (the gateway's
-  at 100 dropped SYNs from k6 bursts too: a 1 s retransmission each, behind Docker Desktop's port forwarder), and the
-  gateway's `UpstreamErrors` answers 502/504 instead of 500 (`GatewayUpstreamTest`). view-ingest reads bodies with its
-  own streaming parser (4 MiB `maxDocumentLength`, refused at the 10,001st view), and 503s carry no internal hosts or
-  paths (`ErrorResponsesTest`). `V3__aggregate_indexes.sql` drops TimescaleDB's bucket-only index on each continuous
-  aggregate: with statistics that miss the newest day (estimated at 1 row) it won the plan and read the whole day
-  (`NewestDayStatisticsTest`). Episode 9's `RunningSum` keeps `views_last_hour` = sum of `views_by_minute` over [slide −
-  60 min, slide); flushes and slides lock the `slide` row first. Episode 10: Redis CMS + capped sorted set per window
-  bucket in one Lua script (`#!lua`) fenced by the partitions' offsets; bucket keys expire after their window; Redis
-  sizes width 2/error, depth ⌈log₂(1/p)⌉, and 8.12 accepts negative `CMS.INCRBY` (the source says it can't). System
-  tests: `SystemUnderTest` creates shard databases `counter_s<n>_<i>` from template1 and topics `.s<n>`; a `TestClock`
-  goes to view-ingest, counter-service and topk-service; seams `HeldMisses` (cache misses) and `CrashAfterCommit`
-  (flushes); truth computed by the test (`Truth`, `Windows`), rows written from `pg_stat_user_tables` incl. chunks
-  (`PgStats`), rows read from `/internal/explain`. Measured 1.3 GiB in use with `--profile app` (3.6 GB of limits).
-  Results in its README (`load-tests/top-k/measure.sh`: write and read k6 sweeps, EXPLAIN by data size, the sketch
-  inside Redis).
+- **`system-designs/top-k`** (episodes 1–11 + 8b; Hello Interview's YouTube Top K breakdown): build green. `knownBroken`
+  fails in exactly twelve classes (OnDemandReads, CacheAsideReads, ExpiringSnapshot, PerViewWrites, KafkaCommitCrash,
+  ArrivalTime, ViewerKeyShards, HourRowsQuery, TumblingRollingHour, MinuteSum, UndersizedSketch, IndependentSends; all
+  `*Test`, in `system-tests`). Compose project `ewsb-top-k`: `timescale/timescaledb:2.32.2-pg18` on 5461
+  (`postgres/init.sql`: TimescaleDB created in `template1`, user `counter` owning shard databases `counter_0..3`; the
+  image is Postgres 18), `apache/kafka:4.4.0` on 9101 (auto topic creation off: topics are `NewTopic` beans, `views`
+  declared by both its producer and its consumer), `redis:8.12.1-alpine` on 6398 with two ACL users (`topk` → `~topk:*`,
+  `counter` → `~approx:*`, both `-@admin -@dangerous`, default off; `RedisOwnershipTest`), Jaeger UI 16691 / OTLP 4323;
+  `--profile app` adds gateway 8900 (published), view-ingest 8901, counter-service 8902 (`cpus: 1.0`), topk-service
+  8903. Services: view-ingest (views topic, key by `ingest.key`), counter-service (a plain `KafkaConsumer` on one
+  thread, `Ingest` per-view/batched, offsets per partition in the shard's `offsets` table in the flush's transaction;
+  Boot's DataSource/Flyway auto-config off, `ShardDatabases` makes a Hikari pool per shard (5 s connection timeout) and
+  runs Flyway `db/counter` on each; `SnapshotPublisher` publishes every window's top 1,000 to compacted
+  `topk.snapshots`; `/internal/top-k|explain|stats`), topk-service (Reads on-demand/ cache-aside/precomputed;
+  `SnapshotListener` with a group per instance copies snapshots to Redis). Options are `counter.*` (`ingest`, `offsets`,
+  `time`, `windows` hour-rows/rollups/continuous-aggregates, `rolling-hour` tumbling/minute-sum/running, `mode`
+  exact/cms, `dedupe` none/request-key), `topk.reads`, `topk.on-stale`, `ingest.key`, `ingest.requests`
+  (independent/transactional). Episode 11 (a review finding): view-ingest sends a request as one Kafka transaction (its
+  own producer factory copied from Boot's `ProducerFactory`, not a bean; transactional-id prefix random per instance)
+  with headers `request-key` (`Idempotency-Key`) and `copy` (per attempt); counter-service reads `read_committed` and,
+  in the flush's transaction, claims each key for the first copy it sees in `counted_requests` (V4, one row per request
+  per shard, deleted after `counter.dedupe-window`), counting only that copy. Commit markers take offsets, so the
+  consumer reports and commits its position once nothing is pending (`Stats.reached`), or the tests' `awaitApplied`
+  never reaches the end offset. On lost partitions (`onPartitionsLost`) pending views are dropped and the rest rewound.
+  The rolling hour slides and is read in one transaction holding the slide row (`RollingHour.read`). Sketch candidates
+  are scored with the estimate negated (ties keep the lower id), buckets past retention are not written, all-time cells
+  are 8 bytes (`SketchMechanicsTest`). Shard pools have a 30 s `socketTimeout`; view-ingest uses one deadline for
+  sending and acknowledging (`max.block.ms` 1 s). A failed write or position lookup makes the consumer rewind to the
+  stored positions and retry (`DatabaseOutageTest`). Connect timeouts are 2 s (above TCP's 1 s first SYN retransmission:
+  at 500 ms a burst of 256 new connections overflowing topk-service's accept queue became failed reads), topk-service
+  and the gateway run `server.tomcat.accept-count: 1024` (the gateway's at 100 dropped SYNs from k6 bursts too: a 1 s
+  retransmission each, behind Docker Desktop's port forwarder), and the gateway's `UpstreamErrors` answers 502/504
+  instead of 500 (`GatewayUpstreamTest`). view-ingest reads bodies with its own streaming parser (4 MiB
+  `maxDocumentLength`, refused at the 10,001st view), and 503s carry no internal hosts or paths (`ErrorResponsesTest`).
+  `V3__aggregate_indexes.sql` drops TimescaleDB's bucket-only index on each continuous aggregate: with statistics that
+  miss the newest day (estimated at 1 row) it won the plan and read the whole day (`NewestDayStatisticsTest`). Episode
+  9's `RunningSum` keeps `views_last_hour` = sum of `views_by_minute` over [slide − 60 min, slide); flushes and slides
+  lock the `slide` row first. Episode 10: Redis CMS + capped sorted set per window bucket in one Lua script (`#!lua`)
+  fenced by the partitions' offsets; bucket keys expire after their window; Redis sizes width 2/error, depth
+  ⌈log₂(1/p)⌉, and 8.12 accepts negative `CMS.INCRBY` (the source says it can't). System tests: `SystemUnderTest`
+  creates shard databases `counter_s<n>_<i>` from template1 and topics `.s<n>`; a `TestClock` goes to view-ingest,
+  counter-service and topk-service; seams `HeldMisses` (cache misses) and `CrashAfterCommit` (flushes); truth computed
+  by the test (`Truth`, `Windows`), rows written from `pg_stat_user_tables` incl. chunks (`PgStats`), rows read from
+  `/internal/explain`. Measured 1.3 GiB in use with `--profile app` (3.6 GB of limits). Results in its README
+  (`load-tests/top-k/measure.sh`: write and read k6 sweeps, EXPLAIN by data size, the sketch inside Redis).
 - Never "fix" a failing contract test by weakening it. Fix the strategy, or document
   a real trade-off in the module README.
 - Next: key-technologies module ZooKeeper, with the `tech-module` skill (its own named compose project);

@@ -64,6 +64,12 @@ abstract class ReadsContract extends SystemTest {
         assertThat(computations)
                 .as("computations caused by %d readers of one new window", READERS).isLessThanOrEqualTo(1);
         assertThat(statuses).containsOnly(200);
+        // And the answer moves to the new hour, 00:00-01:00 (within a publish interval for precomputed reads).
+        var expected = "2026-12-01T00:00:00Z " + truth.top("hour", clock.instant(), 10);
+        eventually(() -> {
+            var response = api.topK("hour", 10);
+            return response.body().get("start").asString() + " " + response.videos();
+        }, expected, Duration.ofSeconds(10));
     }
 
     /**

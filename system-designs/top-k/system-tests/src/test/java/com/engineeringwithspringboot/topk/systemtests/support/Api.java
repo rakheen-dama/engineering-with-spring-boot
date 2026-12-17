@@ -25,7 +25,7 @@ public final class Api {
     private final RestClient http;
 
     public Api(URI gateway) {
-        this.http = RestClient.create(gateway.toString());
+        this.http = RestClient.builder().baseUrl(gateway.toString()).requestFactory(Http.timeouts()).build();
     }
 
     /** Sends views as a player does, in batches of up to 5,000 (one request each, 202 once Kafka has them). */
@@ -37,6 +37,18 @@ public final class Api {
                     .toList();
             http.post().uri("/v1/views").body(batch).retrieve().toBodilessEntity();
         }
+    }
+
+    /** Sends one request of views with an {@code Idempotency-Key} (null: none); returns the status. */
+    public int send(List<View> views, String idempotencyKey) {
+        var batch = views.stream()
+                .map(v -> Map.of("videoId", v.videoId(), "viewerId", v.viewerId(), "viewedAt", v.viewedAt().toString()))
+                .toList();
+        return http.post().uri("/v1/views").headers(h -> {
+            if (idempotencyKey != null) {
+                h.set("Idempotency-Key", idempotencyKey);
+            }
+        }).body(batch).exchange((request, response) -> response.getStatusCode().value());
     }
 
     public Response topK(String window, int k) {

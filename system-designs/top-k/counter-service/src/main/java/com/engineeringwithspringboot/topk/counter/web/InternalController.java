@@ -35,13 +35,14 @@ class InternalController {
     @GetMapping("/internal/top-k")
     Map<String, Object> topK(@RequestParam String window, @RequestParam(defaultValue = "1000") int k) {
         var w = Window.of(window);
+        checkK(k);
         if (!counts.windows().contains(w)) {
             throw new IllegalArgumentException(w.key() + " is not kept in this mode");
         }
         var now = clock.instant();
         var bounds = w.bounds(now);
         counts.prepare(now);
-        var top = counts.top(w, now, Math.min(k, properties.keep()));
+        var top = counts.top(w, now, k);
         stats.computed(true);
         return Map.of("window", w.key(), "start", bounds.start(), "end", bounds.end(), "asOf", now, "videos", top);
     }
@@ -49,9 +50,16 @@ class InternalController {
     /** What one top K reads (episodes 8 and 9): every query of it on every shard, under EXPLAIN ANALYZE. */
     @GetMapping("/internal/explain")
     Map<String, Object> explain(@RequestParam String window, @RequestParam(defaultValue = "10") int k) {
+        checkK(k);
         var explained = counts.explain(Window.of(window), clock.instant(), k);
         return Map.of("rowsRead", explained.stream().mapToLong(Counts.Explained::rowsRead).sum(),
                 "queries", explained);
+    }
+
+    private void checkK(int k) {
+        if (k < 1 || k > properties.keep()) {
+            throw new IllegalArgumentException("k must be 1-" + properties.keep());
+        }
     }
 
     @GetMapping("/internal/stats")
@@ -62,5 +70,11 @@ class InternalController {
     @ExceptionHandler(IllegalArgumentException.class)
     ProblemDetail badRequest(IllegalArgumentException e) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, e.getMessage());
+    }
+
+    /** The rolling hour moved on under this read (another instance slid it further): read again. */
+    @ExceptionHandler(IllegalStateException.class)
+    ProblemDetail tryAgain(IllegalStateException e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, e.getMessage());
     }
 }

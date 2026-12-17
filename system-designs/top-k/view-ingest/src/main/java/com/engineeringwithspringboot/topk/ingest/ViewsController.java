@@ -1,23 +1,24 @@
 package com.engineeringwithspringboot.topk.ingest;
 
 import jakarta.servlet.http.HttpServletRequest;
+import java.io.IOException;
 import java.io.InputStream;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.TimeUnit;
+import java.util.Set;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.apache.kafka.common.KafkaException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
-import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.JsonToken;
@@ -29,8 +30,9 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * {@code POST /v1/views}: one view, or an array of them (players batch their beacons). 202 once Kafka has every view
- * of the request ({@code acks=all}); 503 if it can't take them in time, so the player sends them again.
+ * {@code POST /v1/views}: one view, or an array of them (players batch their beacons), with an optional
+ * {@code Idempotency-Key} (episode 11). 202 once Kafka has every view of the request ({@code acks=all}); 503 if it
+ * can't take them in time, so the player sends them again, with the same key.
  *
  * <p>The body is read here, by a parser of its own, as a stream: a request is refused at its 10,001st view, or once
  * it passes 4 MiB (room for 10,000 views of the longest ids), while it is read, not after the whole of it has been
@@ -52,26 +54,27 @@ class ViewsController {
             .streamReadConstraints(StreamReadConstraints.builder().maxDocumentLength(MAX_BYTES).build())
             .build()).disable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).build();
 
-    private final KafkaTemplate<String, String> kafka;
-    private final JsonMapper json;
+    private static final Set<String> FIELDS = Set.of("videoId", "viewerId", "viewedAt");
+
+    private final ViewSender sender;
     private final InstantSource clock;
     private final IngestProperties properties;
 
-    ViewsController(KafkaTemplate<String, String> kafka, JsonMapper json, InstantSource clock,
-                    IngestProperties properties) {
-        this.kafka = kafka;
-        this.json = json;
+    ViewsController(ViewSender sender, InstantSource clock, IngestProperties properties) {
+        this.sender = sender;
         this.clock = clock;
         this.properties = properties;
     }
 
     @PostMapping(path = "/v1/views", consumes = "application/json")
-    ResponseEntity<Map<String, Integer>> record(HttpServletRequest request) throws Exception {
+    ResponseEntity<Map<String, Integer>> record(HttpServletRequest request,
+                                                @RequestHeader(name = "Idempotency-Key", required = false)
+                                                String idempotencyKey) throws IOException {
+        if (idempotencyKey != null && !ID.matcher(idempotencyKey).matches()) {
+            throw new BadView("Idempotency-Key must be 1-64 of A-Z a-z 0-9 _ . : -");
+        }
         var views = read(request.getInputStream(), clock.instant());
-        var sends = views.stream()
-                .map(v -> kafka.send(properties.topic(), properties.key().of(v), json.writeValueAsString(v)))
-                .toArray(CompletableFuture[]::new);
-        CompletableFuture.allOf(sends).get(properties.sendTimeout().toMillis(), TimeUnit.MILLISECONDS);
+        sender.send(views, idempotencyKey);
         return ResponseEntity.accepted().body(Map.of("accepted", views.size()));
     }
 
@@ -105,6 +108,12 @@ class ViewsController {
     }
 
     private ViewEvent parse(JsonNode node, Instant now) {
+        // A misspelt field (viewedAT) would otherwise be dropped, and the view counted at "now".
+        for (var field : node.propertyNames()) {
+            if (!FIELDS.contains(field)) {
+                throw new BadView("unknown field " + field + " (expected videoId, viewerId, viewedAt)");
+            }
+        }
         var videoId = text(node, "videoId");
         var viewerId = text(node, "viewerId");
         var viewedAt = node.hasNonNull("viewedAt") ? Instant.parse(node.get("viewedAt").asString()) : now;
@@ -138,8 +147,12 @@ class ViewsController {
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "not valid JSON: " + e.getOriginalMessage());
     }
 
-    /** The cause stays in the log: a player needs to know to send again, not which broker failed. */
-    @ExceptionHandler({java.util.concurrent.TimeoutException.class, java.util.concurrent.ExecutionException.class})
+    /**
+     * Not recorded (in time): the player sends the request again. A failed send can also throw synchronously
+     * (KafkaException), not only through its future. The cause stays in the log: a player needs to know to send
+     * again, not which broker failed.
+     */
+    @ExceptionHandler({ViewSender.NotRecorded.class, KafkaException.class})
     ProblemDetail kafkaUnavailable(Exception e) {
         log.warn("views not recorded", e);
         return ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, "views not recorded; send them again");

@@ -75,6 +75,20 @@ public final class RunningSum implements RollingHour {
                 at(from), at(from), at(to), at(from.minus(HOUR)), at(to.minus(HOUR)));
     }
 
+    /**
+     * The running count holds whatever window the slide is at, so check it is the one asked for: the slide row is
+     * locked by this transaction's prepare, and only another instance with a later clock could have moved it further.
+     */
+    @Override
+    public List<com.engineeringwithspringboot.topk.counter.window.Ranked> read(JdbcClient db, Bounds rolling,
+                                                                             int k) {
+        var position = lockPosition(db);
+        if (!rolling.end().equals(position)) {
+            throw new IllegalStateException("the rolling hour is at " + position + ", not " + rolling.end());
+        }
+        return top(rolling, k).ranked(db);
+    }
+
     @Override
     public Query top(Bounds rolling, int k) {
         return Query.of("SELECT video_id, views FROM views_last_hour ORDER BY views DESC, video_id LIMIT ?", k);

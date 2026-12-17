@@ -25,6 +25,7 @@ components:
   schemas:
     TopK:
       type: object
+      additionalProperties: false
       required: [window, start, end, asOf, videos]
       properties:
         window: { type: string }
@@ -35,6 +36,8 @@ components:
           type: array
           items:
             type: object
+            additionalProperties: false
+            required: [videoId, views]
             properties:
               videoId: { type: string }
               views: { type: integer }

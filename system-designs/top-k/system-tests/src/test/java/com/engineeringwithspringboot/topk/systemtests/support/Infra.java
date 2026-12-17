@@ -38,8 +38,8 @@ public final class Infra {
             .withExposedPorts(6379)
             .withCommand("redis-server", "--save", "", "--appendonly", "no",
                     "--user", "default", "off",
-                    "--user", "topk", "on", ">topk", "~topk:*", "+@all",
-                    "--user", "counter", "on", ">counter", "~approx:*", "+@all")
+                    "--user", "topk", "on", ">topk", "~topk:*", "+@all", "-@admin", "-@dangerous",
+                    "--user", "counter", "on", ">counter", "~approx:*", "+@all", "-@admin", "-@dangerous")
             .waitingFor(Wait.forLogMessage(".*Ready to accept connections.*", 1));
 
     static {

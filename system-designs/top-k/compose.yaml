@@ -65,7 +65,8 @@ services:
 
   redis:
     # topk-service's snapshots (keys topk:*) and, in episode 10, counter-service's sketches (keys approx:*). One
-    # server, two ACL users, each allowed only its own keys: ownership is enforced as in Postgres. No persistence:
+    # server, two ACL users, each allowed only its own keys and no @admin or @dangerous command (FLUSHALL, ACL, CONFIG,
+    # KEYS ...: key patterns don't restrict those): ownership is enforced as in Postgres. No persistence:
     # snapshots are republished every few seconds; episode 10's sketches are approximate by design (README).
     image: redis:8.12.1-alpine
     labels:
@@ -73,8 +74,8 @@ services:
     command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "96mb",
               "--maxmemory-policy", "noeviction",
               "--user", "default", "off",
-              "--user", "topk", "on", ">topk", "~topk:*", "+@all",
-              "--user", "counter", "on", ">counter", "~approx:*", "+@all"]
+              "--user", "topk", "on", ">topk", "~topk:*", "+@all", "-@admin", "-@dangerous",
+              "--user", "counter", "on", ">counter", "~approx:*", "+@all", "-@admin", "-@dangerous"]
     ports:
       - "127.0.0.1:6398:6379"   # 6379 is the root compose's, 6381-6397 belong to other modules
     mem_limit: 128m
@@ -101,6 +102,7 @@ services:
       JAVA_TOOL_OPTIONS: -Xmx128m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=40m -Xss512k
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       INGEST_KEY: ${INGEST_KEY:-video}                   # episode 7: viewer ❌ | video
+      INGEST_REQUESTS: ${INGEST_REQUESTS:-transactional} # episode 11: independent ❌ | transactional
     mem_limit: 384m
 
   counter-service:
@@ -124,6 +126,7 @@ services:
       COUNTER_WINDOWS: ${COUNTER_WINDOWS:-rollups}                # episode 8: hour-rows ❌ | rollups | continuous-aggregates
       COUNTER_ROLLING_HOUR: ${COUNTER_ROLLING_HOUR:-running}      # episode 9: tumbling ❌ | minute-sum ❌ | running
       COUNTER_MODE: ${COUNTER_MODE:-exact}                        # episode 10: exact | cms
+      COUNTER_DEDUPE: ${COUNTER_DEDUPE:-request-key}              # episode 11: none ❌ | request-key
     cpus: 1.0                   # on purpose: one core, so the write path's limits show in the measurements
     mem_limit: 640m
 

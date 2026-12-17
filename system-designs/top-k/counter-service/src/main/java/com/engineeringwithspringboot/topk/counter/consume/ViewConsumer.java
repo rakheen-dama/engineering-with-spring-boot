@@ -50,6 +50,8 @@ public class ViewConsumer implements SmartLifecycle {
     private volatile boolean running;
     private volatile Thread thread;
     private volatile KafkaConsumer<String, String> consumer;
+    /** Set after a failure or a loss of partitions: go back to the stored positions before polling again. */
+    private boolean rewinding;
 
     ViewConsumer(CounterProperties properties, @Value("${spring.kafka.bootstrap-servers}") String bootstrapServers,
                  Ingest ingest, Timestamps timestamps, Counts counts, Stats stats, ObjectProvider<FlushHooks> hooks,
@@ -96,7 +98,6 @@ public class ViewConsumer implements SmartLifecycle {
             consumer = c;
             c.subscribe(List.of(properties.topics().views()), new Positions(c));
             boolean crashed = false;
-            boolean rewinding = false;
             while (running && !crashed) {
                 try {
                     if (rewinding) {
@@ -105,6 +106,9 @@ public class ViewConsumer implements SmartLifecycle {
                     }
                     var polled = poll(c);
                     write(c, ingest.add(polled));
+                    if (ingest.idle()) {
+                        caughtUp(c);
+                    }
                 } catch (WakeupException e) {
                     // stop() woke the poll
                 } catch (FlushHooks.Crash e) {
@@ -140,9 +144,39 @@ public class ViewConsumer implements SmartLifecycle {
                 log.warn("skipping unreadable view at {}-{}@{}: {}", r.topic(), r.partition(), r.offset(), e.toString());
                 continue;
             }
-            polled.add(new Polled(r.partition(), r.offset(), new Key(view.videoId(), Buckets.minute(timestamps.of(view)))));
+            polled.add(new Polled(r.partition(), r.offset(), copy(r),
+                    new Key(view.videoId(), Buckets.minute(timestamps.of(view)))));
         }
         return polled;
+    }
+
+    /**
+     * Everything polled is written, so everything before the consumer's position is: report and commit that position.
+     * It can be past the last record: a transaction's commit marker, or an aborted request's records (episode 11),
+     * take offsets too, and are never handed to the consumer. The commit is for lag monitoring: with offsets in the
+     * database, a restart reads those instead.
+     */
+    private void caughtUp(KafkaConsumer<String, String> c) {
+        var positions = new HashMap<TopicPartition, OffsetAndMetadata>();
+        for (var partition : c.assignment()) {
+            long position = c.position(partition);
+            stats.reached(partition.partition(), position);
+            positions.put(partition, new OffsetAndMetadata(position));
+        }
+        if (!positions.isEmpty()) {
+            c.commitAsync(positions, null);
+        }
+    }
+
+    /** The request copy a record came in (episode 11): view-ingest's record headers, when it sent any. */
+    private static Copy copy(org.apache.kafka.clients.consumer.ConsumerRecord<String, String> record) {
+        var key = record.headers().lastHeader("request-key");
+        var copy = record.headers().lastHeader("copy");
+        if (key == null || copy == null) {
+            return Copy.NONE;
+        }
+        return new Copy(new String(key.value(), java.nio.charset.StandardCharsets.UTF_8),
+                new String(copy.value(), java.nio.charset.StandardCharsets.UTF_8));
     }
 
     private void write(KafkaConsumer<String, String> c, List<Flush> flushes) {
@@ -204,9 +238,22 @@ public class ViewConsumer implements SmartLifecycle {
             this.c = c;
         }
 
+        /** An orderly hand-over: write what was summed (and its positions) before another consumer starts. */
         @Override
         public void onPartitionsRevoked(Collection<TopicPartition> partitions) {
             write(c, ingest.drain());
+        }
+
+        /**
+         * Lost, not handed over (this consumer was thrown out of the group): another may already be counting these
+         * partitions from the stored positions, so writing the pending views now would count them twice. Drop them
+         * all, and read the partitions still assigned again from their stored positions. (Kafka's default here
+         * calls onPartitionsRevoked, which writes.)
+         */
+        @Override
+        public void onPartitionsLost(Collection<TopicPartition> partitions) {
+            ingest.reset();
+            rewinding = true;
         }
 
         @Override
@@ -230,6 +277,8 @@ public class ViewConsumer implements SmartLifecycle {
         config.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
         config.put(ConsumerConfig.MAX_POLL_RECORDS_CONFIG, 5000);
         config.put(ConsumerConfig.ALLOW_AUTO_CREATE_TOPICS_CONFIG, false);
+        // Episode 11: a request sent in a transaction that aborted is never read.
+        config.put(ConsumerConfig.ISOLATION_LEVEL_CONFIG, "read_committed");
         config.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
         config.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
         return config;

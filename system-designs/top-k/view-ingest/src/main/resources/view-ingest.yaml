@@ -18,6 +18,7 @@ spring:
         linger.ms: 5                               # batch a request's views into few produce requests
         delivery.timeout.ms: 5000
         request.timeout.ms: 4000
+        max.block.ms: 1000                         # a send can block (metadata, a full buffer): 1 s, not 60 s
     template:
       observation-enabled: true                    # the record carries the trace (traceparent header)
   docker:
@@ -43,5 +44,7 @@ ingest:
   topic: views
   partitions: 4
   key: video              # episode 7: viewer ❌ | video
-  max-skew: 1m
-  send-timeout: 5s
+  max-skew: 1m            # the contracts' "a minute ahead at most" is this default
+  send-timeout: 5s        # one deadline: handing a request's views to the producer, and their acknowledgements
+  requests: transactional # episode 11: independent ❌ | transactional
+  transaction-id-prefix: view-ingest-${random.uuid}-   # unique per instance
