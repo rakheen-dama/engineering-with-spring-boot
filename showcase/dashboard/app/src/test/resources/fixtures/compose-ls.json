@@ -1,0 +1,1 @@
+[{"Name": "portainer_portainer-docker-extension-desktop-extension", "Status": "running(1)", "ConfigFiles": "/home/user/Library/Containers/com.docker.docker/Data/extensions/portainer_portainer-docker-extension/vm/docker-compose.yml"}, {"Name": "showcase-webhooks", "Status": "running(8)", "ConfigFiles": "/repo/showcase/webhooks/compose.yaml"}]

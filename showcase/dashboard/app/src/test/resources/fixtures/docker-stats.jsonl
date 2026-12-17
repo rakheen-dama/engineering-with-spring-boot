@@ -1,0 +1,11 @@
+{"ID": "b398f96cf8b0", "Name": "showcase-webhooks-gateway-1", "MemUsage": "196.4MiB / 384MiB", "MemPerc": "51.15%", "CPUPerc": "0.08%"}
+{"ID": "f215e1b370a7", "Name": "showcase-webhooks-subscription-service-1", "MemUsage": "215.5MiB / 384MiB", "MemPerc": "56.13%", "CPUPerc": "6.71%"}
+{"ID": "130c69babad6", "Name": "showcase-webhooks-delivery-service-1", "MemUsage": "255.5MiB / 448MiB", "MemPerc": "57.04%", "CPUPerc": "5.76%"}
+{"ID": "274d6398a18b", "Name": "showcase-webhooks-orders-service-1", "MemUsage": "211.2MiB / 384MiB", "MemPerc": "55.00%", "CPUPerc": "4.58%"}
+{"ID": "fcaa2877696c", "Name": "showcase-webhooks-merchant-app-1", "MemUsage": "193.9MiB / 384MiB", "MemPerc": "50.49%", "CPUPerc": "0.19%"}
+{"ID": "44884b371e11", "Name": "showcase-webhooks-kafka-1", "MemUsage": "359.5MiB / 768MiB", "MemPerc": "46.81%", "CPUPerc": "3.76%"}
+{"ID": "471a290df44a", "Name": "showcase-webhooks-postgres-1", "MemUsage": "131.4MiB / 512MiB", "MemPerc": "25.66%", "CPUPerc": "3.50%"}
+{"ID": "26defe37d3ef", "Name": "showcase-webhooks-jaeger-1", "MemUsage": "17.74MiB / 384MiB", "MemPerc": "4.62%", "CPUPerc": "0.08%"}
+{"ID": "7d9c0d5ddaec", "Name": "k3d-showcase-serverlb", "MemUsage": "19.41MiB / 12.65GiB", "MemPerc": "0.15%", "CPUPerc": "0.00%"}
+{"ID": "54382bf45406", "Name": "k3d-showcase-server-0", "MemUsage": "2.506GiB / 12.65GiB", "MemPerc": "19.80%", "CPUPerc": "11.51%"}
+{"ID": "82fcddf8f9b5", "Name": "probe-cagg", "MemUsage": "130.9MiB / 12.65GiB", "MemPerc": "1.01%", "CPUPerc": "0.01%"}

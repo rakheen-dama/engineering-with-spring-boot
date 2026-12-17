@@ -1,0 +1,9 @@
+delivery-service-65f484869f-m2zkb          618m   233Mi   
+delivery-service-65f484869f-vj6mq          72m    236Mi   
+gateway-6b5648fb6f-qblmt                   74m    191Mi   
+merchant-app-5fcc94d865-lvllq              415m   190Mi   
+orders-service-6f874bd5bf-8v929            191m   197Mi   
+subscription-service-5878989f4b-wqtnc      115m   205Mi   
+webhooks-dual-role-0                       111m   622Mi   
+webhooks-entity-operator-9f4c8f74f-drkwq   6m     147Mi   
+webhooks-pg-1                              53m    220Mi   

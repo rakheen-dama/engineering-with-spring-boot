@@ -182,6 +182,13 @@ React + Vite + TypeScript, Tailwind, shadcn/ui components. Follow `ui-kit/README
 It runs only the app's `run.sh` and the documented Helm/k3d commands, nothing else.
 It is the first thing the pilot phase builds after the pilot app.
 
+**As built** (`dashboard/README.md`): `dashboard/run.sh up` runs the jar on the host (it needs the host's docker,
+helm, kubectl, k3d and the apps' scripts), actuator on 127.0.0.1:31001. Actions per app: `run.sh up [--replace]
+[--no-build] | down | reset` locally, `deploy/k3d.sh` with the same verbs on k3d, and `k3d/platform.sh up | down`.
+For a new app to appear runnable it needs only those scripts and a catalogue entry; its health is read from
+`/api/system/health` on its entry point (locally `localhost:31100`, on k3d `127.0.0.1:38080` with
+`Host: <id>.localhost`), and its containers from compose project `showcase-<id>` or namespace `showcase-<id>`.
+
 ## Deployment (Kubernetes + Helm; planned, verified locally, never deployed)
 
 - One local cluster for all apps: **k3d cluster `showcase`**, with one app installed at a

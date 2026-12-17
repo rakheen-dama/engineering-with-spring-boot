@@ -1,0 +1,525 @@
+{
+ "apiVersion": "v1",
+ "kind": "List",
+ "items": [
+  {
+   "metadata": {
+    "name": "delivery-service-65f484869f-m2zkb",
+    "labels": {
+     "app.kubernetes.io/name": "delivery-service"
+    }
+   },
+   "spec": {
+    "containers": [
+     {
+      "name": "delivery-service",
+      "resources": {
+       "limits": {
+        "cpu": "1",
+        "memory": "448Mi"
+       },
+       "requests": {
+        "cpu": "250m",
+        "memory": "448Mi"
+       }
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running",
+    "startTime": "2026-12-17T22:15:56Z",
+    "conditions": [
+     {
+      "type": "PodReadyToStartContainers",
+      "status": "True"
+     },
+     {
+      "type": "Initialized",
+      "status": "True"
+     },
+     {
+      "type": "Ready",
+      "status": "True"
+     },
+     {
+      "type": "ContainersReady",
+      "status": "True"
+     },
+     {
+      "type": "PodScheduled",
+      "status": "True"
+     }
+    ],
+    "containerStatuses": [
+     {
+      "name": "delivery-service",
+      "ready": true,
+      "restartCount": 0
+     }
+    ]
+   }
+  },
+  {
+   "metadata": {
+    "name": "delivery-service-65f484869f-vj6mq",
+    "labels": {
+     "app.kubernetes.io/name": "delivery-service"
+    }
+   },
+   "spec": {
+    "containers": [
+     {
+      "name": "delivery-service",
+      "resources": {
+       "limits": {
+        "cpu": "1",
+        "memory": "448Mi"
+       },
+       "requests": {
+        "cpu": "250m",
+        "memory": "448Mi"
+       }
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running",
+    "startTime": "2026-12-17T22:15:41Z",
+    "conditions": [
+     {
+      "type": "PodReadyToStartContainers",
+      "status": "True"
+     },
+     {
+      "type": "Initialized",
+      "status": "True"
+     },
+     {
+      "type": "Ready",
+      "status": "True"
+     },
+     {
+      "type": "ContainersReady",
+      "status": "True"
+     },
+     {
+      "type": "PodScheduled",
+      "status": "True"
+     }
+    ],
+    "containerStatuses": [
+     {
+      "name": "delivery-service",
+      "ready": true,
+      "restartCount": 0
+     }
+    ]
+   }
+  },
+  {
+   "metadata": {
+    "name": "gateway-6b5648fb6f-qblmt",
+    "labels": {
+     "app.kubernetes.io/name": "gateway"
+    }
+   },
+   "spec": {
+    "containers": [
+     {
+      "name": "gateway",
+      "resources": {
+       "limits": {
+        "cpu": "1",
+        "memory": "384Mi"
+       },
+       "requests": {
+        "cpu": "100m",
+        "memory": "384Mi"
+       }
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running",
+    "startTime": "2026-12-17T22:15:41Z",
+    "conditions": [
+     {
+      "type": "PodReadyToStartContainers",
+      "status": "True"
+     },
+     {
+      "type": "Initialized",
+      "status": "True"
+     },
+     {
+      "type": "Ready",
+      "status": "True"
+     },
+     {
+      "type": "ContainersReady",
+      "status": "True"
+     },
+     {
+      "type": "PodScheduled",
+      "status": "True"
+     }
+    ],
+    "containerStatuses": [
+     {
+      "name": "gateway",
+      "ready": true,
+      "restartCount": 0
+     }
+    ]
+   }
+  },
+  {
+   "metadata": {
+    "name": "merchant-app-5fcc94d865-lvllq",
+    "labels": {
+     "app.kubernetes.io/name": "merchant-app"
+    }
+   },
+   "spec": {
+    "containers": [
+     {
+      "name": "merchant-app",
+      "resources": {
+       "limits": {
+        "cpu": "1",
+        "memory": "384Mi"
+       },
+       "requests": {
+        "cpu": "100m",
+        "memory": "384Mi"
+       }
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running",
+    "startTime": "2026-12-17T22:15:41Z",
+    "conditions": [
+     {
+      "type": "PodReadyToStartContainers",
+      "status": "True"
+     },
+     {
+      "type": "Initialized",
+      "status": "True"
+     },
+     {
+      "type": "Ready",
+      "status": "True"
+     },
+     {
+      "type": "ContainersReady",
+      "status": "True"
+     },
+     {
+      "type": "PodScheduled",
+      "status": "True"
+     }
+    ],
+    "containerStatuses": [
+     {
+      "name": "merchant-app",
+      "ready": true,
+      "restartCount": 0
+     }
+    ]
+   }
+  },
+  {
+   "metadata": {
+    "name": "orders-service-6f874bd5bf-8v929",
+    "labels": {
+     "app.kubernetes.io/name": "orders-service"
+    }
+   },
+   "spec": {
+    "containers": [
+     {
+      "name": "orders-service",
+      "resources": {
+       "limits": {
+        "cpu": "1",
+        "memory": "384Mi"
+       },
+       "requests": {
+        "cpu": "100m",
+        "memory": "384Mi"
+       }
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running",
+    "startTime": "2026-12-17T22:15:41Z",
+    "conditions": [
+     {
+      "type": "PodReadyToStartContainers",
+      "status": "True"
+     },
+     {
+      "type": "Initialized",
+      "status": "True"
+     },
+     {
+      "type": "Ready",
+      "status": "True"
+     },
+     {
+      "type": "ContainersReady",
+      "status": "True"
+     },
+     {
+      "type": "PodScheduled",
+      "status": "True"
+     }
+    ],
+    "containerStatuses": [
+     {
+      "name": "orders-service",
+      "ready": true,
+      "restartCount": 0
+     }
+    ]
+   }
+  },
+  {
+   "metadata": {
+    "name": "subscription-service-5878989f4b-wqtnc",
+    "labels": {
+     "app.kubernetes.io/name": "subscription-service"
+    }
+   },
+   "spec": {
+    "containers": [
+     {
+      "name": "subscription-service",
+      "resources": {
+       "limits": {
+        "cpu": "1",
+        "memory": "384Mi"
+       },
+       "requests": {
+        "cpu": "100m",
+        "memory": "384Mi"
+       }
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running",
+    "startTime": "2026-12-17T22:15:41Z",
+    "conditions": [
+     {
+      "type": "PodReadyToStartContainers",
+      "status": "True"
+     },
+     {
+      "type": "Initialized",
+      "status": "True"
+     },
+     {
+      "type": "Ready",
+      "status": "True"
+     },
+     {
+      "type": "ContainersReady",
+      "status": "True"
+     },
+     {
+      "type": "PodScheduled",
+      "status": "True"
+     }
+    ],
+    "containerStatuses": [
+     {
+      "name": "subscription-service",
+      "ready": true,
+      "restartCount": 0
+     }
+    ]
+   }
+  },
+  {
+   "metadata": {
+    "name": "webhooks-dual-role-0",
+    "labels": {
+     "app.kubernetes.io/name": "kafka"
+    }
+   },
+   "spec": {
+    "containers": [
+     {
+      "name": "kafka",
+      "resources": {
+       "limits": {
+        "memory": "1Gi"
+       },
+       "requests": {
+        "cpu": "100m",
+        "memory": "768Mi"
+       }
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running",
+    "startTime": "2026-12-17T22:14:55Z",
+    "conditions": [
+     {
+      "type": "PodReadyToStartContainers",
+      "status": "True"
+     },
+     {
+      "type": "Initialized",
+      "status": "True"
+     },
+     {
+      "type": "Ready",
+      "status": "True"
+     },
+     {
+      "type": "ContainersReady",
+      "status": "True"
+     },
+     {
+      "type": "PodScheduled",
+      "status": "True"
+     }
+    ],
+    "containerStatuses": [
+     {
+      "name": "kafka",
+      "ready": true,
+      "restartCount": 0
+     }
+    ]
+   }
+  },
+  {
+   "metadata": {
+    "name": "webhooks-entity-operator-9f4c8f74f-drkwq",
+    "labels": {
+     "app.kubernetes.io/name": "entity-operator"
+    }
+   },
+   "spec": {
+    "containers": [
+     {
+      "name": "topic-operator",
+      "resources": {
+       "limits": {
+        "memory": "384Mi"
+       },
+       "requests": {
+        "cpu": "50m",
+        "memory": "192Mi"
+       }
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running",
+    "startTime": "2026-12-17T22:15:18Z",
+    "conditions": [
+     {
+      "type": "PodReadyToStartContainers",
+      "status": "True"
+     },
+     {
+      "type": "Initialized",
+      "status": "True"
+     },
+     {
+      "type": "Ready",
+      "status": "True"
+     },
+     {
+      "type": "ContainersReady",
+      "status": "True"
+     },
+     {
+      "type": "PodScheduled",
+      "status": "True"
+     }
+    ],
+    "containerStatuses": [
+     {
+      "name": "topic-operator",
+      "ready": true,
+      "restartCount": 0
+     }
+    ]
+   }
+  },
+  {
+   "metadata": {
+    "name": "webhooks-pg-1",
+    "labels": {
+     "app.kubernetes.io/name": "postgresql"
+    }
+   },
+   "spec": {
+    "containers": [
+     {
+      "name": "postgres",
+      "resources": {
+       "limits": {
+        "memory": "512Mi"
+       },
+       "requests": {
+        "cpu": "100m",
+        "memory": "256Mi"
+       }
+      }
+     }
+    ]
+   },
+   "status": {
+    "phase": "Running",
+    "startTime": "2026-12-17T22:14:53Z",
+    "conditions": [
+     {
+      "type": "PodReadyToStartContainers",
+      "status": "True"
+     },
+     {
+      "type": "Initialized",
+      "status": "True"
+     },
+     {
+      "type": "Ready",
+      "status": "True"
+     },
+     {
+      "type": "ContainersReady",
+      "status": "True"
+     },
+     {
+      "type": "PodScheduled",
+      "status": "True"
+     }
+    ],
+    "containerStatuses": [
+     {
+      "name": "postgres",
+      "ready": true,
+      "restartCount": 0
+     }
+    ]
+   }
+  }
+ ]
+}

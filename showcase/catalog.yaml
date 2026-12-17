@@ -11,6 +11,7 @@ defaults:
   port_base: 31100                           # every app: entry at http://localhost:31100; slots in showcase/CLAUDE.md
   dashboard: http://127.0.0.1:31000
   k3d_entry: http://<id>.localhost:38080     # one shared k3d cluster, one app installed at a time
+  repo_url: https://github.com/rakheen-dama/engineering-with-spring-boot   # lesson links (dashboard)
 
 apps:
   # ── System designs ────────────────────────────────────────────────

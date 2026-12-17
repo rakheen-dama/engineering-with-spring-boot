@@ -1,0 +1,88 @@
+[
+ {
+  "Id": "130c69babad604e228ec0dd6178e4caa03d5c6ee032887cb13345e62bec2e85e",
+  "Name": "/showcase-webhooks-delivery-service-1",
+  "RestartCount": 0,
+  "State": {
+   "Status": "running",
+   "Running": true,
+   "StartedAt": "2026-12-17T22:13:40.549472795Z"
+  }
+ },
+ {
+  "Id": "b398f96cf8b09fc1d55996860c60e3dfca641de1850ebbd8d0e9c8cd13741a61",
+  "Name": "/showcase-webhooks-gateway-1",
+  "RestartCount": 0,
+  "State": {
+   "Status": "running",
+   "Running": true,
+   "StartedAt": "2026-12-17T22:13:40.702191003Z"
+  }
+ },
+ {
+  "Id": "26defe37d3ef3e444e55268f295c6bf4003e82cda7ef1e59faac64a8af26ff69",
+  "Name": "/showcase-webhooks-jaeger-1",
+  "RestartCount": 0,
+  "State": {
+   "Status": "running",
+   "Running": true,
+   "StartedAt": "2026-12-17T22:13:35.846804501Z"
+  }
+ },
+ {
+  "Id": "44884b371e112d53e78423120ea84df083de08e5141ef629a42a5dd2e6e70c08",
+  "Name": "/showcase-webhooks-kafka-1",
+  "RestartCount": 0,
+  "State": {
+   "Status": "running",
+   "Running": true,
+   "StartedAt": "2026-12-17T22:13:35.849937626Z",
+   "Health": {
+    "Status": "healthy"
+   }
+  }
+ },
+ {
+  "Id": "fcaa2877696cb6f1d6e3da35dfdd38f07dd96aabf5a04c7c216b7567efbe41bd",
+  "Name": "/showcase-webhooks-merchant-app-1",
+  "RestartCount": 0,
+  "State": {
+   "Status": "running",
+   "Running": true,
+   "StartedAt": "2026-12-17T22:13:38.548360752Z"
+  }
+ },
+ {
+  "Id": "274d6398a18b34cbc2a7f2b89a4572fbf9b61d7b91eff125a02613d837c44bb5",
+  "Name": "/showcase-webhooks-orders-service-1",
+  "RestartCount": 0,
+  "State": {
+   "Status": "running",
+   "Running": true,
+   "StartedAt": "2026-12-17T22:13:40.550766462Z"
+  }
+ },
+ {
+  "Id": "471a290df44a312e8073e2f78d0a880e77c5f671b2e88a55490ab8cda961c05e",
+  "Name": "/showcase-webhooks-postgres-1",
+  "RestartCount": 0,
+  "State": {
+   "Status": "running",
+   "Running": true,
+   "StartedAt": "2026-12-17T22:13:35.853336418Z",
+   "Health": {
+    "Status": "healthy"
+   }
+  }
+ },
+ {
+  "Id": "f215e1b370a797f35e9f18bb2df82b1e1b511ce03dca4b5f7bfa4c2da1be39bb",
+  "Name": "/showcase-webhooks-subscription-service-1",
+  "RestartCount": 0,
+  "State": {
+   "Status": "running",
+   "Running": true,
+   "StartedAt": "2026-12-17T22:13:40.550349795Z"
+  }
+ }
+]
