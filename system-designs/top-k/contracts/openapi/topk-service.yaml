@@ -1,0 +1,43 @@
+openapi: 3.1.0
+info:
+  title: topk-service
+  version: "1"
+  description: The most viewed videos of a window.
+paths:
+  /v1/views/top-k:
+    get:
+      summary: A window's top K
+      parameters:
+        - name: window
+          in: query
+          required: true
+          description: >-
+            hour, day and month are the last full UTC calendar hour, day and month (tumbling: at 10:06 the hour is
+            09:00-10:00); all-time is everything counted; rolling-hour is the last 60 minutes, by the minute
+            (episode 9: at 10:06, 09:06-10:06). With episode 10's sketch, rolling-hour is not kept.
+          schema: { enum: [hour, day, month, all-time, rolling-hour] }
+        - { name: k, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 1000, default: 10 } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TopK" } } } }
+        "400": { description: An unknown window or a k out of range (problem details) }
+        "503": { description: "No answer to give - no snapshot yet (or, episode 3's ❌, it expired), or counter-service unreachable for the on-demand and cache-aside options (problem details; nothing about what is behind the gateway)" }
+components:
+  schemas:
+    TopK:
+      type: object
+      additionalProperties: false
+      required: [window, start, end, asOf, videos]
+      properties:
+        window: { type: string }
+        start: { type: string, format: date-time, description: "The window this answer covers. While counter-service is down it can be an earlier window than the one asked for (episode 3)." }
+        end: { type: string, format: date-time }
+        asOf: { type: string, format: date-time, description: "When it was computed: how stale it is." }
+        videos:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [videoId, views]
+            properties:
+              videoId: { type: string }
+              views: { type: integer }

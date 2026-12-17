@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "snapshot.schema.json",
+  "title": "Snapshot",
+  "description": "Published on topk.snapshots (1 partition; key: the window; compacted) every publish interval (5 s): one window's top 1,000 as counter-service computed it. A consumer keeps the newest per key.",
+  "type": "object",
+  "required": ["window", "start", "end", "asOf", "videos"],
+  "properties": {
+    "window": { "enum": ["hour", "day", "month", "all-time", "rolling-hour"] },
+    "start": { "type": "string", "format": "date-time", "description": "The window's start (UTC calendar boundary; the epoch for all-time)." },
+    "end": { "type": "string", "format": "date-time", "description": "Its end, exclusive (for all-time, asOf)." },
+    "asOf": { "type": "string", "format": "date-time", "description": "When it was computed." },
+    "videos": {
+      "type": "array",
+      "maxItems": 1000,
+      "description": "Most views first; ties by videoId ascending.",
+      "items": {
+        "type": "object",
+        "required": ["videoId", "views"],
+        "properties": {
+          "videoId": { "type": "string" },
+          "views": { "type": "integer", "minimum": 1, "description": "Exact, or with episode 10's sketch an estimate: never below the true count." }
+        }
+      }
+    }
+  }
+}

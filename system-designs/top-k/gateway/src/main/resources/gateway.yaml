@@ -1,0 +1,46 @@
+# gateway: the system's entry point (Spring Cloud Gateway Server Web MVC).
+server:
+  port: 8900
+  tomcat:
+    # Connections waiting to be accepted (the listen backlog; Tomcat's default is 100, capped by the kernel's
+    # net.core.somaxconn). Every reader of a burst connects here first: at 100, a burst of 256 had SYNs dropped, and
+    # each cost its request TCP's 1 s retransmission (README, "A burst of new connections").
+    accept-count: 1024
+
+spring:
+  application:
+    name: gateway
+  threads:
+    virtual:
+      enabled: true
+  http:
+    clients:
+      # Every call through the gateway has a timeout; none is retried at the edge. The connect timeout is longer than
+      # TCP's first SYN retransmission (1 s, RFC 6298): a connection request dropped by a full accept queue is retried
+      # by the kernel and costs a second, instead of failing (README, "Reads"). The read timeout outlasts
+      # topk-service's own call to counter-service (2 s connect + 2 s read).
+      connect-timeout: 2s
+      read-timeout: 5s
+  docker:
+    compose:
+      file: ../compose.yaml
+      lifecycle-management: start-only
+
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: false     # traces only: Jaeger takes no metrics
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4323/v1/traces
+
+gateway:
+  services:
+    ingest: http://localhost:8901
+    topk: http://localhost:8903

@@ -1,0 +1,55 @@
+# view-ingest: takes views from players. Named after the service (spring.config.name), not application.yaml: the
+# services share one classpath in system-tests.
+server:
+  port: 8901
+
+spring:
+  application:
+    name: view-ingest
+  threads:
+    virtual:
+      enabled: true
+  kafka:
+    bootstrap-servers: localhost:9101
+    producer:
+      acks: all                                    # 202 means the view is on the broker
+      properties:
+        enable.idempotence: true                   # a retried send doesn't add the view twice
+        linger.ms: 5                               # batch a request's views into few produce requests
+        delivery.timeout.ms: 5000
+        request.timeout.ms: 4000
+        max.block.ms: 1000                         # a send can block (metadata, a full buffer): 1 s, not 60 s
+    template:
+      observation-enabled: true                    # the record carries the trace (traceparent header)
+  docker:
+    compose:
+      file: ../compose.yaml                        # the design's compose project (ewsb-top-k)
+      lifecycle-management: start-only
+
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: false     # traces only: Jaeger takes no metrics
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4323/v1/traces   # Jaeger in compose.yaml
+
+ingest:
+  topic: views
+  partitions: 4
+  key: video              # episode 7: viewer ❌ | video
+  max-skew: 1m            # the contracts' "a minute ahead at most" is this default
+  # One deadline: handing a request's views to the producer, and their acknowledgements. A send started just before
+  # it can still block up to max.block.ms (1 s), and the transaction's commit or abort up to 1 s more: an answer
+  # within 2 + 1 + 1 = 4 s, under the gateway's 5 s read timeout. A late outcome is resent with the same key.
+  # On a cold start the deadline also covers a new producer's initTransactions() (up to max.block.ms); if that fails,
+  # the producer is closed within 1 s (TransactionalSends): about 1 + 1 = 2 s, inside the same 4 s.
+  send-timeout: 2s
+  requests: transactional # episode 11: independent ❌ | transactional
+  transaction-id-prefix: view-ingest-${random.uuid}-   # unique per instance
