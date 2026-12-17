@@ -93,15 +93,25 @@ export function EndpointsScreen() {
     setFormError(null);
     try {
       const reg = await post<Registration>(`/api/accounts/${account}/endpoints`, { url: targetUrl, eventTypes: types });
-      if (viaDemo && reg.secret) {
-        // Two calls to two parties: the platform gave the secret, now the merchant installs it.
-        await post(`/api/demo-merchant/hooks/${hook}/secrets`, { secret: reg.secret });
-      }
-      setShownSecret(reg.secret ? { endpointId: reg.endpoint.id, secret: reg.secret, note: viaDemo ? `installed in the demo merchant's hook "${hook}"` : "store it now: it is not shown again" } : null);
+      // The endpoint exists and its secret is shown only now: keep both before anything else can fail.
+      const kept = "store it now: it is not shown again";
+      setShownSecret(reg.secret ? { endpointId: reg.endpoint.id, secret: reg.secret, note: kept } : null);
       setSelected(reg.endpoint.id);
       setEndpoints((list) => [...(list ?? []).filter((e) => e.id !== reg.endpoint.id), reg.endpoint]);
-      toast(`Endpoint registered: ${reg.verification}`, reg.endpoint.status === "ACTIVE" ? "ok" : "info");
       setUrl("");
+      if (viaDemo && reg.secret) {
+        // Two calls to two parties: the platform gave the secret, now the merchant installs it. If that fails, the
+        // secret stays on screen to install by hand.
+        try {
+          await post(`/api/demo-merchant/hooks/${hook}/secrets`, { secret: reg.secret });
+          setShownSecret({ endpointId: reg.endpoint.id, secret: reg.secret, note: `installed in the demo merchant's hook "${hook}"` });
+        } catch (e) {
+          setShownSecret({ endpointId: reg.endpoint.id, secret: reg.secret, note: `not installed in the demo merchant (${e instanceof ApiError ? e.detail : String(e)}): ${kept}` });
+          toast("Registered, but the demo merchant didn't take the secret: install it from the Demo merchant screen", "error");
+          return;
+        }
+      }
+      toast(`Endpoint registered: ${reg.verification}`, reg.endpoint.status === "ACTIVE" ? "ok" : "info");
     } catch (e) {
       setFormError(e);
     } finally {

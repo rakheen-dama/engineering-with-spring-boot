@@ -27,7 +27,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * {@link UpstreamErrors} answers with the same 413 instead of a 502.
  */
 @Component
-@Order(Ordered.HIGHEST_PRECEDENCE + 3)
+@Order(Ordered.HIGHEST_PRECEDENCE + 4)
 class BodyLimit extends OncePerRequestFilter {
 
     /** Reading a body went past the limit. */

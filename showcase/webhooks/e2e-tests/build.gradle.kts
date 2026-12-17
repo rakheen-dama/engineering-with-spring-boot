@@ -19,6 +19,7 @@ dependencies {
     testImplementation("org.testcontainers:testcontainers-postgresql")
     testImplementation("org.testcontainers:testcontainers-kafka")
     testImplementation("org.awaitility:awaitility")
+    testImplementation("org.apache.kafka:kafka-clients")
 }
 
 tasks.withType<Test>().configureEach {

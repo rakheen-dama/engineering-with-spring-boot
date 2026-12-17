@@ -1,6 +1,7 @@
 {{- /*
 Only the calls the architecture has (README "Architecture"):
-  the Gateway's proxy -> gateway -> orders / subscription / delivery (/ merchant-app, the demo route)
+  the Gateway's proxy -> gateway -> orders / subscription / delivery (/ merchant-app, the demo route), their API and
+    their actuator (the gateway's health view reads each readiness probe)
   orders, subscription, delivery -> Postgres, Kafka;   merchant-app -> Postgres
   subscription (handshakes), delivery (webhooks) -> the internet, never private ranges (and the demo merchant locally)
   everyone -> DNS, the trace collector
@@ -29,13 +30,15 @@ spec:
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ $np.gatewayNamespace }} } }
       ports: [{ port: http }]
     {{- else }}
-    - from:
+    - from:                              # the gateway: the API, and readiness for its health view
         - podSelector: { matchLabels: { {{ include "webhooks.selector" (dict "root" $root "name" "gateway") | replace "\n" ", " }} } }
-        {{- if eq $name "merchant-app" }}
+      ports: [{ port: http }, { port: management }]
+    {{- if eq $name "merchant-app" }}
+    - from:                              # webhooks and handshakes (the demo merchant, local only)
         - podSelector: { matchLabels: { {{ include "webhooks.selector" (dict "root" $root "name" "delivery-service") | replace "\n" ", " }} } }
         - podSelector: { matchLabels: { {{ include "webhooks.selector" (dict "root" $root "name" "subscription-service") | replace "\n" ", " }} } }
-        {{- end }}
       ports: [{ port: http }]
+    {{- end }}
     {{- end }}
   egress:
     - to:                                # DNS
@@ -52,17 +55,17 @@ spec:
         - podSelector: { matchLabels: { {{ include "webhooks.selector" (dict "root" $root "name" $target) | replace "\n" ", " }} } }
         {{- end }}
         {{- end }}
-      ports: [{ port: http }]
+      ports: [{ port: http }, { port: management }]
     {{- end }}
     {{- if $svc.database }}
     - to:
         {{- toYaml $np.postgres | nindent 8 }}
-      ports: [{ port: 5432 }]
+      ports: [{ port: {{ $root.Values.database.port }} }]
     {{- end }}
     {{- if $svc.kafka }}
     - to:
         {{- toYaml $np.kafka | nindent 8 }}
-      ports: [{ port: 9092 }]
+      ports: [{ port: {{ $root.Values.kafka.port }} }]
     {{- end }}
     {{- if $svc.internetEgress }}
     - to:

@@ -4,6 +4,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -82,8 +83,14 @@ public class Hooks {
     /** Sets the rules and the challenge behaviour; lets go of anything held, and closes the gate again. */
     @Transactional
     public void behave(String name, List<Rule> rules, boolean refuseChallenge) {
-        var s = settings(name);
-        save(name, new Settings(s.secrets(), rules, refuseChallenge));
+        // Only the fields this operation owns: a webhook using up a rule, or a secret change, at the same moment is
+        // neither undone nor restored (review of #63).
+        jdbc.sql("""
+                INSERT INTO hooks (name, rules, refuse_challenge) VALUES (:name, :rules::jsonb, :refuse)
+                ON CONFLICT (name) DO UPDATE SET rules = excluded.rules, refuse_challenge = excluded.refuse_challenge,
+                    updated_at = now()""")
+                .param("name", name).param("rules", json.writeValueAsString(rules)).param("refuse", refuseChallenge)
+                .update();
         var previous = gates.put(name, new CountDownLatch(1));
         if (previous != null) {
             previous.countDown();
@@ -93,29 +100,40 @@ public class Hooks {
     @Transactional
     public void replaceSecrets(String name, List<String> secrets) {
         secrets.forEach(Hooks::checkSecret);
-        var s = settings(name);
-        save(name, new Settings(List.copyOf(secrets), s.rules(), s.refuseChallenge()));
+        lockedSecrets(name);
+        saveSecrets(name, List.copyOf(secrets));
     }
 
     @Transactional
     public void addSecret(String name, String secret) {
         checkSecret(secret);
-        var s = settings(name);
-        var secrets = new ArrayList<>(s.secrets());
+        var secrets = new ArrayList<>(lockedSecrets(name));
         if (!secrets.contains(secret)) {
             secrets.addFirst(secret);
         }
-        save(name, new Settings(secrets, s.rules(), s.refuseChallenge()));
+        saveSecrets(name, secrets);
     }
 
     @Transactional
     public void removeSecret(String name, String fingerprint) {
-        var s = settings(name);
-        var secrets = s.secrets().stream().filter(v -> !fingerprint(v).equals(fingerprint)).toList();
-        if (secrets.size() == s.secrets().size()) {
+        var current = lockedSecrets(name);
+        var secrets = current.stream().filter(v -> !fingerprint(v).equals(fingerprint)).toList();
+        if (secrets.size() == current.size()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "no secret with that fingerprint");
         }
-        save(name, new Settings(secrets, s.rules(), s.refuseChallenge()));
+        saveSecrets(name, secrets);
+    }
+
+    /** The hook's secrets, its row created if need be and locked until the transaction ends. */
+    private List<String> lockedSecrets(String name) {
+        jdbc.sql("INSERT INTO hooks (name) VALUES (:name) ON CONFLICT (name) DO NOTHING").param("name", name).update();
+        return json.readValue(jdbc.sql("SELECT secrets FROM hooks WHERE name = :name FOR UPDATE").param("name", name)
+                .query(String.class).single(), STRINGS);
+    }
+
+    private void saveSecrets(String name, List<String> secrets) {
+        jdbc.sql("UPDATE hooks SET secrets = :secrets::jsonb, updated_at = now() WHERE name = :name")
+                .param("name", name).param("secrets", json.writeValueAsString(secrets)).update();
     }
 
     /** The rule that applies to this webhook (and uses it up once), or empty: process it normally. */
@@ -168,19 +186,17 @@ public class Hooks {
                 .optional().orElse(Settings.NONE);
     }
 
-    private void save(String name, Settings s) {
-        jdbc.sql("""
-                INSERT INTO hooks (name, secrets, rules, refuse_challenge)
-                VALUES (:name, :secrets::jsonb, :rules::jsonb, :refuse)
-                ON CONFLICT (name) DO UPDATE SET secrets = excluded.secrets, rules = excluded.rules,
-                    refuse_challenge = excluded.refuse_challenge, updated_at = now()""")
-                .param("name", name).param("secrets", json.writeValueAsString(s.secrets()))
-                .param("rules", json.writeValueAsString(s.rules())).param("refuse", s.refuseChallenge())
-                .update();
-    }
-
-    private static void checkSecret(String secret) {
-        if (secret == null || !secret.matches("whsec_[A-Za-z0-9+/=]{20,100}")) {
+    /** A secret the verifier can use: {@code whsec_} and Base64 that decodes (review of #63: bad padding passed). */
+    static void checkSecret(String secret) {
+        boolean usable = secret != null && secret.matches("whsec_[A-Za-z0-9+/=]{20,100}");
+        if (usable) {
+            try {
+                usable = Base64.getDecoder().decode(secret.substring(6)).length >= 16;
+            } catch (IllegalArgumentException e) {
+                usable = false;
+            }
+        }
+        if (!usable) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "a secret looks like whsec_<base64>");
         }
     }

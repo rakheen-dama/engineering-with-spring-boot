@@ -34,7 +34,7 @@ import tools.jackson.databind.json.JsonMapper;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {"spring.config.name=subscription-service", "SUBSCRIPTIONS_DB_PASSWORD=unused",
                 "subscriptions.egress-allowed-hosts=127.0.0.1", "management.tracing.export.enabled=false",
-                "LOG_FORMAT="})
+                "management.server.port=0", "LOG_FORMAT="})
 @Testcontainers
 class EndpointsIntegrationTest {
 

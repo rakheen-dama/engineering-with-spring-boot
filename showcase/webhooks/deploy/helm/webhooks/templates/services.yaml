@@ -21,6 +21,9 @@ spec:
     {{- include "webhooks.selector" (dict "root" $root "name" $name) | nindent 4 }}
   ports:
     - { name: http, port: {{ $svc.port }}, targetPort: http }
+    {{- with $svc.managementPort }}
+    - { name: management, port: {{ . }}, targetPort: management }   # actuator: probes, Prometheus, the gateway's health view
+    {{- end }}
 ---
 {{- end }}
 {{- end }}

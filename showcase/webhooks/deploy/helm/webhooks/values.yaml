@@ -25,7 +25,7 @@ observability:
 
 database:
   host: postgres.example.internal
-  port: 5432
+  port: 5432                       # also what the NetworkPolicies allow
   # Each service's database, role and the existing Secret (keys username, password) holding its credentials.
   # Locally the webhooks-data chart creates them; in production an external secrets manager does.
   secretPrefix: webhooks-db-
@@ -33,6 +33,7 @@ database:
 
 kafka:
   bootstrapServers: kafka.example.internal:9092
+  port: 9092                       # the brokers' port in bootstrapServers: what the NetworkPolicies allow
   replicationFactor: 3
   manageTopics: true               # topics are managed outside the apps (Strimzi KafkaTopic, Terraform): the apps
                                    # don't create them (ORDERS/SUBSCRIPTIONS/DELIVERY_CREATE_TOPICS=false)
@@ -65,8 +66,8 @@ containerSecurityContext:
   readOnlyRootFilesystem: true     # Tomcat's work files go to the /tmp emptyDir
   capabilities: { drop: [ALL] }
 
-# One entry per workload. port: the HTTP port; managementPort: actuator on its own port (gateway only, so the public
-# route can never reach it). javaToolOptions sizes every JVM region so Paketo's memory calculator fits the limit.
+# One entry per workload. port: the HTTP port; managementPort: actuator on its own port (every workload, so neither the
+# public route nor a path the gateway forwards can reach it). javaToolOptions sizes every JVM region so Paketo's memory calculator fits the limit.
 services:
   gateway:
     replicas: 2
@@ -80,6 +81,7 @@ services:
   orders-service:
     replicas: 2
     port: 8080
+    managementPort: 8081
     database: orders
     envPrefix: ORDERS
     kafka: true
@@ -90,6 +92,7 @@ services:
   subscription-service:
     replicas: 2
     port: 8080
+    managementPort: 8081
     database: subscriptions
     envPrefix: SUBSCRIPTIONS
     kafka: true
@@ -101,6 +104,7 @@ services:
   delivery-service:
     replicas: 2
     port: 8080
+    managementPort: 8081
     database: delivery
     envPrefix: DELIVERY
     kafka: true
@@ -115,6 +119,7 @@ services:
     demo: true                     # deployed only when demoMerchant.enabled
     replicas: 1
     port: 8080
+    managementPort: 8081
     database: merchant
     envPrefix: MERCHANT
     resources:

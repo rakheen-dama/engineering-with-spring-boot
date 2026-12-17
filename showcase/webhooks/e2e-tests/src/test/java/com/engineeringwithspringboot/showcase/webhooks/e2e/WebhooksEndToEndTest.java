@@ -8,7 +8,16 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.apache.kafka.clients.consumer.ConsumerConfig;
+import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.clients.producer.KafkaProducer;
+import org.apache.kafka.clients.producer.ProducerConfig;
+import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.common.serialization.StringDeserializer;
+import org.apache.kafka.common.serialization.StringSerializer;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -151,6 +160,49 @@ class WebhooksEndToEndTest {
         var received = get("/api/demo-merchant/hooks/e7/requests").get(0);
         assertThat(received.get("verdict").asString()).isEqualTo("applied");
         assertThat(received.get("headers").get("webhook-signature").asString().split(" ")).hasSize(2);
+    }
+
+    /**
+     * Review of #63: an event the database refuses (a NUL character in its order id) was retried in place forever,
+     * and every event behind it on its partition waited. It goes to the dead-letter topic instead, and the next
+     * event on the same partition is delivered.
+     */
+    @Test
+    void anEventTheDatabaseRefusesIsDeadLetteredAndItsPartitionMovesOn() throws Exception {
+        var endpoint = connect("acct_e8", "e8");
+        var key = "dlt-" + UUID.randomUUID();      // one key: both records land on the same partition, in order
+        var bad = "{\"id\":\"evt_bad_" + key + "\",\"type\":\"order.created\",\"accountId\":\"acct_e8\","
+                + "\"data\":{\"orderId\":\"\\u0000\"}}";
+        var goodId = "evt_good_" + key;
+        var good = "{\"id\":\"" + goodId + "\",\"type\":\"order.created\",\"accountId\":\"acct_e8\","
+                + "\"data\":{\"orderId\":\"" + UUID.randomUUID() + "\"}}";
+        var props = new Properties();
+        props.put(ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, platform.kafkaBootstrapServers());
+        try (var producer = new KafkaProducer<>(props, new StringSerializer(), new StringSerializer())) {
+            producer.send(new ProducerRecord<>("orders.events", key, bad)).get();
+            producer.send(new ProducerRecord<>("orders.events", key, good)).get();
+        }
+
+        await().atMost(Duration.ofSeconds(30)).until(() -> {
+            for (var d : get("/api/accounts/acct_e8/deliveries?endpointId=" + endpoint).get("items")) {
+                if (d.get("eventId").asString().equals(goodId)) {
+                    return true;
+                }
+            }
+            return false;
+        });
+        var consumerProps = new Properties();
+        consumerProps.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, platform.kafkaBootstrapServers());
+        consumerProps.put(ConsumerConfig.GROUP_ID_CONFIG, "e2e-" + UUID.randomUUID());
+        consumerProps.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
+        try (var consumer = new KafkaConsumer<>(consumerProps, new StringDeserializer(), new StringDeserializer())) {
+            consumer.subscribe(List.of("orders.events.dlt"));
+            var found = new AtomicBoolean();
+            await().atMost(Duration.ofSeconds(20)).until(() -> {
+                consumer.poll(Duration.ofMillis(200)).forEach(r -> found.compareAndSet(false, key.equals(r.key())));
+                return found.get();
+            });
+        }
     }
 
     // ── helpers ───────────────────────────────────────────────────────────

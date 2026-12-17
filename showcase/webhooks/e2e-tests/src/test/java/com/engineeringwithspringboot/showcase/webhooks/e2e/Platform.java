@@ -55,10 +55,12 @@ final class Platform implements AutoCloseable {
 
     private final Map<Service, ConfigurableApplicationContext> running = new EnumMap<>(Service.class);
     private final Map<Service, Integer> ports = new EnumMap<>(Service.class);
+    private final Map<Service, Integer> managementPorts = new EnumMap<>(Service.class);
 
     Platform start() {
         for (var service : Service.values()) {
             ports.put(service, freePort());
+            managementPorts.put(service, freePort());
         }
         Startables.deepStart(postgres, kafka).join();
         for (var service : Service.values()) {
@@ -69,6 +71,15 @@ final class Platform implements AutoCloseable {
 
     String url(Service service) {
         return "http://127.0.0.1:" + ports.get(service);
+    }
+
+    String kafkaBootstrapServers() {
+        return kafka.getBootstrapServers();
+    }
+
+    /** Where a service's actuator is: its own port, as in every environment. */
+    String managementUrl(Service service) {
+        return "http://127.0.0.1:" + managementPorts.get(service);
     }
 
     void start(Service service) {
@@ -113,6 +124,7 @@ final class Platform implements AutoCloseable {
         p.put("server.port", String.valueOf(ports.get(service)));
         p.put("server.address", "127.0.0.1");
         p.put("management.tracing.export.enabled", "false");
+        p.put("management.server.port", String.valueOf(managementPorts.get(service)));
         p.put("logging.structured.format.console", "");
         p.put("logging.level.org.apache.kafka", "WARN");
         p.put("spring.kafka.bootstrap-servers", kafka.getBootstrapServers());
@@ -141,11 +153,14 @@ final class Platform implements AutoCloseable {
                 p.put("spring.autoconfigure.exclude",
                         "org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration,"
                                 + "org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration");
-                p.put("management.server.port", "0");
                 p.put("gateway.services.orders", url(Service.ORDERS));
                 p.put("gateway.services.subscriptions", url(Service.SUBSCRIPTIONS));
                 p.put("gateway.services.delivery", url(Service.DELIVERY));
                 p.put("gateway.services.demo-merchant", url(Service.MERCHANT));
+                p.put("gateway.health.orders", managementUrl(Service.ORDERS));
+                p.put("gateway.health.subscriptions", managementUrl(Service.SUBSCRIPTIONS));
+                p.put("gateway.health.delivery", managementUrl(Service.DELIVERY));
+                p.put("gateway.health.demo-merchant", managementUrl(Service.MERCHANT));
             }
             default -> { }
         }

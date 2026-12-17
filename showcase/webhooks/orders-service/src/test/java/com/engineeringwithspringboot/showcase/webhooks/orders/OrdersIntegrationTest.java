@@ -30,7 +30,7 @@ import tools.jackson.databind.json.JsonMapper;
 /** The store against real Postgres and Kafka: each change and its event commit together; the relay sends it. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {"spring.config.name=orders-service", "ORDERS_DB_PASSWORD=unused",
-                "management.tracing.export.enabled=false", "LOG_FORMAT="})
+                "management.tracing.export.enabled=false", "management.server.port=0", "LOG_FORMAT="})
 @Testcontainers
 class OrdersIntegrationTest {
 
@@ -135,6 +135,18 @@ class OrdersIntegrationTest {
                 .toEntity(String.class);
         assertThat(response.getStatusCode().value()).isEqualTo(413);
         assertThat(response.getHeaders().getContentType().toString()).startsWith("application/problem+json");
+    }
+
+    /**
+     * Security review of #63: the actuator was on the port the gateway forwards to, so a path the gateway let through
+     * unnormalized could reach it. It has its own port now (as the gateway's has).
+     */
+    @Test
+    void theActuatorIsNotOnTheApiPort() {
+        assertThat(client().get().uri("/actuator/prometheus").retrieve().toEntity(String.class)
+                .getStatusCode().value()).isEqualTo(404);
+        assertThat(client().get().uri("/actuator/health").retrieve().toEntity(String.class)
+                .getStatusCode().value()).isEqualTo(404);
     }
 
     private RestClient client() {

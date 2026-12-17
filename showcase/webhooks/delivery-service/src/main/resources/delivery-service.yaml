@@ -44,6 +44,8 @@ spring:
       observation-enabled: true       # continue the trace the record carries
 
 management:
+  server:
+    port: ${MANAGEMENT_PORT:31153}   # actuator on its own port, never the one the gateway forwards to
   endpoints:
     web:
       exposure:

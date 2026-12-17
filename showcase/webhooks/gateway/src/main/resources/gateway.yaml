@@ -82,6 +82,11 @@ gateway:
     subscriptions: ${SUBSCRIPTIONS_URL:http://localhost:31102}
     delivery: ${DELIVERY_URL:http://localhost:31103}
     demo-merchant: ${DEMO_MERCHANT_URL:}     # empty: no demo route (production)
+  health:                                   # each service's readiness probe, on its management port (never routed)
+    orders: ${ORDERS_HEALTH_URL:http://localhost:31151}
+    subscriptions: ${SUBSCRIPTIONS_HEALTH_URL:http://localhost:31152}
+    delivery: ${DELIVERY_HEALTH_URL:http://localhost:31153}
+    demo-merchant: ${DEMO_MERCHANT_HEALTH_URL:http://localhost:31154}   # probed only when the demo route exists
 
 api:
   max-body-size: ${API_MAX_BODY_SIZE:64KB}           # larger request bodies are refused with 413 (BodyLimit)

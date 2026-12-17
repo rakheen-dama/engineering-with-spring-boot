@@ -1,5 +1,26 @@
 # QA summary: webhooks
 
+## Review round (PR #63): CodeRabbit and security review
+
+**Runs:** 2026-12-17, local 19:42 UTC ([folder](reports/2026-12-17-2342-local-review/)) and k3d 21:53 UTC ([folder](reports/2026-12-17-2353-k3d-review/)), after the
+fixes from the local CodeRabbit review (14 findings) and the automated security review (2). **8 of 8 journeys pass in
+both environments; every exploratory check passes** (local: 12 Playwright checks, 4 scripts, 68 API probes; k3d: the
+same plus `k3d-replicas.sh` and `k3d-one-replica-killed.sh`). No ERROR lines and no `whsec_` in any log; the
+delivery-service HPA stayed at 2. `./gradlew -p showcase build`: 69 tests, all green (19 new).
+
+- **Security S2 (reproduced):** the gateway forwarded `/api/accounts/a/orders/..;/..;/..;/actuator/env` and seven
+  other dot-segment, path-parameter and encoded-dot paths to the service unchanged (`PathConfinementTest`, red
+  before the fix). It now refuses them with a 400 before routing (`PlainPaths`), and every service's actuator moved to
+  its own management port. On k3d, Envoy already normalizes dot segments (a 404 for no route); path parameters still
+  reach the gateway and get its 400.
+- **Security S1:** merchant authentication is a production blocker in `DEPLOYMENT.md` and `values-production.yaml`
+  (the account-in-path design stays, as approved).
+- **Fixed from CodeRabbit:** Kafka's log on a named volume (compose), breaker with threshold 1, a whole-attempt
+  deadline (trickling endpoints), NUL bytes in answers, a dead-letter topic for records that can never be processed,
+  dead-lettering a last attempt that recorded nothing, the restore runbook, configurable NetworkPolicy ports, one
+  booking per account and event, the merchant's history write, verification before rules, field-owned hook updates,
+  undecodable secrets, and keeping the one-time secret when installing it in the demo merchant fails.
+
 **Latest runs:** 2026-12-17, after fix round 2: **k3d** 20:52 UTC ([report](reports/2026-12-17-2252-k3d/report.md)) and
 **local** 21:03 UTC ([report](reports/2026-12-17-2303-local/report.md)). **8 of 8 journeys pass in both environments,
 every exploratory reproduction passes, no open blocker, major or minor finding.**

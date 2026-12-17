@@ -29,3 +29,8 @@ app.kubernetes.io/instance: {{ .root.Release.Name }}
 {{- define "webhooks.url" -}}
 http://{{ .name }}:{{ (index .root.Values.services .name).port }}
 {{- end -}}
+
+{{- /* A workload's actuator: its Service's management port. */ -}}
+{{- define "webhooks.managementUrl" -}}
+http://{{ .name }}:{{ (index .root.Values.services .name).managementPort }}
+{{- end -}}

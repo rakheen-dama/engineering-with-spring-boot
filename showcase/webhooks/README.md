@@ -64,7 +64,7 @@ flowchart LR
 
 | Service | Owns | Does |
 |---|---|---|
-| **gateway** | – | Serves the UI from its jar; routes `/api/accounts/{a}/orders`, `/endpoints`, `/deliveries`, `/endpoint-health`; adds `X-Trace-Id`; answers 502/504 ProblemDetails naming the service that didn't answer; one Swagger UI for all services. Actuator on its own port (31150), never on the public one. |
+| **gateway** | – | Serves the UI from its jar; routes `/api/accounts/{a}/orders`, `/endpoints`, `/deliveries`, `/endpoint-health`; adds `X-Trace-Id`; answers 502/504 ProblemDetails naming the service that didn't answer; refuses paths with dot segments, path parameters or encoded dots (400) before routing, since it forwards the raw path; one Swagger UI for all services. Actuator on its own port (31150), never on the public one. |
 | **orders-service** | `orders` | The store: create, pay, ship. Each change writes a versioned event to the outbox in the same transaction; a relay sends it to `orders.events`. |
 | **subscription-service** | `subscriptions` | Control plane: endpoints, the challenge handshake, `whsec_` secrets and their rotation. Every change goes through the outbox to the compacted `webhook.subscriptions`. |
 | **delivery-service** | `delivery` | Data plane: its own copy of the endpoints, fan-out, deliveries, signed attempts, retries, the circuit breaker, the egress guard, replay, the delivery log and endpoint health. |
@@ -101,11 +101,13 @@ about 2 minutes; the production default is 15 attempts, 30 s base, 6 h cap (retr
 - Config from environment variables only; [`.env.example`](.env.example) lists them. `run.sh` generates the
   database passwords into `.env` (git-ignored).
 - Errors are RFC 9457 ProblemDetails; inputs validated (account ids, URLs ≤ 2,048 characters, known event types).
-- Actuator liveness and readiness probes (readiness includes the database) and `/actuator/prometheus`.
+- Actuator liveness and readiness probes (readiness includes the database) and `/actuator/prometheus`, on each
+  service's own management port (31150-31154), never on the port the gateway forwards to.
 - JSON logs (ECS) with the trace id; OpenTelemetry traces to Jaeger. One trace runs from the browser's request
   through the outbox relay and Kafka to the webhook attempt (the trace id travels in the outbox and deliveries rows).
 - Timeouts on every outbound call: gateway 1 s connect / 10 s read, handshake 5 s, webhook attempt 10 s, Kafka
-  send 5 s. No automatic retries outside the delivery schedule.
+  send 5 s. A webhook attempt's 10 s is a deadline for the whole call, not per read: an endpoint that answers a byte
+  at a time is cut off. No automatic retries outside the delivery schedule.
 - Graceful shutdown: delivery workers stop claiming and give attempts in flight 15 s; leases bring back the rest.
 - Retention: finished deliveries 30 days, sent outbox rows 7 days, the merchant's processed ids 7 days.
 - Delivery log by keyset pages (`?before=&limit=`), with filters (status, endpoint, order, type).
@@ -120,7 +122,7 @@ about 2 minutes; the production default is 15 attempts, 30 s base, 6 h cap (retr
 | 31120 | Postgres |
 | 31122 | Kafka (host listener) |
 | 31130 / 31131 | Jaeger UI / OTLP HTTP |
-| 31150 | gateway actuator (inside the compose network only) |
+| 31150–31154 | actuator of the gateway, orders, subscription, delivery, merchant-app (inside the compose network only) |
 | 31190 | Vite dev server (`cd ui && npm run dev`; proxies `/api` to 31100) |
 
 | Container | mem_limit | JVM heap | In use (measured) |
@@ -156,7 +158,8 @@ end-to-end test that starts all five services in one JVM. The user journeys are 
 ## Known limits
 
 - **No merchant authentication.** The account is in the URL and the UI has an account switcher (PLAN.md
-  decision 1). A real platform would issue API keys, checked at the gateway.
+  decision 1): anyone who reaches the gateway can act on any account. A real platform authenticates merchants at the
+  gateway and checks the account in every service; `DEPLOYMENT.md` makes it a blocker before production.
 - **HTTP between the platform and the demo merchant.** Both run on the same compose network; the egress guard
   allows only the demo merchant's host name (`*_EGRESS_ALLOWED_HOSTS`). Production allows none.
 - **Signing secrets** are stored in the subscriptions database, on the topic and in delivery-service's copy. In
@@ -166,6 +169,9 @@ end-to-end test that starts all five services in one JVM. The user journeys are 
 - **The egress guard is a resolver check,** not an egress proxy on an isolated subnet (which production should add).
 - After a delivery-service crash, its Kafka partitions move after the consumer's 10 s session timeout, so new
   events wait up to about 10 s plus a rebalance; claimed deliveries come back after their 30 s lease.
+- **Events delivery-service can never process** (they don't parse, or the database refuses them as data) go to
+  `orders.events.dlt` (and `webhook.subscriptions.dlt`) so the partition moves on; nothing replays them
+  automatically: an operator reads, fixes and re-publishes them (`DEPLOYMENT.md`, runbook).
 - **Five plain-text lines at each JVM start.** The Paketo launcher prints its memory calculation before the app's
   JSON logging starts; a log pipeline should accept or drop them.
 - **Tomcat-level 400s and 431s carry no `X-Trace-Id`.** A request Tomcat refuses before Spring (an encoded slash

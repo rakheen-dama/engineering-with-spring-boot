@@ -41,6 +41,8 @@ spring:
       observation-enabled: true
 
 management:
+  server:
+    port: ${MANAGEMENT_PORT:31152}   # actuator on its own port, never the one the gateway forwards to
   endpoints:
     web:
       exposure:

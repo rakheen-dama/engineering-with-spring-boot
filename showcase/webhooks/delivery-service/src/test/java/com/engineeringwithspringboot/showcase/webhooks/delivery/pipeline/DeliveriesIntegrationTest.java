@@ -4,6 +4,8 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import com.engineeringwithspringboot.showcase.webhooks.delivery.DeliveryProperties;
+import com.engineeringwithspringboot.showcase.webhooks.delivery.breaker.Breaker;
 import com.engineeringwithspringboot.showcase.webhooks.delivery.events.IncomingEvent;
 import com.engineeringwithspringboot.showcase.webhooks.delivery.subscriptions.Endpoint;
 import com.engineeringwithspringboot.showcase.webhooks.delivery.subscriptions.Replica;
@@ -48,6 +50,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
         "spring.config.name=delivery-service",
         "DELIVERY_DB_PASSWORD=unused",                       // the container's credentials win (service connection)
         "spring.kafka.listener.auto-startup=false",
+        "management.server.port=0",
         "management.tracing.export.otlp.enabled=false",     // spans go to the in-memory exporter only
         "management.opentelemetry.tracing.export.schedule-delay=50ms",
         "delivery.egress-allowed-hosts=127.0.0.1",          // the stand-in merchant is on this machine
@@ -72,6 +75,8 @@ class DeliveriesIntegrationTest {
     static final Map<String, List<Integer>> ANSWERS = new ConcurrentHashMap<>();
     static final Map<String, AtomicInteger> CALLS = new ConcurrentHashMap<>();
     static final List<Map<String, String>> SIGNED = new CopyOnWriteArrayList<>();
+    /** Per path: a response body to send (none otherwise). */
+    static final Map<String, byte[]> BODIES = new ConcurrentHashMap<>();
     static HttpServer merchant;
 
     @TestConfiguration
@@ -90,6 +95,8 @@ class DeliveriesIntegrationTest {
     Replica replica;
     @Autowired
     JdbcClient jdbc;
+    @Autowired
+    DeliveryProperties properties;
 
     @BeforeAll
     static void startMerchant() throws IOException {
@@ -104,7 +111,11 @@ class DeliveriesIntegrationTest {
                     "timestamp", exchange.getRequestHeaders().getFirst("webhook-timestamp"),
                     "signature", exchange.getRequestHeaders().getFirst("webhook-signature"),
                     "body", new String(body, UTF_8)));
-            exchange.sendResponseHeaders(status, -1);
+            var answer = BODIES.get(path);
+            exchange.sendResponseHeaders(status, answer == null ? -1 : answer.length);
+            if (answer != null) {
+                exchange.getResponseBody().write(answer);
+            }
             exchange.close();
         });
         merchant.start();
@@ -266,6 +277,61 @@ class DeliveriesIntegrationTest {
         assertThat(delivered.getAttributes().get(AttributeKey.longKey("http.response.status_code"))).isEqualTo(200L);
         assertThat(delivered.getAttributes().get(AttributeKey.stringKey("webhook.outcome"))).isEqualTo("delivered");
         assertThat(delivered.getAttributes().asMap().values()).noneMatch(v -> String.valueOf(v).contains("whsec_"));
+    }
+
+    /**
+     * Review of #63: an answer with a NUL byte couldn't be stored (Postgres refuses NUL in text), so the attempt's
+     * transaction rolled back and the delivery, though delivered, was sent again at every lease.
+     */
+    @Test
+    void anAnswerWithANulByteIsRecordedAndTheDeliveryIsDone() {
+        BODIES.put("/nul", "ok\0done".getBytes(UTF_8));
+        var id = fanOut(endpoint("/nul"));
+
+        var d = awaitStatus(id, "DELIVERED");
+        assertThat(d.timeline()).singleElement()
+                .satisfies(t -> assertThat(t.result().responseBody()).isEqualTo("okdone"));
+        assertThat(CALLS.get("/nul").get()).isEqualTo(1);
+    }
+
+    /**
+     * Review of #63: a delivery whose last allowed attempt never recorded a result (its worker stopped) was claimed
+     * again at every lease, past max-attempts, and sent again each time. It is dead instead, and says why.
+     */
+    @Test
+    void aLastAttemptThatRecordedNothingMakesTheDeliveryDeadNotAFifthAttempt() {
+        var endpoint = endpoint("/abandoned");
+        var event = event();
+        jdbc.sql("INSERT INTO events (id, account_id, type, payload) VALUES (:e, 'acct_it', 'order.created', '{}')")
+                .param("e", event.id()).update();
+        long id = jdbc.sql("""
+                        INSERT INTO deliveries (event_id, endpoint_id, account_id, status, attempts, claim, lease_until)
+                        VALUES (:e, :endpoint, 'acct_it', 'IN_FLIGHT', 4, 4, now() - interval '1 second')
+                        RETURNING id""")
+                .param("e", event.id()).param("endpoint", endpoint.id()).query(Long.class).single();
+
+        var dead = awaitStatus(id, "DEAD");
+        assertThat(dead.delivery().attempts()).isEqualTo(4);
+        assertThat(dead.delivery().lastOutcome()).isEqualTo(Deliveries.ABANDONED);
+        assertThat(CALLS.getOrDefault("/abandoned", new AtomicInteger()).get()).isZero();
+        assertThat(deliveries.replay("acct_it", id)).isEqualTo(Deliveries.Replay.REPLAYED);
+        assertThat(awaitStatus(id, "DELIVERED").delivery().attempts()).isEqualTo(1);
+    }
+
+    /** Review of #63: with a threshold of 1, the first failure of a new endpoint threw (its open_until was null). */
+    @Test
+    void withAThresholdOfOneTheFirstFailureOpensTheCircuit() {
+        var p = properties;
+        var breaker = new Breaker(jdbc, new DeliveryProperties(p.egressAllowedHosts(), p.timeout(), p.maxAttempts(),
+                p.retryBase(), p.retryCap(), p.concurrencyPerEndpoint(), p.workers(), p.lease(), p.pollIntervalMs(),
+                1, p.breakerCooldown(), p.responseBodyLimit(), p.retention(), p.shutdownGrace(), p.topics(),
+                p.groups()));
+        var endpointId = UUID.randomUUID();
+
+        breaker.failed(endpointId);
+
+        assertThat(jdbc.sql("SELECT open_until > now() FROM endpoint_health WHERE endpoint_id = :id")
+                .param("id", endpointId).query(Boolean.class).single()).isTrue();
     }
 
     private Endpoint endpoint(String path) {

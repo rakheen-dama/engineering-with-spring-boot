@@ -109,7 +109,11 @@ Java package: `com.engineeringwithspringboot.showcase.<id>.<service>` (no hyphen
 ## Production defaults (every service)
 
 - Config from environment variables only. `.env.example` lists them; nothing secret is committed.
-- Actuator health groups wired to liveness/readiness, plus metrics (Prometheus endpoint).
+- Actuator health groups wired to liveness/readiness, plus metrics (Prometheus endpoint), on a **management port of
+  its own** in every service, never the port the entry point forwards to.
+- The entry point **refuses paths that aren't plain** (dot segments, `;` path parameters, encoded dots) with a 400
+  before routing: routes match the raw path and forward it, and the service behind would normalize it into a path
+  the route never matched (webhooks' `PlainPaths`, security review of #63).
 - Structured JSON logs (Spring Boot structured logging) carrying the trace id.
 - OpenTelemetry traces exported over OTLP (as the lessons do: `spring-boot-starter-opentelemetry`
   to Jaeger).

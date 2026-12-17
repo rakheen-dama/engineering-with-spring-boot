@@ -42,12 +42,20 @@ class Effects {
         var orderId = UUID.fromString(data.required("orderId").asString());
         var stored = mirror(accountId, orderId, data.required("status").asString(), data.required("version").asInt());
         boolean paid = "order.paid".equals(event.required("type").asString());
+        boolean booked = false;
         if (paid) {
-            jdbc.sql("INSERT INTO ledger (account_id, order_id, amount_cents, webhook_id) "
-                            + "VALUES (:account, :order, :amount, :webhook)")
+            // Once per account and event: the processed ids are per hook, so an account whose two endpoints both
+            // get order.paid would otherwise book it twice (review of #63).
+            booked = jdbc.sql("""
+                            INSERT INTO ledger (account_id, order_id, amount_cents, webhook_id)
+                            VALUES (:account, :order, :amount, :webhook)
+                            ON CONFLICT (account_id, webhook_id) DO NOTHING""")
                     .param("account", accountId).param("order", orderId)
                     .param("amount", data.required("amountCents").asLong()).param("webhook", webhookId)
-                    .update();
+                    .update() == 1;
+        }
+        if (paid && !booked) {
+            return "applied: payment already booked (another hook)";
         }
         if (stored == null) {
             return "applied";

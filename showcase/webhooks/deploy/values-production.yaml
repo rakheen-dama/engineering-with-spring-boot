@@ -1,4 +1,8 @@
 # The webhooks chart in production. DOCUMENTATION ONLY: never installed from this repository (showcase/CLAUDE.md).
+#
+# NOT DEPLOYABLE AS IS: merchants are not authenticated. The API trusts the account in the URL, so anyone who reaches
+# the gateway can act on any account. Add authentication at the gateway and an account check in every service first
+# (DEPLOYMENT.md, "Before production").
 # Placeholders are <ANGLE_BRACKETED>, or example.com / example CIDRs where the field must be valid to render. DEPLOYMENT.md explains every choice (environments, secrets, scaling, SLOs).
 #
 #   helm upgrade --install webhooks helm/webhooks -n hookline -f values-production.yaml --wait
@@ -41,8 +45,10 @@ kafka:
   # MSK's SASL/SCRAM listener (port 9096, TLS): authentication the stock Kafka client supports, so the images need no
   # extra library (IAM auth would need aws-msk-iam-auth). DEPLOYMENT.md, "Kafka".
   bootstrapServers: <b-1>.<cluster>.kafka.<REGION>.amazonaws.com:9096,<b-2>...:9096,<b-3>...:9096
+  port: 9096                         # SASL/SCRAM over TLS: the port the NetworkPolicies allow
   replicationFactor: 3
-  manageTopics: true                 # topics created by Terraform with RF 3, min.insync.replicas 2
+  manageTopics: true                 # topics created by Terraform with RF 3, min.insync.replicas 2 (orders.events,
+                                     # webhook.subscriptions, and their .dlt dead-letter topics)
   security:
     protocol: SASL_SSL
     saslMechanism: SCRAM-SHA-512

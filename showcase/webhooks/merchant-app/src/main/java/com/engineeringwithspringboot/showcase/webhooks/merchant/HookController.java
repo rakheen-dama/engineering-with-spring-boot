@@ -20,8 +20,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The merchant's webhook URLs ({@code /hooks/{name}}), called by the platform. The challenge of the platform's
- * handshake is echoed unless the hook refuses it. A webhook is: handled as the hook's rules say (fail, hold), then
- * verified, then applied once. Every request is logged with its verdict.
+ * handshake is echoed unless the hook refuses it. A webhook is: verified, then handled as the hook's rules say (fail,
+ * hold), then applied once. Every request is logged with its verdict.
  */
 @RestController
 class HookController {
@@ -74,6 +74,13 @@ class HookController {
                 return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON)
                         .body(json.writeValueAsString(Map.of("challenge", event.path("challenge").asString())));
             }
+            // Verified before any rule: a request that isn't a signed delivery can't use up a rule meant for the
+            // platform's deliveries (review of #63).
+            verdict = verifier.verify(headers, body, hooks.secrets(name));
+            if (!verdict.equals("valid")) {
+                status = 401;
+                return ResponseEntity.status(status).body(verdict);
+            }
             var rule = hooks.ruleFor(name, type).orElse(null);
             if (rule != null && rule.action().equals("hold")) {
                 hooks.hold(name, type, webhookId, properties.holdTimeout());
@@ -87,16 +94,17 @@ class HookController {
                 }
                 return response.body("failing on purpose");
             }
-            verdict = verifier.verify(headers, body, hooks.secrets(name));
-            if (!verdict.equals("valid")) {
-                status = 401;
-                return ResponseEntity.status(status).body(verdict);
-            }
             verdict = effects.apply(name, webhookId, event);
             status = 200;
             return ResponseEntity.ok(verdict);
         } finally {
-            received.log(name, type, webhookId, webhookHeaders(headers), new String(body, UTF_8), status, verdict);
+            try {
+                received.log(name, type, webhookId, webhookHeaders(headers), new String(body, UTF_8), status, verdict);
+            } catch (RuntimeException e) {
+                // The answer is already decided (and its effect committed): the request list misses this entry, the
+                // sender still gets its answer (review of #63).
+                log.error("hook {}: could not record request {} in the request list", name, webhookId, e);
+            }
             if (status / 100 == 2) {
                 log.info("hook {}: {} {} -> {} ({})", name, type, webhookId, status, verdict);
             } else {

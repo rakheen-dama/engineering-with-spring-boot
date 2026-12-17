@@ -26,7 +26,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 /** The demo merchant against a real Postgres, called over HTTP as the platform calls it. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {"spring.config.name=merchant-app", "MERCHANT_DB_PASSWORD=unused",
-                "management.tracing.export.enabled=false", "LOG_FORMAT="})
+                "management.tracing.export.enabled=false", "management.server.port=0", "LOG_FORMAT="})
 @Testcontainers
 class MerchantIntegrationTest {
 
@@ -117,6 +117,51 @@ class MerchantIntegrationTest {
         var log = http.get().uri("/admin/hooks/{h}/requests", hook).retrieve()
                 .body(new ParameterizedTypeReference<List<Map<String, Object>>>() { });
         assertThat(log).hasSize(2);
+    }
+
+    /** Review of #63: an unsigned request used up a rule meant for the platform's next delivery. */
+    @Test
+    void aRequestThatIsNotASignedDeliveryDoesNotUseUpARule() {
+        behave(List.of(new Rule("order.created", "fail", 503, 1, null)), false);
+        var body = event("evt_u", "order.created", UUID.randomUUID(), "CREATED", 1, 100);
+
+        assertThat(post(body, Map.of()).getStatusCode().value()).isEqualTo(401);
+        assertThat(send("evt_u", body, SECRET).getStatusCode().value()).isEqualTo(503);
+        assertThat(send("evt_u", body, SECRET).getBody()).isEqualTo("applied");
+    }
+
+    /** Review of #63: two hooks of one account that both got order.paid booked the payment twice. */
+    @Test
+    void aPaymentIsBookedOncePerAccountWhicheverHooksReceiveIt() {
+        var second = "h" + UUID.randomUUID().toString().substring(0, 8);
+        http.put().uri("/admin/hooks/{h}/secrets", second).contentType(MediaType.APPLICATION_JSON)
+                .body(Map.of("secrets", List.of(SECRET))).retrieve().toBodilessEntity();
+        var paid = event("evt_two", "order.paid", UUID.randomUUID(), "PAID", 2, 700);
+
+        assertThat(send("evt_two", paid, SECRET).getBody()).isEqualTo("applied");
+        var timestamp = Instant.now().getEpochSecond();
+        var other = http.post().uri("/hooks/{h}", second).contentType(MediaType.APPLICATION_JSON)
+                .headers(h -> headers("evt_two", timestamp, paid, SECRET).forEach(h::set)).body(paid.getBytes(UTF_8))
+                .retrieve().toEntity(String.class);
+        assertThat(other.getBody()).isEqualTo("applied: payment already booked (another hook)");
+
+        assertThat(revenue()).containsEntry("count", 1).containsEntry("totalCents", 700);
+    }
+
+    /**
+     * Review of #63: a secret with bad Base64 padding was accepted, and the verifier then failed on it before trying
+     * the working one. It is refused; and a key that doesn't decode is skipped, not fatal.
+     */
+    @Test
+    void aSecretThatDoesNotDecodeIsRefusedAndNeverBlocksTheGoodOne() {
+        var refused = http.post().uri("/admin/hooks/{h}/secrets", hook).contentType(MediaType.APPLICATION_JSON)
+                .body(Map.of("secret", "whsec_AAAAAAAAAAAAAAAAAAAAA=")).retrieve().toEntity(String.class);
+        assertThat(refused.getStatusCode().value()).isEqualTo(400);
+
+        jdbc.sql("UPDATE hooks SET secrets = jsonb_build_array('whsec_AAAAAAAAAAAAAAAAAAAAA=', :good) WHERE name = :h")
+                .param("good", SECRET).param("h", hook).update();
+        var body = event("evt_k", "order.created", UUID.randomUUID(), "CREATED", 1, 100);
+        assertThat(send("evt_k", body, SECRET).getBody()).isEqualTo("applied");
     }
 
     private void behave(List<Rule> rules, boolean refuse) {

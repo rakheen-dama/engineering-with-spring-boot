@@ -64,9 +64,20 @@ class Verifier {
             if (!signature.startsWith("v1,")) {
                 continue;
             }
-            var given = Base64.getDecoder().decode(signature.substring(3));
+            byte[] given;
+            try {
+                given = Base64.getDecoder().decode(signature.substring(3));
+            } catch (IllegalArgumentException e) {
+                continue;                                   // a malformed signature; another may still match
+            }
             for (var secret : secrets) {
-                if (MessageDigest.isEqual(given, hmac(secret, content.toByteArray()))) {
+                byte[] expected;
+                try {
+                    expected = hmac(secret, content.toByteArray());
+                } catch (IllegalArgumentException e) {
+                    continue;                               // a key that doesn't decode can't sign; try the others
+                }
+                if (MessageDigest.isEqual(given, expected)) {
                     return "valid";
                 }
             }

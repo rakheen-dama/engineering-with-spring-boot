@@ -31,6 +31,8 @@ spring:
     locations: classpath:db/merchant
 
 management:
+  server:
+    port: ${MANAGEMENT_PORT:31154}   # actuator on its own port, never the one the gateway forwards to
   endpoints:
     web:
       exposure:

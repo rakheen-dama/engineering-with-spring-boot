@@ -16,7 +16,7 @@ import org.springframework.web.client.RestClient;
 
 /**
  * What the UI and {@code run.sh} read about the system: who it is ({@code /api/meta}) and whether every service is
- * ready ({@code /api/system/health}, from each one's readiness probe). The services' own actuator endpoints are
+ * ready ({@code /api/system/health}, from each one's readiness probe on its management port). The services' own actuator endpoints are
  * never routed; this answers only UP/DOWN per service.
  */
 @RestController
@@ -49,12 +49,13 @@ class SystemController {
     @Operation(summary = "Whether each service is ready (its readiness probe)")
     @GetMapping("/api/system/health")
     Health health() {
+        var health = properties.health();
         var services = new LinkedHashMap<String, URI>();
-        services.put("orders-service", properties.services().orders());
-        services.put("subscription-service", properties.services().subscriptions());
-        services.put("delivery-service", properties.services().delivery());
+        services.put("orders-service", health.orders());
+        services.put("subscription-service", health.subscriptions());
+        services.put("delivery-service", health.delivery());
         if (properties.services().demoMerchantUri() != null) {
-            services.put("merchant-app", properties.services().demoMerchantUri());
+            services.put("merchant-app", health.demoMerchantUri());
         }
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
             var checks = new LinkedHashMap<String, CompletableFuture<String>>();

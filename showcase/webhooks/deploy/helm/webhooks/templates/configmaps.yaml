@@ -21,6 +21,9 @@ data:
   TRACING_SAMPLING: {{ $v.observability.tracingSampling | quote }}
   OTLP_TRACES_ENDPOINT: {{ $v.observability.otlpTracesEndpoint | quote }}
   API_MAX_BODY_SIZE: {{ $v.apiMaxBodySize | quote }}
+  {{- with $svc.managementPort }}
+  MANAGEMENT_PORT: {{ . | quote }}
+  {{- end }}
   {{- with $svc.database }}
   {{ $svc.envPrefix }}_DB_URL: {{ printf "jdbc:postgresql://%s:%v/%s%s" $v.database.host $v.database.port . (ternary (printf "?%s" $v.database.jdbcParams) "" (ne $v.database.jdbcParams "")) | quote }}
   {{ $svc.envPrefix }}_DB_USER: {{ . | quote }}
@@ -37,15 +40,18 @@ data:
   {{- end }}
   {{- end }}
   {{- if eq $name "gateway" }}
-  MANAGEMENT_PORT: {{ $svc.managementPort | quote }}
   SHOWCASE_ENV: {{ $v.environment | quote }}
   JAEGER_URL: {{ $v.jaegerUrl | quote }}
   LESSON_URL: {{ $v.lessonUrl | quote }}
   ORDERS_URL: {{ include "webhooks.url" (dict "root" $root "name" "orders-service") | quote }}
   SUBSCRIPTIONS_URL: {{ include "webhooks.url" (dict "root" $root "name" "subscription-service") | quote }}
   DELIVERY_URL: {{ include "webhooks.url" (dict "root" $root "name" "delivery-service") | quote }}
+  ORDERS_HEALTH_URL: {{ include "webhooks.managementUrl" (dict "root" $root "name" "orders-service") | quote }}
+  SUBSCRIPTIONS_HEALTH_URL: {{ include "webhooks.managementUrl" (dict "root" $root "name" "subscription-service") | quote }}
+  DELIVERY_HEALTH_URL: {{ include "webhooks.managementUrl" (dict "root" $root "name" "delivery-service") | quote }}
   {{- if $v.demoMerchant.enabled }}
   DEMO_MERCHANT_URL: {{ include "webhooks.url" (dict "root" $root "name" "merchant-app") | quote }}
+  DEMO_MERCHANT_HEALTH_URL: {{ include "webhooks.managementUrl" (dict "root" $root "name" "merchant-app") | quote }}
   {{- end }}
   {{- end }}
   {{- if eq $name "subscription-service" }}

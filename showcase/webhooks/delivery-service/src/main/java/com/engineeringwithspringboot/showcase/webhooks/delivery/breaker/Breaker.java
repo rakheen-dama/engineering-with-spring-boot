@@ -22,7 +22,7 @@ public class Breaker {
     private final JdbcClient jdbc;
     private final DeliveryProperties properties;
 
-    Breaker(JdbcClient jdbc, DeliveryProperties properties) {
+    public Breaker(JdbcClient jdbc, DeliveryProperties properties) {
         this.jdbc = jdbc;
         this.properties = properties;
     }
@@ -43,7 +43,8 @@ public class Breaker {
 
     public void failed(UUID endpointId) {
         jdbc.sql("""
-                INSERT INTO endpoint_health AS h (endpoint_id, consecutive_failures) VALUES (:id, 1)
+                INSERT INTO endpoint_health AS h (endpoint_id, consecutive_failures, open_until)
+                VALUES (:id, 1, CASE WHEN 1 >= :threshold THEN now() + make_interval(secs => :cooldown) END)
                 ON CONFLICT (endpoint_id) DO UPDATE SET
                     consecutive_failures = h.consecutive_failures + 1,
                     open_until = CASE WHEN h.consecutive_failures + 1 >= :threshold

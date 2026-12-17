@@ -7,10 +7,18 @@ but that local cluster.
 | File | What it is |
 |---|---|
 | `helm/webhooks/` | The app chart: gateway, orders-service, subscription-service, delivery-service, and the demo merchant when `demoMerchant.enabled`. Installs no data store. |
-| `helm/webhooks-data/` | Local only: a CloudNativePG cluster (a database and a role per service), a single-node Strimzi Kafka with the two topics, and the Secrets the app chart reads. |
+| `helm/webhooks-data/` | Local only: a CloudNativePG cluster (a database and a role per service), a single-node Strimzi Kafka with the two topics and their dead-letter topics, and the Secrets the app chart reads. |
 | `values-local.yaml` | The app chart on k3d (installed). |
 | `values-production.yaml` | The app chart in production (documentation; placeholders in `<ANGLE_BRACKETS>`). |
 | `k3d.sh` | The local commands as one script: `up [--replace] [--no-build]`, `down`, `reset`, `status`. |
+
+> **Before production: merchant authentication.** The showcase trusts the account in the URL
+> (`/api/accounts/{accountId}/…`) and has no login: anyone who can reach the gateway can read or change any
+> account's endpoints, rotate its secrets and replay its deliveries (an approved known limit of the showcase, README).
+> `values-production.yaml` is not deployable until merchants are authenticated: authenticate at the gateway (OAuth 2.0
+> / OIDC tokens, or hashed API keys), derive the account from the authenticated principal rather than the path, and
+> check in every service that the account in the request is the caller's. Ask for the credential again before showing
+> a signing secret (register, rotate).
 
 ## Architecture
 
@@ -41,8 +49,9 @@ flowchart LR
   GW & O & S & D & M -. OTLP .-> J
 ```
 
-- **Entry:** one `HTTPRoute` (`webhooks.localhost`) to the gateway service. Actuator is on the gateway's separate
-  management port, which no route reaches; the other services expose actuator only inside the namespace.
+- **Entry:** one `HTTPRoute` (`webhooks.localhost`) to the gateway service. Every workload's actuator is on its own
+  management port (8081), which no route reaches and the gateway never forwards to; only the gateway may call the
+  services' management port (its health view), and the kubelet probes it.
 - **NetworkPolicies:** each pod may receive and make only the calls in the diagram: the Gateway's proxy to the
   gateway; the gateway to the services; the services to Postgres (5432), Kafka (9092), DNS and the trace collector;
   subscription-service and delivery-service to the internet on 80/443 with every private range excluded (the
@@ -104,7 +113,7 @@ limits for the same app under compose. Kafka's limit is 1 Gi (request 768 Mi, he
 reached 629-662 Mi of the first 768 Mi limit, and peaked at 646 Mi of 1 Gi during the second QA run (QA 2026-12-17,
 K4).
 
-**Differences from compose:** services listen on 8080 (gateway actuator on 8081) instead of 31101-31104; topics are
+**Differences from compose:** services listen on 8080 (each one's actuator on 8081) instead of 31101-31104; topics are
 `KafkaTopic` resources, so the services' own topic beans are off (`*_CREATE_TOPICS=false`); delivery-service runs two
 pods, so a delivery may be claimed by either (the design's normal case). At the edge, the shared Envoy Gateway keeps
 escaped slashes unchanged (`ClientTrafficPolicy` `showcase-clients` in `showcase/k3d/manifests/gateway.yaml`), so a
@@ -159,7 +168,7 @@ get none, so a node drain never blocks.
 |---|---|---|---|
 | API availability (gateway, `/api/**`) | 99.9% of requests not 5xx | `http_server_requests_seconds_count{status=~"5.."}` on the gateway | 2% of the budget in 1 h (14.4×), 5% in 6 h (6×) |
 | API latency | 99% under 500 ms, except endpoint registration (handshake, up to 5 s) | `http_server_requests_seconds_bucket` on the gateway | p99 above 500 ms for 15 min |
-| Event freshness | 99% of events recorded by delivery-service within 5 s of the change | consumer lag on `orders.events` (records and time), outbox backlog | lag above 1,000 records or 30 s for 10 min |
+| Event freshness | 99% of events recorded by delivery-service within 5 s of the change | consumer lag on `orders.events` (records and time), outbox backlog; records on `orders.events.dlt` | lag above 1,000 records or 30 s for 10 min; any dead-lettered record |
 | Delivery to healthy endpoints | 99% of first attempts within 10 s of the change | the `webhook attempt` span (outcome, status) via the tracing backend's span metrics | first-attempt p99 above 10 s for 15 min |
 
 Not SLOs: an endpoint that fails is the merchant's outage, not ours; the breaker and the retry schedule are the
@@ -183,7 +192,8 @@ webhook traffic has fixed source IPs merchants can allow-list and can never reac
 | Roll back | `helm rollback webhooks <revision> -n hookline --wait`. Safe while the previous release's migrations are compatible (expand/contract). |
 | Rotate a signing secret | A merchant clicks *Rotate secret*: both secrets sign for 24 h (`SUBSCRIPTIONS_ROTATION_OVERLAP`). |
 | Rotate a database password | Rotate in Secrets Manager; External Secrets updates the Secret; `kubectl rollout restart deployment/<service>` (Hikari reads the password at start). Locally: edit the Secret, CloudNativePG applies it, restart. |
-| Restore a database | RDS point-in-time restore to a new instance, then point `database.host` at it. After restoring **delivery**, reset its replica consumer group (`delivery-service-replica`) to the earliest offset: the compacted topic rebuilds the endpoint copy. Events after the restore point are re-read from Kafka and re-delivered; receivers deduplicate by `webhook-id`. |
+| Restore a database | RDS point-in-time restore to a new instance, then point `database.host` at it. After restoring **delivery**: scale delivery-service to 0 (a group's offsets can only be reset while none of its consumers is active); reset its events group (`delivery-service`) to the offsets at or before the restore time (`kafka-consumer-groups --reset-offsets --to-datetime <restore time> --topic orders.events --execute`; the events must still be within retention), and its replica group (`delivery-service-replica`) to the earliest offset, so the compacted topic rebuilds the endpoint copy; then scale it back. Events since the restore point are read again and delivered again; receivers deduplicate by `webhook-id`. |
+| Dead-lettered events | delivery-service sends a record it can never process (it doesn't parse, or the database refuses it as data) to `<topic>.dlt` with the error in its headers, so its partition doesn't stop. Alert on any record there. Read it (`kafka-console-consumer --topic orders.events.dlt --property print.headers=true`), fix the cause, and re-publish the corrected event to `orders.events`. |
 | A merchant asks for missed events | Dead letters screen → *Replay* (per delivery, 202), or `POST /api/accounts/{a}/deliveries/{id}/replay`. Not possible after an endpoint answered 410 (gone). |
 | Deliveries stuck PENDING | Check the endpoint's breaker (Endpoints screen, health). If no endpoint is failing: consumer lag, Hikari pending, and delivery-service logs (the warning "the lease of its previous attempt ran out" means pods are dying mid-attempt). |
 | subscription-service down | Deliveries continue from delivery-service's copy; registrations and rotations fail with 502 until it's back. |

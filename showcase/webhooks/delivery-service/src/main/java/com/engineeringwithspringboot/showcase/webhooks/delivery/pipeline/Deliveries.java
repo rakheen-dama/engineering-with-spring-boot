@@ -85,6 +85,7 @@ public class Deliveries {
      * (and each send a probe). Exact limits across instances would need a lock per endpoint.
      */
     public List<Claimed> claim(int limit) {
+        abandonLastAttempts();
         return jdbc.sql("""
                 WITH busy AS (
                     SELECT endpoint_id, count(*) AS in_flight FROM deliveries
@@ -120,6 +121,32 @@ public class Deliveries {
                         "IN_FLIGHT".equals(rs.getString("previous_status"))))
                 .list();
     }
+
+    /**
+     * A delivery whose last allowed attempt never recorded a result (its worker stopped, and the lease ran out) is
+     * dead: claiming it again would send attempt after attempt past {@code max-attempts}, at every lease (review of
+     * #63). Its attempt log gets the missing attempt, so the dead letter says why; a replay starts it again.
+     */
+    void abandonLastAttempts() {
+        var dead = jdbc.sql("""
+                WITH expired AS (
+                    SELECT id, lease_until FROM deliveries
+                    WHERE status = 'IN_FLIGHT' AND lease_until <= now() AND attempts >= :max
+                    FOR UPDATE SKIP LOCKED),
+                abandoned AS (
+                    UPDATE deliveries d SET status = 'DEAD', finished_at = now(), lease_until = NULL
+                    FROM expired e WHERE d.id = e.id
+                    RETURNING d.id, d.attempts, e.lease_until - make_interval(secs => :lease) AS claimed_at)
+                INSERT INTO attempts (delivery_id, attempt, started_at, duration_ms, error)
+                SELECT id, attempts, claimed_at, 0, :error FROM abandoned
+                RETURNING delivery_id""")
+                .param("max", properties.maxAttempts()).param("lease", seconds(properties.lease()))
+                .param("error", ABANDONED).query(Long.class).list();
+        dead.forEach(id -> log.warn("delivery {} dead: its last attempt ({} of {}) recorded no result before its "
+                + "lease ran out; it can be replayed", id, properties.maxAttempts(), properties.maxAttempts()));
+    }
+
+    static final String ABANDONED = "no result recorded: the worker stopped and its lease ran out";
 
     public Event event(String eventId) {
         return jdbc.sql("SELECT type, payload FROM events WHERE id = :id").param("id", eventId).query(Event.class)
@@ -182,7 +209,7 @@ public class Deliveries {
                             properties.maxAttempts(), describe(outcome), next);
                 }
             }
-                if (owned) {
+            if (owned) {
                 breaker.failed(d.endpointId());
             } else {
                 log.info("delivery {} attempt {} failed ({}) after its lease was taken over; logged only",

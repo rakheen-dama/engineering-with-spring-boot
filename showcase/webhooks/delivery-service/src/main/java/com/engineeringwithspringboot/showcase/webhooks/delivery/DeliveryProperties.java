@@ -7,15 +7,15 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 /**
  * @param egressAllowedHosts     hosts exempt from the egress check: only the demo merchant, on the platform's own
  *                               network in this demo. A real deployment has none
- * @param timeout                connect and response timeout of one attempt
+ * @param timeout                the deadline of one attempt (connection, headers and body), and its connect and read
+ *                               timeouts
  * @param maxAttempts            attempts before a delivery is dead (dead letter; replayable)
  * @param retryBase              ceiling of the first retry delay; doubles per failed attempt (full jitter below it)
  * @param retryCap               longest retry delay
  * @param concurrencyPerEndpoint attempts in flight to one endpoint, at most (per instance)
  * @param workers                attempts in flight in this instance, at most
  * @param lease                  how long a claimed delivery stays claimed; a worker that dies loses it after this.
- *                               The timeout bounds each read, not the whole attempt: an endpoint that trickles its
- *                               answer can outlast the lease, and the delivery is then sent again
+ *                               Longer than the timeout, so a live worker always records its attempt first
  * @param pollIntervalMs         how often the workers look for due deliveries
  * @param breakerThreshold       consecutive failures that open an endpoint's circuit
  * @param breakerCooldown        how long it stays open before one probe is let through

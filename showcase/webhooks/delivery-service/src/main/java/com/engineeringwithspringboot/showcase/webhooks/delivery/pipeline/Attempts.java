@@ -36,6 +36,7 @@ public class Attempts {
     private final RestClient http;
     private final TraceContexts traces;
     private final int bodyLimit;
+    private final Duration timeout;
 
     Attempts(Replica replica, Deliveries deliveries, StandardWebhooks signer,
              @Qualifier("webhookClient") RestClient http, TraceContexts traces, DeliveryProperties properties) {
@@ -45,6 +46,7 @@ public class Attempts {
         this.http = http;
         this.traces = traces;
         this.bodyLimit = properties.responseBodyLimit();
+        this.timeout = properties.timeout();
     }
 
     public void run(Claimed delivery) {
@@ -111,13 +113,23 @@ public class Attempts {
                             response.getStatusCode().value(), null, read(response.getBody()),
                             retryAfter(response.getHeaders())));
         } catch (RuntimeException e) {
-            return new Outcome(started, millis(t0), null, describe(e), null, null);
+            long took = millis(t0);
+            // At the deadline the client cancels the call (OutboundHttp), whatever it was waiting for.
+            var error = took >= timeout.toMillis() ? "timeout" : describe(e);
+            return new Outcome(started, took, null, error, null, null);
         }
     }
 
+    /**
+     * The first {@code bodyLimit} bytes, as text. NUL characters are dropped: Postgres refuses them in text, and the
+     * attempt could then never be recorded (its delivery would be sent again at every lease; review of #63).
+     */
+    static String text(byte[] bytes) {
+        return bytes.length == 0 ? null : new String(bytes, UTF_8).replace("\0", "");
+    }
+
     private String read(InputStream in) throws IOException {
-        var bytes = in.readNBytes(bodyLimit);
-        return bytes.length == 0 ? null : new String(bytes, UTF_8);
+        return text(in.readNBytes(bodyLimit));
     }
 
     /** {@code Retry-After} in seconds (the HTTP-date form is ignored). */

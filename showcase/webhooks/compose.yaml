@@ -51,6 +51,11 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"   # topics are declared by the services that own them (3 partitions)
       KAFKA_HEAP_OPTS: -Xmx384m -Xms384m
+      # The log on a named volume: `run.sh down` keeps events the outbox relays already marked sent but
+      # delivery-service hasn't read yet; `run.sh reset` removes it. The image's data directory, owned by its user.
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    volumes:
+      - kafka-data:/var/lib/kafka/data
     ports:
       - "127.0.0.1:31122:31122"    # +22
     mem_limit: 768m
@@ -80,6 +85,10 @@ services:
       SUBSCRIPTIONS_URL: http://subscription-service:31102
       DELIVERY_URL: http://delivery-service:31103
       DEMO_MERCHANT_URL: http://merchant-app:31104     # the demo route; unset in production
+      ORDERS_HEALTH_URL: http://orders-service:31151   # each service's actuator, on its own port
+      SUBSCRIPTIONS_HEALTH_URL: http://subscription-service:31152
+      DELIVERY_HEALTH_URL: http://delivery-service:31153
+      DEMO_MERCHANT_HEALTH_URL: http://merchant-app:31154
       SHOWCASE_ENV: local
       JAEGER_URL: http://localhost:31130
     ports:
@@ -144,3 +153,4 @@ services:
 
 volumes:
   postgres-data:
+  kafka-data:

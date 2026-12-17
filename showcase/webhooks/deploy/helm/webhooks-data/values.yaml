@@ -41,3 +41,11 @@ kafka:
       partitions: 3
       config:
         cleanup.policy: compact
+    - name: orders.events.dlt          # events delivery-service can never process (kept for an operator)
+      partitions: 3
+      config:
+        retention.ms: 2592000000         # 30 days
+    - name: webhook.subscriptions.dlt
+      partitions: 3
+      config:
+        retention.ms: 2592000000
