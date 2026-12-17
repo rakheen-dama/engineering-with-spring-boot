@@ -1,0 +1,89 @@
+# orders-service: the store. Every value that differs between environments comes from an environment variable
+# (.env.example lists them); the defaults here are for bootRun against `run.sh infra` on this machine. No secret has
+# a default.
+server:
+  port: ${PORT:31101}
+  shutdown: graceful
+
+spring:
+  application:
+    name: orders-service
+  jackson:                                        # numbers are read as sent: 1.5 is not a whole number,
+    deserialization:                               # and "12" is not a number (no silent truncation)
+      accept-float-as-int: false
+    mapper:
+      allow-coercion-of-scalars: false
+  threads:
+    virtual:
+      enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  mvc:
+    problemdetails:
+      enabled: true                                # errors are RFC 9457 ProblemDetail
+  datasource:
+    url: ${ORDERS_DB_URL:jdbc:postgresql://localhost:31120/orders}
+    username: ${ORDERS_DB_USER:orders}
+    password: ${ORDERS_DB_PASSWORD}
+    hikari:
+      maximum-pool-size: ${ORDERS_DB_POOL:10}
+      connection-timeout: 5000                     # ms
+  flyway:
+    locations: classpath:db/orders                 # not db/migration: the end-to-end test shares one classpath
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:31122}
+    producer:
+      acks: all
+      properties:
+        delivery.timeout.ms: 5000                  # the relay waits 5 s for a send, then retries the batch
+        request.timeout.ms: 4000
+        linger.ms: 0
+    template:
+      observation-enabled: true                    # the record carries the trace (traceparent header)
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db
+  otlp:
+    metrics:
+      export:
+        enabled: false     # metrics are scraped from /actuator/prometheus; Jaeger takes traces only
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING:1.0}
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTLP_TRACES_ENDPOINT:http://localhost:31131/v1/traces}
+
+logging:
+  structured:
+    format:
+      console: ${LOG_FORMAT:ecs}                   # JSON lines with the trace id; LOG_FORMAT= for plain text
+
+springdoc:
+  api-docs:
+    enabled: ${API_DOCS_ENABLED:true}                # stated, not defaulted (springdoc warns otherwise)
+    path: /v3/api-docs
+  swagger-ui:
+    enabled: false                                 # the gateway serves one Swagger UI for every service
+
+orders:
+  topic: ${ORDERS_TOPIC:orders.events}
+  create-topics: ${ORDERS_CREATE_TOPICS:true}      # false where topics are managed (Strimzi KafkaTopic)
+  topic-replicas: ${KAFKA_REPLICATION_FACTOR:1}
+  relay-interval-ms: 100
+  outbox-retention: ${ORDERS_OUTBOX_RETENTION:7d}
+
+api:
+  max-body-size: ${API_MAX_BODY_SIZE:64KB}           # larger request bodies are refused with 413 (BodyLimit)

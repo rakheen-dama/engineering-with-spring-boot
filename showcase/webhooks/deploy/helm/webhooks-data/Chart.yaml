@@ -1,0 +1,9 @@
+apiVersion: v2
+name: webhooks-data
+description: >-
+  Local data stores for Hookline (the webhooks showcase) on the k3d cluster: a CloudNativePG cluster with a database and
+  a role per service, a single-node Strimzi Kafka (KRaft) with the two topics, and the Secrets the app chart reads.
+  Local only: in production these are managed services (values-production.yaml of the app chart).
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

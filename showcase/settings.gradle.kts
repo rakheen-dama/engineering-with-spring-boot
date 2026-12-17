@@ -5,8 +5,8 @@
 pluginManagement {
     // Same convention plugins as the lesson modules (Java 25 toolchain, Boot BOM, compiler flags).
     includeBuild("../build-logic")
-    // Showcase-only plugins (e.g. building the React UI into the jar) go in showcase/build-logic
-    // once the pilot creates it: add includeBuild("build-logic") here then.
+    // Showcase-only plugins: showcase.service (production defaults) and showcase.ui (the React UI in the jar).
+    includeBuild("build-logic") { name = "showcase-build-logic" }   // the repo's is :build-logic already
     repositories {
         gradlePluginPortal()
         mavenCentral()
@@ -32,5 +32,14 @@ dependencyResolutionManagement {
 
 rootProject.name = "showcase"
 
-// One block per app, added by the showcase-app skill. Paths follow catalog.yaml ids, e.g.
-// include(":webhooks:gateway", ":webhooks:delivery-service", ...)
+// One block per app, added by the showcase-app skill. Paths follow catalog.yaml ids.
+
+// webhooks (the pilot): outbound webhooks of a commerce platform, plus the demo merchant's server.
+include(
+    ":webhooks:gateway",
+    ":webhooks:orders-service",
+    ":webhooks:subscription-service",
+    ":webhooks:delivery-service",
+    ":webhooks:merchant-app",
+    ":webhooks:e2e-tests",
+)

@@ -1,0 +1,103 @@
+# The webhooks chart in production. DOCUMENTATION ONLY: never installed from this repository (showcase/CLAUDE.md).
+# Placeholders are <ANGLE_BRACKETED>, or example.com / example CIDRs where the field must be valid to render. DEPLOYMENT.md explains every choice (environments, secrets, scaling, SLOs).
+#
+#   helm upgrade --install webhooks helm/webhooks -n hookline -f values-production.yaml --wait
+#
+# What differs from values-local.yaml:
+#   - managed Postgres (Amazon RDS for PostgreSQL 18, Multi-AZ, TLS) and managed Kafka (Amazon MSK, 3 brokers, RF 3,
+#     SASL/SCRAM over TLS);
+#   - credentials from an external secrets manager (External Secrets Operator syncing AWS Secrets Manager into the
+#     Secrets named below), never from the chart;
+#   - the long retry schedule (about 32.5 h of retry ceilings), real replica counts and HPAs;
+#   - no demo merchant, no demo route, no egress exceptions;
+#   - traces to the team's OpenTelemetry Collector, sampled at 10%.
+
+environment: production
+
+image:
+  registry: <ACCOUNT>.dkr.ecr.<REGION>.amazonaws.com
+  repository: hookline
+  tag: <GIT_SHA>                     # immutable tags in production; never latest
+  pullPolicy: IfNotPresent
+
+route:
+  hostname: hooks.example.com       # placeholder: your public hostname
+  parentRef: { name: public, namespace: gateway-system }   # the platform team's Gateway (TLS terminates there)
+  requestTimeout: 30s
+
+jaegerUrl: https://tracing.example.com   # placeholder: the team's trace viewer
+observability:
+  otlpTracesEndpoint: http://otel-collector.observability:4318/v1/traces
+  tracingSampling: "0.1"
+  logFormat: ecs
+
+database:
+  host: <HOOKLINE_DB>.<ID>.<REGION>.rds.amazonaws.com
+  port: 5432
+  secretPrefix: hookline-db-         # hookline-db-orders, -subscriptions, -delivery: synced by External Secrets
+  jdbcParams: sslmode=require        # RDS enforces TLS (rds.force_ssl, on by default from PostgreSQL 15)
+
+kafka:
+  # MSK's SASL/SCRAM listener (port 9096, TLS): authentication the stock Kafka client supports, so the images need no
+  # extra library (IAM auth would need aws-msk-iam-auth). DEPLOYMENT.md, "Kafka".
+  bootstrapServers: <b-1>.<cluster>.kafka.<REGION>.amazonaws.com:9096,<b-2>...:9096,<b-3>...:9096
+  replicationFactor: 3
+  manageTopics: true                 # topics created by Terraform with RF 3, min.insync.replicas 2
+  security:
+    protocol: SASL_SSL
+    saslMechanism: SCRAM-SHA-512
+    jaasSecret: hookline-kafka       # key sasl.jaas.config, synced by External Secrets from the MSK SCRAM secret
+
+demoMerchant:
+  enabled: false
+
+delivery:
+  retry: { maxAttempts: 15, base: 30s, cap: 6h }   # PLAN.md decision 2 (the application's own defaults)
+  breaker: { threshold: 5, cooldown: 30s }
+  timeout: 10s
+  lease: 30s
+  retention: 30d
+
+services:
+  gateway:
+    autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 4, cpu: 70 }
+    resources:
+      requests: { cpu: 250m, memory: 512Mi }
+      limits: { cpu: "1", memory: 512Mi }
+    javaToolOptions: -Xmx256m -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=64m -Xss512k
+  orders-service:
+    replicas: 2                      # outbox relays run one at a time (advisory lock); the second pod is for failover
+    resources:
+      requests: { cpu: 250m, memory: 512Mi }
+      limits: { cpu: "1", memory: 512Mi }
+    javaToolOptions: -Xmx256m -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=64m -Xss512k
+  subscription-service:
+    replicas: 2
+    resources:
+      requests: { cpu: 250m, memory: 512Mi }
+      limits: { cpu: "1", memory: 512Mi }
+    javaToolOptions: -Xmx256m -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=64m -Xss512k
+  delivery-service:
+    autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 6, cpu: 70 }
+    resources:
+      requests: { cpu: 500m, memory: 768Mi }
+      limits: { cpu: "2", memory: 768Mi }
+    javaToolOptions: -Xmx384m -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=64m -Xss512k
+
+networkPolicy:
+  enabled: true
+  gatewayNamespace: gateway-system
+  postgres:
+    - ipBlock: { cidr: 10.20.32.0/22 }       # placeholder: the RDS subnet group's CIDR
+  kafka:
+    - ipBlock: { cidr: 10.20.40.0/22 }       # placeholder: the MSK broker subnets' CIDR
+  otlp:
+    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: observability } }
+  # Webhook traffic leaves through a dedicated egress path (DEPLOYMENT.md, "Egress"); private ranges stay closed.
+  internetExcept:
+    - 10.0.0.0/8
+    - 172.16.0.0/12
+    - 192.168.0.0/16
+    - 169.254.0.0/16
+    - 100.64.0.0/10
+    - 127.0.0.0/8

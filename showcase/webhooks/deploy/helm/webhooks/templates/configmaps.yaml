@@ -1,0 +1,70 @@
+{{- /*
+Each workload's configuration as environment variables (the services read nothing else). Secrets are not here: the
+database password comes from the existing Secret in the Deployment.
+*/ -}}
+{{- $root := . }}
+{{- $v := .Values }}
+{{- range $name, $svc := .Values.services }}
+{{- if include "webhooks.enabled" (dict "root" $root "svc" $svc) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "webhooks.labels" $root | nindent 4 }}
+    {{- include "webhooks.selector" (dict "root" $root "name" $name) | nindent 4 }}
+data:
+  PORT: {{ $svc.port | quote }}
+  JAVA_TOOL_OPTIONS: {{ $svc.javaToolOptions | quote }}
+  BPL_JVM_THREAD_COUNT: "50"           # requests run on virtual threads
+  LOG_FORMAT: {{ $v.observability.logFormat | quote }}
+  TRACING_SAMPLING: {{ $v.observability.tracingSampling | quote }}
+  OTLP_TRACES_ENDPOINT: {{ $v.observability.otlpTracesEndpoint | quote }}
+  API_MAX_BODY_SIZE: {{ $v.apiMaxBodySize | quote }}
+  {{- with $svc.database }}
+  {{ $svc.envPrefix }}_DB_URL: {{ printf "jdbc:postgresql://%s:%v/%s%s" $v.database.host $v.database.port . (ternary (printf "?%s" $v.database.jdbcParams) "" (ne $v.database.jdbcParams "")) | quote }}
+  {{ $svc.envPrefix }}_DB_USER: {{ . | quote }}
+  {{- end }}
+  {{- if $svc.kafka }}
+  KAFKA_BOOTSTRAP_SERVERS: {{ $v.kafka.bootstrapServers | quote }}
+  KAFKA_REPLICATION_FACTOR: {{ $v.kafka.replicationFactor | quote }}
+  {{ $svc.envPrefix }}_CREATE_TOPICS: {{ not $v.kafka.manageTopics | quote }}
+  {{- if ne $v.kafka.security.protocol "PLAINTEXT" }}
+  SPRING_KAFKA_SECURITY_PROTOCOL: {{ $v.kafka.security.protocol | quote }}
+  {{- with $v.kafka.security.saslMechanism }}
+  SPRING_KAFKA_PROPERTIES_SASL_MECHANISM: {{ . | quote }}
+  {{- end }}
+  {{- end }}
+  {{- end }}
+  {{- if eq $name "gateway" }}
+  MANAGEMENT_PORT: {{ $svc.managementPort | quote }}
+  SHOWCASE_ENV: {{ $v.environment | quote }}
+  JAEGER_URL: {{ $v.jaegerUrl | quote }}
+  LESSON_URL: {{ $v.lessonUrl | quote }}
+  ORDERS_URL: {{ include "webhooks.url" (dict "root" $root "name" "orders-service") | quote }}
+  SUBSCRIPTIONS_URL: {{ include "webhooks.url" (dict "root" $root "name" "subscription-service") | quote }}
+  DELIVERY_URL: {{ include "webhooks.url" (dict "root" $root "name" "delivery-service") | quote }}
+  {{- if $v.demoMerchant.enabled }}
+  DEMO_MERCHANT_URL: {{ include "webhooks.url" (dict "root" $root "name" "merchant-app") | quote }}
+  {{- end }}
+  {{- end }}
+  {{- if eq $name "subscription-service" }}
+  SUBSCRIPTIONS_EGRESS_ALLOWED_HOSTS: {{ ternary "merchant-app" "" $v.demoMerchant.enabled | quote }}
+  {{- end }}
+  {{- if eq $name "delivery-service" }}
+  DELIVERY_EGRESS_ALLOWED_HOSTS: {{ ternary "merchant-app" "" $v.demoMerchant.enabled | quote }}
+  DELIVERY_MAX_ATTEMPTS: {{ $v.delivery.retry.maxAttempts | quote }}
+  DELIVERY_RETRY_BASE: {{ $v.delivery.retry.base | quote }}
+  DELIVERY_RETRY_CAP: {{ $v.delivery.retry.cap | quote }}
+  DELIVERY_BREAKER_THRESHOLD: {{ $v.delivery.breaker.threshold | quote }}
+  DELIVERY_BREAKER_COOLDOWN: {{ $v.delivery.breaker.cooldown | quote }}
+  DELIVERY_TIMEOUT: {{ $v.delivery.timeout | quote }}
+  DELIVERY_LEASE: {{ $v.delivery.lease | quote }}
+  DELIVERY_RETENTION: {{ $v.delivery.retention | quote }}
+  {{- end }}
+  {{- if eq $name "merchant-app" }}
+  MERCHANT_PUBLIC_BASE_URL: {{ include "webhooks.url" (dict "root" $root "name" "merchant-app") | quote }}
+  {{- end }}
+---
+{{- end }}
+{{- end }}

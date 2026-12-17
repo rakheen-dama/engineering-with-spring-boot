@@ -1,0 +1,9 @@
+apiVersion: v2
+name: webhooks
+description: >-
+  Hookline, the webhooks showcase: gateway (UI + API), orders-service, subscription-service, delivery-service, and
+  optionally the demo merchant. Installs no data store: Postgres, Kafka and the trace collector come from values and
+  existing Secrets, so the same chart runs on the local k3d cluster and in production.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

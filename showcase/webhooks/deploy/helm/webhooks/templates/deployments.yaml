@@ -1,0 +1,92 @@
+{{- $root := . }}
+{{- range $name, $svc := .Values.services }}
+{{- if include "webhooks.enabled" (dict "root" $root "svc" $svc) }}
+{{- $probePort := ternary "management" "http" (hasKey $svc "managementPort") }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "webhooks.labels" $root | nindent 4 }}
+    {{- include "webhooks.selector" (dict "root" $root "name" $name) | nindent 4 }}
+spec:
+  {{- if not (and $svc.autoscaling $svc.autoscaling.enabled) }}
+  replicas: {{ $svc.replicas }}
+  {{- end }}
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      {{- include "webhooks.selector" (dict "root" $root "name" $name) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "webhooks.labels" $root | nindent 8 }}
+        {{- include "webhooks.selector" (dict "root" $root "name" $name) | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $root.Template.BasePath "/configmaps.yaml") $root | sha256sum }}
+        prometheus.io/scrape: "true"
+        prometheus.io/path: /actuator/prometheus
+        prometheus.io/port: {{ $svc.managementPort | default $svc.port | quote }}
+    spec:
+      serviceAccountName: webhooks
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: {{ $svc.terminationGracePeriodSeconds | default 30 }}
+      {{- if $svc.internetEgress }}
+      # Pods that look up merchants' hosts: with Kubernetes' default ndots 5, a name such as shop.example.com is first
+      # tried under each search domain, and an unknown one walks the whole list (a 4.1 s registration on k3d, QA
+      # 2026-12-17 O2). ndots 2 sends names with two or more dots straight out; cluster names (merchant-app,
+      # jaeger.observability) still use the search list. Each lookup is also bounded in the service (dns-timeout).
+      dnsConfig:
+        options:
+          - { name: ndots, value: "2" }
+      {{- end }}
+      securityContext:
+        {{- toYaml $root.Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: {{ $name }}
+          image: {{ include "webhooks.image" (dict "root" $root "name" $name) }}
+          imagePullPolicy: {{ $root.Values.image.pullPolicy }}
+          ports:
+            - { name: http, containerPort: {{ $svc.port }} }
+            {{- with $svc.managementPort }}
+            - { name: management, containerPort: {{ . }} }
+            {{- end }}
+          envFrom:
+            - configMapRef: { name: {{ $name }} }
+          {{- $jaas := and $svc.kafka $root.Values.kafka.security.jaasSecret }}
+          {{- if or $svc.database $jaas }}
+          env:
+            {{- with $svc.database }}
+            - name: {{ $svc.envPrefix }}_DB_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ $root.Values.database.secretPrefix }}{{ . }}, key: password }
+            {{- end }}
+            {{- if $jaas }}
+            - name: SPRING_KAFKA_PROPERTIES_SASL_JAAS_CONFIG
+              valueFrom:
+                secretKeyRef: { name: {{ $root.Values.kafka.security.jaasSecret }}, key: sasl.jaas.config }
+            {{- end }}
+          {{- end }}
+          startupProbe:                  # a JVM start, Flyway and the Kafka consumers take tens of seconds
+            httpGet: { path: /actuator/health/liveness, port: {{ $probePort }} }
+            periodSeconds: 5
+            failureThreshold: 36
+          livenessProbe:
+            httpGet: { path: /actuator/health/liveness, port: {{ $probePort }} }
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet: { path: /actuator/health/readiness, port: {{ $probePort }} }
+            periodSeconds: 5
+            failureThreshold: 3
+          resources:
+            {{- toYaml $svc.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml $root.Values.containerSecurityContext | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: tmp, emptyDir: {} }
+---
+{{- end }}
+{{- end }}

@@ -1,0 +1,43 @@
+# Local data stores for the webhooks showcase. Needs the operators from showcase/k3d/platform.sh (CloudNativePG,
+# Strimzi). Names here are what the app chart's values-local.yaml points at.
+
+postgres:
+  cluster: webhooks-pg                 # Services webhooks-pg-rw (read-write) and webhooks-pg-ro
+  image: ghcr.io/cloudnative-pg/postgresql:18.7-minimal-trixie   # the lessons' Postgres 18.7
+  instances: 1                         # laptop; production is a managed, multi-AZ database
+  storage: 1Gi
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 512Mi }          # compose: mem_limit 512m
+  parameters:
+    shared_buffers: 64MB
+    max_connections: "100"
+  # One database and one role per service, each role allowed into its own database only (pg_hba below).
+  # The Secret webhooks-db-<database> holds the role's password (generated once, kept on upgrade).
+  databases: [orders, subscriptions, delivery, merchant]
+
+kafka:
+  cluster: webhooks                    # bootstrap: webhooks-kafka-bootstrap:9092
+  version: 4.4.0                       # the lessons' Kafka (apache/kafka:4.4.0)
+  metadataVersion: 4.4-IV2
+  storage: 2Gi
+  resources:
+    # The heap stays small (Kafka's own advice: the rest is page cache for the log). On k3d the broker's working set
+    # reached 629-662 Mi of a 768 Mi limit (QA 2026-12-17, K4): index files are memory-mapped and counted, unlike
+    # with compose, where 768m held at about 390 MiB. 1 Gi leaves a third free.
+    requests: { cpu: 100m, memory: 768Mi }
+    limits: { memory: 1Gi }
+  heap: 384m
+  topicOperator:
+    resources:
+      requests: { cpu: 50m, memory: 192Mi }
+      limits: { memory: 384Mi }
+  # Same settings as the services' own NewTopic beans (which are turned off on Kubernetes).
+  topics:
+    - name: orders.events              # order events, keyed by order id
+      partitions: 3
+      config: {}
+    - name: webhook.subscriptions      # endpoint snapshots, keyed by endpoint id: compacted
+      partitions: 3
+      config:
+        cleanup.policy: compact

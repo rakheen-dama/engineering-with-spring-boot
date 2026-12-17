@@ -1,0 +1,142 @@
+# Defaults shared by every environment. ../../values-local.yaml (k3d) and ../../values-production.yaml (documented,
+# never installed) override what differs.
+
+environment: production            # SHOWCASE_ENV: the badge in the UI's top bar
+
+image:
+  registry: ""                     # empty: the images imported into k3d (showcase-webhooks/<service>)
+  repository: showcase-webhooks    # <registry>/<repository>/<service>:<tag>
+  tag: latest
+  pullPolicy: IfNotPresent
+
+# The route from the cluster's Gateway (Gateway API) to the entry point.
+route:
+  hostname: webhooks.example.com
+  parentRef: { name: showcase, namespace: envoy-gateway-system }
+  requestTimeout: 30s              # the gateway's own read timeout is 10 s; registering waits for a 5 s handshake
+
+jaegerUrl: ""                      # where the UI's trace links go
+lessonUrl: https://github.com/rakheen-dama/engineering-with-spring-boot/tree/main/system-designs/webhooks
+
+observability:
+  otlpTracesEndpoint: http://otel-collector.observability:4318/v1/traces
+  tracingSampling: "1.0"
+  logFormat: ecs                   # JSON lines with the trace id
+
+database:
+  host: postgres.example.internal
+  port: 5432
+  # Each service's database, role and the existing Secret (keys username, password) holding its credentials.
+  # Locally the webhooks-data chart creates them; in production an external secrets manager does.
+  secretPrefix: webhooks-db-
+  jdbcParams: ""                   # appended to every JDBC URL, e.g. sslmode=require
+
+kafka:
+  bootstrapServers: kafka.example.internal:9092
+  replicationFactor: 3
+  manageTopics: true               # topics are managed outside the apps (Strimzi KafkaTopic, Terraform): the apps
+                                   # don't create them (ORDERS/SUBSCRIPTIONS/DELIVERY_CREATE_TOPICS=false)
+  # Client security, through Spring Boot's own properties (no extra jars): PLAINTEXT on k3d; SASL_SSL with SCRAM on a
+  # managed cluster. jaasSecret names an existing Secret whose key sasl.jaas.config holds the SCRAM login line.
+  security:
+    protocol: PLAINTEXT
+    saslMechanism: ""
+    jaasSecret: ""
+
+# The demo merchant (merchant-app) is outside the platform: on for the local showcase, never in production. When on,
+# the gateway gets its /api/demo-merchant route and the platform's egress guards admit its service name.
+demoMerchant:
+  enabled: false
+
+delivery:
+  retry: { maxAttempts: 15, base: 30s, cap: 6h }   # PLAN.md decision 2: about 32.5 h of retry ceilings
+  breaker: { threshold: 5, cooldown: 30s }
+  timeout: 10s
+  lease: 30s
+  retention: 30d
+
+apiMaxBodySize: 64KB
+
+podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile: { type: RuntimeDefault }
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true     # Tomcat's work files go to the /tmp emptyDir
+  capabilities: { drop: [ALL] }
+
+# One entry per workload. port: the HTTP port; managementPort: actuator on its own port (gateway only, so the public
+# route can never reach it). javaToolOptions sizes every JVM region so Paketo's memory calculator fits the limit.
+services:
+  gateway:
+    replicas: 2
+    port: 8080
+    managementPort: 8081
+    autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 4, cpu: 70 }
+    resources:
+      requests: { cpu: 200m, memory: 384Mi }
+      limits: { cpu: "1", memory: 384Mi }
+    javaToolOptions: -Xmx160m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=40m -Xss512k
+  orders-service:
+    replicas: 2
+    port: 8080
+    database: orders
+    envPrefix: ORDERS
+    kafka: true
+    resources:
+      requests: { cpu: 200m, memory: 384Mi }
+      limits: { cpu: "1", memory: 384Mi }
+    javaToolOptions: -Xmx160m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=40m -Xss512k
+  subscription-service:
+    replicas: 2
+    port: 8080
+    database: subscriptions
+    envPrefix: SUBSCRIPTIONS
+    kafka: true
+    internetEgress: true           # the registration handshake calls the merchant's URL
+    resources:
+      requests: { cpu: 200m, memory: 384Mi }
+      limits: { cpu: "1", memory: 384Mi }
+    javaToolOptions: -Xmx160m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=40m -Xss512k
+  delivery-service:
+    replicas: 2
+    port: 8080
+    database: delivery
+    envPrefix: DELIVERY
+    kafka: true
+    internetEgress: true           # every webhook attempt
+    autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 6, cpu: 70 }
+    resources:
+      requests: { cpu: 250m, memory: 448Mi }
+      limits: { cpu: "1", memory: 448Mi }
+    javaToolOptions: -Xmx224m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=40m -Xss512k
+    terminationGracePeriodSeconds: 40   # graceful shutdown: workers finish in-flight attempts (25 s phase timeout)
+  merchant-app:
+    demo: true                     # deployed only when demoMerchant.enabled
+    replicas: 1
+    port: 8080
+    database: merchant
+    envPrefix: MERCHANT
+    resources:
+      requests: { cpu: 100m, memory: 384Mi }
+      limits: { cpu: "1", memory: 384Mi }
+    javaToolOptions: -Xmx160m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=40m -Xss512k
+
+networkPolicy:
+  enabled: true
+  # Where the Gateway's proxy runs: the only source allowed to call the entry point.
+  gatewayNamespace: envoy-gateway-system
+  # Peers for the data stores and the trace collector (NetworkPolicyPeer lists).
+  postgres: []
+  kafka: []
+  otlp:
+    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: observability } }
+  # Webhooks and handshakes go to the internet, never to private ranges (the services' own connect-time guard checks
+  # the same; this is the second wall).
+  internetExcept:
+    - 10.0.0.0/8
+    - 172.16.0.0/12
+    - 192.168.0.0/16
+    - 169.254.0.0/16
+    - 100.64.0.0/10
+    - 127.0.0.0/8

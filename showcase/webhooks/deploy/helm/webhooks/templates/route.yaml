@@ -1,0 +1,19 @@
+# The public entry point: the cluster's Gateway sends <hostname> to the gateway service (UI + /api). Nothing else is
+# routed; actuator stays on the gateway's management port, which no route reaches.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: webhooks
+  labels:
+    {{- include "webhooks.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    - name: {{ .Values.route.parentRef.name }}
+      namespace: {{ .Values.route.parentRef.namespace }}
+  hostnames: [{{ .Values.route.hostname | quote }}]
+  rules:
+    - backendRefs:
+        - name: gateway
+          port: {{ .Values.services.gateway.port }}
+      timeouts:
+        request: {{ .Values.route.requestTimeout }}
