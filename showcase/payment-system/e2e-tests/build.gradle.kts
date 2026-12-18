@@ -55,6 +55,5 @@ tasks.named("check") { dependsOn(contractsTestTask) }
 tasks.named<Test>("test") {
     // The end-to-end test runs compose's database init script (one database and one user per service).
     inputs.dir("../postgres").withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("postgresInit")
-    failOnNoDiscoveredTests = false     // until the services exist (stage 2)
     maxHeapSize = "1536m"
 }

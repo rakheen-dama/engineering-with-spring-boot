@@ -5,7 +5,7 @@ One spec per journey of [`../ACCEPTANCE.md`](../ACCEPTANCE.md), from `showcase/t
 ```bash
 npm ci && npx playwright install chromium        # once
 ../run.sh up
-npx playwright test                              # all of J1-J8, about 10 minutes
+npx playwright test                              # all of J1-J8, about 5 minutes
 npx playwright test j4                           # one
 ```
 

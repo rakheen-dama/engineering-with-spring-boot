@@ -160,6 +160,7 @@ class InquiryTest extends IntegrationTest {
 
         for (int attempt = 1, wait = 5; attempt < 8; attempt++, wait *= 2) {
             awaitState(charge, "open the card network answered 500 " + attempt);
+            awaitNobodyAsking(charge);     // a try counts once claimed, next to the result of the one before
             assertThat(jdbc.sql("SELECT extract(epoch FROM next_at - now()) FROM inquiries WHERE reference = ?")
                     .param(charge.reference()).query(Double.class).single()).isBetween(wait - 3.0, (double) wait);
             jdbc.sql("UPDATE inquiries SET next_at = now() WHERE reference = ?").param(charge.reference()).update();
@@ -216,6 +217,12 @@ class InquiryTest extends IntegrationTest {
     private void awaitState(Charge charge, String expected) {
         await().atMost(Duration.ofSeconds(20)).pollInterval(Duration.ofMillis(20))
                 .untilAsserted(() -> assertThat(state(charge)).isEqualTo(expected));
+    }
+
+    private void awaitNobodyAsking(Charge charge) {
+        await().atMost(Duration.ofSeconds(20)).pollInterval(Duration.ofMillis(20))
+                .until(() -> jdbc.sql("SELECT leased_until IS NULL FROM inquiries WHERE reference = ?")
+                        .param(charge.reference()).query(Boolean.class).single());
     }
 
     /** "state result attempts" */

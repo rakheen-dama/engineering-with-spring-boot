@@ -22,10 +22,16 @@ public record WebhooksProperties(String topic, String secretsKey, List<String> a
                                  Duration retryBase, Duration retryCap, Duration lease, Duration pollInterval,
                                  int workers, int maxPerEndpoint, Duration retention) {
 
+    private static final Duration CHANGES_KEPT = Duration.ofDays(7);   // contracts/events.md, "The change stream"
+
     public WebhooksProperties {
         if (lease.compareTo(timeout.multipliedBy(2)) < 0) {
             throw new IllegalArgumentException("webhooks.lease must be at least twice webhooks.timeout: a live attempt "
                     + "has to be recorded before its lease runs out");
+        }
+        if (retention.compareTo(CHANGES_KEPT) <= 0) {
+            throw new IllegalArgumentException("webhooks.retention must be longer than the 7 days the topic keeps "
+                    + "changes: a change read again after its delivery was deleted would be sent again");
         }
     }
 }

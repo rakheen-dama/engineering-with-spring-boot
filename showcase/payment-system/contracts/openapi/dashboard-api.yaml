@@ -47,7 +47,7 @@ paths:
       x-role: anyone
       operationId: signIn
       summary: Sign in
-      description: The session gets a new id. 401 `bad-credentials` whichever of the two was wrong. 503 `auth-unavailable` when Redis can't be reached.
+      description: The session gets a new id. 401 `bad-credentials` whichever of the two was wrong. 429 `too-many-attempts`, with Retry-After, after 10 tries for one username in a minute. 503 `auth-unavailable` when Redis can't be reached.
       security: [{ csrf: [] }]
       requestBody:
         required: true
@@ -56,6 +56,8 @@ paths:
         "200": { $ref: "#/components/responses/Session" }
         "401": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
     delete:
       x-service: gateway
       x-role: signed-in
@@ -382,7 +384,7 @@ components:
         matched: { type: [integer, "null"], description: ours and theirs agree }
         resolved: { type: [integer, "null"], description: open charges this run settled }
         discrepancies: { type: [integer, "null"], description: "seen by this run, new or not" }
-        error: { type: [string, "null"], description: "of a failed run: a code, e.g. card-network-unavailable" }
+        error: { type: [string, "null"], description: "of a failed run: card-network-unavailable, payment-service-unavailable, interrupted (the process stopped) or unexpected" }
     Discrepancy:
       type: object
       required: [id, reference, paymentIntent, merchantId, kind, ours, theirs, state, firstSeenAt, lastSeenAt, closedAt, closedBecause, review]

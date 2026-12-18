@@ -73,7 +73,7 @@ class SessionController {
     Session signIn(@Valid @RequestBody SignIn body, HttpServletRequest request, HttpServletResponse response) {
         if (!attempts.allowed(body.username())) {
             response.setHeader("Retry-After", String.valueOf(SignInAttempts.WINDOW.toSeconds()));
-            throw new Refused(Code.BAD_CREDENTIALS, "too many tries for this username; wait a minute");
+            throw new Refused(Code.TOO_MANY_ATTEMPTS, "too many tries for this username; wait a minute");
         }
         var user = accounts.check(body.username(), body.password())
                 .orElseThrow(() -> new Refused(Code.BAD_CREDENTIALS, "wrong username or password"));

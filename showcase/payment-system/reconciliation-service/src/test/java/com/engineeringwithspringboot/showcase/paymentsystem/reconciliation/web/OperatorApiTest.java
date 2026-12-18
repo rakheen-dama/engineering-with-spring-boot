@@ -25,6 +25,15 @@ class OperatorApiTest extends IntegrationTest {
         assertThat(answer.code()).isEqualTo("invalid-request");
     }
 
+    @Test
+    void aParameterOfTheWrongTypeIsNamedAndItsValueNotRepeated() {
+        var answer = asOperator("/operator/inquiries?limit=4242424242424242");
+
+        assertThat(answer.status()).isEqualTo(400);
+        assertThat(answer.body().at("/errors/0/field").asString()).isEqualTo("limit");
+        assertThat(answer.body().toString()).doesNotContain("4242");
+    }
+
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
             "/operator/settlement-runs | {\"date\":\"18-12-2026\"}", "/operator/settlement-runs | {\"day\":\"2026-12-18\"}",

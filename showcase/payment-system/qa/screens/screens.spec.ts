@@ -42,6 +42,16 @@ test("sign-in: a wrong password is refused, each role gets its own screens", asy
   await expect(page.getByRole("navigation", { name: "screens" }).getByRole("link")).toHaveText(["Reconciliation", "Ledger", "Outside world"]);
 });
 
+test("sign-in: too many tries says to wait, not that the password is wrong", async ({ page, request }) => {
+  await page.goto("/");
+  await expect(page.getByTestId("username")).toBeFocused();
+  await control(request, "fail", { path: "/api/session", status: 429, code: "too-many-attempts" });
+  await page.getByTestId("username").fill("demo");
+  await page.getByTestId("password").fill("guess");
+  await page.getByTestId("sign-in").click();
+  await expect(page.getByTestId("sign-in-error")).toHaveText("Too many tries for this user name. Wait a minute, then try again.");
+});
+
 test("every change carries the CSRF token, also after it changed behind the page's back", async ({ page, context, request }) => {
   const payment = await control(request, "create");
   await signIn(page, "demo", `#/payments?id=${payment.id}`);

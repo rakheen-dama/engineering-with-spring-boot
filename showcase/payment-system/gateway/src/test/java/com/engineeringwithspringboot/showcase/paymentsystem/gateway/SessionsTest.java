@@ -128,8 +128,13 @@ class SessionsTest extends EdgeTest {
                         together.await();
                         var answer = browser.send("POST", "/api/session",
                                 "{\"username\":\"" + username + "\",\"password\":\"guess\"}");
+                        if (answer.statusCode() == 429) {
+                            assertRefused(answer, 429, "too-many-attempts");
+                            assertThat(answer.headers().firstValue("Retry-After")).hasValue("60");
+                            return "held up";
+                        }
                         assertRefused(answer, 401, "bad-credentials");
-                        return answer.headers().firstValue("Retry-After").orElse("looked at");
+                        return "looked at";
                     }));
                 }
                 together.countDown();
@@ -140,7 +145,7 @@ class SessionsTest extends EdgeTest {
             }
             assertThat(lookedAt).as(username).isEqualTo(10);
         }
-        assertRefused(new Browser(port).signIn("demo", "demo-password"), 401, "bad-credentials");
+        assertRefused(new Browser(port).signIn("demo", "demo-password"), 429, "too-many-attempts");
         assertThat(new Browser(port).signIn("other", "other-password").statusCode())
                 .as("another account isn't held up").isEqualTo(200);
         assertThat(redis.keys("copperbell:sign-in:*"))

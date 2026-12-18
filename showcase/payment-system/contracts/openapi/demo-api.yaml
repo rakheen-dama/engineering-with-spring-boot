@@ -122,7 +122,8 @@ paths:
         The page makes the idempotency key, once per press of Pay that starts a new attempt, and keeps key and token until
         it has an answer: pressing Pay after a lost answer sends the same two again. The server passes both on, and sends
         exactly {"paymentMethod":"<token>"} as the charge's body. 200 whatever the outcome. If Copperbell's answer
-        doesn't come, or is a 5xx, the order is processing: the shop doesn't know either.
+        doesn't come, or is a 5xx, the order is processing: the shop doesn't know either. A payment canceled in the dashboard
+        shows as a declined order, with the decline code `canceled`.
       requestBody:
         required: true
         content: { application/json: { schema: { type: object, additionalProperties: false, required: [token, idempotencyKey], properties: { token: { type: string }, idempotencyKey: { type: string, format: uuid } } } } }

@@ -14,6 +14,7 @@ public class Refused extends RuntimeException {
 
     public enum Code {
         BAD_CREDENTIALS(HttpStatus.UNAUTHORIZED, "Wrong username or password"),
+        TOO_MANY_ATTEMPTS(HttpStatus.TOO_MANY_REQUESTS, "Too many sign-in attempts"),
         NOT_SIGNED_IN(HttpStatus.UNAUTHORIZED, "Not signed in"),
         WRONG_ROLE(HttpStatus.FORBIDDEN, "Not for this account"),
         CSRF(HttpStatus.FORBIDDEN, "CSRF token missing or wrong"),

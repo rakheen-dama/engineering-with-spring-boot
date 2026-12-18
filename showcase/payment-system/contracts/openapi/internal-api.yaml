@@ -37,7 +37,7 @@ paths:
       summary: Settle an open charge (pending or unknown) with the network's verdict
       description: >
         The intent follows in the same transaction. Idempotent: the verdict it already has is 200 and changes nothing.
-        The other verdict on a settled charge is 409 `transaction-settled-differently` (its `status` says how it is), and
+        The other verdict on a settled charge is 409 `transaction-settled-differently` (its `transactionStatus` says how it is), and
         changes nothing either. The change continues the trace it is called in.
       requestBody:
         required: true
@@ -51,7 +51,7 @@ paths:
                 status: { type: string, enum: [succeeded, failed] }
                 resolvedBy: { type: string, enum: [inquiry, settlement] }
                 authCode: { type: [string, "null"] }
-                declineCode: { type: [string, "null"], description: "with failed: not_received, reversed, not_settled, or the network's" }
+                declineCode: { type: [string, "null"], description: "required with failed (400 without it): not_received, reversed, not_settled, or the network's" }
                 last4: { type: [string, "null"], description: kept only if the charge has none yet (its process died before the answer) }
       responses:
         "200": { description: As it is now, content: { application/json: { schema: { $ref: "#/components/schemas/TransactionState" } } } }
@@ -67,7 +67,8 @@ paths:
         The token is spent by this call, whatever comes of it; its number is erased when the network call ends, before
         this answers. Never retried. 422 `token-unusable` with `reason` unknown (another merchant's token
         is too), used or expired: the network was not asked. 504 `network-no-answer` after 8 s, or when the connection broke:
-        the network may or may not have charged. Both carry brand and last4 when the card was found.
+        the network may or may not have charged. Both carry brand and last4 when the card was found. Only `token-unusable`
+        fails the attempt: after any other error, or none, payment-service records it as unknown.
       requestBody:
         required: true
         content:
@@ -97,7 +98,7 @@ paths:
                   last4: { type: string }
                   authCode: { type: [string, "null"] }
                   declineCode: { type: [string, "null"] }
-                  cardErasedAfterMs: { type: integer, description: from the network's answer to the erased row's commit }
+                  cardErasedAfterMs: { type: [integer, "null"], description: "from the network's answer to the erased row's commit; null when the erasure is left to the vault's sweeper" }
         "422": { $ref: "#/components/responses/CardProblem" }
         "504": { $ref: "#/components/responses/CardProblem" }
   /authorizations:

@@ -14,7 +14,9 @@ export function SignInScreen({ expired, signIn }: { expired: boolean; signIn: (u
   const { busy, error, run } = useAction();
   const first = useRef<HTMLInputElement>(null);
   useEffect(() => first.current?.focus(), []);
-  const wrong = error instanceof ApiError && error.code === "bad-credentials";
+  const code = error instanceof ApiError ? error.code : undefined;
+  const wrong = code === "bad-credentials";
+  const refusal = wrong ? "The user name or the password is wrong." : code === "too-many-attempts" ? "Too many tries for this user name. Wait a minute, then try again." : null;
 
   return (
     <main className="mx-auto max-w-sm px-4 py-16">
@@ -48,8 +50,8 @@ export function SignInScreen({ expired, signIn }: { expired: boolean; signIn: (u
           <Label htmlFor="password">Password</Label>
           <Input id="password" data-testid="password" type="password" autoComplete="current-password" maxLength={128} required aria-invalid={wrong} value={password} onChange={(e) => setPassword(e.target.value)} />
         </div>
-        {wrong ? (
-          <p role="alert" data-testid="sign-in-error" className="text-sm text-error">The user name or the password is wrong.</p>
+        {refusal ? (
+          <p role="alert" data-testid="sign-in-error" className="text-sm text-error">{refusal}</p>
         ) : (
           <ErrorBanner error={error} testId="sign-in-error" />
         )}

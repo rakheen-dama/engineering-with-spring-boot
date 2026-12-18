@@ -112,6 +112,7 @@ Every error is a ProblemDetail (`application/problem+json`) with a `code`. Progr
 | `upstream-timeout` | 504 | gateway | `service` names who didn't answer in 15 s |
 | `not-signed-in` | 401 | gateway | `/api` without a session |
 | `bad-credentials` | 401 | gateway | the sign-in |
+| `too-many-attempts` | 429 | gateway | the sign-in: more than 10 tries for one username in a minute, right or wrong; with Retry-After |
 | `wrong-role` | 403 | gateway | a merchant on operator paths, or the reverse |
 | `csrf` | 403 | gateway | see "Who is calling" |
 | `signature-missing` | 401 | gateway | `signing.md` for this and the next five |
@@ -132,7 +133,7 @@ Every error is a ProblemDetail (`application/problem+json`) with a `code`. Progr
 | `token-unusable` | 422 | card-vault | internal: `reason` unknown, used, expired |
 | `network-no-answer` | 504 | card-vault | internal: the outcome is unknown |
 | `settlement-running` | 409 | reconciliation-service | `runId` |
-| `card-network-unavailable` | 502 | reconciliation-service | also the `error` of a failed run |
+| `card-network-unavailable` | 502 | reconciliation-service | also the `error` of a failed run, next to `payment-service-unavailable`, `interrupted` and `unexpected` |
 | `discrepancy-reviewed` | 409 | reconciliation-service | |
 | `discrepancy-closed` | 409 | reconciliation-service | |
 | `webhook-endpoint-exists` | 409 | webhook-service | `endpointId` |
@@ -151,7 +152,7 @@ is ready to show; the UI may pick an icon by key. Never a card number, a key, a 
 |---|---|---|
 | `recorded-first` | payment-service, attempt | "attempt recorded before the network was asked; no database connection held for 1,240 ms" (`updated_at − created_at`, settled by network only) |
 | `idempotency-replayed` | payment-service, attempt | "answered from idempotency key: first used 12 s ago" |
-| `no-answer` | payment-service, attempt | "no answer after 8 s: the network may or may not have charged" |
+| `no-answer` | payment-service, attempt | "no answer after 8 s: the network may or may not have charged"; once settled, without the seconds, which the row no longer has |
 | `abandoned` | payment-service, attempt | "found abandoned after 60 s: the process that started this charge stopped" |
 | `card-erased` | payment-service, attempt | "card number erased from the vault 3 ms after the answer" (the vault's `cardErasedAfterMs`) |
 | `asking-network` | reconciliation-service, history | "no answer yet: asking the network at 14:03:22 (try 1 of 8)" |
