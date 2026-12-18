@@ -60,6 +60,7 @@ include(
     ":payment-system:card-network",
     ":payment-system:demo-shop",
     ":payment-system:e2e-tests",
+)
 
 // digital-wallet: Pennywell, a wallet that keeps its own books, plus a stand-in for the network, the bank and a crowd.
 include(
