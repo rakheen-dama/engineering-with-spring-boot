@@ -72,6 +72,7 @@ public class ProblemReportValve extends ErrorReportValve {
     private static String code(int status) {
         return switch (status) {
             case 404 -> "not-found";
+            case 405 -> "method-not-allowed";
             case 431 -> "headers-too-large";
             default -> status < 500 ? "invalid-request" : "unexpected";
         };

@@ -39,6 +39,7 @@ class SmokeTest {
         assertThat(meta.getBody()).contains("\"app\":\"digital-wallet\"").contains("\"demo\":false")
                 .contains("\"accountSwitcher\":false");
         assertThat(meta.getHeaders().getFirst("X-Trace-Id")).matches("[0-9a-f]{32}");
+        assertThat(get(port, "/api/wallet").getStatusCode().value()).as("nobody is anybody by default").isEqualTo(401);
         assertThat(get(port, "/api/no-such-thing").getBody()).contains("\"code\":\"not-found\"");
     }
 

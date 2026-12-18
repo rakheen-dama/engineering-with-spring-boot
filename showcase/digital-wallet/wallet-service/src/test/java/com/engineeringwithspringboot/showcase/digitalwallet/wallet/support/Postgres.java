@@ -32,9 +32,30 @@ public final class Postgres {
         return "jdbc:postgresql://" + SERVER.getHost() + ":" + SERVER.getMappedPort(5432) + "/" + database;
     }
 
+    /** Another wallet database on this server, with the same users and rights, for a test that can't share. */
+    public static String another(String name) throws SQLException {
+        try (var admin = as("postgres", "postgres", "postgres"); var statement = admin.createStatement()) {
+            statement.execute("CREATE DATABASE " + name + " OWNER wallet_owner");
+            statement.execute("REVOKE CONNECT, TEMPORARY ON DATABASE " + name + " FROM PUBLIC");
+            statement.execute("GRANT CONNECT ON DATABASE " + name + " TO wallet");
+        }
+        return url(name);
+    }
+
     /** As the administrator: whoever opens psql. */
     public static Connection admin() throws SQLException {
         return as("postgres", "postgres", "wallet");
+    }
+
+    /** Runs statements as the administrator, each on its own. */
+    public static void admin(String... statements) {
+        try (var admin = admin(); var statement = admin.createStatement()) {
+            for (var sql : statements) {
+                statement.execute(sql);
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /** As the service itself. */

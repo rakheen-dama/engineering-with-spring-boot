@@ -14,7 +14,8 @@ public class Refused extends RuntimeException {
 
     public enum Code {
         NOT_SIGNED_IN(HttpStatus.UNAUTHORIZED, "Nobody chosen"),
-        WRONG_ROLE(HttpStatus.FORBIDDEN, "Not for this account");
+        WRONG_ROLE(HttpStatus.FORBIDDEN, "Not for this account"),
+        BUSY(HttpStatus.SERVICE_UNAVAILABLE, "Service Unavailable");
 
         private final HttpStatus status;
         private final String title;

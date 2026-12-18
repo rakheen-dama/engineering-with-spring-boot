@@ -1,6 +1,7 @@
 package com.engineeringwithspringboot.showcase.digitalwallet.wallet.outbox;
 
 import com.engineeringwithspringboot.showcase.digitalwallet.wallet.support.TraceContexts;
+import java.time.Instant;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
@@ -11,6 +12,10 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @Component
 public class Outbox {
+
+    /** What Kafka doesn't have yet. {@code oldestAt} is null when that is nothing. */
+    public record Backlog(long waiting, Instant oldestAt) {
+    }
 
     private final JdbcClient db;
     private final JsonMapper json;
@@ -27,5 +32,10 @@ public class Outbox {
         db.sql("INSERT INTO outbox (message_key, payload, traceparent) VALUES (:key, :payload, :trace)")
                 .param("key", event.userId()).param("payload", json.writeValueAsString(event))
                 .param("trace", traces.current()).update();
+    }
+
+    public Backlog backlog() {
+        return db.sql("SELECT count(*) AS waiting, min(created_at) AS oldest_at FROM outbox WHERE sent_at IS NULL")
+                .query(Backlog.class).single();
     }
 }

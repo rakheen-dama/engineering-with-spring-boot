@@ -24,7 +24,7 @@ class RequestLimitTest {
         worked.incrementAndGet();
         arrived.countDown();
         try {
-            goOn.await();
+            goOn.await(10, TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
@@ -33,19 +33,22 @@ class RequestLimitTest {
     @Test
     void oneTooManyIsRefusedAtOnceAndAPlaceComesBack() throws Exception {
         try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
-            for (int i = 0; i < 2; i++) {
-                threads.submit(() -> send(holding));
-            }
-            assertThat(arrived.await(10, TimeUnit.SECONDS)).isTrue();
+            try {
+                for (int i = 0; i < 2; i++) {
+                    threads.submit(() -> send(holding));
+                }
+                assertThat(arrived.await(10, TimeUnit.SECONDS)).isTrue();
 
-            var refused = send(holding);
-            assertThat(refused.getStatus()).isEqualTo(503);
-            assertThat(refused.getHeader("Retry-After")).isEqualTo("1");
-            assertThat(refused.getContentType()).startsWith("application/problem+json");
-            assertThat(refused.getContentAsString()).contains("\"code\":\"busy\"");
-            assertThat(worked).as("nothing behind the limit saw it").hasValue(2);
-            assertThat(meters.counter("api.requests.refused").count()).isEqualTo(1);
-            goOn.countDown();
+                var refused = send(holding);
+                assertThat(refused.getStatus()).isEqualTo(503);
+                assertThat(refused.getHeader("Retry-After")).isEqualTo("1");
+                assertThat(refused.getContentType()).startsWith("application/problem+json");
+                assertThat(refused.getContentAsString()).contains("\"code\":\"busy\"");
+                assertThat(worked).as("nothing behind the limit saw it").hasValue(2);
+                assertThat(meters.counter("api.requests.refused").count()).isEqualTo(1);
+            } finally {
+                goOn.countDown();
+            }
         }
         assertThat(send(holding).getStatus()).isEqualTo(200);
     }

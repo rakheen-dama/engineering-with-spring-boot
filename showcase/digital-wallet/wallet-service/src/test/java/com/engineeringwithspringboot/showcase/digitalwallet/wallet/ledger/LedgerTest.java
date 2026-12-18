@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 
 import com.engineeringwithspringboot.showcase.digitalwallet.wallet.accounts.Account;
 import com.engineeringwithspringboot.showcase.digitalwallet.wallet.accounts.Accounts;
+import com.engineeringwithspringboot.showcase.digitalwallet.wallet.support.Books;
 import com.engineeringwithspringboot.showcase.digitalwallet.wallet.support.Refused;
 import com.engineeringwithspringboot.showcase.digitalwallet.wallet.support.WalletTest;
 import java.util.UUID;
@@ -91,19 +92,6 @@ abstract class LedgerTest extends WalletTest {
 
     @AfterEach
     void theBooksAddUp() {
-        assertThat(db.sql("""
-                SELECT m.id FROM movements m LEFT JOIN entries e ON e.movement_id = m.id
-                GROUP BY m.id HAVING count(e.amount) < 2 OR sum(e.amount) <> 0""").query(String.class).list())
-                .as("movements whose entries don't cancel out").isEmpty();
-        assertThat(db.sql("""
-                SELECT b.account_id FROM balances b
-                LEFT JOIN (SELECT account_id, part, sum(amount) AS total FROM entries GROUP BY 1, 2) e
-                       ON e.account_id = b.account_id AND e.part = b.part
-                WHERE b.amount <> coalesce(e.total, 0)""").query(String.class).list())
-                .as("balances that aren't the sum of their entries").isEmpty();
-        assertThat(db.sql("SELECT sum(amount) FROM balances").query(Long.class).single()).as("all money").isZero();
-        assertThat(db.sql("SELECT count(*) FROM movements m WHERE NOT EXISTS (SELECT 1 FROM outbox o "
-                + "WHERE o.payload::jsonb ->> 'movementId' = m.id)").query(Long.class).single())
-                .as("movements nobody would hear of").isZero();
+        Books.addUp(db);
     }
 }

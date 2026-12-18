@@ -6,13 +6,13 @@ import { expect, test, type APIRequestContext, type APIResponse } from "@playwri
 export class Api {
   constructor(protected readonly request: APIRequestContext) {}
 
-  /** Headers for a call: who it acts as (X-Acting-As), an Idempotency-Key. */
-  protected async headers(_method: string): Promise<Record<string, string>> {
+  /** Who it acts as (X-Acting-As). */
+  protected headers(): Record<string, string> {
     return {};
   }
 
-  async call(method: string, path: string, body?: unknown): Promise<APIResponse> {
-    const response = await this.request.fetch(path, { method, data: body, headers: await this.headers(method), failOnStatusCode: false });
+  async call(method: string, path: string, body?: unknown, more: Record<string, string> = {}): Promise<APIResponse> {
+    const response = await this.request.fetch(path, { method, data: body, headers: { ...this.headers(), ...more }, failOnStatusCode: false });
     const trace = response.headers()["x-trace-id"];
     test.info().annotations.push({ type: "api", description: `${method} ${path} -> ${response.status()}${trace ? ` trace ${trace}` : ""}` });
     return response;
@@ -52,7 +52,8 @@ export async function by<T>(deadline: number, what: string, fn: () => Promise<T 
     } catch (e) {
       last = e;
     }
-    await new Promise((r) => setTimeout(r, everyMs));
+    // More often near the end, so that what came just in time isn't seen too late.
+    await new Promise((r) => setTimeout(r, Math.min(everyMs, Math.max(20, (deadline - Date.now()) / 2))));
   } while (Date.now() < deadline);
   throw new Error(`not in time (asked for ${Math.round((Date.now() - started) / 1000)} s): ${what}${last ? ` (last error: ${last})` : ""}`);
 }

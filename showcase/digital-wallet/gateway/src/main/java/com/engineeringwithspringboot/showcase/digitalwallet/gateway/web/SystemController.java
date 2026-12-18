@@ -34,6 +34,8 @@ class SystemController {
     record Health(String status, Map<String, String> services) {
     }
 
+    static final String HEALTH = "/api/system/health";
+
     private final GatewayProperties properties;
     private final HealthEndpoint own;
     private final RestClient probe = RestClient.builder()
@@ -55,7 +57,7 @@ class SystemController {
     }
 
     @Operation(summary = "Whether each service is ready (its readiness probe)")
-    @GetMapping("/api/system/health")
+    @GetMapping(HEALTH)
     Health health() {
         var readiness = own.healthForPath("readiness");
         var result = new LinkedHashMap<String, String>();

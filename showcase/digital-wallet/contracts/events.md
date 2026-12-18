@@ -23,7 +23,7 @@ the first failure, and commits. While Kafka is away it logs one line, and one wh
 A row that is sent and then not marked is sent again. The next batch follows at once while one was full.
 
 **An event that can't be read** (no JSON, not the schema's) goes to `wallet.movements.dlt` at once, with its key and value as
-they were, and the partition moves on. Trouble with the database is retried every second for as long as it lasts.
+they were and a header `reason`, and the partition moves on. Trouble with the database is retried every second for as long as it lasts.
 
 ### What people are told
 

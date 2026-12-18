@@ -22,7 +22,7 @@ paths:
       x-role: anyone
       operationId: setFaults
       summary: Switch faults on or off
-      description: "Only the fields sent change. `quiet` stays until it is switched off. The others are for the next one only and switch themselves off when they happen. All off: send every field false."
+      description: "Only the fields sent change. `quiet` stays until it is switched off. The others are for the next one only and switch themselves off when they happen. `failNextPayout` and `overchargeNextCard` happen when a payment settles, so one that is already processing takes them. All off: send every field false."
       requestBody:
         required: true
         content:
@@ -45,7 +45,7 @@ paths:
       x-role: anyone
       operationId: sendLostEvents
       summary: Send lost events now
-      description: Every event lost by `quiet` or `loseNextEvent`, oldest first, each once more with its own id and a new signature. Waits until each has been tried once.
+      description: Every event lost by `quiet` or `loseNextEvent`, oldest first, each once more with its own id and a new signature. Works while the network is quiet too. Waits until each has been tried once, 12 s at most; the rest go out in the background.
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [sent], properties: { sent: { type: integer } } } } } }
   /api/demo/network/payouts/{id}/send-back:
@@ -179,7 +179,7 @@ components:
             givenUp: { type: integer, description: no answer for 120 s }
             retries: { type: integer, description: "calls sent again with their key, every 1 s" }
         ledger:
-          description: What the wallet says moved, read through the public API when the run begins and whenever this is asked. null until the first payment.
+          description: What the wallet says moved, read through the public API when the run begins and whenever this is asked, until the run's last answer; from then on it stays as it was, whatever the shop does with its money. null until the first payment.
           oneOf:
             - { type: "null" }
             - type: object

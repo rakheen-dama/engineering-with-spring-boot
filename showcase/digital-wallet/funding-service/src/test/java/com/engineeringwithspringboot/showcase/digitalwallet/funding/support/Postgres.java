@@ -1,6 +1,8 @@
 package com.engineeringwithspringboot.showcase.digitalwallet.funding.support;
 
 import java.nio.file.Path;
+import java.sql.DriverManager;
+import java.sql.SQLException;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.MountableFile;
 
@@ -23,6 +25,17 @@ public final class Postgres {
     }
 
     private Postgres() {
+    }
+
+    /** A database of its own for a service that a test starts and kills, with the same owner and rights. */
+    public static String another(String database) {
+        try (var admin = DriverManager.getConnection(url("postgres"), "postgres", "postgres");
+             var statement = admin.createStatement()) {
+            statement.execute("CREATE DATABASE " + database + " OWNER funding");
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
+        }
+        return url(database);
     }
 
     public static String url(String database) {

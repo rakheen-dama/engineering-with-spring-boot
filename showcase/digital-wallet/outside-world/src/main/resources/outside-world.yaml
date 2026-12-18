@@ -83,7 +83,9 @@ springdoc:
 outside:
   network:
     settle-after: ${OUTSIDE_SETTLE_AFTER:2s}               # a charge or payout is "processing" until then
+    settle-every: 200ms                                    # looks for the ones that are due
     quiet-hold: 10s                                        # quiet: the connection stays open this long, past every caller
+    quiet-holds: 64                                        # at most so many at once: the controls need room too
   events:
     url: ${PENNYWELL_WEBHOOK_URL:http://localhost:31100/webhooks/payments}
     secret: ${NETWORK_WEBHOOK_SECRET}
@@ -91,6 +93,8 @@ outside:
     attempts: 8
     backoff: 1s                                            # doubled after each failed try, up to the next
     max-backoff: 10s
+    send-every: 200ms
+    at-once: 16
   crowd:
     url: ${PENNYWELL_URL:http://localhost:31100}           # the public API, as any customer's app uses it
     customers: 40
@@ -100,6 +104,7 @@ outside:
     back-and-forth-times: 100                              # each way
     back-and-forth-at-once: 32
     call-timeout: 10s
+    look-timeout: 2s                                       # for the ledger's side, read while somebody waits for it
     retry-every: 1s                                        # with the same key, until there is an answer
     give-up-after: 120s
     trace-share: ${OUTSIDE_CROWD_TRACE_SHARE:0.01}         # of its payments: Jaeger keeps traces in memory

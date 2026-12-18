@@ -25,6 +25,8 @@ class MovingMoneyTest extends LedgerTest {
         var ada = person(10_000);
         var ben = person();
 
+        var onHold = balance(Account.ON_HOLD);             // other tests' cash-outs
+
         var paid = pay(ada, ben, 3_000);
 
         assertThat(balance(ada)).isEqualTo(7_000);
@@ -41,7 +43,7 @@ class MovingMoneyTest extends LedgerTest {
         outside(CASH_OUT_HOLD, ben, 500, "co_2");
         outside(CASH_OUT_GIVEN_BACK, ben, 500, "co_2");
         assertThat(balance(ben)).isEqualTo(3_000);
-        assertThat(balance(Account.ON_HOLD)).as("nothing is left on hold").isZero();
+        assertThat(balance(Account.ON_HOLD)).as("nothing of his is left on hold").isEqualTo(onHold);
     }
 
     /** Killed when the entries and both balances are written and only the event and the commit are missing. */

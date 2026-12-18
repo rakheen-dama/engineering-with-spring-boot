@@ -8,7 +8,7 @@ import org.springframework.test.context.DynamicPropertySource;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "spring.config.name=wallet-service", "management.server.port=0", "management.tracing.export.enabled=false",
         "LOG_FORMAT=", "WALLET_DB_PASSWORD=" + Postgres.PASSWORD, "WALLET_OWNER_DB_PASSWORD=" + Postgres.PASSWORD,
-        "WALLET_CREATE_TOPICS=false", "KAFKA_BOOTSTRAP_SERVERS=127.0.0.1:9",
+        "WALLET_CREATE_TOPICS=false", "KAFKA_BOOTSTRAP_SERVERS=127.0.0.1:9", "wallet.ledger-check.first-after=1h",
         "GATEWAY_TO_WALLET_TOKEN=" + WalletTest.GATEWAY, "FUNDING_TO_WALLET_TOKEN=" + WalletTest.FUNDING})
 public abstract class WalletTest {
 

@@ -13,6 +13,7 @@ import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.TypeMismatchException;
+import org.springframework.core.MethodParameter;
 import org.springframework.core.NestedRuntimeException;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpHeaders;
@@ -26,13 +27,17 @@ import org.springframework.validation.FieldError;
 import org.springframework.validation.ObjectError;
 import org.springframework.validation.method.ParameterErrors;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingRequestHeaderException;
+import org.springframework.web.bind.ServletRequestBindingException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.filter.ServerHttpObservationFilter;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 import tools.jackson.core.JacksonException;
+import tools.jackson.core.exc.InputCoercionException;
 import tools.jackson.databind.exc.InvalidFormatException;
 import tools.jackson.databind.exc.MismatchedInputException;
 import tools.jackson.databind.exc.UnrecognizedPropertyException;
@@ -78,11 +83,20 @@ class ApiErrors extends ResponseEntityExceptionHandler {
             if (result instanceof ParameterErrors body) {
                 body.getAllErrors().forEach(e -> errors.add(problem(e)));
             } else {
-                var name = result.getMethodParameter().getParameterName();
+                var name = name(result.getMethodParameter());
                 result.getResolvableErrors().forEach(e -> errors.add(new FieldProblem(name, e.getDefaultMessage())));
             }
         }
         return invalid(ex, errors, headers, request);
+    }
+
+    /** A required header that isn't there is named, like any other input that is wrong. */
+    @Override
+    protected ResponseEntity<Object> handleServletRequestBindingException(ServletRequestBindingException ex,
+            HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        return ex instanceof MissingRequestHeaderException missing
+                ? invalid(ex, List.of(new FieldProblem(missing.getHeaderName(), "is required")), headers, request)
+                : super.handleServletRequestBindingException(ex, headers, status, request);
     }
 
     /** A path variable or a parameter of the wrong type. Spring's own answer would quote the value. */
@@ -103,18 +117,27 @@ class ApiErrors extends ResponseEntityExceptionHandler {
             if (cause instanceof MismatchedInputException mismatch && !mismatch.getPath().isEmpty()) {
                 return invalid(ex, List.of(new FieldProblem(path(mismatch), message(mismatch))), headers, request);
             }
+            if (cause instanceof InputCoercionException number && !number.getPath().isEmpty()) {
+                return invalid(ex, List.of(new FieldProblem(path(number), "is out of range")), headers, request);
+            }
         }
         var problem = problem(HttpStatus.BAD_REQUEST, "invalid-request", "the request body is not valid JSON");
         return handleExceptionInternal(ex, problem, headers, HttpStatus.BAD_REQUEST, request);
     }
 
-    /** Every problem leaves with a code: its own, or the one its status stands for. */
+    /** Every problem leaves with a code: its own, or the one its status stands for, and then not with Spring's text. */
     @Override
     protected ResponseEntity<Object> createResponseEntity(Object body, HttpHeaders headers, HttpStatusCode status,
                                                           WebRequest request) {
         if (body instanceof ProblemDetail problem
                 && (problem.getProperties() == null || !problem.getProperties().containsKey("code"))) {
             problem.setProperty("code", code(status.value()));
+            switch (status.value()) {                    // Spring's repeat the path, the method or the type
+                case 404 -> problem.setDetail("there is nothing at this address");
+                case 405 -> problem.setDetail("this address doesn't take this method");
+                case 415 -> problem.setDetail("this address doesn't take this type of content");
+                default -> { }
+            }
         }
         return super.createResponseEntity(body, headers, status, request);
     }
@@ -200,6 +223,12 @@ class ApiErrors extends ResponseEntityExceptionHandler {
         var problem = ProblemDetail.forStatusAndDetail(status, detail);
         problem.setProperty("code", code);
         return problem;
+    }
+
+    /** As the client wrote it: a header's name isn't the Java parameter's. */
+    private static String name(MethodParameter parameter) {
+        var header = parameter.getParameterAnnotation(RequestHeader.class);
+        return header == null ? parameter.getParameterName() : header.value();
     }
 
     private static FieldProblem problem(ObjectError error) {

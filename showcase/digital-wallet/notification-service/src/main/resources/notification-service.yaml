@@ -43,8 +43,10 @@ spring:
     admin:
       auto-create: false                           # topics are declared in the background: a start never waits for Kafka
       operation-timeout: 10s
-    producer:                                      # the dead-letter topic
+    producer:                                      # the dead-letter topic: bytes as they came
       acks: all
+      key-serializer: org.apache.kafka.common.serialization.ByteArraySerializer
+      value-serializer: org.apache.kafka.common.serialization.ByteArraySerializer
       properties:
         max.block.ms: 2000
         request.timeout.ms: 2000
@@ -53,6 +55,9 @@ spring:
       group-id: notification-service
       auto-offset-reset: earliest                  # a new group reads everything that is kept
       enable-auto-commit: false
+      max-poll-records: 100                        # few enough for the slowest database to store between two polls
+      key-deserializer: org.apache.kafka.common.serialization.ByteArrayDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.ByteArrayDeserializer
       properties:
         session.timeout.ms: 10000                  # an instance that was killed holds its partitions this long
         heartbeat.interval.ms: 3000
@@ -60,6 +65,7 @@ spring:
         metadata.max.age.ms: 5000                  # notice a topic created after this consumer within seconds
     listener:
       concurrency: 3                               # one per partition
+      observation-enabled: true                    # continues the trace of the request that moved the money
 
 management:
   server:
@@ -91,6 +97,7 @@ management:
 logging:
   level:                                           # else a stack trace at every probe while Postgres is away; what
     org.springframework.boot.jdbc.health.DataSourceHealthIndicator: ERROR       # fails for it says so once
+    org.apache.kafka.clients.NetworkClient: ERROR  # the same for Kafka: a line per try to connect, twice a second
   structured:
     format:
       console: ${LOG_FORMAT:ecs}                   # JSON lines with the trace id; LOG_FORMAT= for plain text
@@ -109,7 +116,9 @@ notification:
     create: ${NOTIFICATION_CREATE_TOPICS:true}             # false where topics are managed elsewhere
     partitions: 3                                          # as wallet-service declares it
     replicas: ${KAFKA_REPLICATION_FACTOR:1}
-  retention: 90d
+    declare-every: 5s                                      # until Kafka answers
+  retention: 90d                                           # longer than the topic keeps events, or a replay would tell again
+  retention-every: 1h
 
 callers:                                                 # who may call this service (CallerRules says what)
   gateway: ${GATEWAY_TO_NOTIFICATION_TOKEN}

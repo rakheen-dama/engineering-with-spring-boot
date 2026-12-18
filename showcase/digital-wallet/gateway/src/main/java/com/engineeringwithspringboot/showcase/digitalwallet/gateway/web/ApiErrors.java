@@ -8,6 +8,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
+import org.apache.tomcat.util.http.InvalidParameterException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
@@ -90,13 +91,18 @@ class ApiErrors extends ResponseEntityExceptionHandler {
         return handleExceptionInternal(ex, problem, headers, HttpStatus.BAD_REQUEST, request);
     }
 
-    /** Every problem leaves with a code: its own, or the one its status stands for. */
+    /** Every problem leaves with a code: its own, or the one its status stands for, and then not with Spring's text. */
     @Override
     protected ResponseEntity<Object> createResponseEntity(Object body, HttpHeaders headers, HttpStatusCode status,
                                                           WebRequest request) {
         if (body instanceof ProblemDetail problem
                 && (problem.getProperties() == null || !problem.getProperties().containsKey("code"))) {
             problem.setProperty("code", code(status.value()));
+            switch (status.value()) {                    // Spring's repeat the path or the method
+                case 404 -> problem.setDetail("there is nothing at this address");
+                case 405 -> problem.setDetail("this address doesn't take this method");
+                default -> { }
+            }
         }
         return super.createResponseEntity(body, headers, status, request);
     }
@@ -113,16 +119,26 @@ class ApiErrors extends ResponseEntityExceptionHandler {
     }
 
     @ExceptionHandler(Refused.class)
-    ProblemDetail refused(Refused e) {
+    ResponseEntity<ProblemDetail> refused(Refused e) {
         var problem = problem(e.code().status(), e.code().key(), e.getMessage());
         problem.setTitle(e.code().title());
         e.properties().forEach(problem::setProperty);
-        return problem;
+        var answer = ResponseEntity.status(e.code().status());
+        if (e.code() == Refused.Code.BUSY) {
+            answer.header(HttpHeaders.RETRY_AFTER, "1");
+        }
+        return answer.body(problem);
     }
 
     @ExceptionHandler(InvalidInput.class)
     ResponseEntity<Object> invalid(InvalidInput e, WebRequest request) {
         return invalid(e, List.of(new FieldProblem(e.field(), e.getMessage())), new HttpHeaders(), request);
+    }
+
+    /** A query that isn't percent-encoded UTF-8: Tomcat finds out when a route reads it. */
+    @ExceptionHandler(InvalidParameterException.class)
+    ProblemDetail unreadableQuery() {
+        return problem(HttpStatus.BAD_REQUEST, "invalid-request", "the query can't be decoded");
     }
 
     @ExceptionHandler(NotFound.class)

@@ -8,6 +8,7 @@ import java.net.SocketTimeoutException;
 import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpTimeoutException;
 import org.apache.catalina.connector.ClientAbortException;
+import org.apache.tomcat.util.http.InvalidParameterException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.cloud.gateway.server.mvc.common.MvcUtils;
@@ -40,8 +41,8 @@ class UpstreamErrors implements HandlerExceptionResolver, Ordered {
     public ModelAndView resolveException(HttpServletRequest request, HttpServletResponse response, Object handler,
                                          Exception ex) {
         var routeId = request.getAttribute(MvcUtils.GATEWAY_ROUTE_ID_ATTR);
-        if (routeId == null || !causedBy(ex, IOException.class)) {
-            return null;
+        if (routeId == null || !causedBy(ex, IOException.class) || causedBy(ex, InvalidParameterException.class)) {
+            return null;                 // the last: a query nobody can decode, which is the client's mistake
         }
         if (causedBy(ex, ClientAbortException.class)) {
             return new ModelAndView();   // the client has gone

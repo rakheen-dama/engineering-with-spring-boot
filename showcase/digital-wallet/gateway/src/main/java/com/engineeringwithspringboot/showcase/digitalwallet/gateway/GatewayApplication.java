@@ -4,13 +4,14 @@ import java.security.Security;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
+import org.springframework.boot.webmvc.autoconfigure.error.ErrorMvcAutoConfiguration;
 
 /**
  * The one entry point. It serves the UI (built into this jar), says who is calling, once for every service behind it,
  * and routes each path to the service that owns it (contracts/README.md, "Who owns what"). The network's events come in
  * here too, on {@code /webhooks/payments}.
  */
-@SpringBootApplication
+@SpringBootApplication(exclude = ErrorMvcAutoConfiguration.class)     // errors are ProblemDetail (web), not its page
 @ConfigurationPropertiesScan
 public class GatewayApplication {
 

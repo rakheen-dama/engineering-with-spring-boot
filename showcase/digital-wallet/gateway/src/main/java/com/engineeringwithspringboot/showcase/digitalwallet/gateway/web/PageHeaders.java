@@ -10,7 +10,10 @@ import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
-/** The headers a browser is told to be strict by, on every answer. */
+/**
+ * The headers a browser is told to be strict by, on every answer; and no cache may keep what the API says, which is about
+ * one person. The UI's files say for themselves how long they may be kept.
+ */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 2)
 class PageHeaders extends OncePerRequestFilter {
@@ -28,6 +31,9 @@ class PageHeaders extends OncePerRequestFilter {
         response.setHeader("X-Content-Type-Options", "nosniff");
         response.setHeader("X-Frame-Options", "DENY");
         response.setHeader("Referrer-Policy", "no-referrer");
+        if (request.getRequestURI().startsWith("/api/")) {
+            response.setHeader("Cache-Control", "no-store");
+        }
         chain.doFilter(request, response);
     }
 }

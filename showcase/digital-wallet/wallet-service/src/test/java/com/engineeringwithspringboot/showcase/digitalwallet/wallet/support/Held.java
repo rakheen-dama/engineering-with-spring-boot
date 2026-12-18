@@ -25,7 +25,12 @@ public final class Held implements AutoCloseable {
     }
 
     public static Held row(Account account) throws SQLException {
-        return new Held("SELECT 1 FROM balances WHERE account_id = '" + account.id() + "' FOR UPDATE");
+        return row(account.id());
+    }
+
+    /** Every row of it, if its balance is split. */
+    public static Held row(String accountId) throws SQLException {
+        return new Held("SELECT 1 FROM balances WHERE account_id = '" + accountId + "' FOR UPDATE");
     }
 
     public static Held outbox() throws SQLException {

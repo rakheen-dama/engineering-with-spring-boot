@@ -32,7 +32,9 @@ class SmokeTest extends WalletTest {
         assertThat(get(port, "/internal/postings", GATEWAY).getBody()).contains("\"code\":\"caller-not-allowed\"");
         assertThat(get(port, "/api/wallet", FUNDING).getBody()).contains("\"code\":\"caller-not-allowed\"");
         assertThat(get(port, "/v3/api-docs", GATEWAY).getStatusCode().value()).isEqualTo(200);
-        assertThat(get(port, "/v3/api-docs", GATEWAY).getBody()).doesNotContain("/internal/");
+        assertThat(get(port, "/v3/api-docs", GATEWAY).getBody()).doesNotContain("/internal/", "X-User-Id")
+                .contains("/api/switcher/people", "/api/people/{handle}", "/api/wallet", "/api/transfers", "/api/movements/{id}",
+                        "/api/outbox", "/api/books/ledger", "Idempotency-Key");
         assertThat(get(port, "/api/no-such-thing", GATEWAY).getBody()).contains("\"code\":\"not-found\"");
     }
 

@@ -456,7 +456,7 @@ components:
         code: { type: string }
         errors: { type: array, items: { type: object, required: [field, message], properties: { field: { type: string }, message: { type: string } } }, description: of invalid-request }
         balance: { type: integer, format: int64, description: of insufficient-funds; the caller's own }
-        service: { type: string, description: of upstream-unavailable and upstream-timeout }
+        service: { type: string, description: "of upstream-unavailable, upstream-timeout, and a busy that is about one service" }
         facts: { $ref: "#/components/schemas/Facts" }
     Fact: { type: object, required: [key, text], properties: { key: { type: string, description: 'README.md, "Facts"' }, text: { type: string } } }
     Facts: { type: array, items: { $ref: "#/components/schemas/Fact" } }
@@ -502,8 +502,8 @@ components:
       properties: { id: { type: string, pattern: "^pm_[0-9A-Za-z]{24}$" }, kind: { type: string, enum: [card, bank] }, brand: { type: string, description: as the network names it }, last4: { type: string, pattern: "^[0-9]{4}$" }, createdAt: { type: string, format: date-time } }
     Step:
       type: object
-      required: [step, at]
-      properties: { step: { type: string }, at: { type: string, format: date-time } }
+      required: [step, at, movementId]
+      properties: { step: { type: string }, at: { type: string, format: date-time }, movementId: { type: [string, "null"], description: "the ledger's movement, when the step moved money: see /api/movements/{id}" } }
     TopUp:
       type: object
       required: [id, amount, paymentMethod, status, declineCode, learnedBy, steps, nextCheckAt, createdAt, facts]
@@ -515,7 +515,7 @@ components:
         declineCode: { type: [string, "null"], description: the network's, of a declined one }
         learnedBy: { $ref: "#/components/schemas/LearnedBy" }
         steps: { type: array, items: { $ref: "#/components/schemas/Step" }, description: "oldest first, of: requested, charged, credited, declined, needs_person" }
-        nextCheckAt: { type: [string, "null"], format: date-time, description: when we ask the network next; null once it has ended }
+        nextCheckAt: { type: [string, "null"], format: date-time, description: "when we ask the network next; null once there is nothing left to ask. Also set on one that needs a person only because there was no outcome: we go on asking" }
         createdAt: { type: string, format: date-time }
         facts: { $ref: "#/components/schemas/Facts" }
     CashOut:

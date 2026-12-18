@@ -107,7 +107,7 @@ message never repeats a value that was sent.
 | `unsupported-media-type` | 415 | any | |
 | `headers-too-large` | 431 | any | from Tomcat, before our code |
 | `unexpected` | 500 | any | a bug; the log has it |
-| `busy` | 503 | any | too many requests at once (refused before anything else, so without `X-Trace-Id`), or a lock, a query or a free connection took too long. Nothing was done: send it again. With Retry-After |
+| `busy` | 503 | any | too many requests at once (refused before anything else, so without `X-Trace-Id`; at the gateway also more than one service's share of 120, which `service` then names), or a lock, a query or a free connection took too long. Nothing was done: send it again. With Retry-After |
 | `database-unavailable` | 503 | services | with Retry-After. If the connection broke during the commit it may have been done: send it again with its key |
 | `caller-unknown` | 401 | services | see "Caller tokens" |
 | `caller-not-allowed` | 403 | services | see "Caller tokens" |
@@ -147,8 +147,9 @@ message never repeats a value that was sent.
   the same).
 - **A refused transfer leaves no trace, and its key is free.** A refused cash-out (422 `insufficient-funds`) is recorded, and
   its key answers 422 again.
-- **The UI makes a key when the form opens, keeps it while there is no answer** (no response, 502, 503, 504), and makes a
-  new one after any other answer.
+- **The UI makes a key when the form opens and keeps it until an answer says what happened to the request:** 200, 201, 202, or a
+  refusal with a code from the table above (4xx). No response, any 5xx (a 500 too: the payment may have been committed before
+  something broke) and anything that isn't one of our answers say nothing, so the next try uses the same key.
 - Transfers' keys are kept as long as the movement: for good. So are the others'.
 
 ## Posting core (wallet-service)
@@ -193,11 +194,11 @@ which may `SELECT` and `INSERT` movements and entries and no more; `wallet_owner
 | `pending` | recorded; the network hasn't said how it ended | `credited`, `declined`, `needs_person` |
 | `credited` | the charge succeeded for this amount, and the money is in the wallet | – |
 | `declined` | the charge failed, or was refused | – |
-| `needs_person` | it was charged with another amount, or there was no outcome for 12 h. Nothing was credited. The UI says "we're looking into it" | – |
+| `needs_person` | it was charged with another amount, the wallet won't credit it, or the network couldn't say anything about it for 12 h. Nothing was credited. The UI says "we're looking into it" | after those 12 h only: `credited`, `declined` |
 
 | Cash-out | Means | Next |
 |---|---|---|
-| `requested` | recorded; the wallet hasn't confirmed the hold | `on_hold`, `refused` |
+| `requested` | recorded; the wallet hasn't confirmed the hold | `on_hold`, `refused`; `needs_person` when the wallet refuses the hold for anything but the balance |
 | `on_hold` | the money is held; the bank hasn't been asked, or we can't tell | `sent`, `unconfirmed`, `given_back` |
 | `sent` | the network has accepted it | `paid`, `given_back` |
 | `unconfirmed` | the network didn't answer: the money stays on hold, and we ask | `sent`, `paid`, `given_back` |
@@ -205,9 +206,15 @@ which may `SELECT` and `INSERT` movements and entries and no more; `wallet_owner
 | `given_back` | the bank said no; the money is back | – |
 | `returned` | the bank had it and sent it back; the money is back | – |
 | `refused` | there wasn't enough money. Nothing was held | – |
-| `needs_person` | no outcome for 12 h, or another amount. The money stays on hold | – |
+| `needs_person` | another amount, a step the wallet won't book, or nothing heard from the network for 12 h. The money stays on hold (unless the hold itself was refused) | after those 12 h only: `paid`, `given_back` |
 
 - **`paid` isn't quite the end:** an event for a paid cash-out makes the worker ask once more. Only `returned` changes it.
+- **Silence, and only silence, needs a person by age.** `processing` is an answer: the worker goes on asking at the longest wait,
+  for days if need be. When the network has not answered for 12 h, or 12 h after the request has never heard of it, the
+  request is shown as `needs_person`. It is never sent again after that (the network may have dropped our key), but the
+  questions go on, and a clear outcome still settles it. One that needs a person for another reason stays as it is.
+- **A step that moved money names the ledger's movement** (`movementId`), so nobody has to look for it.
+- A cash-out stays `paid` if the wallet refuses to book its return. The log says so, and Books shows it as unexplained.
 - **The answer waits for the money:** `credited`, `given_back` and `returned` are set after the wallet has posted it. A
   posting without an answer is repeated with its key on the next round.
 - **What the network asked is compared with what it did:** a charge or payout of another amount is booked by nobody.
@@ -218,8 +225,9 @@ which may `SELECT` and `INSERT` movements and entries and no more; `wallet_owner
   201, and none, is *no answer*: after it, the only way to an outcome is to ask.
 
 **The worker.** `next_check_at` is 30 s after creation, 5 s after an unanswered payout, now after an event, then 5 s, 10 s, 20 s …
-up to `SETTLE_CHECK_MAX` after each question. Claim (`FOR UPDATE SKIP LOCKED`), move `next_check_at` on, commit, and only then ask.
-When the network has never heard of the reference, send it again under the same key, with one exception: a cash-out that
+up to `SETTLE_CHECK_MAX` after each question. Claim (`FOR UPDATE SKIP LOCKED`), move `next_check_at` on, commit, and only then ask. While
+more is due than there are free workers (4), the next is claimed as soon as one is free, without waiting for the poll.
+When the network has never heard of the reference, send it again under the same key, for 12 h at most, with one exception: a cash-out that
 is `requested` gets its hold first.
 
 ## The books
@@ -260,7 +268,7 @@ ready to show; the UI may pick an icon by key. Never a token, a card number, a u
 | `outbox` | wallet-service, outbox | "notifications are up to date", "notifications behind: 12 waiting in the outbox" |
 | `no-answer` | funding-service, top-up and cash-out | "no answer after 5 s: 20.00 stays on hold, asking again at 14:03:22" |
 | `asking` | funding-service, any open one | "asking the network again at 14:03:22 (question 3)" |
-| `learned` | funding-service, one that ended | "outcome learned by lookup; the event never came", "outcome learned from an event, then asked to be sure" |
+| `learned` | funding-service, one that ended | "outcome learned by lookup; no event had come", "outcome learned from an event, then asked to be sure" |
 | `notified` | notification-service, notification | "notification stored 240 ms after the money moved" |
 
 ## Names QA relies on

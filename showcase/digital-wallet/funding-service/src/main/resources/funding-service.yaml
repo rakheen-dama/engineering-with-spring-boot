@@ -87,6 +87,7 @@ funding:
     connect-timeout: 1s
     account-timeout: 1s                                    # who is calling: one try, before anything is recorded
     posting-timeout: 8s                                    # longer than the wallet's own 5.5 s; tried twice, same key
+    totals-timeout: 2s                                     # comparing the books: once
   network:
     url: ${PAYMENT_NETWORK_URL:http://localhost:31140}
     token: ${FUNDING_TO_NETWORK_TOKEN}
@@ -101,8 +102,7 @@ funding:
     retention: 30d
   settle:                                                  # the worker that finds out how top-ups and cash-outs ended
     poll-interval: 1s
-    workers: 4
-    batch: 20
+    workers: 4                                             # rounds at once; each row is claimed when one is free
     first-check: 30s                                       # after creation: longer than any live request (22 s)
     check-base: 5s                                         # after an unanswered payout; doubled after each question
     check-max: ${SETTLE_CHECK_MAX:1h}                      # compose: 1m
@@ -111,6 +111,7 @@ funding:
     interval: ${FUNDING_BOOKS_INTERVAL:10m}
     page: 500                                              # charges and payouts read from the network at a time
     recheck-after: 2s                                      # before a difference is called unexplained
+    limit: 20s                                             # for one comparison; the gateway waits 25 s
 
 callers:                                                 # who may call this service (CallerRules says what)
   gateway: ${GATEWAY_TO_FUNDING_TOKEN}
