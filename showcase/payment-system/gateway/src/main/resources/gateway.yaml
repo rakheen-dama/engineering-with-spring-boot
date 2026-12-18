@@ -84,6 +84,8 @@ management:
           endpoint: ${OTLP_TRACES_ENDPOINT:http://localhost:31131/v1/traces}
 
 logging:
+  level:
+    io.lettuce.core.protocol.DefaultEndpoint: error    # a stack trace for each question refused; SessionStoreErrors says it
   structured:
     format:
       console: ${LOG_FORMAT:ecs}                   # JSON lines with the trace id; LOG_FORMAT= for plain text
