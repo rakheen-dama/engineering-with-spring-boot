@@ -1,0 +1,9 @@
+apiVersion: v2
+name: contention-data
+description: >-
+  Local data store for Frontrow (the contention showcase) on the k3d cluster: a CloudNativePG cluster with one database
+  and one role, and the Secret the app chart reads. Local only: in production this is a managed service
+  (values-production.yaml of the app chart).
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

@@ -1,0 +1,9 @@
+apiVersion: v2
+name: contention
+description: >-
+  Frontrow, the contention showcase: the app (UI + API) and, for demos, the crowd simulator. Installs no data store:
+  Postgres and the trace collector come from values and an existing Secret, so the same chart runs on the local k3d
+  cluster and in production.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

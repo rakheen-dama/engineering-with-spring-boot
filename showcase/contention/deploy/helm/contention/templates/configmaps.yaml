@@ -1,0 +1,49 @@
+{{- /*
+Each workload's configuration as environment variables (the services read nothing else). Secrets are not here: the
+database password comes from the existing Secret in the Deployment.
+*/ -}}
+{{- include "contention.checkConnections" . }}
+{{- $root := . }}
+{{- $v := .Values }}
+{{- range $name, $svc := .Values.services }}
+{{- if include "contention.enabled" (dict "root" $root "svc" $svc) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "contention.labels" $root | nindent 4 }}
+    {{- include "contention.selector" (dict "root" $root "name" $name) | nindent 4 }}
+data:
+  PORT: {{ $svc.port | quote }}
+  MANAGEMENT_PORT: {{ $svc.managementPort | quote }}
+  JAVA_TOOL_OPTIONS: {{ $svc.javaToolOptions | quote }}
+  BPL_JVM_THREAD_COUNT: "50"           # requests run on virtual threads
+  LOG_FORMAT: {{ $v.observability.logFormat | quote }}
+  {{- /* A thousand simulated buyers a run: one trace in ten is plenty, and the app follows the caller's decision. */}}
+  TRACING_SAMPLING: {{ ternary "0.1" $v.observability.tracingSampling (eq $name "crowd") | quote }}
+  OTLP_TRACES_ENDPOINT: {{ $v.observability.otlpTracesEndpoint | quote }}
+  API_MAX_BODY_SIZE: {{ $v.apiMaxBodySize | quote }}
+  {{- if eq $name "app" }}
+  FRONTROW_DB_URL: {{ printf "jdbc:postgresql://%s:%v/%s%s" $v.database.host $v.database.port $v.database.name (ternary (printf "?%s" $v.database.jdbcParams) "" (ne $v.database.jdbcParams "")) | quote }}
+  FRONTROW_DB_USER: {{ $v.database.user | quote }}
+  FRONTROW_DB_POOL: {{ $v.database.poolPerPod | quote }}
+  HOLD_TTL: {{ $v.frontrow.holdTtl | quote }}
+  STANDING_POOL_CAP: {{ $v.frontrow.standingPoolCap | quote }}
+  BEST_AVAILABLE_TURNS: {{ $v.frontrow.bestAvailableTurns | quote }}
+  BEST_AVAILABLE_WAIT: {{ $v.frontrow.bestAvailableWait | quote }}
+  ORDERS_RETENTION: {{ $v.frontrow.retention | quote }}
+  SHOWCASE_ENV: {{ $v.environment | quote }}
+  JAEGER_URL: {{ $v.jaegerUrl | quote }}
+  LESSON_URL: {{ $v.lessonUrl | quote }}
+  {{- if $v.crowd.enabled }}
+  DEMO_CROWD_URL: {{ include "contention.url" (dict "root" $root "name" "crowd") | quote }}
+  DEMO_CROWD_HEALTH_URL: {{ include "contention.managementUrl" (dict "root" $root "name" "crowd") | quote }}
+  {{- end }}
+  {{- end }}
+  {{- if eq $name "crowd" }}
+  APP_URL: {{ include "contention.url" (dict "root" $root "name" "app") | quote }}
+  {{- end }}
+---
+{{- end }}
+{{- end }}

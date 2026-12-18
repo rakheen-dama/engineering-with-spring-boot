@@ -1,0 +1,65 @@
+{{- /*
+Only the calls the architecture has (README "Architecture"):
+  the Gateway's proxy -> app;   app -> Postgres
+  demo only: app -> crowd (the demo route, and its readiness), crowd -> app (it buys through the public API)
+  both -> DNS, the trace collector
+Each pod is denied everything else, in and out.
+*/ -}}
+{{- if .Values.networkPolicy.enabled }}
+{{- $root := . }}
+{{- $np := .Values.networkPolicy }}
+{{- $demo := .Values.crowd.enabled }}
+{{- range $name, $svc := .Values.services }}
+{{- if include "contention.enabled" (dict "root" $root "svc" $svc) }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "contention.labels" $root | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "contention.selector" (dict "root" $root "name" $name) | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    {{- if eq $name "app" }}
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ $np.gatewayNamespace }} } }
+      ports: [{ port: http }]
+    {{- if $demo }}
+    - from:                              # the demo crowd buys like everybody else
+        - podSelector: { matchLabels: { {{ include "contention.selector" (dict "root" $root "name" "crowd") | replace "\n" ", " }} } }
+      ports: [{ port: http }]
+    {{- end }}
+    {{- else }}
+    - from:                              # the app's demo route, and its health view
+        - podSelector: { matchLabels: { {{ include "contention.selector" (dict "root" $root "name" "app") | replace "\n" ", " }} } }
+      ports: [{ port: http }, { port: management }]
+    {{- end }}
+  egress:
+    - to:                                # DNS
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }
+          podSelector: { matchLabels: { k8s-app: kube-dns } }
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+    - to:                                # traces
+        {{- toYaml $np.otlp | nindent 8 }}
+      ports: [{ port: 4318 }]
+    {{- if eq $name "app" }}
+    - to:
+        {{- toYaml $np.postgres | nindent 8 }}
+      ports: [{ port: {{ $root.Values.database.port }} }]
+    {{- if $demo }}
+    - to:
+        - podSelector: { matchLabels: { {{ include "contention.selector" (dict "root" $root "name" "crowd") | replace "\n" ", " }} } }
+      ports: [{ port: http }, { port: management }]
+    {{- end }}
+    {{- else }}
+    - to:
+        - podSelector: { matchLabels: { {{ include "contention.selector" (dict "root" $root "name" "app") | replace "\n" ", " }} } }
+      ports: [{ port: http }]
+    {{- end }}
+---
+{{- end }}
+{{- end }}
+{{- end }}

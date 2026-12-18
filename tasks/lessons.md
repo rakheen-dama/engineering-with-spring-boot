@@ -153,3 +153,12 @@ reached the main checkout. `qa/QA.md` survived, but its links now point to repor
   `rsync -a .claude/worktrees/<wt>/showcase/<id>/qa/reports/ showcase/<id>/qa/reports/`.
 - In general, before `git worktree remove`, list what only the worktree holds:
   `git -C <wt> status --ignored --short | grep '^!!'`, and keep what is evidence (not build output).
+
+## Stop processes by PID, never by pattern (2026-12-18)
+
+**What happened:** An agent of mine stopped its own Vite dev server with `pkill -f "node.*vite"`. Other sessions share
+this machine, and the pattern matches any Vite server on it; afterwards there was no way to tell whether one was hit.
+
+**Rule:**
+- Record the PID of every process you start (`$!` or a PID file) and stop only that PID or its process group.
+- Never `pkill -f` or `killall`. The same goes for containers: stop them by the project or name you started.

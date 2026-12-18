@@ -20,7 +20,7 @@ See [`catalog.yaml`](catalog.yaml) for status and ports.
 | YouTube: upload, process, stream | `system-designs/youtube` | ⚪ planned |
 | YouTube top K | `system-designs/top-k` | ⚪ planned |
 | News aggregator | `system-designs/news-aggregator` | ⚪ planned |
-| Ticket booking | `engineering-patterns/contention` | ⚪ planned |
+| Ticket booking | `engineering-patterns/contention` | 🟢 done ([app](contention/README.md)) |
 | Report exports | `engineering-patterns/long-running-tasks` | ⚪ planned |
 | Chat rooms | `engineering-patterns/real-time-updates` | ⚪ planned |
 | File uploads | `engineering-patterns/blob-storage` | ⚪ planned |

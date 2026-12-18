@@ -1,0 +1,19 @@
+# Local data store for the contention showcase. Needs CloudNativePG from showcase/k3d/platform.sh. Names here are what
+# the app chart's values-local.yaml points at.
+
+postgres:
+  cluster: contention-pg               # Services contention-pg-rw (read-write) and contention-pg-ro
+  image: ghcr.io/cloudnative-pg/postgresql:18.7-minimal-trixie   # compose's Postgres 18.7
+  instances: 1                         # laptop; production is a managed, multi-AZ database
+  storage: 1Gi
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 512Mi }          # compose: mem_limit 512m
+  parameters:
+    shared_buffers: 64MB
+    # (3 app pods at the HPA's local maximum + 1 during a rollout) x a pool of 20 = 80, and 30 for the rest:
+    # superuser slots, CloudNativePG's own connections, psql. values-local.yaml states the same number.
+    max_connections: "110"
+    log_lock_waits: "on"
+  # The Secret contention-db-<database> holds the role's password (generated once, kept on upgrade).
+  databases: [frontrow]

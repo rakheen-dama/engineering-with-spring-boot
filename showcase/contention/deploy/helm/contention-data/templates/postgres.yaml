@@ -1,0 +1,51 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: {{ .Values.postgres.cluster }}
+  labels:
+    {{- include "contention-data.labels" . | nindent 4 }}
+spec:
+  instances: {{ .Values.postgres.instances }}
+  # A stop first waits this long for clients to leave by themselves (the default is 3 minutes). Pooled connections
+  # never do, so go on to a fast shutdown, as `docker stop` does locally.
+  smartShutdownTimeout: 1
+  imageName: {{ .Values.postgres.image }}
+  storage:
+    size: {{ .Values.postgres.storage }}
+  resources:
+    {{- toYaml .Values.postgres.resources | nindent 4 }}
+  postgresql:
+    parameters:
+      {{- toYaml .Values.postgres.parameters | nindent 6 }}
+    # The app's role may connect to its own database and is rejected everywhere else. These rules come before
+    # CloudNativePG's closing catch-all rule.
+    pg_hba:
+      {{- range .Values.postgres.databases }}
+      - host {{ . }} {{ . }} all scram-sha-256
+      {{- end }}
+      - host all {{ join "," .Values.postgres.databases }} all reject
+  managed:
+    roles:
+      {{- range .Values.postgres.databases }}
+      - name: {{ . }}
+        ensure: present
+        login: true
+        passwordSecret:
+          name: contention-db-{{ . }}
+      {{- end }}
+---
+{{- range .Values.postgres.databases }}
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: {{ $.Values.postgres.cluster }}-{{ . }}
+  labels:
+    {{- include "contention-data.labels" $ | nindent 4 }}
+spec:
+  cluster:
+    name: {{ $.Values.postgres.cluster }}
+  name: {{ . }}
+  owner: {{ . }}
+  ensure: present
+---
+{{- end }}
