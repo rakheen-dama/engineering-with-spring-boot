@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://copperbell.example/contracts/webhook-event.schema.json",
+  "title": "WebhookEvent",
+  "description": "The body POSTed to a merchant's endpoint for each status change of one of its payment intents. Headers, signature and delivery rules are in events.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "type",
+    "created",
+    "data"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^evt_[0-9a-f]{24}$",
+      "description": "The same change always has the same id: drop ids already seen."
+    },
+    "type": {
+      "enum": [
+        "payment_intent.processing",
+        "payment_intent.succeeded",
+        "payment_intent.payment_failed",
+        "payment_intent.canceled"
+      ]
+    },
+    "created": {
+      "type": "integer",
+      "description": "When the change was committed (Unix seconds)."
+    },
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "object"
+      ],
+      "properties": {
+        "object": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "object",
+            "amount",
+            "currency",
+            "status",
+            "lastError"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^pi_"
+            },
+            "object": {
+              "const": "payment_intent"
+            },
+            "amount": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "currency": {
+              "enum": [
+                "usd",
+                "eur",
+                "gbp"
+              ]
+            },
+            "status": {
+              "enum": [
+                "requires_payment_method",
+                "processing",
+                "succeeded",
+                "canceled"
+              ]
+            },
+            "lastError": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "The decline code of the attempt that just failed, else null."
+            }
+          }
+        }
+      }
+    }
+  }
+}

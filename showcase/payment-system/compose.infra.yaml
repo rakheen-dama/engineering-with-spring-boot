@@ -1,0 +1,7 @@
+# Added by `./run.sh infra` only: services started with bootRun run on this machine, so payment-service reaches Kafka
+# Connect through a published port. `./run.sh up` recreates Connect without it.
+services:
+  connect:
+    networks: [cdc, ops]
+    ports:
+      - "127.0.0.1:31142:8083"     # +42: Kafka Connect's REST API

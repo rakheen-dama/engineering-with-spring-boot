@@ -1,0 +1,315 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://copperbell.example/contracts/payment-change.schema.json",
+  "title": "PaymentChange",
+  "description": "One committed change of a payment_intents or transactions row, as Debezium 3.7.1 reads it from the write-ahead log of payment-service's database (JSON converter, no schemas). Topics payments.public.payment_intents and payments.public.transactions, 3 partitions each, key {\"id\": \"pi_...\"} or {\"payment_intent_id\": \"pi_...\"}. See events.md.",
+  "type": "object",
+  "required": [
+    "op",
+    "before",
+    "after",
+    "source"
+  ],
+  "properties": {
+    "op": {
+      "enum": [
+        "c",
+        "u",
+        "d",
+        "r"
+      ],
+      "description": "insert, update, delete, or r: read by a snapshot (a connector that started without a saved position)."
+    },
+    "before": {
+      "description": "The whole row before the change (REPLICA IDENTITY FULL); null for c and r.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/row"
+        }
+      ]
+    },
+    "after": {
+      "description": "The whole row after the change; null for d.",
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/row"
+        }
+      ]
+    },
+    "source": {
+      "type": "object",
+      "required": [
+        "table",
+        "lsn",
+        "ts_ms"
+      ],
+      "properties": {
+        "table": {
+          "enum": [
+            "payment_intents",
+            "transactions"
+          ]
+        },
+        "lsn": {
+          "type": "integer",
+          "description": "The change's position in the write-ahead log: orders every change of the database, and with (table, row id) identifies this one."
+        },
+        "ts_ms": {
+          "type": "integer",
+          "description": "When it was committed (Unix ms, the database's clock)."
+        },
+        "snapshot": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "ts_ms": {
+      "type": "integer",
+      "description": "When Debezium processed it."
+    }
+  },
+  "if": {
+    "properties": {
+      "source": {
+        "properties": {
+          "table": {
+            "const": "transactions"
+          }
+        }
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "after": {
+        "oneOf": [
+          {
+            "type": "null"
+          },
+          {
+            "$ref": "#/$defs/transaction"
+          }
+        ]
+      }
+    }
+  },
+  "else": {
+    "properties": {
+      "after": {
+        "oneOf": [
+          {
+            "type": "null"
+          },
+          {
+            "$ref": "#/$defs/intent"
+          }
+        ]
+      }
+    }
+  },
+  "$defs": {
+    "row": {
+      "type": "object",
+      "required": [
+        "id",
+        "merchant_id",
+        "amount",
+        "currency",
+        "status",
+        "created_at",
+        "updated_at"
+      ]
+    },
+    "intent": {
+      "type": "object",
+      "required": [
+        "id",
+        "merchant_id",
+        "amount",
+        "currency",
+        "status",
+        "last_error",
+        "created_at",
+        "updated_at"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^pi_"
+        },
+        "merchant_id": {
+          "type": "string",
+          "pattern": "^m_"
+        },
+        "amount": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "currency": {
+          "enum": [
+            "usd",
+            "eur",
+            "gbp"
+          ]
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "enum": [
+            "requires_payment_method",
+            "processing",
+            "succeeded",
+            "canceled"
+          ]
+        },
+        "last_error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "traceparent": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "transaction": {
+      "type": "object",
+      "required": [
+        "id",
+        "payment_intent_id",
+        "merchant_id",
+        "amount",
+        "currency",
+        "status",
+        "created_at",
+        "updated_at"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^tx_"
+        },
+        "payment_intent_id": {
+          "type": "string",
+          "pattern": "^pi_"
+        },
+        "merchant_id": {
+          "type": "string",
+          "pattern": "^m_"
+        },
+        "type": {
+          "const": "charge"
+        },
+        "amount": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "currency": {
+          "enum": [
+            "usd",
+            "eur",
+            "gbp"
+          ]
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "succeeded",
+            "failed",
+            "unknown"
+          ]
+        },
+        "card_token": {
+          "type": "string",
+          "pattern": "^tok_"
+        },
+        "card_last4": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "card_brand": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "card_erased_ms": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "auth_code": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "decline_code": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "unknown_reason": {
+          "enum": [
+            "no_answer",
+            "abandoned",
+            null
+          ]
+        },
+        "resolved_by": {
+          "enum": [
+            "network",
+            "vault",
+            "inquiry",
+            "settlement",
+            null
+          ]
+        },
+        "traceparent": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The charge's W3C trace context: whoever acts on this row later continues its trace."
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,158 @@
+# gateway: the entry point (Spring Cloud Gateway Server Web MVC), the sign-ins and the UI. Every value that differs
+# between environments comes from an environment variable (.env.example lists them); the defaults here are production's,
+# except addresses, which are for bootRun on this machine. No secret has a default.
+server:
+  port: ${PORT:31100}
+  shutdown: graceful
+  servlet:
+    session:
+      cookie:
+        name: COPPERBELL_SESSION
+        http-only: true
+        same-site: strict                          # the dashboard's calls only; a page elsewhere can't ride on it
+        secure: ${SESSION_COOKIE_SECURE:true}      # compose: false (plain HTTP)
+
+spring:
+  application:
+    name: gateway
+  jackson:                                        # numbers are read as sent: 1.5 is not a whole number, and "12" is
+    deserialization:                               # not a number (no silent truncation); a field the request doesn't
+      accept-float-as-int: false                   # have is refused (a client's response records that should tolerate
+      fail-on-unknown-properties: true             # new fields say so: @JsonIgnoreProperties(ignoreUnknown = true))
+    mapper:
+      allow-coercion-of-scalars: false
+  threads:
+    virtual:
+      enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  mvc:
+    problemdetails:
+      enabled: true                                # errors are RFC 9457 ProblemDetail
+    publish-request-handled-events: false          # nobody listens, and each one reads the session: open paths would
+                                                   # need Redis, and an answer already sent could still fail
+  http:
+    clients:                                       # every routed call; none is retried at the edge
+      connect-timeout: 1s
+      read-timeout: 15s                            # longer than payment-service's own 10 s wait for the vault
+  data:
+    redis:                                         # nonces and sessions. Down or full: signed requests are refused (503)
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:31121}
+      password: ${REDIS_PASSWORD}
+      ssl:
+        enabled: ${REDIS_SSL:false}
+      timeout: 1s
+      connect-timeout: 1s
+  cloud:
+    gateway:
+      server:
+        webmvc:
+          form-filter:                             # it rebuilds form bodies; nothing here takes forms, and BodyLimit
+            enabled: false                         # already holds the body as it was sent
+  session:
+    timeout: ${SESSION_TTL:8h}                     # without use
+    data:
+      redis:
+        namespace: copperbell:session
+
+management:
+  server:
+    port: ${MANAGEMENT_PORT:31150}   # actuator on its own port: probes and Prometheus, never on the public one
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,redis
+  otlp:
+    metrics:
+      export:
+        enabled: false     # metrics are scraped from /actuator/prometheus; Jaeger takes traces only
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING:0.1}
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTLP_TRACES_ENDPOINT:http://localhost:31131/v1/traces}
+
+logging:
+  structured:
+    format:
+      console: ${LOG_FORMAT:ecs}                   # JSON lines with the trace id; LOG_FORMAT= for plain text
+
+springdoc:
+  api-docs:
+    enabled: ${API_DOCS_ENABLED:true}                # stated, not defaulted (springdoc warns otherwise)
+    path: /api/docs/gateway
+  swagger-ui:
+    enabled: ${SWAGGER_UI_ENABLED:true}
+    path: /swagger-ui.html
+    urls:
+      - { name: payment-service, url: /api/docs/payment-service }
+      - { name: card-vault, url: /api/docs/card-vault }
+      - { name: reconciliation-service, url: /api/docs/reconciliation-service }
+      - { name: webhook-service, url: /api/docs/webhook-service }
+      - { name: gateway, url: /api/docs/gateway }
+      - { name: card-network (stand-in), url: /api/docs/card-network }
+      - { name: demo-shop (stand-in), url: /api/docs/demo-shop }
+
+gateway:
+  signature-window: ${SIGNATURE_WINDOW:5m}           # as AWS's scheme: how old a signed request may be
+  credentials:                                       # merchants' signing keys, looked up at payment-service
+    timeout: 500ms
+    cache-ttl: ${CREDENTIALS_CACHE_TTL:30s}          # a disabled or rotated key stops working within this time
+  services:                                          # health-url: its actuator, on a port no route reaches
+    payment-service:
+      url: ${PAYMENTS_URL:http://localhost:31101}
+      health-url: ${PAYMENTS_HEALTH_URL:http://localhost:31151}
+      token: ${GATEWAY_TO_PAYMENTS_TOKEN}
+    card-vault:
+      url: ${VAULT_URL:http://localhost:31102}
+      health-url: ${VAULT_HEALTH_URL:http://localhost:31152}
+      token: ${GATEWAY_TO_VAULT_TOKEN}
+    reconciliation-service:
+      url: ${RECONCILIATION_URL:http://localhost:31103}
+      health-url: ${RECONCILIATION_HEALTH_URL:http://localhost:31153}
+      token: ${GATEWAY_TO_RECONCILIATION_TOKEN}
+    webhook-service:
+      url: ${WEBHOOKS_URL:http://localhost:31104}
+      health-url: ${WEBHOOKS_HEALTH_URL:http://localhost:31154}
+      token: ${GATEWAY_TO_WEBHOOKS_TOKEN}
+    card-network:                                    # the stand-ins: no address, no /api/demo (production)
+      url: ${DEMO_NETWORK_URL:}
+      health-url: ${DEMO_NETWORK_HEALTH_URL:http://localhost:31155}
+      token: ${GATEWAY_TO_NETWORK_TOKEN:}
+    demo-shop:
+      url: ${DEMO_SHOP_URL:}
+      health-url: ${DEMO_SHOP_HEALTH_URL:http://localhost:31156}
+      token: ${GATEWAY_TO_SHOP_TOKEN:}
+  users:                                             # production: the company's identity provider instead
+    - username: demo
+      password: ${DASHBOARD_DEMO_PASSWORD}
+      role: merchant
+      merchant-id: m_demo
+      merchant-name: Demo Mugs
+    - username: other
+      password: ${DASHBOARD_OTHER_PASSWORD}
+      role: merchant
+      merchant-id: m_other
+      merchant-name: Other Prints
+    - username: operator
+      password: ${DASHBOARD_OPERATOR_PASSWORD}
+      role: operator
+  demo-shop-public-url: ${DEMO_SHOP_PUBLIC_URL:http://127.0.0.1:31140}
+  environment: ${SHOWCASE_ENV:local}
+  jaeger-url: ${JAEGER_URL:http://localhost:31130}
+  lesson-url: ${LESSON_URL:https://github.com/rakheen-dama/engineering-with-spring-boot/tree/main/system-designs/payment-system}
+
+api:
+  max-body-size: ${API_MAX_BODY_SIZE:64KB}           # larger request bodies are refused with 413 (BodyLimit)
+  max-concurrent-requests: ${API_MAX_CONCURRENT_REQUESTS:300}   # a request held here costs about 0.2 MB of heap

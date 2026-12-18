@@ -1,0 +1,127 @@
+# reconciliation-service: history, inquiries, settlement, ledger. Every value that differs between environments comes from an
+# environment variable (.env.example lists them); the defaults here are production's, except addresses, which are for
+# bootRun against `run.sh infra` on this machine. No secret has a default.
+server:
+  port: ${PORT:31103}
+  shutdown: graceful
+
+spring:
+  application:
+    name: reconciliation-service
+  jackson:                                        # numbers are read as sent: 1.5 is not a whole number, and "12" is
+    deserialization:                               # not a number (no silent truncation); a field the request doesn't
+      accept-float-as-int: false                   # have is refused (a client's response records that should tolerate
+      fail-on-unknown-properties: true             # new fields say so: @JsonIgnoreProperties(ignoreUnknown = true))
+    mapper:
+      allow-coercion-of-scalars: false
+  threads:
+    virtual:
+      enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  mvc:
+    problemdetails:
+      enabled: true                                # errors are RFC 9457 ProblemDetail
+  datasource:
+    url: ${RECONCILIATION_DB_URL:jdbc:postgresql://localhost:31120/reconciliation}
+    username: ${RECONCILIATION_DB_USER:reconciliation}
+    password: ${RECONCILIATION_DB_PASSWORD}
+    hikari:
+      maximum-pool-size: ${RECONCILIATION_DB_POOL:8}
+      connection-timeout: 1000                     # ms; then the request is answered 503. Short, because in an outage
+      validation-timeout: 1000                     # every request waits this long, holding its memory
+      # A stuck lock or query becomes a 503, not a request that hangs.
+      connection-init-sql: SET statement_timeout = '5s'; SET lock_timeout = '3s'
+      data-source-properties:
+        connectTimeout: 3                          # s
+        loginTimeout: 5                            # s; else the pool would allow a new connection 1 s in all
+        socketTimeout: 10                          # s; a server that vanished without closing the connection
+        logServerErrorDetail: false                # an error's detail quotes the row it was about
+  flyway:
+    locations: classpath:db/reconciliation                 # not db/migration: the end-to-end test shares one classpath
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:31122}
+    consumer:
+      group-id: reconciliation-service
+      auto-offset-reset: earliest                  # a new group reads the stream from its start
+      enable-auto-commit: false
+      properties:
+        session.timeout.ms: 10000                  # an instance that was killed holds its partitions this long
+        heartbeat.interval.ms: 3000
+        allow.auto.create.topics: false            # payment-service declares them
+        metadata.max.age.ms: 5000                  # notice a topic created after this consumer within seconds
+    listener:
+      concurrency: 3                               # one per partition
+
+management:
+  server:
+    port: ${MANAGEMENT_PORT:31153}   # actuator on its own port: probes and Prometheus, never on one the gateway forwards to
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db
+  otlp:
+    metrics:
+      export:
+        enabled: false     # metrics are scraped from /actuator/prometheus; Jaeger takes traces only
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING:0.1}
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTLP_TRACES_ENDPOINT:http://localhost:31131/v1/traces}
+
+logging:
+  level:                                           # else a stack trace at every probe while Postgres is away; what
+    org.springframework.boot.jdbc.health.DataSourceHealthIndicator: ERROR       # fails for it says so once
+  structured:
+    format:
+      console: ${LOG_FORMAT:ecs}                   # JSON lines with the trace id; LOG_FORMAT= for plain text
+
+springdoc:
+  api-docs:
+    enabled: ${API_DOCS_ENABLED:true}                # stated, not defaulted (springdoc warns otherwise)
+    path: /v3/api-docs
+  swagger-ui:
+    enabled: false                                 # the gateway serves one Swagger UI for every service
+
+reconciliation:
+  topics:
+    intents: payments.public.payment_intents
+    transactions: payments.public.transactions
+  payments:
+    url: ${PAYMENTS_URL:http://localhost:31101}
+    token: ${RECONCILIATION_TO_PAYMENTS_TOKEN}
+    connect-timeout: 1s
+    timeout: 2s
+  network:
+    url: ${CARD_NETWORK_URL:http://localhost:31141}
+    token: ${RECONCILIATION_TO_NETWORK_TOKEN}
+    connect-timeout: 1s
+    timeout: 2s
+  inquiry:
+    delay: ${INQUIRY_DELAY:10s}                            # time for a slow authorization to land before the first question
+    backoff: ${INQUIRY_BACKOFF:5s}                         # doubling: 8 tries take about 10 minutes
+    max-attempts: ${INQUIRY_MAX_ATTEMPTS:8}
+    poll-interval: 1s
+    lease: 30s                                             # longer than one inquiry's calls can take
+  settlement:
+    margin: ${SETTLEMENT_MARGIN:10m}                       # a payment younger than this at the cutoff waits for the next file
+    scheduled: ${SETTLEMENT_SCHEDULED:true}
+    cron: ${SETTLEMENT_CRON:0 15 0 * * *}                  # UTC, for the day before
+
+callers:                                                 # who may call this service (CallerRules says what)
+  gateway: ${GATEWAY_TO_RECONCILIATION_TOKEN}
+
+api:
+  max-body-size: ${API_MAX_BODY_SIZE:64KB}           # larger request bodies are refused with 413 (BodyLimit)
+  max-concurrent-requests: ${API_MAX_CONCURRENT_REQUESTS:128}   # refused above it (503 busy)

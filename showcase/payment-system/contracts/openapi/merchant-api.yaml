@@ -1,0 +1,319 @@
+openapi: 3.1.0
+info:
+  title: Copperbell merchant API
+  version: "1"
+  description: >
+    What a merchant's server calls, at the gateway under /v1. Every request is signed (signing.md), except the card
+    fields' own: the page, its script and style, the key, and POST /v1/tokens, which the customer's browser calls with
+    the publishable key. The gateway checks who is calling, adds X-Caller-Token and X-Merchant-Id, and forwards the
+    path unchanged to the service named by x-service. Errors are ProblemDetail with a code (README.md, "Error codes").
+    A field a request doesn't have is refused with 400: that is how a plain `card` is turned away. Another merchant's
+    payment is 404, like one that doesn't exist.
+servers: [{ url: "http://localhost:31100" }]
+security: [{ signedRequest: [] }]
+tags:
+  - { name: payments }
+  - { name: card fields }
+  - { name: webhooks }
+paths:
+  /v1/payment-intents:
+    post:
+      tags: [payments]
+      operationId: createPaymentIntent
+      x-service: payment-service
+      summary: Ask to collect an amount
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/NewPaymentIntent" } } }
+      responses:
+        "201": { description: "Created, or the intent this idempotency key created before, as it is now", content: { application/json: { schema: { $ref: "#/components/schemas/PaymentIntent" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /v1/payment-intents/{id}:
+    parameters: [{ $ref: "#/components/parameters/PaymentIntentId" }]
+    get:
+      tags: [payments]
+      operationId: getPaymentIntent
+      x-service: payment-service
+      summary: An intent and every attempt to charge it, oldest first
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PaymentIntent" } } } }
+        "404": { $ref: "#/components/responses/Problem" }
+  /v1/payment-intents/{id}/transactions:
+    parameters: [{ $ref: "#/components/parameters/PaymentIntentId" }]
+    post:
+      tags: [payments]
+      operationId: charge
+      x-service: payment-service
+      summary: Charge the intent with a card token
+      description: >
+        201 whatever the outcome: the attempt's status says it. `succeeded`; `failed` with a declineCode (the intent
+        awaits a card again); `unknown` when the network's answer didn't come (the intent stays `processing` until an
+        inquiry or the settlement file settles it; don't charge again). A retry with the same Idempotency-Key and the
+        same body gets the same attempt, as it is now. 409 `payment-not-awaiting-card` when the intent is processing,
+        succeeded or canceled; 409 `idempotency-key-in-use` while the key's first request is still running (its attempt
+        is pending); 422 `idempotency-key-reused` when the key came with another path or body. The order of the checks:
+        the body, the key, the intent's status, then the token (a token that can't be used makes a `failed` attempt,
+        declineCode invalid_payment_method).
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/NewCharge" } } }
+      responses:
+        "201": { description: The attempt, content: { application/json: { schema: { $ref: "#/components/schemas/Transaction" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /v1/payment-intents/{id}/cancel:
+    parameters: [{ $ref: "#/components/parameters/PaymentIntentId" }]
+    post:
+      tags: [payments]
+      operationId: cancelPaymentIntent
+      x-service: payment-service
+      summary: Cancel an intent that awaits a card
+      description: No request body. Canceling one that is canceled answers 200 again; processing or succeeded is 409 `payment-not-cancelable`.
+      responses:
+        "200": { description: The canceled intent, content: { application/json: { schema: { $ref: "#/components/schemas/PaymentIntent" } } } }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /v1/payment-intents/{id}/history:
+    parameters: [{ $ref: "#/components/parameters/PaymentIntentId" }]
+    get:
+      tags: [payments]
+      operationId: getHistory
+      x-service: reconciliation-service
+      summary: Every committed change of the payment, from the write-ahead log
+      description: >
+        200 with an empty list when nothing has arrived (the change stream is behind, or there is no such payment: this
+        service can't tell which).
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/History" } } } }
+  /v1/balance:
+    get:
+      tags: [payments]
+      operationId: getBalance
+      x-service: reconciliation-service
+      summary: What Copperbell owes the merchant, from the ledger
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Balance" } } } }
+  /v1/webhook-endpoints:
+    post:
+      tags: [webhooks]
+      operationId: createWebhookEndpoint
+      x-service: webhook-service
+      summary: Register an endpoint; the only time its secret is shown
+      description: >
+        422 `webhook-url-refused` for an address that isn't public; 409 `webhook-endpoint-exists` (with endpointId) when
+        the URL is registered already: delete that one to get a new secret; 422 `webhook-endpoint-limit` past 10.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/NewWebhookEndpoint" } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/CreatedWebhookEndpoint" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+    get:
+      tags: [webhooks]
+      operationId: listWebhookEndpoints
+      x-service: webhook-service
+      summary: The merchant's endpoints, without secrets
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/WebhookEndpoints" } } } }
+  /v1/webhook-endpoints/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string, pattern: "^we_[0-9a-f]{24}$" } }]
+    delete:
+      tags: [webhooks]
+      operationId: deleteWebhookEndpoint
+      x-service: webhook-service
+      summary: Stop sending to an endpoint
+      description: Its pending deliveries end as `failed` ("endpoint deleted"). The delivery log keeps them.
+      responses:
+        "204": { description: Deleted }
+        "404": { $ref: "#/components/responses/Problem" }
+  /v1/tokens:
+    post:
+      tags: [card fields]
+      operationId: createToken
+      x-service: card-vault
+      summary: Turn an encrypted card into a token good for one charge
+      description: >
+        Called by the card fields' script (card-fields.md), never by a shop. Plain card fields don't exist here: 400.
+        400 `card-unreadable` when it can't be decrypted (a wrong or unknown key, a malformed plaintext), 400
+        `card-too-old` after 15 minutes by the vault's clock, 422 `card-invalid` with `errors` naming number, expiry or
+        cvc. The CVC is checked for its shape and never stored.
+      security: [{ publishableKey: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/NewToken" } } }
+      responses:
+        "201": { description: The token, content: { application/json: { schema: { $ref: "#/components/schemas/Token" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /v1/elements/key:
+    get:
+      tags: [card fields]
+      operationId: getCardKey
+      x-service: card-vault
+      summary: The key to encrypt a card with, and the vault's clock
+      description: Cache-Control no-store. The script asks for it each time it encrypts.
+      security: []
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CardKey" } } } }
+  /v1/elements/card.html:
+    get:
+      tags: [card fields]
+      operationId: getCardPage
+      x-service: card-vault
+      summary: The card fields, for an iframe
+      description: 400 `parent-not-allowed` when `parent` isn't a configured shop origin. Headers in card-fields.md.
+      security: []
+      parameters:
+        - { name: pk, in: query, required: true, schema: { type: string }, description: the merchant's publishable key }
+        - { name: parent, in: query, required: true, schema: { type: string }, description: the embedding page's origin }
+      responses:
+        "200": { description: OK, content: { text/html: { schema: { type: string } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+  /v1/elements/card.js:
+    get: { tags: [card fields], operationId: getCardScript, x-service: card-vault, summary: The card fields' script, security: [], responses: { "200": { description: OK, content: { text/javascript: { schema: { type: string } } } } } }
+  /v1/elements/card.css:
+    get: { tags: [card fields], operationId: getCardStyle, x-service: card-vault, summary: The card fields' style, security: [], responses: { "200": { description: OK, content: { text/css: { schema: { type: string } } } } } }
+components:
+  securitySchemes:
+    signedRequest: { type: apiKey, in: header, name: X-Signature, description: "With X-Api-Key, X-Timestamp and X-Nonce: signing.md" }
+    publishableKey: { type: http, scheme: bearer, description: "Authorization: Bearer pk_..." }
+  parameters:
+    PaymentIntentId: { name: id, in: path, required: true, schema: { type: string, pattern: "^pi_[0-9A-Za-z]{24}$" }, description: "A value of another shape is 404, like an unknown one" }
+    IdempotencyKey: { name: Idempotency-Key, in: header, required: false, schema: { type: string, pattern: "^[!-~]{1,255}$" }, description: "Kept 7 days. Signed, so it can't be changed on the way. 1 to 255 visible ASCII characters, else 400 with field Idempotency-Key" }
+  responses:
+    Problem: { description: ProblemDetail with a code, content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+  schemas:
+    Problem:
+      type: object
+      required: [type, title, status, detail, code]
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string, description: for people; may change }
+        code: { type: string, description: for programs; README.md lists them all }
+        errors: { type: array, description: "invalid-request and card-invalid only", items: { type: object, required: [field, message], properties: { field: { type: string }, message: { type: string } } } }
+        facts: { type: array, items: { $ref: "#/components/schemas/Fact" } }
+    Fact:
+      type: object
+      required: [key, text]
+      properties: { key: { type: string, description: 'README.md, "Facts"' }, text: { type: string } }
+    Currency: { type: string, enum: [usd, eur, gbp] }
+    Amount: { type: integer, format: int64, minimum: 1, maximum: 99999999, description: "Minor units (cents). A whole JSON number: 24.99 and \"2499\" are refused" }
+    NewPaymentIntent:
+      type: object
+      additionalProperties: false
+      required: [amount, currency]
+      properties:
+        amount: { $ref: "#/components/schemas/Amount" }
+        currency: { $ref: "#/components/schemas/Currency" }
+        description: { type: [string, "null"], maxLength: 200, description: no NUL character }
+    PaymentIntent:
+      type: object
+      required: [id, object, amount, currency, description, status, lastError, createdAt, updatedAt, transactions]
+      properties:
+        id: { type: string }
+        object: { const: payment_intent }
+        amount: { $ref: "#/components/schemas/Amount" }
+        currency: { $ref: "#/components/schemas/Currency" }
+        description: { type: [string, "null"] }
+        status: { type: string, enum: [requires_payment_method, processing, succeeded, canceled] }
+        lastError: { type: [string, "null"], description: the last attempt's decline code while the intent awaits a card again }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        transactions: { type: array, items: { $ref: "#/components/schemas/Transaction" } }
+    NewCharge:
+      type: object
+      additionalProperties: false
+      required: [paymentMethod]
+      properties: { paymentMethod: { type: string, pattern: "^tok_[0-9A-Za-z]{24}$" } }
+    Transaction:
+      type: object
+      description: One attempt to charge an intent ("attempt" on the screens).
+      required: [id, object, paymentIntent, amount, currency, status, card, declineCode, resolvedBy, createdAt, updatedAt, facts]
+      properties:
+        id: { type: string, pattern: "^tx_" , description: also the reference the card network knows it by }
+        object: { const: transaction }
+        paymentIntent: { type: string }
+        amount: { $ref: "#/components/schemas/Amount" }
+        currency: { $ref: "#/components/schemas/Currency" }
+        status: { type: string, enum: [pending, succeeded, failed, unknown] }
+        card: { description: null until the vault has answered, oneOf: [{ type: "null" }, { type: object, required: [brand, last4], properties: { brand: { type: [string, "null"] }, last4: { type: string, pattern: "^[0-9]{4}$" } } }] }
+        declineCode: { type: [string, "null"], description: "Of a failed one: card_declined, insufficient_funds, invalid_payment_method (the token), not_received (the network never got the request), reversed, not_settled" }
+        resolvedBy: { type: [string, "null"], enum: [network, vault, inquiry, settlement, null], description: who settled it; null while it is open }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        facts: { type: array, items: { $ref: "#/components/schemas/Fact" } }
+    History:
+      type: object
+      required: [items, facts]
+      properties:
+        items:
+          type: array
+          description: in WAL order
+          items:
+            type: object
+            required: [entity, entityId, op, status, lsn, committedAt, recordedAt]
+            properties:
+              entity: { type: string, enum: [payment_intent, transaction] }
+              entityId: { type: string }
+              op: { type: string, enum: [c, u, d, r] }
+              status: { type: [string, "null"] }
+              lsn: { type: string, pattern: "^[0-9]+$", description: "A string: it may pass 2^53" }
+              committedAt: { type: string, format: date-time }
+              recordedAt: { type: string, format: date-time, description: when this service stored it }
+        facts: { type: array, items: { $ref: "#/components/schemas/Fact" } }
+    Balance:
+      type: object
+      required: [object, available]
+      properties:
+        object: { const: balance }
+        available: { type: array, description: "One per currency ever charged, in order of currency; empty before the first", items: { type: object, required: [currency, amount], properties: { currency: { $ref: "#/components/schemas/Currency" }, amount: { type: integer, format: int64 } } } }
+    NewWebhookEndpoint:
+      type: object
+      additionalProperties: false
+      required: [url]
+      properties: { url: { type: string, maxLength: 2048, description: "http or https, with a host, without user info or a fragment" } }
+    WebhookEndpoint:
+      type: object
+      required: [id, object, url, createdAt]
+      properties: { id: { type: string }, object: { const: webhook_endpoint }, url: { type: string }, createdAt: { type: string, format: date-time } }
+    CreatedWebhookEndpoint:
+      allOf:
+        - { $ref: "#/components/schemas/WebhookEndpoint" }
+        - { type: object, required: [secret], properties: { secret: { type: string, pattern: "^whsec_[0-9a-f]{48}$" } } }
+    WebhookEndpoints: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/WebhookEndpoint" } } } }
+    NewToken:
+      type: object
+      additionalProperties: false
+      required: [encryptedCard]
+      properties:
+        encryptedCard:
+          type: object
+          additionalProperties: false
+          required: [version, keyId, ciphertext]
+          properties: { version: { type: integer, enum: [1] }, keyId: { type: string }, ciphertext: { type: string, description: "base64, 256 bytes decoded (RSA-OAEP with a 2048-bit key)" } }
+    Token:
+      type: object
+      required: [id, object, card]
+      properties:
+        id: { type: string, pattern: "^tok_" }
+        object: { const: token }
+        card: { type: object, required: [brand, last4, expMonth, expYear], properties: { brand: { type: string, enum: [visa, mastercard, amex, unknown] }, last4: { type: string }, expMonth: { type: integer }, expYear: { type: integer } } }
+    CardKey:
+      type: object
+      required: [keyId, jwk, now]
+      properties:
+        keyId: { type: string }
+        jwk: { type: object, required: [kty, alg, use, kid, n, e], properties: { kty: { const: RSA }, alg: { const: RSA-OAEP-256 }, use: { const: enc }, kid: { type: string }, n: { type: string }, e: { type: string } } }
+        now: { type: integer, format: int64, description: "The vault's clock, Unix seconds: goes into the encrypted card as issuedAt" }
