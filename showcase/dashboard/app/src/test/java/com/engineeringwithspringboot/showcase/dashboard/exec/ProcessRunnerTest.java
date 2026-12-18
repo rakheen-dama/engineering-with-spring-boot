@@ -65,6 +65,82 @@ class ProcessRunnerTest {
         assertThat(ProcessHandle.of(child).map(ProcessHandle::isAlive).orElse(false)).isFalse();
     }
 
+    private Command script(String name, String body, Duration timeout) throws Exception {
+        var script = fake.base.resolve(name);
+        Files.writeString(script, "#!/usr/bin/env bash\n" + body.formatted(fake.state));
+        Files.setPosixFilePermissions(script, PosixFilePermissions.fromString("rwxr-xr-x"));
+        return new Command(List.of(script.toString()), fake.base, timeout, List.of(name));
+    }
+
+    private static boolean alive(long pid) {
+        return ProcessHandle.of(pid).map(ProcessHandle::isAlive).orElse(false);
+    }
+
+    /** A helper the script backgrounds from a subshell is reparented at once: it is no descendant, but still stopped. */
+    @Test
+    void aReparentedHelperIsStoppedToo() throws Exception {
+        var command = script("orphaner.sh", """
+                ( sleep 300 & echo $! > %1$s/orphan.pid )
+                echo started
+                sleep 300
+                """, Duration.ofSeconds(2));
+        var outcome = runner.stream(command, l -> { }, new ProcessRunner.Control());
+
+        assertThat(outcome.timedOut()).isTrue();
+        var orphan = pid("orphan.pid");
+        for (int i = 0; i < 20 && alive(orphan); i++) {
+            Thread.sleep(100);
+        }
+        assertThat(alive(orphan)).as("the reparented helper").isFalse();
+    }
+
+    /** Cancel returns at once, but the run is over only when what it started is gone (here, after its grace period). */
+    @Test
+    void aCancelledRunEndsOnlyOnceItsTreeIsGone() throws Exception {
+        var command = script("stubborn.sh", """
+                ( trap '' TERM; sleep 300 ) >/dev/null 2>&1 &
+                echo $! > %1$s/stubborn.pid
+                echo started
+                sleep 300
+                """, Duration.ofMinutes(5));
+        var control = new ProcessRunner.Control();
+        var result = new ProcessRunner.Outcome[1];
+        var thread = Thread.ofVirtual().start(() -> result[0] = runner.stream(command, l -> { }, control));
+        var stubborn = pid("stubborn.pid");
+        runner.cancel(control);
+        thread.join(Duration.ofSeconds(30));
+
+        assertThat(result[0].cancelled()).isTrue();
+        assertThat(alive(stubborn)).as("the child that ignores SIGTERM, when the run returns").isFalse();
+    }
+
+    @Test
+    void stopNowWaitsForTheTree() throws Exception {
+        var control = new ProcessRunner.Control();
+        var command = sleeper(Duration.ofMinutes(5));
+        Thread.ofVirtual().start(() -> runner.stream(command, l -> { }, control));
+        var child = pid("child.pid");
+        var parent = pid("parent.pid");
+        runner.stopNow(control);
+
+        assertThat(alive(child)).isFalse();
+        assertThat(alive(parent)).isFalse();
+    }
+
+    /** More output than a probe keeps: drained, its exit code kept, but never reported as a complete answer. */
+    @Test
+    void aProbeWhoseOutputIsCutIsNotOk() throws Exception {
+        var command = script("big.sh", """
+                head -c 5000000 /dev/zero | tr '\\0' 'a'
+                """, Duration.ofSeconds(20));
+        var captured = runner.capture(command);
+
+        assertThat(captured.exitCode()).isZero();
+        assertThat(captured.truncated()).isTrue();
+        assertThat(captured.ok()).isFalse();
+        assertThat(captured.out()).hasSize(4 * 1024 * 1024);
+    }
+
     @Test
     void exitCodesAndOutputAreReported() {
         var lines = new ArrayList<String>();

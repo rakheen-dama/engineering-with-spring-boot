@@ -7,7 +7,9 @@ lesson module, `DEPLOYMENT.md` and latest QA report. It is never deployed.
 
 ```bash
 showcase/dashboard/run.sh up        # builds the jar the first time (or with --build), starts it, prints the URL
-showcase/dashboard/run.sh down | status | logs
+showcase/dashboard/run.sh down      # stops it (and an action it is running, with everything that action started)
+showcase/dashboard/run.sh status
+showcase/dashboard/run.sh logs
 ```
 
 It needs Java 25 and the tools the apps use (docker, and for k3d: k3d, helm, kubectl) on the PATH of the shell you

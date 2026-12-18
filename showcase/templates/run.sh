@@ -22,7 +22,13 @@ set -euo pipefail
 REPO_ROOT="$(cd "$APP_DIR/../.." && pwd)"
 PROJECT="showcase-$APP_ID"
 K3D_CONTEXT="${K3D_CONTEXT:-k3d-showcase}"
-compose() { docker compose -p "$PROJECT" -f "$APP_DIR/compose.yaml" --env-file "$APP_DIR/.env" "$@"; }
+# .env holds this checkout's generated passwords; before the first `up` (down, reset, status in a new checkout)
+# .env.example stands in, which is enough to name the project's containers and volumes.
+compose() {
+    local env_file="$APP_DIR/.env"
+    [ -f "$env_file" ] || env_file="$APP_DIR/.env.example"
+    docker compose -p "$PROJECT" -f "$APP_DIR/compose.yaml" --env-file "$env_file" "$@"
+}
 
 say() { printf '\033[1m%s\033[0m\n' "$*"; }
 die() { printf 'run.sh: %s\n' "$*" >&2; exit 1; }
@@ -32,19 +38,28 @@ require() {
     docker info >/dev/null 2>&1 || die "Docker is not running"
 }
 
-# Other showcase apps running, one per line: "local <project>" or "k3d <namespace>/<release>".
+# Other showcase apps running, one per line: "local <project>" or "k3d <namespace>/<release>". A listing that fails
+# stops the script: "can't tell" must never read as "nothing runs" (that is how two apps would end up running).
 others_running() {
-    docker compose ls --format json 2>/dev/null \
-        | python3 -c 'import json,sys
-for p in json.load(sys.stdin):
+    local projects releases
+    projects="$(docker compose ls --format json)" || die "can't tell which showcase app runs: docker compose ls failed"
+    python3 -c 'import json,sys
+for p in json.loads(sys.argv[2]):
     if p["Name"].startswith("showcase-") and p["Name"] != sys.argv[1] and "running" in p["Status"]:
-        print("local", p["Name"])' "$PROJECT" || true
+        print("local", p["Name"])' "$PROJECT" "$projects"
     if command -v helm >/dev/null && kubectl config get-contexts "$K3D_CONTEXT" >/dev/null 2>&1; then
-        helm list -A --kube-context "$K3D_CONTEXT" -o json 2>/dev/null \
-            | python3 -c 'import json,sys
-for r in json.load(sys.stdin):
+        if ! releases="$(helm list -A --kube-context "$K3D_CONTEXT" -o json 2>/dev/null)"; then
+            # unreachable is fine only when the cluster is known to be stopped (then nothing runs on it)
+            if command -v k3d >/dev/null && ! k3d cluster list showcase -o json 2>/dev/null \
+                    | python3 -c 'import json,sys; c=json.load(sys.stdin); sys.exit(0 if c and c[0].get("serversRunning",0)>0 else 1)'; then
+                return 0
+            fi
+            die "can't tell which showcase app runs on $K3D_CONTEXT: helm list failed"
+        fi
+        python3 -c 'import json,sys
+for r in json.loads(sys.argv[1]):
     if r["namespace"].startswith("showcase-"):
-        print("k3d", r["namespace"] + "/" + r["name"])' || true
+        print("k3d", r["namespace"] + "/" + r["name"])' "$releases"
     fi
 }
 
@@ -59,6 +74,12 @@ stop_other() {
 
 ensure_env() {
     if [ ! -f "$APP_DIR/.env" ]; then
+        # The project's volumes are named after it, not after this checkout: another checkout's (or a deleted .env's)
+        # database would still hold the old passwords, and fresh ones would only lock the services out.
+        if [ -n "$(docker volume ls -q --filter "label=com.docker.compose.project=$PROJECT")" ]; then
+            die "volumes of $PROJECT exist from an earlier run, but this checkout has no .env with their passwords.
+  Either copy that .env here, or delete the old data first: ./run.sh reset"
+        fi
         say "Creating .env with generated passwords (git-ignored)"
         cp "$APP_DIR/.env.example" "$APP_DIR/.env"
         for var in ${SECRET_VARS:-}; do
@@ -108,7 +129,7 @@ cmd_up() {
     done
     require
     local others
-    others="$(others_running)"
+    others="$(others_running)" || exit 1
     if [ -n "$others" ]; then
         if ! $replace; then
             die "another showcase app is running: $(echo "$others" | tr '\n' ' ')- stop it, or run: ./run.sh up --replace"

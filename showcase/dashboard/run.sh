@@ -3,7 +3,7 @@
 # scripts, which need the host's tools, kubeconfig and Docker socket).
 #
 #   ./run.sh up [--build]   build the jar if it is missing (or with --build), start it, wait until healthy, print the URL
-#   ./run.sh down           stop it (only the java process this script started)
+#   ./run.sh down           stop it (only the java process this script started; an action it is running is stopped too)
 #   ./run.sh status | logs
 #
 # It listens on 127.0.0.1:31000 only (actuator on 127.0.0.1:31001). Every command it runs inherits this shell's
@@ -47,9 +47,13 @@ cmd_up() {
         say "The dashboard is already running (pid $pid): $URL"
         return
     fi
-    if lsof -nP -iTCP:31000 -sTCP:LISTEN >/dev/null 2>&1; then
-        die "port 31000 is taken: $(lsof -nP -iTCP:31000 -sTCP:LISTEN | tail -n +2 | awk '{print $1" (pid "$2")"}' | head -1)"
-    fi
+    # Both ports must be free: a health answer on 31001 then can only come from the dashboard started below.
+    local port
+    for port in 31000 31001; do
+        if lsof -nP -iTCP:$port -sTCP:LISTEN >/dev/null 2>&1; then
+            die "port $port is taken: $(lsof -nP -iTCP:$port -sTCP:LISTEN | tail -n +2 | awk '{print $1" (pid "$2")"}' | head -1)"
+        fi
+    done
     local java
     java="$(java_bin)"
     [ -n "$java" ] || die "java is not installed (Java 25 or newer; set JAVA_HOME)"
@@ -62,16 +66,18 @@ cmd_up() {
     fi
     mkdir -p "$BUILD"
     say "Starting the dashboard (log: ${LOG#"$REPO_ROOT"/})"
-    SHOWCASE_ROOT="$REPO_ROOT" nohup "$java" -Xmx128m -XX:+ExitOnOutOfMemoryError \
+    # PORT and MANAGEMENT_PORT are pinned: the checks above and the URLs printed are for these two.
+    SHOWCASE_ROOT="$REPO_ROOT" PORT=31000 MANAGEMENT_PORT=31001 nohup "$java" -Xmx128m -XX:+ExitOnOutOfMemoryError \
         -Djdk.httpclient.allowRestrictedHeaders=host -jar "$JAR" >>"$LOG" 2>&1 &
     echo $! >"$PIDFILE"
     local deadline=$((SECONDS + 60))
     while [ $SECONDS -lt $deadline ]; do
-        if curl -fsS --max-time 2 "$HEALTH" 2>/dev/null | grep -q '"status":"UP"'; then
+        our_pid >/dev/null || die "it stopped while starting; see ${LOG#"$REPO_ROOT"/}"
+        if curl -fsS --max-time 2 "$HEALTH" 2>/dev/null | grep -q '"status":"UP"' \
+                && lsof -nP -a -p "$(cat "$PIDFILE")" -iTCP:31001 -sTCP:LISTEN >/dev/null 2>&1; then
             say "The dashboard is up: $URL"
             return
         fi
-        our_pid >/dev/null || die "it stopped while starting; see ${LOG#"$REPO_ROOT"/}"
         sleep 1
     done
     die "not healthy after 60 s; see ${LOG#"$REPO_ROOT"/}"
@@ -84,8 +90,10 @@ cmd_down() {
         say "The dashboard is not running"
         return
     fi
+    # SIGTERM: the dashboard stops a running action's whole command tree before it exits (up to its 10 s kill grace),
+    # so it gets 30 s before SIGKILL.
     kill "$pid"
-    for _ in $(seq 1 30); do
+    for _ in $(seq 1 60); do
         kill -0 "$pid" 2>/dev/null || break
         sleep 0.5
     done

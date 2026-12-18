@@ -42,6 +42,17 @@ class AppFilesTest {
         assertThatThrownBy(() -> files.doc("other", "README")).isInstanceOf(ApiException.class);
     }
 
+    /** The catalogue asks every app for its QA summary: one oversized QA.md loses that app's summary, nothing else. */
+    @Test
+    void anOversizedQaFileLosesOnlyItsSummary() throws Exception {
+        var fake = FakeShowcase.create();
+        var files = new AppFiles(new ShowcaseRoot(fake.properties()));
+        Files.writeString(fake.repo.resolve("showcase/webhooks/qa/QA.md"), "x".repeat(1024 * 1024 + 1));
+
+        assertThat(files.qa("webhooks")).isEmpty();
+        assertThatThrownBy(() -> files.doc("webhooks", "QA")).isInstanceOf(ApiException.class);
+    }
+
     @Test
     void theLatestReportIsTheNewestWellNamedFolder() throws Exception {
         var fake = FakeShowcase.create();

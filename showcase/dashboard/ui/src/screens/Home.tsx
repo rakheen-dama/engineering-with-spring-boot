@@ -16,8 +16,15 @@ export function Home() {
   const actions = useActions();
   return (
     <div className="space-y-4">
-      <Banners />
-      {stateError != null && !state && <ErrorText error={stateError} testId="state-error" />}
+      <Banners actions={actions} />
+      {stateError != null && (
+        <ErrorText error={stateError} testId="state-error" />
+      )}
+      {stateError != null && state && (
+        <p className="text-xs text-muted-foreground" data-testid="state-stale">
+          The cards below show the last state read at {new Date(state.at).toLocaleTimeString()}; they may be out of date.
+        </p>
+      )}
       <ErrorText error={actions.error} testId="action-error" />
       <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
         <RunningNow actions={actions} />
@@ -31,9 +38,8 @@ export function Home() {
 
 type Actions = ReturnType<typeof useActions>;
 
-function Banners() {
+function Banners({ actions }: { actions: Actions }) {
   const { state, setOpenAction } = useApp();
-  const actions = useActions();
   const now = useNow();
   if (!state) return null;
   return (
@@ -214,15 +220,22 @@ function statusTone(status: string) {
 }
 
 function CatalogTable({ actions }: { actions: Actions }) {
-  const { catalog, state } = useApp();
+  const { catalog, catalogError, state } = useApp();
   const [rebuild, setRebuild] = useState<Record<string, boolean>>({});
-  if (!catalog) return <Section title="Catalogue">Reading catalog.yaml…</Section>;
+  if (!catalog) {
+    return (
+      <Section title="Catalogue">
+        {catalogError != null ? <ErrorText error={catalogError} testId="catalog-error" /> : "Reading catalog.yaml…"}
+      </Section>
+    );
+  }
   const busy = !!state?.action;
   const docker = state?.docker ?? false;
   const runs = (id: string, env: Env) => (state?.running ?? []).some((r) => r.id === id && r.env === env);
 
   return (
     <Section title={`Catalogue (${catalog.apps.length} apps)`} testId="catalog">
+      {catalogError != null && <ErrorText error={catalogError} testId="catalog-error" />}
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="text-left text-xs text-muted-foreground">
@@ -340,7 +353,11 @@ function RecentActions() {
         <tbody>
           {actions.map((a) => (
             <tr key={a.id} className="cursor-pointer border-t hover:bg-muted" data-testid="action-row" onClick={() => setOpenAction(a.id)}>
-              <td className="py-1.5 pr-3 font-mono text-xs">#{a.id}</td>
+              <td className="py-1.5 pr-3 font-mono text-xs">
+                <button type="button" className="underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-ring" aria-label={`show action ${a.id}`} data-testid="action-row-open" onClick={(e) => { e.stopPropagation(); setOpenAction(a.id); }}>
+                  #{a.id}
+                </button>
+              </td>
               <td className="py-1.5 pr-3">{describe(a)}</td>
               <td className="py-1.5 pr-3"><Mono>{a.command}</Mono></td>
               <td className="py-1.5 pr-3"><StatusBadge tone={actionTone[a.state]}>{actionWord[a.state]}</StatusBadge></td>

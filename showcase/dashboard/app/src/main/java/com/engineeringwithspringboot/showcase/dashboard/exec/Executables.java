@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
@@ -30,23 +31,31 @@ public class Executables {
         if (inherited != null) {
             dirs.addAll(List.of(inherited.split(File.pathSeparator)));
         }
-        this.path = dirs.stream().filter(d -> !d.isBlank()).map(Path::of).toList();
-        this.pathValue = String.join(File.pathSeparator, dirs);
+        // One filtered list for both the lookups and the children's PATH: an empty or relative entry would make a
+        // child search its working directory, so neither is kept.
+        this.path = dirs.stream().filter(d -> !d.isBlank()).map(Path::of).filter(Path::isAbsolute).distinct().toList();
+        this.pathValue = String.join(File.pathSeparator, path.stream().map(Path::toString).toList());
     }
 
     /** The absolute path of a tool, or a 503-style refusal naming what is missing. */
     public Path resolve(String name) {
-        for (var dir : path) {
-            var candidate = dir.resolve(name);
-            if (Files.isRegularFile(candidate) && Files.isExecutable(candidate)) {
-                return candidate.toAbsolutePath();
-            }
-        }
-        throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, name + " is not installed (not found on the PATH)");
+        return find(name).orElseThrow(() ->
+                new ApiException(HttpStatus.SERVICE_UNAVAILABLE, name + " is not installed (not found on the PATH)"));
     }
 
     public boolean has(String name) {
-        return path.stream().anyMatch(d -> Files.isExecutable(d.resolve(name)));
+        return find(name).isPresent();
+    }
+
+    /** The first regular, executable file of that name on the PATH (a directory named so doesn't count). */
+    public Optional<Path> find(String name) {
+        for (var dir : path) {
+            var candidate = dir.resolve(name);
+            if (Files.isRegularFile(candidate) && Files.isExecutable(candidate)) {
+                return Optional.of(candidate.toAbsolutePath());
+            }
+        }
+        return Optional.empty();
     }
 
     /** The PATH every command gets. */

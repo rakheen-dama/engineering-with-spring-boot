@@ -10,7 +10,7 @@ import type { CommandEntry } from "./types";
 // dashboard resolved. Never output or environment values beyond PATH.
 
 export function BehindTheScenes() {
-  const { meta } = useApp();
+  const { meta, metaError } = useApp();
   const [open, setOpen] = useState(false);
   const [probes, setProbes] = useState(false);
   const [entries, setEntries] = useState<CommandEntry[]>([]);
@@ -86,6 +86,9 @@ export function BehindTheScenes() {
                 ))}
               </ul>
             </div>
+            {!meta && metaError != null && (
+              <p className="text-error" data-testid="meta-error">Couldn't read where the dashboard runs: {metaError instanceof Error ? metaError.message : String(metaError)}</p>
+            )}
             {meta && (
               <div className="space-y-1">
                 <h3 className="font-semibold uppercase tracking-wide text-muted-foreground">Where</h3>

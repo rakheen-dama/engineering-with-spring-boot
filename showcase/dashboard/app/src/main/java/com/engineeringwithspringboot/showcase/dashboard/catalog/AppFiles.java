@@ -67,9 +67,17 @@ public class AppFiles {
         return read(path);
     }
 
-    /** The first paragraph that starts with "**Latest run" in qa/QA.md, and "8/8" when it says "8 of 8 journeys". */
+    /**
+     * The first paragraph that starts with "**Latest run" in qa/QA.md, and "8/8" when it says "8 of 8 journeys".
+     * Empty when the file is missing or can't be read (too large, say): the catalogue lists every app whatever one
+     * app's QA file holds. Asked for directly ({@link #doc}), the same file is still refused with its reason.
+     */
     public Optional<Qa> qa(String id) {
-        return confined(id, "qa/QA.md").map(this::read).map(AppFiles::summarize);
+        try {
+            return confined(id, "qa/QA.md").map(this::read).map(AppFiles::summarize);
+        } catch (ApiException e) {
+            return Optional.empty();
+        }
     }
 
     static Qa summarize(String markdown) {

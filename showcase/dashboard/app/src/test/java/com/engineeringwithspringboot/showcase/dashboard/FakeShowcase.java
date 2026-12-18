@@ -109,7 +109,7 @@ public final class FakeShowcase {
                     echo "starting %2$s (%4$s)"
                     while [ -f $S/slow ]; do sleep 0.05; done
                     if [ -f $S/fail-up ]; then echo "Error: Bind for 127.0.0.1:31120 failed: port is already allocated"; exit 1; fi
-                    others=$(ls $S | grep -E '^(local|k3d)-' | grep -vx '%4$s-%2$s' || true)
+                    others=$(ls $S | grep -E '^(local|k3d)-' | grep -vx 'k3d-running' | grep -vx '%4$s-%2$s' || true)
                     if [ -n "$others" ]; then
                       case " $* " in
                         *" --replace "*) for o in $others; do rm -f $S/$o; echo "stopped $o"; done ;;
@@ -134,6 +134,7 @@ public final class FakeShowcase {
                   info) if [ -f $S/docker-down ]; then echo "Cannot connect to the Docker daemon" >&2; exit 1; fi; echo 28.5.1 ;;
                   compose)
                     if [ "$2" = ls ]; then
+                      if [ -f $S/compose-ls-fails ]; then echo "error during connect: EOF" >&2; exit 1; fi
                       printf '['; sep=''
                       for f in $S/local-*; do [ -e "$f" ] || continue; id=${f##*/local-}
                         printf '%%s{"Name":"showcase-%%s","Status":"running(2)","ConfigFiles":"/x"}' "$sep" "$id"; sep=','; done
@@ -162,6 +163,7 @@ public final class FakeShowcase {
                 #!/usr/bin/env bash
                 S=%1$s
                 echo "helm $*" >> $S/tools.log
+                if [ -f $S/helm-fails ]; then echo "Error: Kubernetes cluster unreachable" >&2; exit 1; fi
                 printf '[{"name":"eg","namespace":"envoy-gateway-system","status":"deployed"}'
                 for f in $S/k3d-*; do [ -e "$f" ] || continue; id=${f##*/k3d-}; [ "$id" = running ] && continue
                   printf ',{"name":"%%s","namespace":"showcase-%%s","status":"deployed"}' "$id" "$id"; done

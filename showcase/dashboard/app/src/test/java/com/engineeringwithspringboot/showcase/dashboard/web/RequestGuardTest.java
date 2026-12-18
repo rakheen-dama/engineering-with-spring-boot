@@ -59,6 +59,45 @@ class RequestGuardTest {
         }
     }
 
+    /**
+     * A page elsewhere can make the browser send a GET (an EventSource, an image) to 127.0.0.1:31000 with the right Host,
+     * and some GETs start a process (the log tail). Browsers say where a request comes from in Sec-Fetch-Site, and in
+     * Origin for CORS-mode requests (EventSource): anything but the dashboard's own page is refused on /api.
+     */
+    @ParameterizedTest(name = "GET {0} Sec-Fetch-Site={1} Origin={2} -> {3}")
+    @CsvSource(nullValues = "-", value = {
+            "/api/apps/webhooks/logs/stream, same-origin, http://127.0.0.1:31000, 200",
+            "/api/apps/webhooks/logs/stream, -,           -,                      200",
+            "/api/apps/webhooks/logs/stream, none,        -,                      200",
+            "/api/apps/webhooks/logs/stream, cross-site,  -,                      403",
+            "/api/apps/webhooks/logs/stream, same-site,   -,                      403",
+            "/api/apps/webhooks/logs/stream, cross-site,  http://evil.example,    403",
+            "/api/apps/webhooks/logs/stream, -,           http://evil.example,    403",
+            "/api/apps/webhooks/logs/stream, -,           http://127.0.0.1:32000, 403",
+            "/api/state,                     same-site,   -,                      403",
+            "/api/state,                     -,           http://localhost:31000, 200",
+            "/index.html,                    cross-site,  -,                      200",
+    })
+    void getsFromAnotherSiteAreRefusedOnTheApi(String path, String site, String origin, int expected) throws Exception {
+        var request = new MockHttpServletRequest("GET", path);
+        request.setLocalPort(31000);
+        request.removeHeader("Host");
+        request.addHeader("Host", "127.0.0.1:31000");
+        if (site != null) {
+            request.addHeader("Sec-Fetch-Site", site);
+        }
+        if (origin != null) {
+            request.addHeader("Origin", origin);
+        }
+        var response = new MockHttpServletResponse();
+        var chain = new MockFilterChain();
+
+        new RequestGuard().doFilter(request, response, chain);
+
+        assertThat(response.getStatus()).isEqualTo(expected);
+        assertThat(chain.getRequest() != null).isEqualTo(expected == 200);
+    }
+
     @ParameterizedTest
     @CsvSource({"/api/apps/webhooks/start, true", "/api/apps/../etc/start, false", "/api/apps/./x, false",
             "/api/apps/x;y=1/start, false", "/api/apps/%2e%2e/start, false", "/api/apps/%2E/start, false",

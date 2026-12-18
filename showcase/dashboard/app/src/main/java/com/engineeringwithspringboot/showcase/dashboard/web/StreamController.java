@@ -16,6 +16,7 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -30,6 +31,11 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
  * viewer that goes away is noticed when a write fails: a quiet stream gets a comment every 5 s (the first write after
  * the browser closes can still succeed into the socket's buffer, so it takes up to two), and its log process is killed.
  * At most two log tails run at once.
+ *
+ * <p>Each viewer has a bounded queue ({@value #QUEUE_CAP} lines). A viewer that falls that far behind is disconnected
+ * (its stream completes without an {@code end} event; the page then shows the action as the dashboard has it, output
+ * included) rather than holding memory or slowing the action: lines are offered, never waited for. A log tail that
+ * overflows has its process stopped too.
  */
 @RestController
 @RequestMapping("/api")
@@ -37,6 +43,7 @@ class StreamController {
 
     private static final Duration HEARTBEAT = Duration.ofSeconds(5);
     private static final Object END = new Object();
+    static final int QUEUE_CAP = 5_000;
 
     private final Actions actions;
     private final Commands commands;
@@ -63,16 +70,21 @@ class StreamController {
     SseEmitter action(@PathVariable String id) {
         var action = actions.find(id).orElseThrow(() -> ApiException.notFound("no action " + id));
         var emitter = new SseEmitter(0L);
-        var queue = new LinkedBlockingQueue<Object>();
+        var queue = new LinkedBlockingQueue<Object>(QUEUE_CAP);
+        var overflow = new AtomicBoolean();
         var listener = new Output.Listener() {
             @Override
             public void line(Output.Line line) {
-                queue.add(line);
+                if (!queue.offer(line)) {
+                    overflow.set(true);
+                }
             }
 
             @Override
             public void end() {
-                queue.add(END);
+                if (!queue.offer(END)) {
+                    overflow.set(true);
+                }
             }
         };
         var snapshot = action.output().follow(listener);
@@ -85,6 +97,10 @@ class StreamController {
                 }
                 if (!snapshot.ended()) {
                     while (true) {
+                        if (overflow.get()) {
+                            emitter.complete();         // too slow: disconnected; the page re-reads the action
+                            return;
+                        }
                         var next = poll(queue);
                         if (next == END) {
                             break;
@@ -123,21 +139,33 @@ class StreamController {
         }
         var emitter = new SseEmitter(0L);
         var control = new ProcessRunner.Control();
-        var queue = new LinkedBlockingQueue<Object>();
+        var queue = new LinkedBlockingQueue<Object>(QUEUE_CAP);
+        var overflow = new AtomicBoolean();
         Runnable stop = () -> runner.cancel(control);
         emitter.onCompletion(stop);
         emitter.onTimeout(stop);
         emitter.onError(e -> stop.run());
         Thread.ofVirtual().name("log-tail-" + id).start(() -> {
-            var outcome = runner.stream(command, queue::add, control);
+            var outcome = runner.stream(command, text -> {
+                if (!queue.offer(text) && overflow.compareAndSet(false, true)) {
+                    stop.run();                     // the viewer can't keep up: stop following
+                }
+            }, control);
             commandLog.record("log tail", null, List.of(new CommandLog.Run(command.displayLine(), outcome.exitCode(),
                     outcome.duration().toMillis(), outcome.timedOut())));
-            queue.add(END);
+            if (!queue.offer(END)) {
+                overflow.set(true);
+            }
         });
         Thread.ofVirtual().name("sse-logs-" + id).start(() -> {
             long n = 0;
             try {
                 while (true) {
+                    if (overflow.get()) {
+                        stop.run();
+                        emitter.complete();
+                        return;
+                    }
                     var next = poll(queue);
                     if (next == END) {
                         break;

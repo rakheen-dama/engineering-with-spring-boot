@@ -16,16 +16,30 @@ export function ActionDrawer() {
   const [lines, setLines] = useState<OutputLine[]>([]);
   const [error, setError] = useState<unknown>(null);
   const [follow, setFollow] = useState(true);
+  const [disconnected, setDisconnected] = useState(false);
+  const [connection, setConnection] = useState(0);     // bumped by Reconnect: opens the stream again
   const box = useRef<HTMLPreElement>(null);
   const now = useNow();
 
   useEffect(() => {
     if (!openAction) return;
     let closed = false;
+    let latest = 0;         // only the newest detail request may land: an older "running" can't overwrite the end
     setAction(null);
     setLines([]);
     setError(null);
-    get<Action>(`/api/actions/${openAction}`).then((a) => !closed && setAction(a)).catch(setError);
+    setDisconnected(false);
+    const load = (withOutput: boolean) => {
+      const n = ++latest;
+      get<Action>(`/api/actions/${openAction}`)
+        .then((a) => {
+          if (closed || n !== latest) return;
+          setAction(a);
+          if (withOutput && a.output) setLines(a.output);
+        })
+        .catch((e) => !closed && n === latest && setError(e));
+    };
+    load(false);
     const source = new EventSource(`/api/actions/${openAction}/stream`);
     const seen = new Set<number>();
     source.addEventListener("line", (e) => {
@@ -36,15 +50,22 @@ export function ActionDrawer() {
     });
     source.addEventListener("end", () => {
       source.close();
-      get<Action>(`/api/actions/${openAction}`).then((a) => !closed && setAction(a)).catch(setError);
+      load(false);
       refresh();
     });
-    source.onerror = () => source.close();
+    // The live stream broke (the dashboard restarted, the network, a slow viewer cut off): say so, and show the
+    // action as the dashboard has it now, output included. Reconnect opens the stream again.
+    source.onerror = () => {
+      source.close();
+      if (closed) return;
+      setDisconnected(true);
+      load(true);
+    };
     return () => {
       closed = true;
       source.close();
     };
-  }, [openAction, refresh]);
+  }, [openAction, refresh, connection]);
 
   useEffect(() => {
     if (follow && box.current) box.current.scrollTop = box.current.scrollHeight;
@@ -81,6 +102,14 @@ export function ActionDrawer() {
           </div>
         )}
         <ErrorText error={error} />
+        {disconnected && (
+          <div data-testid="action-disconnected" className="flex items-center gap-2 rounded-md border border-warn/40 bg-warn/10 px-2 py-1 text-xs">
+            The live output stopped; this is the action as the dashboard last reported it.
+            <Button size="sm" variant="outline" data-testid="action-reconnect" onClick={() => setConnection((c) => c + 1)}>
+              Reconnect
+            </Button>
+          </div>
+        )}
       </div>
       <div className="flex items-center justify-between px-4 pt-2 text-xs text-muted-foreground">
         <span>output ({lines.length} lines)</span>

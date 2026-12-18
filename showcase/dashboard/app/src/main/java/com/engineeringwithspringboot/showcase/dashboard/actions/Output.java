@@ -38,30 +38,30 @@ public final class Output {
         this.cap = cap;
     }
 
-    public void append(String text) {
-        Line line;
-        synchronized (this) {
-            if (ended) {
-                return;
-            }
-            line = new Line(next++, text);
-            lines.addLast(line);
-            bytes += size(text);
-            while (bytes > cap && lines.size() > 1) {
-                bytes -= size(lines.removeFirst().text());
-                dropped++;
-            }
+    /**
+     * Listeners are told under the same lock that stores the line (and that sets {@code ended}), so a line accepted
+     * before {@link #end()} always reaches every viewer before its end. Listeners must not block (the SSE viewers
+     * only offer to a bounded queue).
+     */
+    public synchronized void append(String text) {
+        if (ended) {
+            return;
+        }
+        var line = new Line(next++, text);
+        lines.addLast(line);
+        bytes += size(text);
+        while (bytes > cap && lines.size() > 1) {
+            bytes -= size(lines.removeFirst().text());
+            dropped++;
         }
         listeners.forEach(l -> l.line(line));
     }
 
-    public void end() {
-        synchronized (this) {
-            if (ended) {
-                return;
-            }
-            ended = true;
+    public synchronized void end() {
+        if (ended) {
+            return;
         }
+        ended = true;
         listeners.forEach(Listener::end);
         listeners.clear();
     }

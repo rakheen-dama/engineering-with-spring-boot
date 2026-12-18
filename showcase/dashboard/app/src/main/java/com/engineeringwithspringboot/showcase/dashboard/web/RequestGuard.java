@@ -22,8 +22,12 @@ import org.springframework.web.filter.OncePerRequestFilter;
  *       127.0.0.1 still sends {@code Host: evil.example}: 421.</li>
  *   <li><b>Cross-site requests:</b> anything but GET/HEAD must carry the dashboard's own {@code Origin} and the header
  *       {@code X-Showcase-Dashboard: 1}: 403 otherwise. A custom header can't be sent cross-origin without a CORS
- *       preflight, and there is no CORS configuration, so the preflight fails. There are no cookies to ride on. GETs
- *       change nothing.</li>
+ *       preflight, and there is no CORS configuration, so the preflight fails. There are no cookies to ride on.</li>
+ *   <li><b>Cross-site GETs:</b> a GET changes nothing, but some start a process (the log tail), and any page can make
+ *       the browser send one (an EventSource, an image). On {@code /api/} a GET is refused (403) when
+ *       {@code Sec-Fetch-Site} says another site sent it ({@code cross-site}, or {@code same-site}: another port on
+ *       127.0.0.1 is the same site), or when it carries an {@code Origin} other than the dashboard's. Without either
+ *       header (curl, scripts) it passes: only a browser carries another page's intent.</li>
  *   <li><b>Framing and injection:</b> {@code X-Frame-Options: DENY}, a Content-Security-Policy that allows scripts from
  *       the dashboard only,
  *       {@code nosniff}, no referrer.</li>
@@ -63,9 +67,19 @@ public class RequestGuard extends OncePerRequestFilter {
                     "the dashboard answers only to http://127.0.0.1:" + port + " and http://localhost:" + port);
             return;
         }
+        var allowed = Set.of("http://127.0.0.1:" + port, "http://localhost:" + port);
+        if (request.getRequestURI().startsWith("/api/")) {
+            var site = request.getHeader("Sec-Fetch-Site");
+            var origin = request.getHeader("Origin");
+            if ("cross-site".equals(site) || "same-site".equals(site)
+                    || (origin != null && !allowed.contains(origin.toLowerCase()))) {
+                refuse(response, 403, "Forbidden", "the API answers only the dashboard's own page (Origin "
+                        + allowed.stream().sorted().toList() + ")");
+                return;
+            }
+        }
         if (!SAFE.contains(request.getMethod())) {
             var origin = request.getHeader("Origin");
-            var allowed = Set.of("http://127.0.0.1:" + port, "http://localhost:" + port);
             if (origin == null || !allowed.contains(origin.toLowerCase())) {
                 refuse(response, 403, "Forbidden", "requests that change something must come from the dashboard's own "
                         + "page (Origin " + allowed.stream().sorted().toList() + ")");

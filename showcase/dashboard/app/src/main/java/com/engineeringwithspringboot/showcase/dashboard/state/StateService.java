@@ -20,6 +20,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import com.engineeringwithspringboot.showcase.dashboard.ApiException;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
 /**
@@ -106,11 +108,19 @@ public class StateService {
         cached = null;
     }
 
-    /** Where apps run right now, read fresh: what a start and a platform stop are checked against. */
+    /**
+     * Where apps run right now, read fresh: what a start and a platform stop are checked against. A listing that fails
+     * is not "nothing runs": the answer is a 503 naming the command, and nothing is started or stopped.
+     */
     public List<Where> runningNow() {
         var probes = new Probing();
         try {
-            return where(raw(probes, true));
+            var raw = raw(probes, true);
+            if (raw.unreadable() != null) {
+                throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "can't tell which showcase app is running: "
+                        + raw.unreadable() + ". Nothing was started or stopped; try again once it answers");
+            }
+            return where(raw);
         } finally {
             probes.log("check");
         }
@@ -137,26 +147,48 @@ public class StateService {
     }
 
     /** What the tools say, read once per reading: compose projects, the k3d cluster, Helm releases. */
-    private record Raw(List<Probes.ComposeProject> projects, Probes.Cluster cluster, List<Probes.Release> releases) {
+    /** {@code unreadable}: the first listing that failed (its command and why), or null when all answered. */
+    private record Raw(List<Probes.ComposeProject> projects, Probes.Cluster cluster, List<Probes.Release> releases,
+                       String unreadable) {
     }
 
     private Raw raw(Probing probes, boolean docker) {
         if (!docker) {
-            return new Raw(List.of(), null, List.of());
+            return new Raw(List.of(), null, List.of(), null);
         }
+        String unreadable = null;
         var ls = probes.run(commands.composeLs());
         var projects = ls.ok() ? Probes.composeLs(ls.out()) : List.<Probes.ComposeProject>of();
+        if (!ls.ok()) {
+            unreadable = failed(commands.composeLs(), ls);
+        }
         Probes.Cluster cluster = null;
         List<Probes.Release> releases = List.of();
         if (executables.has("k3d")) {
             var list = probes.run(commands.k3dClusters());
             cluster = list.ok() ? Probes.k3dCluster(list.out(), "showcase").orElse(null) : null;
-            if (cluster != null && cluster.running() && executables.has("helm")) {
-                var helm = probes.run(commands.helmList());
-                releases = helm.ok() ? Probes.helmList(helm.out()) : List.of();
+            if (!list.ok() && unreadable == null) {
+                unreadable = failed(commands.k3dClusters(), list);
+            }
+            if (cluster != null && cluster.running()) {
+                if (!executables.has("helm")) {
+                    unreadable = unreadable != null ? unreadable : "the k3d cluster runs, but helm is not installed";
+                } else {
+                    var helm = probes.run(commands.helmList());
+                    releases = helm.ok() ? Probes.helmList(helm.out()) : List.of();
+                    if (!helm.ok() && unreadable == null) {
+                        unreadable = failed(commands.helmList(), helm);
+                    }
+                }
             }
         }
-        return new Raw(projects, cluster, releases);
+        return new Raw(projects, cluster, releases, unreadable);
+    }
+
+    private static String failed(Command command, ProcessRunner.Captured result) {
+        var why = result.timedOut() ? "no answer in time" : result.truncated() ? "its answer was too long"
+                : firstLine(result.err(), "exit " + result.exitCode());
+        return command.displayLine() + " failed (" + why + ")";
     }
 
     private State read() {
@@ -288,9 +320,8 @@ public class StateService {
             var probes = new Probing();
             try {
                 var out = probes.run(commands.dockerStats());
-                if (out.ok()) {
-                    stats = Probes.stats(out.out());
-                }
+                // a failed sample clears the last one: old numbers are never shown as current
+                stats = out.ok() ? Probes.stats(out.out()) : Map.of();
                 statsAt = System.nanoTime();
             } finally {
                 statsRunning.set(false);

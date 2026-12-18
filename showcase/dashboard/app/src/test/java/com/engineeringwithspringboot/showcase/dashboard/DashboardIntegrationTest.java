@@ -59,7 +59,7 @@ class DashboardIntegrationTest {
     void nothingRuns() throws Exception {
         awaitIdle();
         for (var f : List.of("local-webhooks", "local-other", "k3d-webhooks", "k3d-running", "fail-up", "slow",
-                "docker-down", "scripts.log")) {
+                "docker-down", "compose-ls-fails", "helm-fails", "scripts.log")) {
             fake.set(f, false);
         }
     }
@@ -178,6 +178,36 @@ class DashboardIntegrationTest {
         assertThat(action.path("state").asString()).isEqualTo("cancelled");
         assertThat(action.path("cleanup").path("exitCode").asInt()).isZero();
         assertThat(fake.log("scripts.log")).containsExactly("webhooks/run.sh up --no-build", "webhooks/run.sh down");
+    }
+
+    /** A listing that fails is not "nothing runs": a start, and a cluster stop, are refused until the tools answer. */
+    @Test
+    void whenTheDashboardCantTellWhatRunsItRefusesToStartOrStopTheCluster() throws Exception {
+        var before = actionIds();
+        fake.set("compose-ls-fails", true);
+        var start = post("/api/apps/webhooks/start", Map.of("env", "local", "replace", false, "build", false));
+        assertProblem(start, 503);
+        assertThat(read(start).path("detail").asString()).contains("docker compose ls");
+        assertProblem(post("/api/apps/webhooks/start", Map.of("env", "local", "replace", true, "build", false)), 503);
+
+        fake.set("compose-ls-fails", false);
+        fake.set("k3d-running", true);
+        fake.set("helm-fails", true);
+        assertProblem(post("/api/apps/webhooks/start", Map.of("env", "local", "replace", false, "build", false)), 503);
+        assertProblem(post("/api/platform/down", Map.of()), 503);
+
+        assertThat(fake.log("scripts.log")).isEmpty();
+        assertThat(actionIds()).isEqualTo(before);
+    }
+
+    /** The cluster running (its marker) is no app: a start beside it needs no replace and leaves it running. */
+    @Test
+    void aRunningClusterIsNotAnAppToReplace() throws Exception {
+        fake.set("k3d-running", true);
+        var started = post("/api/apps/webhooks/start", Map.of("env", "local", "replace", false, "build", false));
+        assertThat(started.statusCode()).isEqualTo(202);
+        assertThat(awaitAction(read(started).path("actionId").asString()).path("state").asString()).isEqualTo("succeeded");
+        assertThat(fake.has("k3d-running")).isTrue();
     }
 
     @Test

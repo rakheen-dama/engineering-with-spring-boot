@@ -25,7 +25,11 @@ function Shell() {
   const [theme, setTheme] = useState(() => document.documentElement.getAttribute("data-theme") ?? "light");
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
-    localStorage.setItem("theme", theme);
+    try {
+      localStorage.setItem("theme", theme);
+    } catch {
+      // storage denied: the toggle still works for this page
+    }
   }, [theme]);
 
   const [screen, id, arg] = route;

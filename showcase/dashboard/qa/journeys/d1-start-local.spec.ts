@@ -34,7 +34,8 @@ test("D1 start an app locally from the dashboard", async ({ page, request }) => 
   expect((await request.get("http://localhost:31100/")).status()).toBe(200);
 
   await page.getByTestId("behind-the-scenes-toggle").click();
-  const row = page.getByTestId("command-row").filter({ hasText: "showcase/webhooks/run.sh up --no-build" });
+  // the command log is newest first and outlives one run of the journeys: this action's row is the newest match
+  const row = page.getByTestId("command-row").filter({ hasText: "showcase/webhooks/run.sh up --no-build" }).first();
   await expect(row).toContainText("exit 0");
   await expect(row).toContainText(/\d+ ms/);
   await page.screenshot({ path: test.info().outputPath("d1-running.png"), fullPage: true });

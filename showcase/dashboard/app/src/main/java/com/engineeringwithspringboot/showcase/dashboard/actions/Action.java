@@ -6,6 +6,7 @@ import com.fasterxml.jackson.annotation.JsonValue;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 
 /** One action the dashboard ran (Start, Stop, Reset, Platform up/down): what, its state and its output. */
 public final class Action {
@@ -15,12 +16,16 @@ public final class Action {
 
         @JsonValue
         public String key() {
-            return name().toLowerCase().replace('_', '-');
+            return name().toLowerCase(Locale.ROOT).replace('_', '-');
         }
     }
 
     /** The cleanup after a failed start: the commands it ran and how the stop ended. */
     public record Cleanup(List<String> commands, Integer exitCode) {
+    }
+
+    /** How it ended, published in one write so a reader never sees a state without its exit code or end time. */
+    record End(State state, Integer exitCode, Cleanup cleanup, Instant endedAt) {
     }
 
     /** What the API shows. {@code output} only in the detail view. */
@@ -38,10 +43,7 @@ public final class Action {
     final Instant startedAt = Instant.now();
     final Output output;
     final ProcessRunner.Control control = new ProcessRunner.Control();
-    volatile Instant endedAt;
-    volatile State state = State.RUNNING;
-    volatile Integer exitCode;
-    volatile Cleanup cleanup;
+    private volatile End end;
 
     Action(String id, String app, Env env, String verb, String command, String cwd, int outputCap) {
         this.id = id;
@@ -62,7 +64,16 @@ public final class Action {
     }
 
     public State state() {
-        return state;
+        var e = end;
+        return e == null ? State.RUNNING : e.state();
+    }
+
+    End end() {
+        return end;
+    }
+
+    void end(End end) {
+        this.end = end;
     }
 
     public String describe() {
@@ -70,10 +81,11 @@ public final class Action {
     }
 
     public View view(boolean withOutput) {
-        var end = endedAt;
-        Long duration = Duration.between(startedAt, end == null ? Instant.now() : end).toMillis();
+        var e = this.end;       // read once: state, exit code, cleanup and end time all come from the same moment
+        Long duration = Duration.between(startedAt, e == null ? Instant.now() : e.endedAt()).toMillis();
         var snapshot = withOutput ? output.snapshot() : null;
-        return new View(id, app, env, verb, command, cwd, startedAt, end, duration, state, exitCode, cleanup,
+        return new View(id, app, env, verb, command, cwd, startedAt, e == null ? null : e.endedAt(), duration,
+                e == null ? State.RUNNING : e.state(), e == null ? null : e.exitCode(), e == null ? null : e.cleanup(),
                 snapshot == null ? null : snapshot.lines(), snapshot == null ? null : snapshot.dropped());
     }
 }

@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
+import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -45,6 +46,7 @@ public class Actions {
     private final Deque<Action> history = new ArrayDeque<>();
     private final AtomicLong ids = new AtomicLong();
     private Action running;
+    private volatile boolean shuttingDown;
 
     public Actions(ProcessRunner runner, CommandLog commandLog, ShowcaseRoot root, DashboardProperties properties) {
         this.runner = runner;
@@ -78,31 +80,30 @@ public class Actions {
 
     private void execute(Action action, Plan plan) {
         var runs = new ArrayList<CommandLog.Run>();
+        var state = Action.State.FAILED;        // unless the run says otherwise (an Error escaping leaves it failed)
+        Integer exitCode = null;
+        Action.Cleanup cleanup = null;
         try {
             var main = plan.main();
             var outcome = runner.stream(main, action.output::append, action.control);
             runs.add(run(main, outcome));
-            var state = outcome.cancelled() ? Action.State.CANCELLED
+            state = outcome.cancelled() ? Action.State.CANCELLED
                     : outcome.timedOut() ? Action.State.TIMED_OUT
                     : outcome.succeeded() ? Action.State.SUCCEEDED : Action.State.FAILED;
-            if (!outcome.succeeded() && plan.cleanupDown() != null) {
-                cleanup(action, plan, state, runs);
+            exitCode = outcome.exitCode();
+            if (!outcome.succeeded() && plan.cleanupDown() != null && !shuttingDown) {
+                cleanup = cleanup(action, plan, state, runs);
             }
-            // set last: the action is over only when its cleanup is
-            action.exitCode = outcome.exitCode();
-            action.state = state;
         } catch (RuntimeException e) {
             log.error("action {} failed to run", action.id, e);
             action.output.append("the dashboard could not run this action: " + e.getMessage());
-            action.state = Action.State.FAILED;
+            state = Action.State.FAILED;
         } finally {
-            action.endedAt = java.time.Instant.now();
-            if (action.state == Action.State.RUNNING) {
-                action.state = Action.State.FAILED;     // an Error escaped: never leave it "running"
-            }
+            // published last and in one write: the action is over only when its cleanup is
+            action.end(new Action.End(state, exitCode, cleanup, java.time.Instant.now()));
             commandLog.record("action", action.id, runs);
-            log.info("action {} ended: {} (exit {}{})", action.id, action.state.key(), action.exitCode,
-                    action.cleanup == null ? "" : ", cleaned up: exit " + action.cleanup.exitCode());
+            log.info("action {} ended: {} (exit {}{})", action.id, state.key(), exitCode,
+                    cleanup == null ? "" : ", cleaned up: exit " + cleanup.exitCode());
             synchronized (this) {
                 running = null;
             }
@@ -110,7 +111,7 @@ public class Actions {
         }
     }
 
-    private void cleanup(Action action, Plan plan, Action.State state, List<CommandLog.Run> runs) {
+    private Action.Cleanup cleanup(Action action, Plan plan, Action.State state, List<CommandLog.Run> runs) {
         var out = action.output;
         out.append("── cleanup: the start did not finish (" + state.key() + "). The last 200 log lines, then "
                 + "everything it started is stopped ──");
@@ -126,12 +127,32 @@ public class Actions {
         runs.add(run(plan.cleanupDown(), down));
         out.append("── cleanup finished: " + (down.succeeded() ? "stopped" : "the stop failed (exit " + down.exitCode() + ")")
                 + " ──");
-        action.cleanup = new Action.Cleanup(commands, down.exitCode());
+        return new Action.Cleanup(commands, down.exitCode());
     }
 
     private static CommandLog.Run run(Command command, ProcessRunner.Outcome outcome) {
         return new CommandLog.Run(command.displayLine(), outcome.exitCode(), outcome.duration().toMillis(),
                 outcome.timedOut());
+    }
+
+    /**
+     * The dashboard is stopping: the running action's command and everything it started are stopped before the JVM
+     * exits (synchronously: a JVM exit waits for no virtual thread). Its cleanup is not run: stopping the dashboard
+     * mid-start leaves the app's own {@code down} to the user, said in the log.
+     */
+    @PreDestroy
+    public void shutdown() {
+        shuttingDown = true;
+        Action action;
+        synchronized (this) {
+            action = running;
+        }
+        if (action != null) {
+            log.warn("the dashboard is stopping during action {} ({}): stopping {} and everything it started; "
+                    + "run the app's down to clean up", action.id, action.describe(), action.command);
+            action.output.append("── the dashboard is stopping: this action is stopped ──");
+            runner.stopNow(action.control);
+        }
     }
 
     public synchronized Optional<Action> running() {
@@ -148,8 +169,9 @@ public class Actions {
 
     /** Stops the action's command and everything it started; a cancelled start is then cleaned up. */
     public void cancel(Action action) {
-        if (action.state != Action.State.RUNNING) {
-            throw new ApiException(HttpStatus.CONFLICT, "action " + action.id + " has already ended (" + action.state.key() + ")");
+        var state = action.state();
+        if (state != Action.State.RUNNING) {
+            throw new ApiException(HttpStatus.CONFLICT, "action " + action.id + " has already ended (" + state.key() + ")");
         }
         action.output.append("── cancel requested: stopping " + action.command + " and everything it started ──");
         runner.cancel(action.control);

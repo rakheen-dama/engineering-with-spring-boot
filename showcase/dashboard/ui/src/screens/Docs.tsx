@@ -12,9 +12,15 @@ export function Docs({ id, doc }: { id: string; doc: string }) {
   const [text, setText] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
   useEffect(() => {
+    let active = true;      // only the current route's answer may land (a slow earlier one is dropped)
     setText(null);
     setError(null);
-    get<string>(`/api/apps/${id}/docs/${doc}`).then(setText).catch(setError);
+    get<string>(`/api/apps/${id}/docs/${doc}`)
+      .then((t) => active && setText(t))
+      .catch((e) => active && setError(e));
+    return () => {
+      active = false;
+    };
   }, [id, doc]);
   return (
     <Section title={<span>showcase/{id}/<code className="font-mono">{paths[doc] ?? doc}</code></span>} testId="docs" actions={<a href="#/"><Button size="sm" variant="ghost">Back</Button></a>}>
@@ -29,7 +35,15 @@ export function QaReport({ id }: { id: string }) {
   const [report, setReport] = useState<{ folder: string; markdown: string } | null>(null);
   const [error, setError] = useState<unknown>(null);
   useEffect(() => {
-    get<{ folder: string; markdown: string }>(`/api/apps/${id}/qa/latest`).then(setReport).catch(setError);
+    let active = true;
+    setReport(null);
+    setError(null);
+    get<{ folder: string; markdown: string }>(`/api/apps/${id}/qa/latest`)
+      .then((r) => active && setReport(r))
+      .catch((e) => active && setError(e));
+    return () => {
+      active = false;
+    };
   }, [id]);
   return (
     <Section title={report ? `QA report ${report.folder}` : "Latest QA report"} testId="qa-report" actions={<a href="#/"><Button size="sm" variant="ghost">Back</Button></a>}>

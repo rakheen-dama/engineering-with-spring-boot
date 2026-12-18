@@ -1,6 +1,31 @@
 # QA summary: dashboard
 
-**Latest run:** 2026-12-17 23:43–23:47 UTC, local, against the real machine (Docker Desktop, k3d cluster `showcase`,
+**Latest run:** 2026-12-18 00:33–00:36 UTC, local, after the review round on #64 ([report](reports/2026-12-18-0233-local/)).
+**6 of 6 journeys pass** (D1–D6, 3.2 min), the exploratory check passes (no console problem; a log tail's process ends
+when its viewer leaves), nothing is left running.
+
+## Review round (PR #64: CodeRabbit, security review)
+
+33 items, all assessed; the fixes and their guards are listed in the commit message. What the reruns found:
+
+- **`k3d.sh down` really failed, and used to say it succeeded.** With failures now reported (CodeRabbit's first
+  inline comment), D3 and D4 failed on the first rerun: `helm uninstall webhooks-data --wait` deleted the Strimzi
+  `KafkaTopic`s together with their Kafka cluster, the topic operator could no longer finalize them, and they stayed
+  `Terminating` (the uninstall hit its deadline after 5 min). The old `|| true` had hidden it and left the topics
+  behind. Fixed: `down` deletes the topics first, while Kafka still runs; `up` then `down` leaves the namespace empty
+  (checked by hand and through D3, D4 and a cancelled start).
+- **D1 read the command log of the whole dashboard process:** on a second run in the same process its locator matched
+  four rows (Playwright's strict mode). It now takes the newest matching row (the log is newest first): the same check
+  of this run's action.
+- **A cancelled k3d start, for real:** the exploratory script, run once without its precondition (webhooks running
+  locally), clicked Start on k3d. Cancel ended the action `cancelled` only after its tree was stopped, the cleanup
+  ran `k3d.sh down` (exit 0), and the namespace emptied.
+- **`.env` and old volumes:** with the project's volumes present and `.env` moved aside, `run.sh up` refused before
+  starting anything and named the two ways out.
+
+### Earlier run (2026-12-17, before the review round)
+
+**Run:** 2026-12-17 23:43–23:47 UTC, local, against the real machine (Docker Desktop, k3d cluster `showcase`,
 webhooks as the app) ([report](reports/2026-12-18-0143-local/)). **6 of 6 journeys pass** (D1–D6, 3.5 min), the exploratory check
 passes, nothing is left running.
 

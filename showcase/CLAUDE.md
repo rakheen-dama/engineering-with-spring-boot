@@ -44,8 +44,10 @@ a React UI and a deployment plan. The lesson modules are the *story*; the showca
 - **`templates/run.sh`**: the shared logic of `run.sh` (`up [--replace] [--no-build]`, `down`, `status`, `logs`,
   `reset`, `infra`). An app's `run.sh` sets `APP_ID`, `APP_DIR`, `IMAGES`, `HEALTH_URL`, `INFRA`, `URLS`,
   `SECRET_VARS` and sources it (see `webhooks/run.sh`). It counts as running: a compose project `showcase-*`, or a
-  Helm release in a namespace `showcase-*` on the `k3d-showcase` context. `up` generates `.env` from
-  `.env.example` with random secrets on the first run.
+  Helm release in a namespace `showcase-*` on the `k3d-showcase` context. A listing that fails stops `up` ("can't
+  tell" never reads as "nothing runs"); a failing `helm list` is ignored only when k3d reports the cluster stopped.
+  `up` generates `.env` from `.env.example` with random secrets on the first run, and refuses when the project's
+  volumes already exist without their `.env` (they keep the old passwords): copy that `.env`, or `reset`.
 - **`templates/qa/`**: the Playwright project (one worker, no retries; screenshots and video for every test;
   reports in `qa/reports/<date>-<env>/`). `support/api.ts` records each call's `X-Trace-Id` on the test;
   `support/infra.ts` stops, kills (SIGKILL) or starts a service with docker locally or kubectl on k3d.

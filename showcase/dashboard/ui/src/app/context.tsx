@@ -20,6 +20,8 @@ interface Ctx {
   state: State | null;
   stateError: unknown;
   catalog: CatalogView | null;
+  catalogError: unknown;
+  metaError: unknown;
   meta: Meta | null;
   refresh: () => Promise<void>;
   refreshCatalog: () => Promise<void>;
@@ -36,28 +38,42 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [stateError, setStateError] = useState<unknown>(null);
   const [catalog, setCatalog] = useState<CatalogView | null>(null);
   const [meta, setMeta] = useState<Meta | null>(null);
+  const [catalogError, setCatalogError] = useState<unknown>(null);
+  const [metaError, setMetaError] = useState<unknown>(null);
+  const stateRequest = useRef(0);
   const [openAction, setOpenAction] = useState<string | null>(null);
   const [confirm, ask] = useState<Confirm | null>(null);
   const metaLoaded = useRef(false);
 
+  // A poll and an action's refresh can overlap: only the newest request's answer is kept, so an older snapshot
+  // (from before the action) never replaces a newer one.
   const refresh = useCallback(async () => {
+    const n = ++stateRequest.current;
     try {
-      setState(await get<State>("/api/state", true));
+      const next = await get<State>("/api/state", true);
+      if (n !== stateRequest.current) return;
+      setState(next);
       setStateError(null);
     } catch (e) {
-      setStateError(e);
+      if (n === stateRequest.current) setStateError(e);
     }
   }, []);
 
   const refreshCatalog = useCallback(async () => {
     try {
       setCatalog(await get<CatalogView>("/api/catalog", true));
-      if (!metaLoaded.current) {
+      setCatalogError(null);
+    } catch (e) {
+      setCatalogError(e);
+    }
+    if (!metaLoaded.current) {
+      try {
         setMeta(await get<Meta>("/api/meta", true));
+        setMetaError(null);
         metaLoaded.current = true;
+      } catch (e) {
+        setMetaError(e);
       }
-    } catch {
-      /* the state banner reports the dashboard being unreachable */
     }
   }, []);
 
@@ -65,8 +81,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   usePolling(refreshCatalog, 10000);
 
   const value = useMemo(
-    () => ({ state, stateError, catalog, meta, refresh, refreshCatalog, openAction, setOpenAction, confirm, ask }),
-    [state, stateError, catalog, meta, refresh, refreshCatalog, openAction, confirm],
+    () => ({ state, stateError, catalog, catalogError, meta, metaError, refresh, refreshCatalog, openAction, setOpenAction, confirm, ask }),
+    [state, stateError, catalog, catalogError, meta, metaError, refresh, refreshCatalog, openAction, confirm],
   );
   return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>;
 }

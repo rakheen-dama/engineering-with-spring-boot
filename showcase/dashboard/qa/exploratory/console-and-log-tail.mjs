@@ -13,6 +13,14 @@ const tails = () => {
   }
 };
 
+// The Start click below must only open the confirm dialog: without webhooks running locally it would really start it
+// on k3d. So the precondition is checked first, and the script refuses without it.
+const projects = JSON.parse(execFileSync("docker", ["compose", "ls", "--format", "json"], { encoding: "utf8" }));
+if (!projects.some((p) => p.Name === "showcase-webhooks" && p.Status.includes("running"))) {
+  console.error("webhooks must be running locally first: showcase/webhooks/run.sh up");
+  process.exit(2);
+}
+
 const browser = await chromium.launch();
 const page = await browser.newPage();
 const problems = [];
