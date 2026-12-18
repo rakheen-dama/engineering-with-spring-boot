@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
@@ -51,13 +52,17 @@ public class ProcessRunner {
         }
     }
 
-    /** Lets a caller stop a running command (an action's Cancel). */
+    /**
+     * Lets a caller stop a running command (an action's Cancel). Its fields change together under its lock: once it
+     * is both cancelled and started, the one stop of its tree has been started, so {@link #stream} can never see
+     * "cancelled" without the stop it has to wait for.
+     */
     public static final class Control {
-        private volatile Started started;
-        private volatile boolean cancelled;
-        private volatile Thread stopping;
+        private Started started;
+        private boolean cancelled;
+        private Thread stopping;
 
-        public boolean cancelled() {
+        public synchronized boolean cancelled() {
             return cancelled;
         }
     }
@@ -72,6 +77,11 @@ public class ProcessRunner {
     public ProcessRunner(Executables executables, DashboardProperties properties) {
         this.executables = executables;
         this.killGrace = properties.killGrace();
+        if (executables.find("perl").isEmpty() || executables.find("kill").isEmpty()) {
+            // run.sh refuses to start without them; this is for a dashboard started some other way
+            LoggerFactory.getLogger(ProcessRunner.class).warn("perl or an external kill is not on the PATH: commands "
+                    + "run without a process group of their own, and a helper they leave behind can't be stopped");
+        }
     }
 
     /** Runs a command, handing each output line (stdout and stderr merged) to {@code lines} as it arrives. */
@@ -85,9 +95,9 @@ public class ProcessRunner {
             return new Outcome(127, false, false, since(started));
         }
         var process = run.process();
-        control.started = run;
-        if (control.cancelled) {
-            killTree(run);
+        synchronized (control) {
+            control.started = run;
+            startStopping(control);         // cancelled before it started: stop it now
         }
         var reader = Thread.ofVirtual().start(() -> readLines(process.getInputStream(), lines));
         var timedOut = !waitFor(process, command.timeout());
@@ -96,12 +106,18 @@ public class ProcessRunner {
             killTree(run);
         }
         finishReader(reader, process.getInputStream());
-        if (control.cancelled) {
-            awaitStop(control);      // the command exits on SIGTERM; what it started may still be in its grace period
+        boolean cancelled;
+        Thread stopping;
+        synchronized (control) {
+            cancelled = control.cancelled;
+            stopping = control.stopping;
+        }
+        if (cancelled) {
+            await(stopping);        // the command exits on SIGTERM; what it started may still be in its grace period
         }
         var exit = process.isAlive() ? null : process.exitValue();
-        var stopped = timedOut || control.cancelled;
-        return new Outcome(stopped ? null : exit, timedOut, control.cancelled, since(started));
+        var stopped = timedOut || cancelled;
+        return new Outcome(stopped ? null : exit, timedOut, cancelled, since(started));
     }
 
     /**
@@ -109,29 +125,37 @@ public class ProcessRunner {
      * that stop has finished, so a cancelled start is cleaned up after everything it started is gone.
      */
     public void cancel(Control control) {
-        control.cancelled = true;
-        var run = control.started;
-        if (run != null && control.stopping == null) {
-            control.stopping = Thread.ofVirtual().start(() -> killTree(run));
+        synchronized (control) {
+            control.cancelled = true;
+            startStopping(control);
         }
     }
 
     /** Stops a running command's whole tree and waits for it (the dashboard shutting down). */
     public void stopNow(Control control) {
-        control.cancelled = true;
-        var run = control.started;
-        if (run != null) {
-            killTree(run);
+        Thread stopping;
+        synchronized (control) {
+            control.cancelled = true;
+            startStopping(control);
+            stopping = control.stopping;
+        }
+        await(stopping);
+    }
+
+    /** Under the control's lock: starts the one stop of the tree once the control is cancelled and started. */
+    private void startStopping(Control control) {
+        if (control.cancelled && control.started != null && control.stopping == null) {
+            var run = control.started;
+            control.stopping = Thread.ofVirtual().start(() -> killTree(run));
         }
     }
 
-    private void awaitStop(Control control) {
-        var stopping = control.stopping;
+    private void await(Thread stopping) {
         if (stopping == null) {
             return;
         }
         try {
-            stopping.join(killGrace.plusSeconds(10));
+            stopping.join(killGrace.plusSeconds(15));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
@@ -195,6 +219,11 @@ public class ProcessRunner {
         signalGroup(run, "KILL");
         left.stream().filter(ProcessHandle::isAlive).forEach(ProcessHandle::destroyForcibly);
         waitFor(process, Duration.ofSeconds(5));
+        // and every process known to be in the tree is gone before the stop counts as done
+        var until = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+        while (System.nanoTime() < until && (left.stream().anyMatch(ProcessHandle::isAlive) || groupAlive(run))) {
+            sleep(50);
+        }
     }
 
     /** {@code kill -<signal> -- -<pgid>}: the group outlives its leader, so it is signalled by number. */

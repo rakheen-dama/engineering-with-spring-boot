@@ -145,16 +145,23 @@ class StreamController {
         emitter.onCompletion(stop);
         emitter.onTimeout(stop);
         emitter.onError(e -> stop.run());
+        // The permit stands for the tail process, so this thread, which owns the process, gives it back when the
+        // process ends: a sender stuck on a write to a reader that stopped reading can't hold it. On overflow the
+        // process is stopped here, whatever the sender is doing.
         Thread.ofVirtual().name("log-tail-" + id).start(() -> {
-            var outcome = runner.stream(command, text -> {
-                if (!queue.offer(text) && overflow.compareAndSet(false, true)) {
-                    stop.run();                     // the viewer can't keep up: stop following
+            try {
+                var outcome = runner.stream(command, text -> {
+                    if (!queue.offer(text) && overflow.compareAndSet(false, true)) {
+                        stop.run();                 // the viewer can't keep up: stop following
+                    }
+                }, control);
+                commandLog.record("log tail", null, List.of(new CommandLog.Run(command.displayLine(),
+                        outcome.exitCode(), outcome.duration().toMillis(), outcome.timedOut())));
+            } finally {
+                tails.release();
+                if (!queue.offer(END)) {
+                    overflow.set(true);
                 }
-            }, control);
-            commandLog.record("log tail", null, List.of(new CommandLog.Run(command.displayLine(), outcome.exitCode(),
-                    outcome.duration().toMillis(), outcome.timedOut())));
-            if (!queue.offer(END)) {
-                overflow.set(true);
             }
         });
         Thread.ofVirtual().name("sse-logs-" + id).start(() -> {
@@ -181,8 +188,6 @@ class StreamController {
             } catch (IOException | IllegalStateException e) {
                 stop.run();
                 emitter.completeWithError(e);
-            } finally {
-                tails.release();
             }
         });
         return emitter;

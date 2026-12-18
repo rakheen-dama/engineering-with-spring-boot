@@ -1,10 +1,20 @@
 # QA summary: dashboard
 
-**Latest run:** 2026-12-18 00:33–00:36 UTC, local, after the review round on #64 ([report](reports/2026-12-18-0233-local/)).
-**6 of 6 journeys pass** (D1–D6, 3.2 min), the exploratory check passes (no console problem; a log tail's process ends
-when its viewer leaves), nothing is left running.
+**Latest run:** 2026-12-18 01:11–01:15 UTC, local, after the second review round on #64
+([report](reports/2026-12-18-0311-local/)). **6 of 6 journeys pass** (D1–D6, 3.6 min); `deploy/k3d.sh up` then `down`
+outside the dashboard leaves the namespace empty; nothing is left running.
 
-## Review round (PR #64: CodeRabbit, security review)
+## Second review round (PR #64)
+
+Nine new comments and four follow-ups, all fixed; one line each in the commit message. Checked beyond the tests:
+`k3d.sh down` against stand-in helm/kubectl (a release that isn't installed counts as done; any other helm error
+fails `down`, both uninstalls tried; a failed topic deletion keeps `webhooks-data` for a retry), and a red run of the
+new shutdown-during-cleanup test, whose leftover processes were stopped by their recorded pids.
+
+## First review round (PR #64: CodeRabbit, security review)
+
+**Run:** 2026-12-18 00:33–00:36 UTC, local ([report](reports/2026-12-18-0233-local/)): 6 of 6 journeys passed (3.2 min),
+the exploratory check passed, nothing was left running.
 
 33 items, all assessed; the fixes and their guards are listed in the commit message. What the reruns found:
 

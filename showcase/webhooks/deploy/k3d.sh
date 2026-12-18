@@ -115,7 +115,7 @@ uninstall() {
     if out="$(hm uninstall "$1" -n "$NS" --wait 2>&1)"; then
         return 0
     fi
-    case "$out" in *"not found"*) return 0 ;; esac
+    case "$out" in *"release: not found"*) return 0 ;; esac     # helm's own "not installed", nothing else
     printf 'k3d.sh: helm uninstall %s failed: %s\n' "$1" "$out" >&2
     return 1
 }
@@ -125,8 +125,10 @@ cmd_down() {
     uninstall webhooks || failed=true          # both are tried, whatever the first one did
     # Topics first, while Kafka still runs: Strimzi's topic operator finalizes a KafkaTopic by deleting the topic in
     # Kafka, so a topic deleted together with its cluster stays Terminating for good (and the uninstall times out).
-    if kc -n "$NS" get kafka webhooks >/dev/null 2>&1; then
-        kc -n "$NS" delete kafkatopic --all --wait --timeout=120s >/dev/null || failed=true
+    # If that fails, webhooks-data stays installed (Kafka with it), so running down again can still finish the job.
+    if kc -n "$NS" get kafka webhooks >/dev/null 2>&1 \
+            && ! kc -n "$NS" delete kafkatopic --all --wait --timeout=120s >/dev/null; then
+        die "down did not finish: the KafkaTopics are not deleted yet; webhooks-data was kept so ./k3d.sh down can be run again"
     fi
     uninstall webhooks-data || failed=true
     $failed && die "down did not finish: the releases above are still installed"

@@ -12,6 +12,7 @@ import org.springframework.core.annotation.Order;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.util.UriUtils;
 
 /**
  * The dashboard runs commands on this machine, so a web page elsewhere must not be able to make it do so.
@@ -57,7 +58,8 @@ public class RequestGuard extends OncePerRequestFilter {
         response.setHeader("Content-Security-Policy", CSP);
         response.setHeader("X-Content-Type-Options", "nosniff");
         response.setHeader("Referrer-Policy", "no-referrer");
-        if (request.getRequestURI().startsWith("/api/")) {
+        var api = isApi(request.getRequestURI());
+        if (api) {
             response.setHeader("Cache-Control", "no-store");
         }
         var port = request.getLocalPort();
@@ -68,7 +70,7 @@ public class RequestGuard extends OncePerRequestFilter {
             return;
         }
         var allowed = Set.of("http://127.0.0.1:" + port, "http://localhost:" + port);
-        if (request.getRequestURI().startsWith("/api/")) {
+        if (api) {
             var site = request.getHeader("Sec-Fetch-Site");
             var origin = request.getHeader("Origin");
             if ("cross-site".equals(site) || "same-site".equals(site)
@@ -91,6 +93,18 @@ public class RequestGuard extends OncePerRequestFilter {
             }
         }
         chain.doFilter(request, response);
+    }
+
+    /**
+     * Whether the path is the API's, decided as routing decides it: after percent-decoding, so {@code /%61pi/...} is
+     * the API too. A path that doesn't decode is treated as the API (the stricter checks apply).
+     */
+    static boolean isApi(String rawPath) {
+        try {
+            return UriUtils.decode(rawPath, StandardCharsets.UTF_8).startsWith("/api/");
+        } catch (IllegalArgumentException e) {
+            return true;
+        }
     }
 
     static void refuse(HttpServletResponse response, int status, String title, String detail) throws IOException {

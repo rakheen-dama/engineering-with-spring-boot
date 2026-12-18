@@ -13,7 +13,9 @@ showcase/dashboard/run.sh logs
 ```
 
 It needs Java 25 and the tools the apps use (docker, and for k3d: k3d, helm, kubectl) on the PATH of the shell you
-start it from: every command it runs inherits that environment.
+start it from: every command it runs inherits that environment. It also needs `lsof` (port checks), and `perl` and an
+external `kill` (every command runs in a process group of its own, so Cancel, a timeout or a shutdown also stops what it
+left behind); macOS and most Linux distributions ship all three, and `run.sh up` refuses without them.
 
 ## What it shows
 

@@ -63,6 +63,39 @@ class ActionsTest {
         assertThat(view.state().key()).isEqualTo("cancelled");
     }
 
+    private Command script(String name, String body) throws Exception {
+        var script = fake.base.resolve(name);
+        Files.writeString(script, "#!/usr/bin/env bash\n" + body.formatted(fake.state));
+        Files.setPosixFilePermissions(script, PosixFilePermissions.fromString("rwxr-xr-x"));
+        return new Command(List.of(script.toString()), fake.base, Duration.ofMinutes(5), List.of(name));
+    }
+
+    /**
+     * A failed start's cleanup is a phase of the action too: a shutdown during it stops the cleanup command that is
+     * running (not the main one, already over), and no further phase begins.
+     */
+    @Test
+    void shuttingDownDuringCleanupStopsTheCleanupAndStartsNoOtherPhase() throws Exception {
+        var main = script("failing-up.sh", "echo starting; exit 1\n");
+        var logs = script("slow-logs.sh", """
+                sleep 300 &
+                echo $! > %1$s/logs-child.pid
+                echo $$ > %1$s/logs.pid
+                sleep 300
+                """);
+        var down = script("down.sh", "touch %1$s/down-ran\n");
+        var action = actions.start(() -> new Actions.Plan("webhooks", Env.LOCAL, "start", main, logs, down));
+        var logsChild = pid("logs-child.pid");
+        var logsParent = pid("logs.pid");
+
+        actions.shutdown();
+
+        assertThat(alive(logsChild)).as("the cleanup's child").isFalse();
+        assertThat(alive(logsParent)).as("the cleanup command").isFalse();
+        assertThat(action.state()).isNotEqualTo(Action.State.RUNNING);
+        assertThat(fake.state.resolve("down-ran")).as("no phase after the shutdown").doesNotExist();
+    }
+
     /** Keys are the same on every host (a Turkish default locale lower-cases I to a dotless ı). */
     @Test
     void stateKeysDoNotDependOnTheLocale() {

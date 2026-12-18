@@ -46,7 +46,11 @@ public class Actions {
     private final Deque<Action> history = new ArrayDeque<>();
     private final AtomicLong ids = new AtomicLong();
     private Action running;
-    private volatile boolean shuttingDown;
+    // guarded by this: the action's thread, the control of the phase it is in (main, cleanup logs, cleanup down) and
+    // whether the dashboard is stopping (no phase starts after that)
+    private Thread worker;
+    private ProcessRunner.Control active;
+    private boolean shuttingDown;
 
     public Actions(ProcessRunner runner, CommandLog commandLog, ShowcaseRoot root, DashboardProperties properties) {
         this.runner = runner;
@@ -74,7 +78,7 @@ public class Actions {
             history.removeLast();
         }
         log.info("action {} started: {} ({})", action.id, main.displayLine(), action.describe());
-        Thread.ofVirtual().name("action-" + action.id).start(() -> execute(action, plan));
+        worker = Thread.ofVirtual().name("action-" + action.id).start(() -> execute(action, plan));
         return action;
     }
 
@@ -85,13 +89,16 @@ public class Actions {
         Action.Cleanup cleanup = null;
         try {
             var main = plan.main();
-            var outcome = runner.stream(main, action.output::append, action.control);
+            var outcome = phase(main, action.output::append, action.control);
+            if (outcome == null) {
+                return;     // the dashboard was stopping before it began (state stays failed)
+            }
             runs.add(run(main, outcome));
             state = outcome.cancelled() ? Action.State.CANCELLED
                     : outcome.timedOut() ? Action.State.TIMED_OUT
                     : outcome.succeeded() ? Action.State.SUCCEEDED : Action.State.FAILED;
             exitCode = outcome.exitCode();
-            if (!outcome.succeeded() && plan.cleanupDown() != null && !shuttingDown) {
+            if (!outcome.succeeded() && plan.cleanupDown() != null && !stopping()) {
                 cleanup = cleanup(action, plan, state, runs);
             }
         } catch (RuntimeException e) {
@@ -119,15 +126,47 @@ public class Actions {
         if (plan.cleanupLogs() != null) {
             out.append("$ " + plan.cleanupLogs().displayLine());
             commands.add(plan.cleanupLogs().displayLine());
-            runs.add(run(plan.cleanupLogs(), runner.stream(plan.cleanupLogs(), out::append, new ProcessRunner.Control())));
+            var logs = phase(plan.cleanupLogs(), out::append, new ProcessRunner.Control());
+            if (logs != null) {
+                runs.add(run(plan.cleanupLogs(), logs));
+            }
         }
         out.append("$ " + plan.cleanupDown().displayLine());
         commands.add(plan.cleanupDown().displayLine());
-        var down = runner.stream(plan.cleanupDown(), out::append, new ProcessRunner.Control());
+        var down = phase(plan.cleanupDown(), out::append, new ProcessRunner.Control());
+        if (down == null) {
+            out.append("── cleanup not finished: the dashboard is stopping; run the app's down ──");
+            return new Action.Cleanup(commands, null);
+        }
         runs.add(run(plan.cleanupDown(), down));
         out.append("── cleanup finished: " + (down.succeeded() ? "stopped" : "the stop failed (exit " + down.exitCode() + ")")
                 + " ──");
         return new Action.Cleanup(commands, down.exitCode());
+    }
+
+    /**
+     * Runs one phase of the action with its own control (so a Cancel of the main command doesn't cancel the cleanup),
+     * registered as the active one for a shutdown to stop. Null when the dashboard is stopping: no phase starts then.
+     */
+    private ProcessRunner.Outcome phase(Command command, java.util.function.Consumer<String> out,
+                                        ProcessRunner.Control control) {
+        synchronized (this) {
+            if (shuttingDown) {
+                return null;
+            }
+            active = control;
+        }
+        try {
+            return runner.stream(command, out, control);
+        } finally {
+            synchronized (this) {
+                active = null;
+            }
+        }
+    }
+
+    private synchronized boolean stopping() {
+        return shuttingDown;
     }
 
     private static CommandLog.Run run(Command command, ProcessRunner.Outcome outcome) {
@@ -136,22 +175,35 @@ public class Actions {
     }
 
     /**
-     * The dashboard is stopping: the running action's command and everything it started are stopped before the JVM
-     * exits (synchronously: a JVM exit waits for no virtual thread). Its cleanup is not run: stopping the dashboard
-     * mid-start leaves the app's own {@code down} to the user, said in the log.
+     * The dashboard is stopping: whatever phase the running action is in (its command, or a failed start's cleanup) is
+     * stopped with everything it started, no further phase begins, and the action's thread is waited for, all before
+     * the JVM exits (a JVM exit waits for no virtual thread). A start's cleanup that this cuts short is left to the
+     * user (the app's own {@code down}), said in the log and in the action's output.
      */
     @PreDestroy
     public void shutdown() {
-        shuttingDown = true;
         Action action;
+        ProcessRunner.Control phase;
+        Thread thread;
         synchronized (this) {
+            shuttingDown = true;
             action = running;
+            phase = active;
+            thread = worker;
         }
-        if (action != null) {
-            log.warn("the dashboard is stopping during action {} ({}): stopping {} and everything it started; "
-                    + "run the app's down to clean up", action.id, action.describe(), action.command);
-            action.output.append("── the dashboard is stopping: this action is stopped ──");
-            runner.stopNow(action.control);
+        if (action == null) {
+            return;
+        }
+        log.warn("the dashboard is stopping during action {} ({}): stopping {} and everything it started; "
+                + "run the app's down to clean up", action.id, action.describe(), action.command);
+        action.output.append("── the dashboard is stopping: this action is stopped ──");
+        if (phase != null) {
+            runner.stopNow(phase);
+        }
+        try {
+            thread.join(properties.killGrace().plusSeconds(20));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
     }
 

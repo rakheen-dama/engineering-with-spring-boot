@@ -77,6 +77,9 @@ class RequestGuardTest {
             "/api/state,                     same-site,   -,                      403",
             "/api/state,                     -,           http://localhost:31000, 200",
             "/index.html,                    cross-site,  -,                      200",
+            "/%61pi/apps/webhooks/logs/stream, cross-site, -,                     403",
+            "/%61%70%69/state,               -,           http://evil.example,    403",
+            "/%41pi/state,                   cross-site,  -,                      200",
     })
     void getsFromAnotherSiteAreRefusedOnTheApi(String path, String site, String origin, int expected) throws Exception {
         var request = new MockHttpServletRequest("GET", path);

@@ -146,8 +146,10 @@ public class StateService {
                 state.violation(), action);
     }
 
-    /** What the tools say, read once per reading: compose projects, the k3d cluster, Helm releases. */
-    /** {@code unreadable}: the first listing that failed (its command and why), or null when all answered. */
+    /**
+     * What the tools say, read once per reading: compose projects, the k3d cluster, Helm releases. {@code unreadable}:
+     * the first listing that failed (its command and why), or null when all answered.
+     */
     private record Raw(List<Probes.ComposeProject> projects, Probes.Cluster cluster, List<Probes.Release> releases,
                        String unreadable) {
     }

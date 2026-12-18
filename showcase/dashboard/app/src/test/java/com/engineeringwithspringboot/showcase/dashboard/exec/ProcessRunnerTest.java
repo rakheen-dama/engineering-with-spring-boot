@@ -1,6 +1,7 @@
 package com.engineeringwithspringboot.showcase.dashboard.exec;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import com.engineeringwithspringboot.showcase.dashboard.FakeShowcase;
 import java.nio.file.Files;
@@ -79,6 +80,9 @@ class ProcessRunnerTest {
     /** A helper the script backgrounds from a subshell is reparented at once: it is no descendant, but still stopped. */
     @Test
     void aReparentedHelperIsStoppedToo() throws Exception {
+        // the process group needs perl and an external kill: a prerequisite run.sh checks (README)
+        var executables = new Executables(fake.properties());
+        assumeTrue(executables.has("perl") && executables.has("kill"), "perl and kill are on the PATH");
         var command = script("orphaner.sh", """
                 ( sleep 300 & echo $! > %1$s/orphan.pid )
                 echo started

@@ -47,6 +47,12 @@ cmd_up() {
         say "The dashboard is already running (pid $pid): $URL"
         return
     fi
+    # lsof decides whether the ports are free and whose health answer it is; perl and an external kill give every
+    # command the dashboard runs a process group of its own, so a stop reaches what it left behind (README).
+    local tool
+    for tool in lsof perl kill; do
+        type -P "$tool" >/dev/null || die "$tool is not installed (or not on the PATH as a program): the dashboard needs it"
+    done
     # Both ports must be free: a health answer on 31001 then can only come from the dashboard started below.
     local port
     for port in 31000 31001; do

@@ -38,29 +38,32 @@ require() {
     docker info >/dev/null 2>&1 || die "Docker is not running"
 }
 
-# Other showcase apps running, one per line: "local <project>" or "k3d <namespace>/<release>". A listing that fails
-# stops the script: "can't tell" must never read as "nothing runs" (that is how two apps would end up running).
+# Other showcase apps running, one per line: "local <project>" or "k3d <namespace>/<release>". A listing that fails,
+# or answers something unreadable, stops the script: "can't tell" must never read as "nothing runs" (that is how two
+# apps would end up running). Whether anything can run on k3d is k3d's own answer: no k3d, or no running cluster
+# `showcase`, means nothing runs there; a running cluster must be listed by helm.
 others_running() {
-    local projects releases
+    local projects clusters on releases
     projects="$(docker compose ls --format json)" || die "can't tell which showcase app runs: docker compose ls failed"
     python3 -c 'import json,sys
 for p in json.loads(sys.argv[2]):
     if p["Name"].startswith("showcase-") and p["Name"] != sys.argv[1] and "running" in p["Status"]:
-        print("local", p["Name"])' "$PROJECT" "$projects"
-    if command -v helm >/dev/null && kubectl config get-contexts "$K3D_CONTEXT" >/dev/null 2>&1; then
-        if ! releases="$(helm list -A --kube-context "$K3D_CONTEXT" -o json 2>/dev/null)"; then
-            # unreachable is fine only when the cluster is known to be stopped (then nothing runs on it)
-            if command -v k3d >/dev/null && ! k3d cluster list showcase -o json 2>/dev/null \
-                    | python3 -c 'import json,sys; c=json.load(sys.stdin); sys.exit(0 if c and c[0].get("serversRunning",0)>0 else 1)'; then
-                return 0
-            fi
-            die "can't tell which showcase app runs on $K3D_CONTEXT: helm list failed"
-        fi
-        python3 -c 'import json,sys
+        print("local", p["Name"])' "$PROJECT" "$projects" \
+        || die "can't tell which showcase app runs: docker compose ls answered something unexpected"
+    command -v k3d >/dev/null || return 0
+    clusters="$(k3d cluster list -o json)" || die "can't tell whether the k3d cluster runs: k3d cluster list failed"
+    on="$(python3 -c 'import json,sys
+print("yes" if any(c["name"] == "showcase" and c.get("serversRunning", 0) > 0 for c in json.loads(sys.argv[1])) else "no")' \
+        "$clusters")" || die "can't tell whether the k3d cluster runs: k3d cluster list answered something unexpected"
+    [ "$on" = yes ] || return 0
+    command -v helm >/dev/null || die "the k3d cluster showcase runs, but helm is not installed: can't tell what runs on it"
+    releases="$(helm list -A --kube-context "$K3D_CONTEXT" -o json)" \
+        || die "can't tell which showcase app runs on $K3D_CONTEXT: helm list failed"
+    python3 -c 'import json,sys
 for r in json.loads(sys.argv[1]):
     if r["namespace"].startswith("showcase-"):
-        print("k3d", r["namespace"] + "/" + r["name"])' "$releases"
-    fi
+        print("k3d", r["namespace"] + "/" + r["name"])' "$releases" \
+        || die "can't tell which showcase app runs on $K3D_CONTEXT: helm list answered something unexpected"
 }
 
 stop_other() {
@@ -76,7 +79,10 @@ ensure_env() {
     if [ ! -f "$APP_DIR/.env" ]; then
         # The project's volumes are named after it, not after this checkout: another checkout's (or a deleted .env's)
         # database would still hold the old passwords, and fresh ones would only lock the services out.
-        if [ -n "$(docker volume ls -q --filter "label=com.docker.compose.project=$PROJECT")" ]; then
+        local volumes
+        volumes="$(docker volume ls -q --filter "label=com.docker.compose.project=$PROJECT")" \
+            || die "can't tell whether volumes of $PROJECT exist: docker volume ls failed"
+        if [ -n "$volumes" ]; then
             die "volumes of $PROJECT exist from an earlier run, but this checkout has no .env with their passwords.
   Either copy that .env here, or delete the old data first: ./run.sh reset"
         fi
