@@ -1,0 +1,176 @@
+openapi: 3.1.0
+info:
+  title: The outside world (stand-ins)
+  version: "1"
+  description: >
+    NOT Copperbell. Two parts. (1) The stand-ins' controls, for the operator's "Outside world" screen and for QA:
+    /api/demo/network/... at the gateway is /demo/... at card-network, /api/demo/shop/... is /demo/... at demo-shop, with
+    the operator's session, X-XSRF-TOKEN on changes, and the gateway's caller token. In production neither stand-in has
+    an address and these paths are 404. (2) The shop's own pages and API, on its own address, open to its customers.
+servers: [{ url: "http://localhost:31100", description: the gateway (part 1) }, { url: "http://127.0.0.1:31140", description: the demo shop (part 2) }]
+paths:
+  /api/demo/network/authorizations:
+    get:
+      x-service: card-network
+      x-role: operator
+      operationId: networkAuthorizations
+      summary: What the network recorded, newest first (at most 50); with order, all of one payment's
+      description: An approval whose answer is being held is already here. `approvals` counts approved and not reversed.
+      parameters: [{ name: order, in: query, schema: { type: string }, description: pi_... }]
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: object, required: [approvals, items], properties: { approvals: { type: integer }, items: { type: array, items: { $ref: "#/components/schemas/NetworkRecord" } } } } } } } }
+  /api/demo/network/authorizations/{reference}/settlement:
+    put:
+      x-service: card-network
+      x-role: operator
+      operationId: networkSettlesAs
+      summary: How an approval will appear in the settlement file
+      description: "409 `authorization-not-settling` unless it is approved. Whole replacement: {included: true, amount: null} is back to normal."
+      parameters: [{ name: reference, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [included, amount], properties: { included: { type: boolean }, amount: { type: [integer, "null"], minimum: 1, maximum: 99999999, description: "null: the approved amount" } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/NetworkRecord" } } } }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /api/demo/network/faults:
+    get:
+      x-service: card-network
+      x-role: operator
+      operationId: networkFaults
+      responses: { "200": { $ref: "#/components/responses/Faults" } }
+    post:
+      x-service: card-network
+      x-role: operator
+      operationId: addNetworkFault
+      summary: What goes wrong with the next authorizations, in order
+      description: "lose_answer: decided and recorded, the answer held 30 s. lose_request: nothing recorded, the caller held 30 s. slow_answer: decided, answered after delayMs. Each is used up by one authorization."
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [kind], properties: { kind: { type: string, enum: [lose_answer, lose_request, slow_answer] }, count: { type: integer, minimum: 1, maximum: 20, default: 1 }, delayMs: { type: integer, minimum: 1, maximum: 7000, description: "slow_answer only, and then required: under the vault's 8 s" } } } } }
+      responses: { "200": { $ref: "#/components/responses/Faults" }, "400": { $ref: "#/components/responses/Problem" } }
+    delete:
+      x-service: card-network
+      x-role: operator
+      operationId: clearNetworkFaults
+      summary: Forget the faults not used yet. Answers being held stay held
+      responses: { "200": { $ref: "#/components/responses/Faults" } }
+  /api/demo/shop/webhook-mode:
+    get:
+      x-service: demo-shop
+      x-role: operator
+      operationId: shopWebhookMode
+      responses: { "200": { $ref: "#/components/responses/WebhookMode" } }
+    put:
+      x-service: demo-shop
+      x-role: operator
+      operationId: setShopWebhookMode
+      summary: Whether the shop's webhook receiver answers normally or 503
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, required: [mode], properties: { mode: { type: string, enum: [normal, unavailable] } } } } } }
+      responses: { "200": { $ref: "#/components/responses/WebhookMode" } }
+  /api/demo/shop/requests:
+    get:
+      x-service: demo-shop
+      x-role: operator
+      operationId: shopRequests
+      summary: Every request the shop's server received, newest first, as a request log would keep it
+      description: Method, path with query, headers (Cookie and Authorization included) and raw body; not /demo. At most `limit`, 1 to 500, default 100.
+      parameters: [{ name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }, { name: since, in: query, schema: { type: string, format: date-time } }]
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { type: object, required: [at, method, path, headers, body], properties: { at: { type: string, format: date-time }, method: { type: string }, path: { type: string }, headers: { type: object, additionalProperties: { type: string } }, body: { type: string } } } } } } } } } }
+  /api/demo/shop/webhooks:
+    get:
+      x-service: demo-shop
+      x-role: operator
+      operationId: shopWebhooks
+      summary: The newest 50 webhook calls the shop received, oldest first
+      parameters: [{ name: paymentIntent, in: query, schema: { type: string } }]
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { type: object, required: [at, eventId, type, paymentIntent, verified, repeat, answered], properties: { at: { type: string, format: date-time }, eventId: { type: string }, type: { type: string }, paymentIntent: { type: string }, verified: { type: boolean, description: signature and timestamp }, repeat: { type: boolean, description: "its id had been accepted before, so it changed nothing" }, answered: { type: integer, description: "200, 400 (not verified) or 503 (unavailable)" } } } } } } } } } }
+  /api/demo/shop/charges:
+    get:
+      x-service: demo-shop
+      x-role: operator
+      operationId: shopCharges
+      summary: The charges the shop's server sent to Copperbell, oldest first, to send one again exactly (J5)
+      parameters: [{ name: paymentIntent, in: query, required: true, schema: { type: string } }]
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { type: object, required: [at, method, path, idempotencyKey, body, answer], properties: { at: { type: string, format: date-time }, method: { type: string }, path: { type: string }, idempotencyKey: { type: string }, body: { type: string, description: byte for byte }, answer: { type: [integer, "null"], description: "the HTTP status; null: none came" } } } } } } } } } }
+  /:
+    get: { x-service: demo-shop, x-role: anyone, operationId: shopPage, summary: "The checkout page (part 2, on the shop's address)", responses: { "200": { description: HTML, content: { text/html: { schema: { type: string } } } } } }
+  /orders:
+    post:
+      x-service: demo-shop
+      x-role: anyone
+      operationId: newOrder
+      summary: A new order for one mug; its server creates the payment intent
+      responses: { "201": { $ref: "#/components/responses/Order" }, "502": { $ref: "#/components/responses/Problem" } }
+  /orders/{id}:
+    parameters: [{ $ref: "#/components/parameters/OrderId" }]
+    get:
+      x-service: demo-shop
+      x-role: anyone
+      operationId: order
+      summary: The order now. The page asks every 2 s while it is processing
+      description: From the webhooks received; while processing, the server also asks Copperbell.
+      responses: { "200": { $ref: "#/components/responses/Order" }, "404": { $ref: "#/components/responses/Problem" } }
+  /orders/{id}/pay:
+    parameters: [{ $ref: "#/components/parameters/OrderId" }]
+    post:
+      x-service: demo-shop
+      x-role: anyone
+      operationId: pay
+      summary: Pay with a token from the card fields
+      description: >
+        The page makes the idempotency key, once per press of Pay that starts a new attempt, and keeps key and token until
+        it has an answer: pressing Pay after a lost answer sends the same two again. The server passes both on, and sends
+        exactly {"paymentMethod":"<token>"} as the charge's body. 200 whatever the outcome. If Copperbell's answer
+        doesn't come, or is a 5xx, the order is processing: the shop doesn't know either. A payment canceled in the dashboard
+        shows as a declined order, with the decline code `canceled`.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [token, idempotencyKey], properties: { token: { type: string }, idempotencyKey: { type: string, format: uuid } } } } }
+      responses: { "200": { $ref: "#/components/responses/Order" }, "404": { $ref: "#/components/responses/Problem" }, "409": { $ref: "#/components/responses/Problem" } }
+  /webhooks:
+    post:
+      x-service: demo-shop
+      x-role: anyone
+      operationId: shopReceivesWebhook
+      summary: The shop's webhook receiver; the body is events/webhook-event.schema.json, the headers are in events.md
+      requestBody: { required: true, content: { application/json: { schema: { type: object } } } }
+      responses: { "200": { description: Verified; applied once per event id }, "400": { $ref: "#/components/responses/Problem" }, "503": { description: "mode unavailable" } }
+components:
+  parameters:
+    OrderId: { name: id, in: path, required: true, schema: { type: string, pattern: "^ord_[0-9A-Za-z]{24}$" } }
+  responses:
+    Problem: { description: ProblemDetail with a code, content: { application/problem+json: { schema: { $ref: "merchant-api.yaml#/components/schemas/Problem" } } } }
+    Faults: { description: The faults waiting, content: { application/json: { schema: { type: object, required: [waiting, holding], properties: { waiting: { type: array, description: next first, items: { type: object, required: [kind, delayMs], properties: { kind: { type: string }, delayMs: { type: [integer, "null"] } } } }, holding: { type: integer, description: answers being held now } } } } } }
+    WebhookMode: { description: OK, content: { application/json: { schema: { type: object, required: [mode, endpointId], properties: { mode: { type: string, enum: [normal, unavailable] }, endpointId: { type: [string, "null"], description: "the shop's endpoint at Copperbell; null until it has registered" } } } } } }
+    Order:
+      description: The order
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [id, paymentIntent, amount, currency, status, declineCode, cardFieldsUrl]
+            properties:
+              id: { type: string }
+              paymentIntent: { type: string }
+              amount: { type: integer }
+              currency: { type: string }
+              status: { type: string, enum: [awaiting_card, processing, declined, paid], description: "declined: the last attempt failed, and the page offers to try another card" }
+              declineCode: { type: [string, "null"] }
+              cardFieldsUrl: { type: string, description: "the iframe's address, pk and parent included (card-fields.md)" }
+  schemas:
+    NetworkRecord:
+      type: object
+      required: [reference, order, merchant, last4, amount, currency, status, authCode, declineCode, at, settlement]
+      properties:
+        reference: { type: string }
+        order: { type: [string, "null"] }
+        merchant: { type: [string, "null"] }
+        last4: { type: [string, "null"] }
+        amount: { type: [integer, "null"] }
+        currency: { type: [string, "null"] }
+        status: { type: string, enum: [approved, declined, reversed] }
+        authCode: { type: [string, "null"] }
+        declineCode: { type: [string, "null"] }
+        at: { type: string, format: date-time }
+        settlement: { type: object, required: [included, amount], properties: { included: { type: boolean }, amount: { type: [integer, "null"] } } }

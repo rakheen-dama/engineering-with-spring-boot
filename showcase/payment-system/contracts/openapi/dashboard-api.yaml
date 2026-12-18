@@ -1,0 +1,409 @@
+openapi: 3.1.0
+info:
+  title: Copperbell dashboard API
+  version: "1"
+  description: >
+    What the dashboard calls, at the gateway under /api, with a session cookie. The gateway checks the session and the
+    role, then forwards: /api/operator/... as /operator/..., any other path here as /dashboard/..., to the service named
+    by x-service, with X-Caller-Token, X-User (the username) and, for a merchant, X-Merchant-Id. x-role says who may call
+    it: merchant, operator, signed-in (either) or anyone. Not signed in is 401 `not-signed-in`, the wrong role 403
+    `wrong-role`. A merchant sees its own data only; anything else is 404. Lists take `limit` (1 to 100, default 25) and
+    `cursor` (opaque, from the previous page's nextCursor) and are newest first unless they say otherwise.
+servers: [{ url: "http://localhost:31100" }]
+security: [{ session: [] }]
+paths:
+  /api/meta:
+    get:
+      x-service: gateway
+      x-role: anyone
+      security: []
+      operationId: meta
+      summary: What this is, and where its traces are
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, required: [app, name, environment, jaegerUrl, lessonUrl, apiDocs, demo, demoShopUrl, currencies], properties: { app: { const: payment-system }, name: { const: Copperbell }, environment: { type: string }, jaegerUrl: { type: string }, lessonUrl: { type: string }, apiDocs: { type: string }, demo: { type: boolean, description: "false: no stand-ins, no /api/demo, no Outside world screen" }, demoShopUrl: { type: [string, "null"] }, currencies: { type: array, items: { type: string } } } } } }
+  /api/system/health:
+    get:
+      x-service: gateway
+      x-role: anyone
+      security: []
+      operationId: health
+      summary: Whether every service is ready; always 200
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [status, services], properties: { status: { type: string, enum: [UP, DEGRADED] }, services: { type: object, additionalProperties: { type: string, enum: [UP, DOWN] } } } } } } }
+  /api/session:
+    get:
+      x-service: gateway
+      x-role: anyone
+      security: []
+      operationId: whoAmI
+      summary: Who is signed in; also hands out the CSRF cookie, signed in or not
+      responses:
+        "200": { $ref: "#/components/responses/Session" }
+        "401": { $ref: "#/components/responses/Problem" }
+    post:
+      x-service: gateway
+      x-role: anyone
+      operationId: signIn
+      summary: Sign in
+      description: The session gets a new id. 401 `bad-credentials` whichever of the two was wrong. 429 `too-many-attempts`, with Retry-After, after 10 tries for one username in a minute. 503 `auth-unavailable` when Redis can't be reached.
+      security: [{ csrf: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [username, password], properties: { username: { type: string, maxLength: 64 }, password: { type: string, maxLength: 128 } } } } }
+      responses:
+        "200": { $ref: "#/components/responses/Session" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+    delete:
+      x-service: gateway
+      x-role: signed-in
+      operationId: signOut
+      summary: Sign out
+      responses: { "204": { description: Signed out; the session is gone from Redis } }
+  /api/change-stream:
+    get:
+      x-service: payment-service
+      x-role: signed-in
+      operationId: changeStream
+      summary: How the change stream is doing (polled by the Behind-the-scenes panel)
+      description: From what the connector's background loop saw last, at most 10 s ago, and the replication slot now. Never waits for Kafka Connect.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [state, waitingBytes, checkedAt, facts]
+                properties:
+                  state: { type: string, enum: [starting, streaming, down], description: "starting: never streamed yet. down: Connect doesn't answer, the connector or its task isn't running, or nobody reads the slot" }
+                  waitingBytes: { type: [integer, "null"], format: int64, description: WAL the slot still holds for the stream; null without a slot }
+                  checkedAt: { type: string, format: date-time }
+                  facts: { $ref: "#/components/schemas/Facts" }
+  /api/payments:
+    get:
+      x-service: payment-service
+      x-role: merchant
+      operationId: listPayments
+      summary: The merchant's payments
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [requires_payment_method, processing, succeeded, canceled] } }
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  nextCursor: { type: [string, "null"] }
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, amount, currency, description, status, lastError, card, attempts, createdAt, updatedAt]
+                      properties: { id: { type: string }, amount: { type: integer }, currency: { type: string }, description: { type: [string, "null"] }, status: { type: string }, lastError: { type: [string, "null"] }, card: { description: the latest attempt's, oneOf: [{ type: "null" }, { type: object, properties: { brand: { type: [string, "null"] }, last4: { type: string } } }] }, attempts: { type: integer }, createdAt: { type: string, format: date-time }, updatedAt: { type: string, format: date-time } }
+        "400": { $ref: "#/components/responses/Problem" }
+  /api/payments/{id}:
+    parameters: [{ $ref: "#/components/parameters/PaymentId" }]
+    get:
+      x-service: payment-service
+      x-role: merchant
+      operationId: payment
+      summary: A payment and its attempts, oldest first, each with its facts
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "merchant-api.yaml#/components/schemas/PaymentIntent" } } } }
+        "404": { $ref: "#/components/responses/Problem" }
+  /api/payments/{id}/cancel:
+    parameters: [{ $ref: "#/components/parameters/PaymentId" }]
+    post:
+      x-service: payment-service
+      x-role: merchant
+      operationId: cancelPayment
+      summary: Cancel a payment that awaits a card; as POST /v1/payment-intents/{id}/cancel
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "merchant-api.yaml#/components/schemas/PaymentIntent" } } } }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /api/payments/{id}/history:
+    parameters: [{ $ref: "#/components/parameters/PaymentId" }]
+    get:
+      x-service: reconciliation-service
+      x-role: merchant
+      operationId: paymentHistory
+      summary: The payment's history from the write-ahead log; as GET /v1/payment-intents/{id}/history
+      description: Its facts also cover what this service did about the payment (inquiries, journals).
+      responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "merchant-api.yaml#/components/schemas/History" } } } } }
+  /api/payments/{id}/webhooks:
+    parameters: [{ $ref: "#/components/parameters/PaymentId" }]
+    get:
+      x-service: webhook-service
+      x-role: merchant
+      operationId: paymentWebhooks
+      summary: The deliveries about a payment, oldest first; empty for a payment it knows nothing of
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/Delivery" } } } } } } } }
+  /api/balance:
+    get:
+      x-service: reconciliation-service
+      x-role: merchant
+      operationId: balance
+      summary: What Copperbell owes the merchant
+      responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "merchant-api.yaml#/components/schemas/Balance" } } } } }
+  /api/developers:
+    get:
+      x-service: payment-service
+      x-role: merchant
+      operationId: developers
+      summary: The merchant's publishable key. The secret key is shown once, at onboarding, and never here
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: object, required: [merchantId, name, publishableKey], properties: { merchantId: { type: string }, name: { type: string }, publishableKey: { type: string } } } } } } }
+  /api/webhook-endpoints:
+    get:
+      x-service: webhook-service
+      x-role: merchant
+      operationId: webhookEndpoints
+      responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "merchant-api.yaml#/components/schemas/WebhookEndpoints" } } } } }
+    post:
+      x-service: webhook-service
+      x-role: merchant
+      operationId: addWebhookEndpoint
+      summary: As POST /v1/webhook-endpoints; the secret is in this answer and nowhere else
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "merchant-api.yaml#/components/schemas/NewWebhookEndpoint" } } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "merchant-api.yaml#/components/schemas/CreatedWebhookEndpoint" } } } }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /api/webhook-endpoints/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    delete:
+      x-service: webhook-service
+      x-role: merchant
+      operationId: removeWebhookEndpoint
+      responses: { "204": { description: Deleted }, "404": { $ref: "#/components/responses/Problem" } }
+  /api/webhook-deliveries:
+    get:
+      x-service: webhook-service
+      x-role: merchant
+      operationId: webhookDeliveries
+      summary: The delivery log
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [pending, delivered, failed] } }
+        - { name: endpointId, in: query, schema: { type: string } }
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: object, required: [items, nextCursor], properties: { items: { type: array, items: { $ref: "#/components/schemas/Delivery" } }, nextCursor: { type: [string, "null"] } } } } } } }
+  /api/webhook-deliveries/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string, pattern: "^[0-9]+$" } }]
+    get:
+      x-service: webhook-service
+      x-role: merchant
+      operationId: webhookDelivery
+      summary: One delivery, with what was sent and every attempt
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/Delivery" }
+                  - type: object
+                    required: [payload, attemptLog]
+                    properties:
+                      payload: { type: string, description: the body as sent, byte for byte }
+                      attemptLog: { type: array, items: { type: object, required: [number, at, durationMs, statusCode, error], properties: { number: { type: integer }, at: { type: string, format: date-time }, durationMs: { type: integer }, statusCode: { type: [integer, "null"] }, error: { type: [string, "null"] } } } }
+        "404": { $ref: "#/components/responses/Problem" }
+  /api/operator/inquiries:
+    get:
+      x-service: reconciliation-service
+      x-role: operator
+      operationId: inquiries
+      summary: Charges the card network is being asked about
+      parameters:
+        - { name: state, in: query, description: "default: open", schema: { type: string, enum: [open, resolved, gave_up, all] } }
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  nextCursor: { type: [string, "null"] }
+                  items: { type: array, items: { type: object, required: [reference, paymentIntent, merchantId, amount, currency, state, attempts, maxAttempts, nextAt, result, openedAt], properties: { reference: { type: string }, paymentIntent: { type: string }, merchantId: { type: string }, amount: { type: integer }, currency: { type: string }, state: { type: string, enum: [open, resolved, gave_up] }, attempts: { type: integer }, maxAttempts: { type: integer }, nextAt: { type: [string, "null"], format: date-time }, result: { type: [string, "null"], description: "approved, declined, reversed, not_received, already_settled, or the last error" }, openedAt: { type: string, format: date-time } } } }
+  /api/operator/settlement-runs:
+    get:
+      x-service: reconciliation-service
+      x-role: operator
+      operationId: settlementRuns
+      parameters: [{ $ref: "#/components/parameters/Limit" }, { $ref: "#/components/parameters/Cursor" }]
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: object, required: [items, nextCursor], properties: { items: { type: array, items: { $ref: "#/components/schemas/SettlementRun" } }, nextCursor: { type: [string, "null"] } } } } } } }
+    post:
+      x-service: reconciliation-service
+      x-role: operator
+      operationId: runSettlement
+      summary: Fetch and match a day's settlement file now ("Run today's file")
+      description: >
+        202 with the run, which goes on in the background: read the list until its state is done or failed. 409
+        `settlement-running` (with runId) while that date is being run; a run whose process died is taken over after 2
+        minutes. A future date is 400.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, properties: { date: { type: string, format: date, description: "a UTC day; default: today" } } } } }
+      responses:
+        "202": { description: Started, content: { application/json: { schema: { $ref: "#/components/schemas/SettlementRun" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /api/operator/discrepancies:
+    get:
+      x-service: reconciliation-service
+      x-role: operator
+      operationId: discrepancies
+      summary: Where the network's records and ours disagree; one row per reference and kind, however often it is seen
+      parameters:
+        - { name: state, in: query, description: "default: open", schema: { type: string, enum: [open, closed, all] } }
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: object, required: [items, nextCursor], properties: { items: { type: array, items: { $ref: "#/components/schemas/Discrepancy" } }, nextCursor: { type: [string, "null"] } } } } } } }
+  /api/operator/discrepancies/{id}/review:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string, pattern: "^[0-9]+$" } }]
+    post:
+      x-service: reconciliation-service
+      x-role: operator
+      operationId: reviewDiscrepancy
+      summary: Mark it reviewed, with a note. Moves no money and doesn't close it
+      description: The reviewer is X-User. Once only, 409 `discrepancy-reviewed`; one that has closed is 409 `discrepancy-closed`.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [note], properties: { note: { type: string, minLength: 1, maxLength: 500 } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Discrepancy" } } } }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /api/operator/ledger:
+    get:
+      x-service: reconciliation-service
+      x-role: operator
+      operationId: ledger
+      summary: Every account's balance, and the total per currency, which must be zero
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [accounts, totals, journals]
+                properties:
+                  accounts: { type: array, items: { type: object, required: [account, currency, amount], properties: { account: { type: string, enum: [network_receivable, merchant_payable, settlement_cash] }, currency: { type: string }, amount: { type: integer, format: int64, description: "debits positive, credits negative" } } } }
+                  totals: { type: array, items: { type: object, required: [currency, amount], properties: { currency: { type: string }, amount: { type: integer, format: int64 } } } }
+                  journals: { type: integer, description: how many have been posted }
+  /api/operator/ledger/open-items:
+    get:
+      x-service: reconciliation-service
+      x-role: operator
+      operationId: openItems
+      summary: References whose entries in network_receivable don't net to zero
+      description: "Above zero: booked and not (fully) paid by the network. Below: paid for and never booked. A new payment is here until its settlement file has run. Oldest first."
+      parameters: [{ $ref: "#/components/parameters/Limit" }, { $ref: "#/components/parameters/Cursor" }]
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: object, required: [items, nextCursor], properties: { nextCursor: { type: [string, "null"] }, items: { type: array, items: { type: object, required: [reference, paymentIntent, merchantId, currency, amount, since], properties: { reference: { type: string }, paymentIntent: { type: [string, "null"] }, merchantId: { type: [string, "null"] }, currency: { type: string }, amount: { type: integer, format: int64 }, since: { type: string, format: date-time } } } } } } } } } }
+  /api/operator/ledger/journals:
+    get:
+      x-service: reconciliation-service
+      x-role: operator
+      operationId: journals
+      summary: The journals of one reference, or the newest
+      parameters: [{ name: reference, in: query, schema: { type: string } }, { $ref: "#/components/parameters/Limit" }, { $ref: "#/components/parameters/Cursor" }]
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: object, required: [items, nextCursor], properties: { nextCursor: { type: [string, "null"] }, items: { type: array, items: { type: object, required: [id, kind, reference, merchantId, currency, postedAt, entries], properties: { id: { type: integer }, kind: { type: string, enum: [charge, settlement] }, reference: { type: string }, merchantId: { type: [string, "null"] }, currency: { type: string }, postedAt: { type: string, format: date-time }, entries: { type: array, items: { type: object, required: [account, amount], properties: { account: { type: string }, amount: { type: integer, format: int64 } } } } } } } } } } } } }
+  /api/operator/merchants:
+    post:
+      x-service: payment-service
+      x-role: operator
+      operationId: onboardMerchant
+      summary: Onboard a merchant; the only time its secret key is shown. No screen calls this
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [name], properties: { name: { type: string, minLength: 1, maxLength: 100 } } } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { type: object, required: [id, name, publishableKey, secretKey], properties: { id: { type: string }, name: { type: string }, publishableKey: { type: string }, secretKey: { type: string } } } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+components:
+  securitySchemes:
+    session: { type: apiKey, in: cookie, name: COPPERBELL_SESSION, description: "HttpOnly, SameSite=Strict. POST, PUT and DELETE also need X-XSRF-TOKEN" }
+    csrf: { type: apiKey, in: header, name: X-XSRF-TOKEN, description: "the value of the XSRF-TOKEN cookie; else 403 csrf" }
+  parameters:
+    PaymentId: { name: id, in: path, required: true, schema: { type: string, pattern: "^pi_[0-9A-Za-z]{24}$" } }
+    Limit: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+    Cursor: { name: cursor, in: query, schema: { type: string }, description: one it didn't give out is 400 }
+  responses:
+    Problem: { description: ProblemDetail with a code, content: { application/problem+json: { schema: { $ref: "merchant-api.yaml#/components/schemas/Problem" } } } }
+    Session:
+      description: Signed in
+      content: { application/json: { schema: { type: object, required: [username, role, merchant], properties: { username: { type: string }, role: { type: string, enum: [merchant, operator] }, merchant: { oneOf: [{ type: "null" }, { type: object, required: [id, name], properties: { id: { type: string }, name: { type: string } } }] } } } } }
+  schemas:
+    Facts: { type: array, items: { $ref: "merchant-api.yaml#/components/schemas/Fact" } }
+    Delivery:
+      type: object
+      required: [id, eventId, type, paymentIntent, endpointId, url, status, attempts, maxAttempts, nextAttemptAt, lastError, createdAt, deliveredAt, facts]
+      properties:
+        id: { type: string }
+        eventId: { type: string }
+        type: { type: string, enum: [payment_intent.processing, payment_intent.succeeded, payment_intent.payment_failed, payment_intent.canceled] }
+        paymentIntent: { type: string }
+        endpointId: { type: string }
+        url: { type: string }
+        status: { type: string, enum: [pending, delivered, failed] }
+        attempts: { type: integer, description: made so far }
+        maxAttempts: { type: integer }
+        nextAttemptAt: { type: [string, "null"], format: date-time, description: while pending }
+        lastError: { type: [string, "null"] }
+        createdAt: { type: string, format: date-time }
+        deliveredAt: { type: [string, "null"], format: date-time }
+        facts: { $ref: "#/components/schemas/Facts" }
+    SettlementRun:
+      type: object
+      required: [id, date, state, startedBy, startedAt, finishedAt, cutoff, lines, matched, resolved, discrepancies, error]
+      properties:
+        id: { type: string }
+        date: { type: string, format: date }
+        state: { type: string, enum: [running, done, failed] }
+        startedBy: { type: string, description: the username, or schedule }
+        startedAt: { type: string, format: date-time }
+        finishedAt: { type: [string, "null"], format: date-time }
+        cutoff: { type: [string, "null"], format: date-time }
+        lines: { type: [integer, "null"], description: in the file }
+        matched: { type: [integer, "null"], description: ours and theirs agree }
+        resolved: { type: [integer, "null"], description: open charges this run settled }
+        discrepancies: { type: [integer, "null"], description: "seen by this run, new or not" }
+        error: { type: [string, "null"], description: "of a failed run: card-network-unavailable, payment-service-unavailable, interrupted (the process stopped) or unexpected" }
+    Discrepancy:
+      type: object
+      required: [id, reference, paymentIntent, merchantId, kind, ours, theirs, state, firstSeenAt, lastSeenAt, closedAt, closedBecause, review]
+      properties:
+        id: { type: string }
+        reference: { type: string }
+        paymentIntent: { type: [string, "null"] }
+        merchantId: { type: [string, "null"] }
+        kind: { type: string, enum: [missing_at_network, amount_mismatch, unknown_reference, charged_but_failed, settled_differently], description: 'README.md, "Discrepancies"' }
+        ours: { $ref: "#/components/schemas/Side" }
+        theirs: { $ref: "#/components/schemas/Side" }
+        state: { type: string, enum: [open, closed] }
+        firstSeenAt: { type: string, format: date-time }
+        lastSeenAt: { type: string, format: date-time }
+        closedAt: { type: [string, "null"], format: date-time }
+        closedBecause: { type: [string, "null"], enum: [found_in_a_later_file, agrees_now, null] }
+        review: { oneOf: [{ type: "null" }, { type: object, required: [note, by, at], properties: { note: { type: string }, by: { type: string }, at: { type: string, format: date-time } } }] }
+    Side:
+      description: One side's record; null when it has none
+      oneOf:
+        - { type: "null" }
+        - { type: object, required: [status, amount, currency], properties: { status: { type: string }, amount: { type: integer }, currency: { type: string } } }

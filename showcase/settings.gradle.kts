@@ -50,6 +50,17 @@ include(
     ":contention:crowd",
 )
 
+// payment-system: Copperbell, a card processor, plus two stand-ins (the card network and a demo shop).
+include(
+    ":payment-system:gateway",
+    ":payment-system:payment-service",
+    ":payment-system:card-vault",
+    ":payment-system:reconciliation-service",
+    ":payment-system:webhook-service",
+    ":payment-system:card-network",
+    ":payment-system:demo-shop",
+    ":payment-system:e2e-tests",
+
 // digital-wallet: Pennywell, a wallet that keeps its own books, plus a stand-in for the network, the bank and a crowd.
 include(
     ":digital-wallet:gateway",

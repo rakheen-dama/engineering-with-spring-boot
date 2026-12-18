@@ -1,0 +1,43 @@
+{
+  "description": "Signed requests to /v1 (signing.md). The secret is a test value; the HMAC key is its UTF-8 bytes as they are, not decoded from hex.",
+  "publishableKey": "pk_test_demo00000000000000000000",
+  "secretKey": "0123456789abcdef0123456789abcdef",
+  "requests": [
+    {
+      "name": "a charge with an idempotency key",
+      "method": "POST",
+      "target": "/v1/payment-intents/pi_0123456789abcdefABCDEFgh/transactions",
+      "timestamp": "1797580800",
+      "nonce": "5f0c2d7e-8f1b-4a55-9c53-2f4be7c0a911",
+      "idempotencyKey": "order-1001-attempt-1",
+      "body": "{\"paymentMethod\":\"tok_0123456789abcdefABCDEFgh\"}",
+      "bodySha256": "1d7ca5a7d89ef4943812a5936116d0219b64fc9f5712e20b8eb0b7a83662281c",
+      "canonicalRequest": "1797580800\n5f0c2d7e-8f1b-4a55-9c53-2f4be7c0a911\nPOST\n/v1/payment-intents/pi_0123456789abcdefABCDEFgh/transactions\norder-1001-attempt-1\n1d7ca5a7d89ef4943812a5936116d0219b64fc9f5712e20b8eb0b7a83662281c",
+      "signature": "v1=d86729d8554d2324db27923b890878aad0de75757217b70c7eafeb63e42ecd26"
+    },
+    {
+      "name": "no idempotency key: its line is empty",
+      "method": "POST",
+      "target": "/v1/payment-intents",
+      "timestamp": "1797580800",
+      "nonce": "5f0c2d7e-8f1b-4a55-9c53-2f4be7c0a911",
+      "idempotencyKey": null,
+      "body": "{\"amount\":2499,\"currency\":\"usd\",\"description\":\"Café mug\"}",
+      "bodySha256": "1a9ad196110d842f9494abf20da4bb0eb9d7688e61c8f3084d25b48f7d7876bd",
+      "canonicalRequest": "1797580800\n5f0c2d7e-8f1b-4a55-9c53-2f4be7c0a911\nPOST\n/v1/payment-intents\n\n1a9ad196110d842f9494abf20da4bb0eb9d7688e61c8f3084d25b48f7d7876bd",
+      "signature": "v1=f37a6f10f8390e0b05bf3b1d0702f58d98d77e2991bba343960ebbe5a1adcc8a"
+    },
+    {
+      "name": "no body, and no query",
+      "method": "GET",
+      "target": "/v1/balance",
+      "timestamp": "1797580800",
+      "nonce": "5f0c2d7e-8f1b-4a55-9c53-2f4be7c0a911",
+      "idempotencyKey": null,
+      "body": "",
+      "bodySha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "canonicalRequest": "1797580800\n5f0c2d7e-8f1b-4a55-9c53-2f4be7c0a911\nGET\n/v1/balance\n\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "signature": "v1=edf5e1962c3ea35dee57b809b55c87ebe3ff6c8f9dead120c05c763b4e9aff35"
+    }
+  ]
+}

@@ -35,8 +35,10 @@ apps:
     lesson_services: [gateway, merchant, card-vault, payment-service, network, reconciliation-service, webhook-service]
     lesson_infra: [postgres, kafka, redis, debezium-connect, jaeger]
     ui_idea: "Merchant checkout with hosted card field; payments list with state machine; reconciliation report"
-    status: planned
-    source_commit: null
+    status: deploy-plan                      # first pass done 2026-12-18: 8/8 on Compose (qa/QA.md); k3d, Helm and DEPLOYMENT.md come in the second pass
+    approved_at: 2026-12-18
+    may_commit: true
+    source_commit: e45821e7910c75477c2e4d5dabb97663cd06a96f
 
   - id: digital-wallet
     title: "Digital wallet: a ledger that never loses a cent"
@@ -45,8 +47,10 @@ apps:
     lesson_services: [gateway, wallet-service, funding-service, notification-service, payment-network]
     lesson_infra: [postgres, kafka, jaeger]
     ui_idea: "Wallet balances; transfer between users; ledger view with double entries; funding top-up"
-    status: planned
-    source_commit: null
+    status: deploy-plan                      # first pass done 2026-12-18: 8/8 on Compose (qa/QA.md); k3d, Helm and DEPLOYMENT.md come in the second pass
+    approved_at: 2026-12-18
+    may_commit: true
+    source_commit: e45821e7910c75477c2e4d5dabb97663cd06a96f
 
   - id: youtube
     title: "YouTube: upload, process, stream"
@@ -55,7 +59,9 @@ apps:
     lesson_services: [gateway, edge, video-service, processing-service, storage-events]
     lesson_infra: [postgres, redis, rustfs, temporal, nginx, jaeger]
     ui_idea: "Upload with progress; processing status per rendition; adaptive player that resumes where you left off"
-    status: planned
+    status: approved                         # 2026-12-18 by the orchestrator (user delegated); plan in .claude/worktrees until its turn
+    approved_at: 2026-12-18
+    may_commit: true
     source_commit: null
 
   - id: top-k
@@ -65,7 +71,9 @@ apps:
     lesson_services: [gateway, view-ingest, counter-service, topk-service]
     lesson_infra: [kafka, redis, timescaledb, jaeger]
     ui_idea: "Live leaderboard per window (hour/day/all-time); view traffic generator; freshness indicator"
-    status: planned
+    status: approved                         # 2026-12-18 by the orchestrator (user delegated); plan in .claude/worktrees until its turn
+    approved_at: 2026-12-18
+    may_commit: true
     source_commit: null
 
   - id: news-aggregator

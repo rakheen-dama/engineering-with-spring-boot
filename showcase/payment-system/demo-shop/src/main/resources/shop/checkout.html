@@ -1,0 +1,180 @@
+<!doctype html>
+<!-- Demo Mugs' checkout: a stand-in for a customer of Copperbell's. The card fields are Copperbell's page in an iframe
+     (contracts/card-fields.md); this page and this shop's server only ever get a token. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Demo Mugs: checkout</title>
+  <link rel="icon" href="data:,">
+  <style>
+    :root { color-scheme: light; --text: #33261d; --muted: #75665a; --line: #e3d9cf; --accent: #9a3f1d; --ok: #1f7a4d; --bad: #b3261e; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #faf6f1; color: var(--text); font: 16px/1.5 system-ui, sans-serif; }
+    .notice { padding: 8px 16px; background: #33261d; color: #faf6f1; font-size: 13px; text-align: center; }
+    main { max-width: 460px; margin: 32px auto; padding: 0 16px; }
+    h1 { margin: 0 0 16px; font-size: 22px; }
+    section { padding: 24px; background: #fff; border: 1px solid var(--line); border-radius: 12px; }
+    .item { display: flex; align-items: center; gap: 16px; margin-bottom: 20px; }
+    .item svg { flex: none; }
+    .item strong { display: block; }
+    #price { margin-left: auto; font-size: 20px; font-weight: 600; white-space: nowrap; }
+    iframe { display: block; width: 100%; height: 218px; border: 0; }
+    button { width: 100%; padding: 12px; border-radius: 8px; font: inherit; font-weight: 600; cursor: pointer; }
+    #pay { border: 0; background: var(--accent); color: #fff; }
+    #new-order { margin-top: 8px; border: 1px solid var(--line); background: #fff; color: var(--text); }
+    button:disabled { opacity: .55; cursor: default; }
+    button:focus-visible { outline: 3px solid #e0a98f; outline-offset: 2px; }
+    #result { min-height: 24px; margin: 16px 0 0; font-weight: 600; }
+    #result.paid { color: var(--ok); } #result.declined { color: var(--bad); }
+    .small { margin: 12px 0 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+    code { font-size: 12px; }
+  </style>
+</head>
+<body>
+<div class="notice">Demo Mugs is a stand-in shop, not part of Copperbell. No real cards, no real mugs.</div>
+<main>
+  <h1>Checkout</h1>
+  <section>
+    <div class="item">
+      <svg width="48" height="48" viewBox="0 0 48 48" aria-hidden="true">
+        <path d="M34 18h4a6 6 0 0 1 0 14h-4" fill="none" stroke="#9a3f1d" stroke-width="4"/>
+        <path d="M8 12h26v20a8 8 0 0 1-8 8H16a8 8 0 0 1-8-8z" fill="#9a3f1d"/>
+      </svg>
+      <div><strong>One mug</strong>Stoneware, 350 ml</div>
+      <div id="price"></div>
+    </div>
+    <div id="fields"></div>
+    <button id="pay" data-testid="pay" type="button" disabled>Pay</button>
+    <button id="new-order" data-testid="new-order" type="button">New order</button>
+    <p id="result" data-testid="result" role="status"></p>
+    <p id="note" class="small" role="status"></p>
+    <p class="small">Payment <code data-testid="payment-intent" id="payment-intent"></code></p>
+    <p class="small">Test cards: <code>4242 4242 4242 4242</code> is approved, <code>4000 0000 0000 0002</code> declined,
+      <code>4000 0000 0000 9995</code> lacks funds. Any future date, any CVC.</p>
+  </section>
+</main>
+<script>
+  const PAID = "Paid", DECLINED = "Declined, try another card",
+        UNKNOWN = "We don't know yet; don't pay again, we'll update this page";
+  const byId = (id) => document.getElementById(id);
+  const pay = byId("pay"), newOrder = byId("new-order"), result = byId("result");
+  let order = null, frame = null, frameReady = false, busy = false;
+  // The attempt whose answer hasn't come: its token and idempotency key. Pressing Pay again sends the same two, so
+  // Copperbell answers with the same attempt instead of making a second one.
+  let attempt = null;
+  const waiting = new Map();                              // requestId -> what to do with the card fields' answer
+
+  // The outcome, in one of the contract's messages; anything else the customer should know goes in the note.
+  function say(text, kind = "", note = "") {
+    result.className = kind;
+    result.textContent = text;
+    byId("note").textContent = note;
+  }
+  const note = (text) => say("", "", text);
+
+  function buttons() {
+    pay.disabled = busy || !frameReady || !order || order.status === "paid" || order.status === "processing"
+      || order.declineCode === "canceled";
+    newOrder.disabled = busy;
+  }
+
+  async function call(method, path, body) {
+    const response = await fetch(path, { method, headers: body ? { "Content-Type": "application/json" } : {},
+      body: body && JSON.stringify(body) });
+    const answer = await response.json();
+    if (!response.ok) throw Object.assign(new Error(answer.detail), { status: response.status });
+    return answer;
+  }
+
+  async function start() {
+    busy = true; order = null; attempt = null; frameReady = false; waiting.clear();
+    byId("fields").replaceChildren();
+    byId("payment-intent").textContent = "";
+    say(""); buttons();
+    try {
+      order = await call("POST", "/orders");
+      byId("price").textContent = new Intl.NumberFormat("en", { style: "currency", currency: order.currency }).format(order.amount / 100);
+      byId("payment-intent").textContent = order.paymentIntent;
+      frame = Object.assign(document.createElement("iframe"), { title: "Card details", src: order.cardFieldsUrl });
+      frame.dataset.testid = "card-frame";
+      byId("fields").append(frame);
+    } catch {
+      note("The shop can't take payments right now. Press New order to try again.");
+    }
+    busy = false; buttons();
+  }
+
+  // Only Copperbell's origin, and only from our own iframe.
+  window.addEventListener("message", ({ origin, source, data }) => {
+    if (!order || !frame || origin !== new URL(order.cardFieldsUrl).origin || source !== frame.contentWindow) return;
+    if (data.type === "copperbell:ready") { frameReady = true; buttons(); return; }
+    waiting.get(data.requestId)?.(data);
+    waiting.delete(data.requestId);
+  });
+
+  function token() {
+    return new Promise((resolve, reject) => {
+      const requestId = crypto.randomUUID();
+      waiting.set(requestId, (data) => data.type === "copperbell:token" ? resolve(data.token) : reject(new Error(data.message)));
+      frame.contentWindow.postMessage({ type: "copperbell:tokenize", requestId }, new URL(order.cardFieldsUrl).origin);
+    });
+  }
+
+  async function payOrder() {
+    const paying = order;
+    busy = true; buttons(); say("Paying…");
+    if (!attempt) {
+      try {
+        attempt = { token: await token(), idempotencyKey: crypto.randomUUID() };
+      } catch (error) {                                   // the fields show what is wrong
+        busy = false; buttons(); note(error.message);
+        return;
+      }
+    }
+    try {
+      order = await call("POST", `/orders/${paying.id}/pay`, attempt);
+      attempt = null;
+      busy = false; show();
+    } catch (error) {
+      busy = false;
+      if (error.status >= 400 && error.status < 500) {    // refused; nothing was charged by this press
+        attempt = null;
+        note(`${error.message}. Press New order to start again.`);
+        refresh(paying);
+      } else {
+        note("The shop didn't answer. Press Pay again: you won't be charged twice.");
+      }
+      buttons();
+    }
+  }
+
+  function show() {
+    if (order.status === "paid") say(PAID, "paid");
+    else if (order.declineCode === "canceled") note("This order was canceled. Press New order to start again.");
+    else if (order.status === "declined") say(DECLINED, "declined");
+    else if (order.status === "processing") { say(UNKNOWN); setTimeout(refresh, 2000, order); }
+    else note("Payment isn't possible right now, and you weren't charged. Press Pay to try again.");
+    buttons();
+  }
+
+  // Asks for the order as long as it is processing; the shop's server hears by webhook, and asks Copperbell.
+  async function refresh(asked) {
+    if (!order || order.id !== asked.id || busy) return;
+    try {
+      const now = await call("GET", `/orders/${asked.id}`);
+      if (order?.id !== asked.id || busy) return;
+      const changed = now.status !== order.status;
+      order = now;
+      if (changed || now.status === "processing") show();
+    } catch {
+      if (order?.id === asked.id) setTimeout(refresh, 2000, asked);
+    }
+  }
+
+  pay.addEventListener("click", payOrder);
+  newOrder.addEventListener("click", start);
+  start();
+</script>
+</body>
+</html>

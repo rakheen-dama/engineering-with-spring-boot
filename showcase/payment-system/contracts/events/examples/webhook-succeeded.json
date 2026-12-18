@@ -1,0 +1,15 @@
+{
+  "id": "evt_a080bca5eea51b40ac3b06d9",
+  "type": "payment_intent.succeeded",
+  "created": 1797580801,
+  "data": {
+    "object": {
+      "id": "pi_0123456789abcdefABCDEFgh",
+      "object": "payment_intent",
+      "amount": 2499,
+      "currency": "usd",
+      "status": "succeeded",
+      "lastError": null
+    }
+  }
+}

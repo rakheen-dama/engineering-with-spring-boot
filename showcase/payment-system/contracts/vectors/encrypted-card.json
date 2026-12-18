@@ -1,0 +1,21 @@
+{
+  "description": "An encrypted card (card-fields.md), made with WebCrypto. The key pair is a throwaway made for this file and used nowhere else. Encrypting again gives another ciphertext (OAEP is randomized), so check by decrypting.",
+  "publicKey": {
+    "kty": "RSA",
+    "n": "u0ze9C4vJdtxz2QzJV0xyBgcOt0MjpW3WA6kOUc0JR0XcX5BE9YwhewtVsx7XbZcS9SSNzkSDjutSnDEyd1hiFGMEPaY7nNQBYjRalmjSrwbwLn9won5B6gsoEstIlq9555ySrIXglMXUJg52ghro4lXJ6LNlYldBEjBgQYTxfuFw_hiU4WzM1aIWmJ4Gi-oEURvcC3xbAzkywa2PNz6gGp6k507CJXCRhDcUTrMk1-xO6lsdCb-RE42wqXVzILvZIt6wcB_G_z6HWqu1p-c1wwfHh-YUPPZbnrch2eWlKEbgkbKa12DfVsctEeeC438hFQ25jQy2HRODSSWsgK1Iw",
+    "e": "AQAB",
+    "alg": "RSA-OAEP-256",
+    "use": "enc",
+    "kid": "key_test"
+  },
+  "privateKeyPkcs8Base64": "MIIEvgIBADANBgkqhkiG9w0BAQEFAASCBKgwggSkAgEAAoIBAQC7TN70Li8l23HPZDMlXTHIGBw63QyOlbdYDqQ5RzQlHRdxfkET1jCF7C1WzHtdtlxL1JI3ORIOO61KcMTJ3WGIUYwQ9pjuc1AFiNFqWaNKvBvAuf3CifkHqCygSy0iWr3nnnJKsheCUxdQmDnaCGujiVcnos2ViV0ESMGBBhPF+4XD+GJThbMzVohaYngaL6gRRG9wLfFsDOTLBrY83PqAanqTnTsIlcJGENxROsyTX7E7qWx0Jv5ETjbCpdXMgu9ki3rBwH8b/Podaq7Wn5zXDB8eH5hQ89luetyHZ5aUoRuCRsprXYN9Wxy0R54LjfyEVDbmNDLYdE4NJJayArUjAgMBAAECggEAL4h6rI1r+bePUoqjUEAuehFkWKvwm97zAK32j3K6kRCo+myIJ3icJ+CgQP7z7/xvv+7ajJk3M9WBTPsBdhlwvx+y5Dsw5JLvI/hs7QiCoFzMzkRlWhGZ2Y+cg7GQar+MolNbvgkkXjaoHBQF2od4ibA5Jh3y/pg1uvib4xqfugaD1XhyBj1sJdmE0LHpTA2xaub6R1ehvm6gkTftA2+RVK8/cBHjjA1v82Zr3bT76rJfvr0GCudFPKq9GgdUnSifdA6a/hkVNa/OmLKQ9HFR25I6VNI9lMvHx10LEpAkALWvtnjE2xQSs68JRGUF+uQioQrutSykJV4+6VIiKp3PAQKBgQDkg0f78VOW0qVCMy+QLSA1dPnGuXQLprBSVv5z8f/TspfrRxOhoZHSvSrId95jeYji9K6plt7NOr61IdFj51WiUBXwb91rG0Z1S8quxm6GJFDqDa8/xHIC+funR4URH/78D95V3BuqoB8ZlOcim40pQrVG0zLYXHPeVBcGiAUVkQKBgQDR1IJ6WhPIWTeTFEFnxcujfIQ0/d6TTK64IqG2ujtHAA2aBba8CQwfyo4rbXsL5E0aHKuiW4myo5qvPQV5VmGvo9HIrXAEoTSLVlkMZGHA646qDuQOjxJzxk7msdwEZVaiRs94EkJ/OY9MlP+JmXewk0wxtEMWe3jrukSsqJM1cwKBgHQqWNm3IKs3glNY+gDtL8Z9JMzlUhzqLBBvsQL4LvlLfPdaNpygKiVbjPhEF4WyLuhRQslrrO/fwTsLagrDe0D8PWrxMzpTr0nJscuPjHgc1hVlx4U/NEZXFps/PGIsRc+VsY0sS9Q9ehHjJGzvbp9fDhBnJR3gQfbwAJSNaShBAoGBAMWpEmB/ijMpGBkM86/1u6b+HOxuWcUYb142AXBIbp6rhiSZTVJEk48/GD4Am/DP13HJoEUJReVqCMUbDpUGsm7qOyx3dRZnZT/8z1XFGfDJ9VJtRJgSXqeBH8JhuYjKjZnAaqAJU2rVpg/WLAJK91z25MfNr4T2OyqUBS1Af6vRAoGBAKm82EMlgtfOh4EsrXsYL2YZwFfv9eDiB3pZJ3578OLCuusiOTXhZoxJAIy0rdl64vjLiRC/jL0XoZgXGT4gZ84VJRn0L0LG+nmJGG8CZM1Gsjk/vRIQRNpSaUpmlZsMi2f971Ul6NYpdj1QZHBxZ1T1oK9EkDtt+BqLxxQISbBi",
+  "plaintext": "{\"number\":\"4242424242424242\",\"expMonth\":12,\"expYear\":2030,\"cvc\":\"123\",\"issuedAt\":1797580800}",
+  "plaintextBytes": 92,
+  "request": {
+    "encryptedCard": {
+      "version": 1,
+      "keyId": "key_test",
+      "ciphertext": "C3mmSQsovguatyS53ZtAYohh/G6LUMrKM//dK8W3UwHMf+lXpMs6zdUr7bLBuOPLToZz7PGaSM5AUM/LGgXk5EubWW4Krc/g2PsHxT4CaY8geHBjLEtMSwO66xvd3qwIoUYimUfp5jkBvHCR8+r3tYafJxb5fcRN4TBQ2OuQ2D1yEKmfBfWQuOfOaJkaoJ5j/9tEiXaAffxkIXNW1hNBnIXcEd/rgujKmWaXqZw/P/nJhNAOlmeWJG0KlhnVQb9v13yqWJ1L9IhFpxpvOCn4YBSTGgo7LsfjRJDSuaA6IgecEQX8YVZ5nFh0VHt7FdyV/aQXLzwn2jIY6/SxZgZ8kA=="
+    }
+  }
+}
