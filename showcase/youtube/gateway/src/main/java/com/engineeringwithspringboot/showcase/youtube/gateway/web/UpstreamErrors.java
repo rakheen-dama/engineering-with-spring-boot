@@ -34,9 +34,11 @@ public class UpstreamErrors implements HandlerExceptionResolver, Ordered {
     private static final String ASKED = UpstreamErrors.class.getName() + ".asked";
 
     private final JsonMapper json;
+    private final Outages outages;
 
-    UpstreamErrors(JsonMapper json) {
+    UpstreamErrors(JsonMapper json, Outages outages) {
         this.json = json;
+        this.outages = outages;
     }
 
     /** The request is about to go out: whatever goes wrong from here on is the service's doing. */
@@ -66,8 +68,8 @@ public class UpstreamErrors implements HandlerExceptionResolver, Ordered {
                 service + (timedOut ? " did not answer in time" : " unavailable"));
         problem.setProperty("code", timedOut ? "upstream-timeout" : "upstream-unavailable");
         problem.setProperty("service", service);
-        log.warn("{} {} -> {}: {} ({})", request.getMethod(), request.getRequestURI(), problem.getStatus(),
-                problem.getDetail(), rootCause(ex));
+        outages.failed(service, "%s %s -> %d (%s)".formatted(request.getMethod(), request.getRequestURI(), problem.getStatus(),
+                rootCause(ex)));
         return write(response, problem);
     }
 

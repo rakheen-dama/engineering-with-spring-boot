@@ -5,7 +5,8 @@
 //
 // The app must be up with a few ready clips. It moves the saved positions of Ines and Wil, and nothing else.
 // What it checks, and ends with 1 if one fails:
-//   - every answer is the one the contract promises: 201 for a viewing, 200 for a report, or 503 `busy` with Retry-After;
+//   - every answer is the one the contract promises: 201 for a viewing, 200 for a report, or 503 `busy` with Retry-After
+//     (and the codes named in ALSO, separated by commas, when something is taken away meanwhile: load/outage.mjs);
 //   - no viewing number is given twice;
 //   - afterwards the saved position of each person and clip is the last one saved by the newest viewing (positions.md).
 // There are only two learners, so many viewers are the same person on the same clip: all but the newest are told
@@ -15,6 +16,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 const [viewers, seconds, pause] = [200, 60, 5].map((normal, i) => Number(process.argv[2 + i] ?? normal));
 const BASE_URL = process.env.BASE_URL ?? "http://localhost:31100";
 const people = ["ines", "wil"];
+const later = new Set(["busy", ...(process.env.ALSO ?? "").split(",").filter(Boolean)]);
 
 const times = {}; // by kind of call: milliseconds
 const answers = {}; // by kind of call: how often each answer
@@ -22,7 +24,7 @@ const wrong = [];
 
 async function call(kind, person, method, path, body) {
   const began = performance.now();
-  let status = 0, json = {}, busy = false;
+  let status = 0, json = {}, comeBack = false;
   try {
     const r = await fetch(`${BASE_URL}${path}`, {
       method, headers: { "X-Acting-As": person, ...(body ? { "Content-Type": "application/json" } : {}) },
@@ -30,13 +32,13 @@ async function call(kind, person, method, path, body) {
     });
     status = r.status;
     json = await r.json().catch(() => ({}));
-    busy = status === 503 && json.code === "busy" && r.headers.has("retry-after");
-    if (!r.ok && !busy) wrong.push(`${kind}: ${status} ${json.code ?? ""}`);
+    comeBack = later.has(json.code) && (status === 503 ? r.headers.has("retry-after") : [502, 504].includes(status));
+    if (!r.ok && !comeBack) wrong.push(`${kind}: ${status} ${json.code ?? ""}`);
   } catch (e) {
     wrong.push(`${kind}: ${e.name}`);
   }
   (times[kind] ??= []).push(performance.now() - began);
-  const said = json.result ?? (busy ? "busy" : String(status));
+  const said = json.result ?? (comeBack ? json.code : String(status));
   (answers[kind] ??= {})[said] = (answers[kind][said] ?? 0) + 1;
   return { ok: status === 200 || status === 201, body: json };
 }

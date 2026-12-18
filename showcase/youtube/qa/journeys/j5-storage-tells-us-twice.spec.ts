@@ -1,7 +1,7 @@
 import { announcedAgain } from "../support/api";
 import { sixtySeconds } from "../support/files";
 import { expect, test } from "../support/fixtures";
-import { forgetRun, published, resultOf, row, runs, sendEvent, theOnlyRun } from "../support/stack";
+import { forgetRun, published, resultOf, row, runs, sendEvent, staysTheOnlyRun, theOnlyRun } from "../support/stack";
 import { by, left } from "../support/wait";
 
 // ACCEPTANCE.md J5. Storage tells us twice, and nobody is there the first time. Triggered from outside.
@@ -37,6 +37,7 @@ test("J5 storage tells us twice, and nobody is there the first time", async ({ j
       }, 100);
       const before = announcedAgain(first.facts);
       for (const time of ["once", "twice"]) expect(await sendEvent(id), `the event, ${time}`).toEqual(reached);
+      const told = Date.now();
       const then = await tomas.steps(id);
       console.log(`  two events between ${first.pieces!.done} and ${then.pieces!.done} pieces of ${then.pieces!.total}`);
       expect(first.pieces!.total).toBe(45);
@@ -46,7 +47,7 @@ test("J5 storage tells us twice, and nobody is there the first time", async ({ j
       const clip = await tomas.becomes(id, "ready", deadline);
       console.log(`  ready ${((180_000 - left(deadline)) / 1000).toFixed(0)} s after the start`);
       expect(clip.processing!.pieces).toEqual({ total: 45, done: 45, tries: 45 });
-      expect(await resultOf(id, await theOnlyRun(id))).toEqual({ outcome: "published" });
+      expect(await resultOf(id, await staysTheOnlyRun(id, told))).toEqual({ outcome: "published" });
       await expect(bench.app.status(), "and the page shows it by itself").toHaveAttribute("data-status", "ready", { timeout: 15_000 });
     });
   });
@@ -61,7 +62,7 @@ test("J5 storage tells us twice, and nobody is there the first time", async ({ j
     })();
     try {
       expect(await sendEvent(id)).toEqual(reached);
-      expect(await runs(id), "no second run").toEqual([run]);
+      expect(await staysTheOnlyRun(id, Date.now()), "no second run, also not a late one").toEqual(run);
 
       await forgetRun(id);
       expect(await sendEvent(id)).toEqual(reached);
@@ -72,6 +73,7 @@ test("J5 storage tells us twice, and nobody is there the first time", async ({ j
       });
       expect(again.runId).not.toBe(run.runId);
       expect(await resultOf(id, again)).toEqual({ outcome: "nothing-to-do", reason: "already-published" });
+      expect((await staysTheOnlyRun(id, last)).runId, "and no other follows").toBe(again.runId);
     } finally {
       watching = false;
       await looking;

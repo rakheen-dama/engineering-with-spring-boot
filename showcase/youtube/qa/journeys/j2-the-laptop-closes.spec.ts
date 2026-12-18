@@ -1,7 +1,7 @@
 import { DOOR_URL } from "../support/env";
 import { fortyMegabytes } from "../support/files";
 import { expect, test } from "../support/fixtures";
-import { edgeLog, reportedParts, resultOf, theOnlyRun } from "../support/stack";
+import { edgeLog, reportedParts, resultOf, staysTheOnlyRun, theOnlyRun } from "../support/stack";
 import { within } from "../support/wait";
 
 // ACCEPTANCE.md J2. The laptop closes halfway through an upload.
@@ -14,14 +14,16 @@ test("J2 the laptop closes halfway through an upload", async ({ journey }) => {
 
   await test.step("1. four of eight parts arrive, the report of the fourth is lost, the laptop closes", async () => {
     const laptop = await journey.device("Mara");
-    // Parts 5 to 8 are on their way and never get there; the report of part 4 gets no answer.
-    let connected = true;
+    // The parts after the fourth set out only once it has arrived, over a slow connection: at the cut they are half way to the
+    // door. The report of part 4 gets no answer.
     let lost = 0;
-    const onTheirWay = new Set<() => void>();
+    let setOut = () => {};
+    const fourIsThere = new Promise<void>((go) => (setOut = go));
     await laptop.page.route((url) => url.origin === DOOR_URL && Number(url.searchParams.get("partNumber")) > 4, async (route) => {
-      if (connected) await new Promise<void>((cut) => onTheirWay.add(cut));
-      await route.abort("internetdisconnected").catch(() => {});
+      await fourIsThere;
+      await route.continue().catch(() => {});
     });
+    const door = await edgeLog();
     await laptop.page.route(/\/api\/uploads\/[^/]+\/parts\/4$/, async (route) => {
       lost++;
       await route.abort("connectionreset");
@@ -31,11 +33,21 @@ test("J2 the laptop closes halfway through an upload", async ({ journey }) => {
       const arrived = laptop.traffic.parts(id).filter((p) => p.status === 200).map((p) => p.part);
       return [1, 2, 3, 4].every((n) => arrived.includes(n)) && lost > 0 && (await reportedParts(id)).length === 3;
     });
-    connected = false;
+    await laptop.traffic.limit(4); // 5 MiB take 10 s
+    setOut();
+    const underWay = () => laptop.traffic.parts(id).filter((p) => p.part > 4 && p.bytes > 0);
+    await within(10, "more parts are on their way", () => underWay().length > 0);
+    await laptop.page.waitForTimeout(1500); // some of their bytes have left; ten seconds would be all of them
+    expect(underWay().filter((p) => p.status !== undefined), "and none is there yet").toEqual([]);
     await laptop.page.context().setOffline(true);
-    onTheirWay.forEach((cut) => cut());
     await laptop.close();
     expect(laptop.isOpen).toBe(false);
+    const cut = await within(15, "the door has seen a part break off", async () => {
+      const halves = (await door.parts(id)).filter((p) => Number(p.part) > 4);
+      return halves.length > 0 && halves;
+    });
+    console.log(`  broke off on their way: ${cut.map((p) => `part ${p.part} (${p.status})`).join(", ")}`);
+    expect(cut.filter((p) => p.status === 200), "none of them arrived").toEqual([]);
     expect(await reportedParts(id), "video-service has heard of three").toEqual([1, 2, 3]);
     expect((await mara.get(`/api/uploads/${id}`)).stored, "and storage has four").toEqual([1, 2, 3, 4]);
   });
@@ -74,14 +86,19 @@ test("J2 the laptop closes halfway through an upload", async ({ journey }) => {
     expect(Math.abs(clip.lengthSeconds! - right.seconds), `as long as the original: ${clip.lengthSeconds} s`).toBeLessThan(0.1);
   });
 
+  let finishedAgain = 0;
   await test.step("4. finishing again, twice", async () => {
     for (const time of ["once", "twice"]) expect((await mara.call("POST", `/api/uploads/${id}/finish`)).status(), time).toBe(202);
+    finishedAgain = Date.now();
     expect(await resultOf(id, await theOnlyRun(id))).toEqual({ outcome: "published" });
   });
 
   await test.step("5. Tomas asks for that upload's addresses", async () => {
     await tomas.refused("POST", `/api/uploads/${id}/addresses`, 404, "not-found", address);
     await mara.refused("POST", `/api/uploads/${id}/addresses`, 409, "upload-finished", address);
-    await theOnlyRun(id); // still
+  });
+
+  await test.step("4, still: one run, also when a second one would have shown", async () => {
+    await staysTheOnlyRun(id, finishedAgain);
   });
 });

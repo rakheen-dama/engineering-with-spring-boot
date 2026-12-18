@@ -2,6 +2,7 @@ package com.engineeringwithspringboot.showcase.youtube.video.web;
 
 import com.engineeringwithspringboot.showcase.youtube.video.support.ConnectionPool;
 import com.engineeringwithspringboot.showcase.youtube.video.support.DatabaseErrors;
+import com.engineeringwithspringboot.showcase.youtube.video.support.DatabaseLog;
 import com.engineeringwithspringboot.showcase.youtube.video.support.InvalidInput;
 import com.engineeringwithspringboot.showcase.youtube.video.support.NotFound;
 import com.engineeringwithspringboot.showcase.youtube.video.support.Refused;
@@ -58,10 +59,12 @@ class ApiErrors extends ResponseEntityExceptionHandler {
 
     private final Tracer tracer;
     private final ConnectionPool pool;
+    private final DatabaseLog database;
 
-    ApiErrors(Tracer tracer, ConnectionPool pool) {
+    ApiErrors(Tracer tracer, ConnectionPool pool, DatabaseLog database) {
         this.tracer = tracer;
         this.pool = pool;
+        this.database = database;
     }
 
     /** One invalid input: where it is and what is wrong with it. */
@@ -182,9 +185,11 @@ class ApiErrors extends ResponseEntityExceptionHandler {
     @ExceptionHandler({DataAccessException.class, TransactionException.class})
     ResponseEntity<ProblemDetail> database(NestedRuntimeException e, HttpServletRequest request) {
         if (DatabaseErrors.tooSlow(e) || DatabaseErrors.noConnection(e) && pool.complete()) {
+            log.warn("busy: {}", e.getMostSpecificCause().getMessage());
             return unavailable("busy", "the database took too long; try again in a moment", e, request);
         }
         if (DatabaseErrors.unavailable(e)) {
+            database.failed(e.getMostSpecificCause());
             return unavailable("database-unavailable", "the database is unavailable", e, request);
         }
         return ResponseEntity.internalServerError().body(unexpected(e, request));
@@ -193,7 +198,6 @@ class ApiErrors extends ResponseEntityExceptionHandler {
     private ResponseEntity<ProblemDetail> unavailable(String code, String detail, NestedRuntimeException e,
                                                       HttpServletRequest request) {
         failed(e, request);
-        log.warn("{}: {}", code, e.getMostSpecificCause().getMessage());
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).header(HttpHeaders.RETRY_AFTER, "2")
                 .body(problem(HttpStatus.SERVICE_UNAVAILABLE, code, detail));
     }

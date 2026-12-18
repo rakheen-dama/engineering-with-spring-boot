@@ -10,6 +10,7 @@ import static org.springframework.cloud.gateway.server.mvc.handler.HandlerFuncti
 import static org.springframework.cloud.gateway.server.mvc.predicate.GatewayRequestPredicates.path;
 import static org.springframework.web.servlet.function.RequestPredicates.GET;
 
+import com.engineeringwithspringboot.showcase.youtube.gateway.web.Outages;
 import java.util.ArrayList;
 import java.util.List;
 import org.springframework.context.annotation.Bean;
@@ -31,12 +32,14 @@ class Routes {
     private final GatewayProperties properties;
     private final PeopleSwitcher switcher;
     private final ServiceShare share;
+    private final Outages outages;
     private final List<RouterFunction<ServerResponse>> routes = new ArrayList<>();
 
-    Routes(GatewayProperties properties, PeopleSwitcher switcher, ServiceShare share) {
+    Routes(GatewayProperties properties, PeopleSwitcher switcher, ServiceShare share, Outages outages) {
         this.properties = properties;
         this.switcher = switcher;
         this.share = share;
+        this.outages = outages;
     }
 
     @Bean
@@ -66,6 +69,10 @@ class Routes {
         return route(service + ":" + what).route(paths, http())
                 .before(OutboundHeaders.onlyFor(access, switcher))
                 .before(share.of(service))
-                .before(uri(properties.services().get(service).url()));
+                .before(uri(properties.services().get(service).url()))
+                .after((request, response) -> {
+                    outages.answered(service);
+                    return response;
+                });
     }
 }

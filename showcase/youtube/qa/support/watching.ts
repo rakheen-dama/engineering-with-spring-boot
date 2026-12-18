@@ -24,6 +24,13 @@ export interface Now {
   muted: boolean;
   played: [number, number][];
 }
+/** A stretch of the clip by the pictures that really reached the screen: how large they were. */
+export interface Pictures {
+  width: number;
+  height: number;
+  from: number;
+  to: number;
+}
 
 /** Runs in the page before anything else. */
 export function writeDown() {
@@ -44,6 +51,22 @@ export function writeDown() {
       const v = e.target;
       if (v instanceof HTMLVideoElement) w.qaEvents.push({ type, at: performance.timeOrigin + performance.now(), time: v.currentTime, ahead: ahead(v) });
     }, true); // media events don't bubble, but they can be caught on the way down
+
+  // Every picture as it is shown, from the browser itself and not from what the page makes of it.
+  w.qaPictures = [] as Pictures[];
+  const followed = new WeakSet<HTMLVideoElement>();
+  document.addEventListener("loadedmetadata", (e) => {
+    const v = e.target;
+    if (!(v instanceof HTMLVideoElement) || followed.has(v)) return;
+    followed.add(v);
+    const shown = (_: number, { mediaTime, width, height }: VideoFrameCallbackMetadata) => {
+      const last = w.qaPictures.at(-1);
+      if (last && last.width === width && last.height === height && mediaTime >= last.to && mediaTime - last.to < 1) last.to = mediaTime;
+      else w.qaPictures.push({ width, height, from: mediaTime, to: mediaTime });
+      v.requestVideoFrameCallback(shown);
+    };
+    v.requestVideoFrameCallback(shown);
+  }, true);
 }
 
 export class Player {
@@ -51,6 +74,8 @@ export class Player {
 
   now = (): Promise<Now> => this.video.evaluate((v) => (window as any).qaNow(v));
   events = (): Promise<PlayerEvent[]> => this.page.evaluate(() => (window as any).qaEvents);
+  /** What was on the screen, in the order it was shown. */
+  pictures = (): Promise<Pictures[]> => this.page.evaluate(() => (window as any).qaPictures);
   /** Hand it to stalls() to count from here. */
   mark = async () => (await this.events()).length;
 
@@ -93,11 +118,23 @@ export class Player {
     expect(await is(), `after a click on the picture the clip should ${wanted}`).toBe(true);
   }
 
-  /** Like dragging the slider there; returns once the picture of that moment is shown. */
+  /**
+   * On the page's own timeline, with the mouse: pressed where the hand is, dragged, and let go at that second. Returns once the
+   * picture of that moment is shown. ASSUMED: the player has one slider, as long as the clip.
+   */
   async jump(seconds: number) {
     const since = await this.mark();
-    await this.video.evaluate((v: HTMLVideoElement, to) => void (v.currentTime = to), seconds);
-    await within(10, `the player has jumped to ${seconds} s`, async () => (await this.events()).slice(since).some((e) => e.type === "seeked"), 50);
+    const slider = this.page.getByRole("slider");
+    await slider.scrollIntoViewIfNeeded();
+    const box = (await slider.boundingBox())!;
+    const { time, length } = await this.now();
+    const [x, y] = [(s: number) => box.x + (box.width * s) / length, box.y + box.height / 2];
+    await this.page.mouse.move(x(time), y);
+    await this.page.mouse.down();
+    await this.page.mouse.move(x(seconds), y, { steps: 5 });
+    await this.page.mouse.up();
+    const there = await within(10, `the player has jumped to ${seconds} s`, async () => (await this.events()).slice(since).filter((e) => e.type === "seeked").at(-1), 50);
+    expect(Math.abs(there.time - seconds), `let go at ${seconds} s on the timeline, the clip went to ${there.time.toFixed(1)} s`).toBeLessThan(1.5);
   }
 
   /** Until the clip's own clock shows this. */
@@ -159,8 +196,8 @@ export class Player {
     await this.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   }
 
-  /** The player as the page shows it: how bright the middle of its left, right and upper edge is, 0 to 255. Controls may lie below. */
-  async edgesOnThePage(): Promise<{ top: number; left: number; right: number }> {
+  /** The player as the page shows it: how bright the middle of each of its edges is, 0 to 255. */
+  async edgesOnThePage(): Promise<{ top: number; bottom: number; left: number; right: number }> {
     const shown = (await this.video.screenshot({ animations: "disabled" })).toString("base64");
     return this.page.evaluate(async (png) => {
       const picture = await createImageBitmap(new Blob([Uint8Array.from(atob(png), (c) => c.charCodeAt(0))], { type: "image/png" }));
@@ -174,7 +211,7 @@ export class Player {
         return Math.round(sum / (d.length / 4));
       };
       const [third, sixth] = [Math.round(w / 3), Math.round(h / 6)];
-      return { top: brightness(third, 2, third, 3), left: brightness(2, 2 * sixth, 3, sixth), right: brightness(w - 5, 2 * sixth, 3, sixth) };
+      return { top: brightness(third, 2, third, 3), bottom: brightness(third, h - 5, third, 3), left: brightness(2, 2 * sixth, 3, sixth), right: brightness(w - 5, 2 * sixth, 3, sixth) };
     }, shown);
   }
 

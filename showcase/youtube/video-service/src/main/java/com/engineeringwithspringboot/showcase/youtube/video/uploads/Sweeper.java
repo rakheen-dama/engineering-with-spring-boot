@@ -1,6 +1,7 @@
 package com.engineeringwithspringboot.showcase.youtube.video.uploads;
 
 import com.engineeringwithspringboot.showcase.youtube.video.clips.Changes;
+import com.engineeringwithspringboot.showcase.youtube.video.support.DatabaseLog;
 import com.engineeringwithspringboot.showcase.youtube.video.support.PollLog;
 import java.time.Duration;
 import java.util.List;
@@ -26,18 +27,21 @@ class Sweeper {
     private final UploadRows rows;
     private final Changes changes;
     private final Storage storage;
+    private final DatabaseLog database;
     private final PollLog poll = new PollLog(log, "looking after uploads");
 
-    Sweeper(UploadRows rows, Changes changes, Storage storage) {
+    Sweeper(UploadRows rows, Changes changes, Storage storage, DatabaseLog database) {
         this.rows = rows;
         this.changes = changes;
         this.storage = storage;
+        this.database = database;
     }
 
     @Scheduled(fixedDelay = 10_000)
     void sweep() {
         poll.poll(() -> {
             rows.forgetNeverOpened();
+            database.answered();
             rows.forgetDiscarded();
             rows.silentForADay().forEach(changes::abandon);
             each(rows.stuckInFinishing(), this::finish);

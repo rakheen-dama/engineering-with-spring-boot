@@ -3,7 +3,7 @@ import { DOOR_URL, EDGE_URL } from "../support/env";
 import { TONE, twelveSeconds, upright } from "../support/files";
 import { expect, test } from "../support/fixtures";
 import { done, tries } from "../support/screen";
-import { edgeLog, publishedPorts, take } from "../support/stack";
+import { edgeLog, publishedPorts, storageFromHere, take } from "../support/stack";
 import { isMedia } from "../support/traffic";
 import { left, within } from "../support/wait";
 
@@ -98,6 +98,11 @@ test("J1 from a file to a clip that plays", async ({ journey }) => {
     expect(await status(`${DOOR_URL}/clips/media/${id}/720p/00000.m4s`), "the upload address, with GET").toBe(403);
     expect(await publishedPorts("rustfs"), "storage opens no port on this machine").toEqual([]);
     expect((await publishedPorts("edge")).length, "which the edge does").toBe(2);
+    const { inside, tried } = await storageFromHere();
+    console.log(`  storage from this machine: ${Object.entries(tried).map(([at, answer]) => `${at} ${answer}`).join(", ")}`);
+    expect(inside.length, "storage has an address").toBeGreaterThan(0);
+    expect(inside.every((s) => s === "200"), "which answers inside the network").toBe(true);
+    expect([...new Set(Object.values(tried))], "and nobody answers from outside").toEqual(["no answer"]);
   });
 
   await test.step("4. Wil plays the same clip", async () => {

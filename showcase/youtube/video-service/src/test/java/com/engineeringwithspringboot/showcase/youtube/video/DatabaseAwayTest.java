@@ -66,7 +66,10 @@ class DatabaseAwayTest extends WholeTest {
 
         await("Postgres to have the position").atMost(Duration.ofSeconds(30)).ignoreExceptions().until(() -> jdbc
                 .sql("SELECT position FROM positions WHERE clip_id = ?").param(clip).query(Double.class).single() == 15);
+        await("the log to say so").atMost(Duration.ofSeconds(30)).until(() -> output.getAll().contains("Postgres is back"));
         assertThat(output.getAll().split("saving positions: the database is unavailable", -1)).hasSize(2);
+        assertThat(output.getAll().split("Postgres isn't answering", -1)).as("one line, for six refused requests").hasSize(2);
+        assertThat(output.getAll()).doesNotContain("database-unavailable:", "Failed to validate connection");
         assertThat(api.post("ines", "/api/clips/" + clip + "/viewings", null).status()).isEqualTo(201);
     }
 }

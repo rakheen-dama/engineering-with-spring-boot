@@ -32,7 +32,11 @@ test("J4 carry on on another device, even when Redis dies", async ({ journey }) 
     const { since, at: opened } = await two.app.play(clip, "pick-up");
     expect(Math.abs((await two.player.startedAt(since, opened + 15_000)) - 48), "it starts there").toBeLessThanOrEqual(3);
 
+    // The second answer to his page: by then it has drawn the first.
+    const answered = () => his.page.waitForResponse((r) => new URL(r.url()).pathname === "/api/positions" && r.ok(), { timeout: 15_000 });
     await his.app.go("shelf");
+    await answered();
+    await answered();
     await expect(his.app.card(clip), "Wil's shelf is there").toBeVisible();
     await expect(his.app.pickUp(clip), "without such an offer").toHaveCount(0);
     expect((await wil.leftOff(clip)).position).toBeNull();

@@ -41,3 +41,10 @@ cmd_infra() {
 }
 
 showcase_main "$@"
+
+# Four sample clips, if there is no clip yet. In the background: `up` is done when the app is.
+if [ "${1:-}" = up ]; then
+    mkdir -p "$APP_DIR/build"
+    nohup python3 "$APP_DIR/samples.py" </dev/null >"$APP_DIR/build/samples.log" 2>&1 &
+    echo "  An empty shelf gets four sample clips within a few minutes (build/samples.log)"
+fi

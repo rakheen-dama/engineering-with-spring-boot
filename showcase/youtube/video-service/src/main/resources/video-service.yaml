@@ -83,6 +83,7 @@ logging:
     org.springframework.transaction.support.TransactionTemplate: "OFF"
     org.springframework.jdbc.support.JdbcTransactionManager: "OFF"
     com.zaxxer.hikari.pool.ProxyConnection: ERROR
+    com.zaxxer.hikari.pool.PoolBase: ERROR         # a line for each connection that fails its check
   structured:
     format:
       console: ${LOG_FORMAT:ecs}                   # JSON lines with the trace id; LOG_FORMAT= for plain text

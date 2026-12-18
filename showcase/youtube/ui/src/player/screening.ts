@@ -147,12 +147,9 @@ export class Screening {
   jump = (seconds: number) => {
     const to = Math.min(Math.max(0, seconds), this.state.watch?.lengthSeconds ?? 0);
     this.begun = true;
-    if (!this.there) {
-      // hls.js has been told where to begin, and would still go there once it has the first piece.
-      this.beginsAt = to;
-      if (this.hls?.levels.length) this.hls.startLoad(to);
-    }
-    this.video.currentTime = to;
+    if (!this.there) this.beginsAt = to;
+    if (!this.there && this.hls?.levels.length) this.beginAnew();
+    else this.video.currentTime = to;
     // Drawn at once: a slider that still shows the old place would be moved back to it by its own second event.
     this.set({ time: this.where() });
   };
@@ -249,6 +246,18 @@ export class Screening {
       const missing = e instanceof ApiError && e.status === 404;
       this.set({ missing, cantLoad: !missing, openError: e });
     }
+  }
+
+  /**
+   * Somebody jumps before the first picture. hls.js has been told where to begin and is on its way there; told again (startLoad), its sound
+   * mixes the piece it was waiting with into the new one and never goes on (1.7.5). So a new player begins at the new place.
+   */
+  private beginAnew() {
+    const playing = !this.video.paused;
+    this.hls!.destroy();
+    this.hls = this.player();
+    this.hls.loadSource(this.state.watch!.playlistUrl);
+    if (playing) this.play();
   }
 
   private play() {

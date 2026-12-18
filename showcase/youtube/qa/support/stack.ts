@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { setTimeout as sleep } from "node:timers/promises";
 import { EDGE_URL, INSIDE, PROJECT } from "./env";
 import { by, within } from "./wait";
 
@@ -29,6 +30,18 @@ const uuid = (id: string) => {
 
 // ── Containers ──
 export const isRunning = async (service: string) => (await docker(["inspect", "-f", "{{.State.Running}}", container(service)])).trim() === "true";
+/** Where somebody on this machine might look for storage: its usual ports, the one `run.sh infra` opens, and its addresses in the networks. */
+export async function storageFromHere(): Promise<{ inside: string[]; tried: Record<string, string> }> {
+  const addresses = (await docker(["inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", container("rustfs")])).trim().split(/\s+/).filter(Boolean);
+  // From inside, the same address answers: so it is storage's, and what is tried from here could have worked.
+  const inside = await Promise.all(addresses.map(async (a) => inStorage(`curl -s -o /dev/null -w "%{http_code}" --max-time 5 "http://$1:9000/health/ready"`, [a])));
+  const tried: Record<string, string> = {};
+  await Promise.all([...addresses.map((a) => `${a}:9000`), "localhost:9000", "localhost:31141", "rustfs:9000"].map(async (at) => {
+    const answer = await fetch(`http://${at}/health/ready`, { signal: AbortSignal.timeout(3000) }).catch(() => null);
+    tried[at] = answer ? `${answer.status} ${answer.headers.get("server") ?? ""}`.trim() : "no answer";
+  }));
+  return { inside, tried };
+}
 /** Ports a container opens on this machine, like "8080/tcp -> 127.0.0.1:31140". */
 export const publishedPorts = async (service: string) => (await docker(["port", container(service)])).trim().split("\n").filter(Boolean);
 
@@ -180,6 +193,20 @@ export async function theOnlyRun(clip: string, deadline = Date.now() + 15_000): 
   });
   if (found.length !== 1) throw new Error(`${found.length} runs of ${workflowOf(clip)} in Temporal: ${found.map((r) => r.status).join(", ")}`);
   return found[0];
+}
+
+/**
+ * Storage's events take about 5 s and Temporal's list lags, so a second run would show late. This looks at the list until
+ * `seconds` after `since`, the last thing that could have started one: the run is there, and never another one.
+ */
+export async function staysTheOnlyRun(clip: string, since: number, seconds = 15): Promise<Run> {
+  const run = await theOnlyRun(clip);
+  while (Date.now() < since + seconds * 1000) {
+    await sleep(Math.min(500, Math.max(1, since + seconds * 1000 - Date.now())));
+    const now = await runs(clip);
+    if (now.length !== 1 || now[0].runId !== run.runId) throw new Error(`${now.length} runs of ${workflowOf(clip)} ${((Date.now() - since) / 1000).toFixed(1)} s later: ${now.map((r) => r.status).join(", ")}`);
+  }
+  return theOnlyRun(clip);
 }
 
 /** What a finished run returned. */

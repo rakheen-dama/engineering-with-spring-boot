@@ -40,8 +40,10 @@ test("waiting ends at its deadline and says what it waited for", async () => {
   const began = Date.now();
   await expect(by(began + 300, "the moon is full", () => { throw new Error("cloudy"); }, 50)).rejects.toThrow(/the moon is full \(last error: cloudy\)/);
   expect(Date.now() - began).toBeLessThan(1000);
-  let asked = 0;
-  expect(await by(0, "asked at least once", () => ++asked)).toBe(1);
+  expect(await by(Date.now() + 500, "at once", () => "yes")).toBe("yes");
+  await expect(by(Date.now() - 1, "the bus is there", () => true)).rejects.toThrow(/the bus is there \(last error: .*after the deadline/);
+  const slow = async () => new Promise<boolean>((r) => setTimeout(() => r(true), 300));
+  await expect(by(Date.now() + 100, "a slow yes", slow), "asked in time, answered too late").rejects.toThrow(/after the deadline/);
 });
 
 const ID = "6f1c9d3e-2b4a-4c8d-9e0f-1a2b3c4d5e6f";

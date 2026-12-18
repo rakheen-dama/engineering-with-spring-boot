@@ -54,15 +54,28 @@ test("J3 the network gets slow; the picture gets coarser, and never stops", asyn
     const qualities = trail.map((s) => s.quality).filter((q, i, all) => q !== all[i - 1]);
     console.log(`  the trail: ${trail.map((s) => `${s.quality} ${s.from.toFixed(0)}-${s.to.toFixed(0)}`).join(", ")}`);
     expect(fallsAndRises(qualities), `falls from 720p to 240p and rises again: ${qualities.join(", ")}`).toBe(true);
+    // What was on the screen, by the size of every picture that got there: the browser says it, not the page. Where two qualities
+    // of one piece were fetched, only this tells which of them was shown.
+    const { qualities: sizes } = await journey.ines.watch(clip);
+    const pictures = (await player.pictures()).map((p) => ({ ...p, quality: sizes.find((q) => q.width === p.width && q.height === p.height)?.name }));
+    console.log(`  on the screen: ${pictures.map((p) => `${p.quality} ${p.from.toFixed(1)}-${p.to.toFixed(1)}`).join(", ")}`);
+    const onScreen = (at: number) => pictures.find((p) => p.from <= at && p.to >= at)?.quality;
+    const inTrail = (at: number) => trail.find((s) => s.from <= at && s.to > at)?.quality;
+    const switches = pictures.slice(1).map((p) => p.from);
+    for (let at = 0.5; at < 89.5; at += 0.5) {
+      if (switches.some((s) => Math.abs(s - at) < 0.5)) continue; // the page looks a few times a second
+      expect(inTrail(at), `at ${at} s the screen showed ${onScreen(at)}`).toBe(onScreen(at));
+    }
     const asked = new Map<number, Set<string>>();
     for (const line of await since.watching(clip)) {
       const piece = pieceOf(line.file!);
       if (piece && line.status === 200) asked.set(piece.index, (asked.get(piece.index) ?? new Set()).add(piece.quality));
     }
+    const twice = [...asked].filter(([, fetched]) => fetched.size > 1);
+    console.log(`  fetched in two qualities: ${twice.map(([index, fetched]) => `piece ${index} (${[...fetched].join(" and ")}, shown ${onScreen(index * 4 + 2)})`).join(", ") || "none"}`);
     for (let index = 0; index < 23; index++) {
       const middle = index === 22 ? 89 : index * 4 + 2;
-      const shown = trail.find((s) => s.from <= middle && s.to > middle)?.quality;
-      expect([...(asked.get(index) ?? [])], `piece ${index}: the trail says ${shown}`).toContain(shown);
+      expect([...(asked.get(index) ?? [])], `piece ${index}: the screen showed ${onScreen(middle)}`).toContain(onScreen(middle));
     }
     await page.getByTestId("quality-trail").screenshot({ path: test.info().outputPath("the-trail.png") });
   });

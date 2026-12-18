@@ -156,6 +156,19 @@ test("starting over before the first picture starts over", async ({ mock, as, pa
   expect(pieces()).toContain(0);
 });
 
+// Somebody who knows where they want to go clicks while the player is still getting its first pieces. Each moment finds it in another state.
+for (const ms of [0, 30, 60, 100, 160, 200, 300])
+  test(`a jump ${ms} ms after the player asked for its first file goes there and plays on`, async ({ mock, as, page }) => {
+    const clip = mock.clip("tomas", "Noise", { media: "noise" });
+    const video = await as("ines");
+    await open(page, clip);
+    await expect.poll(() => mock.watched.some((w) => w.file === "master.m3u8"), { intervals: [5] }).toBe(true);
+    await page.waitForTimeout(ms);
+    await page.getByTestId("timeline").fill("12");
+    await video.reaches(21); // past the pieces of the first moment, which are 4 s each
+    expect((await video.now()).time).toBeLessThan(25);
+  });
+
 test("the timeline moved without a pointer, as assistive technology does, jumps", async ({ mock, as, page }) => {
   const clip = mock.clip("tomas", "Noise", { media: "noise" });
   const video = await as("ines");

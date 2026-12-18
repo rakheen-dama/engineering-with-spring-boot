@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -193,13 +194,37 @@ class UpstreamErrorsTest extends EdgeTest {
     /** One line that says who and why, and nothing that opens a door. */
     @Test
     void theLogNamesTheServiceAndNoSecret(CapturedOutput log) {
+        assertThat(get("/api/shelf", MARA).statusCode()).isEqualTo(200);       // whatever the test before this one left
         SERVICES.answer(Services.VIDEO, HttpExchange::close);
 
         assertThat(get("/api/bench/clips?cursor=opaque", MARA).statusCode()).isEqualTo(502);
 
-        assertThat(log.getAll().lines().filter(line -> line.contains("video-service"))).singleElement().asString()
-                .contains("WARN", "/api/bench/clips", "502");
+        assertThat(about(log, "WARN")).singleElement().asString().contains("/api/bench/clips", "502");
         assertThat(log.getAll()).doesNotContain("token-", "opaque", "\tat ");
+    }
+
+    /** However many ask meanwhile: one line when it goes, one when it is back. */
+    @Test
+    void anOutageIsTwoLinesInTheLog(CapturedOutput log) {
+        assertThat(get("/api/shelf", INES).statusCode()).isEqualTo(200);
+        int before = log.getAll().length();
+        for (int outage = 1; outage <= 2; outage++) {
+            SERVICES.answer(Services.VIDEO, HttpExchange::close);
+            for (int i = 0; i < 5; i++) {
+                assertRefused(get("/api/shelf", INES), 502, "upstream-unavailable");
+            }
+            SERVICES.reset();
+            assertThat(get("/api/shelf", INES).statusCode()).isEqualTo(200);
+            assertThat(get("/api/shelf", INES).statusCode()).isEqualTo(200);
+        }
+
+        assertThat(log.getAll().substring(before).lines().filter(line -> line.contains("video-service"))
+                .map(line -> line.contains("WARN") ? "gone" : line.contains("video-service is back") ? "back" : line))
+                .containsExactly("gone", "back", "gone", "back");
+    }
+
+    private static List<String> about(CapturedOutput log, String level) {
+        return log.getAll().lines().filter(line -> line.contains(level) && line.contains("video-service")).toList();
     }
 
     private static void begin(HttpExchange exchange, long length, String start) throws IOException {

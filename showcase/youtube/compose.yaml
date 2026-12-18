@@ -286,7 +286,7 @@ services:
     read_only: true
     tmpfs: ["/tmp:size=64m"]
     volumes:
-      - work:/work                 # empties itself at every start
+      - work:/work                 # a folder per instance; at its start each removes those of instances that are gone
     networks: [media]
     mem_limit: 1536m               # 256 MB of heap, and up to 3 x 260 MiB of ffmpeg (docs-media.md)
     cpus: 3
