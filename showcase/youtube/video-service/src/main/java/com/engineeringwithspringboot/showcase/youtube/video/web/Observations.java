@@ -27,7 +27,8 @@ class Observations {
                 return false;
             }
             if (context instanceof ServerRequestObservationContext server) {
-                return !server.getCarrier().getRequestURI().startsWith("/actuator");
+                var path = server.getCarrier().getRequestURI();
+                return !path.startsWith("/actuator") && !path.equals("/internal/clips/waiting");    // asked every 30 s
             }
             return true;
         };

@@ -1,0 +1,69 @@
+package com.engineeringwithspringboot.showcase.youtube.processing.storage;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.engineeringwithspringboot.showcase.youtube.processing.ProcessingProperties;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** Several instances on one volume: each leaves the others' files alone, and clears up after those that were killed. */
+class WorkFolderTest {
+
+    @TempDir
+    Path volume;
+
+    private static WorkFolder instance(Path volume) throws IOException {
+        return new WorkFolder(new ProcessingProperties(null, null, null,
+                new ProcessingProperties.Media(volume, Duration.ofMinutes(10), "", "", "", "")));
+    }
+
+    /** Another instance: a process of its own, with a file it is working on. Prints where that is, and stays. */
+    static final class Another {
+
+        public static void main(String[] arguments) throws Exception {
+            var file = instance(Path.of(arguments[0])).open().file("source");
+            Files.writeString(file, "half a film");
+            System.out.println(file);
+            Thread.sleep(Duration.ofMinutes(2));
+        }
+    }
+
+    @Test
+    void twoInstancesInOneProcessLeaveEachOtherAlone() throws IOException {
+        var first = Files.writeString(instance(volume).open().file("source"), "half a film");
+        var second = Files.writeString(instance(volume).open().file("source"), "half a film");
+        instance(volume);
+        assertThat(first).exists();
+        assertThat(second).exists();
+    }
+
+    @Test
+    void aRunningInstancesFilesStayAndAKilledOnesGo() throws Exception {
+        var another = new ProcessBuilder(ProcessHandle.current().info().command().orElseThrow(), "-cp",
+                System.getProperty("java.class.path"), Another.class.getName(), volume.toString())
+                .redirectError(ProcessBuilder.Redirect.INHERIT).start();
+        try {
+            var lines = another.inputReader().lines().iterator();
+            var line = lines.next();
+            while (!line.endsWith("source")) {
+                line = lines.next();
+            }
+            var file = Path.of(line);
+            instance(volume);
+            assertThat(file).as("it is still working on it").exists();
+
+            another.destroyForcibly().waitFor(10, TimeUnit.SECONDS);
+            assertThat(file).exists();
+            instance(volume);
+            assertThat(file).as("nobody will come back for it").doesNotExist();
+            assertThat(file.getParent().getParent()).doesNotExist();
+        } finally {
+            another.destroyForcibly();
+        }
+    }
+}

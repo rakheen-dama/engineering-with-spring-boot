@@ -147,8 +147,14 @@ export class Screening {
   jump = (seconds: number) => {
     const to = Math.min(Math.max(0, seconds), this.state.watch?.lengthSeconds ?? 0);
     this.begun = true;
-    if (!this.there) this.beginsAt = to;
+    if (!this.there) {
+      // hls.js has been told where to begin, and would still go there once it has the first piece.
+      this.beginsAt = to;
+      if (this.hls?.levels.length) this.hls.startLoad(to);
+    }
     this.video.currentTime = to;
+    // Drawn at once: a slider that still shows the old place would be moved back to it by its own second event.
+    this.set({ time: this.where() });
   };
 
   /** From where it is now, not from what was drawn last: keys come faster than that. */
@@ -177,15 +183,16 @@ export class Screening {
     if (this.hls?.levels.length) this.hls.nextLevel = this.level(choice);
   };
 
-  /** Another device took over; here it goes on where that one was, as a new viewing. */
+  /** Another device took over; here it goes on where that one is by now, as a new viewing. */
   goOnHere = async () => {
-    const there = this.state.superseded;
-    if (!there || this.state.goingOn) return;
+    if (!this.state.superseded || this.state.goingOn) return;
     this.set({ goingOn: true, goOnError: null });
     try {
-      this.viewing(await this.client.post<Viewing>(`${this.path}/viewings`));
-      this.set({ superseded: null, notSaved: false });
-      this.jump(there.position);
+      const answer = await this.client.post<Viewing>(`${this.path}/viewings`);
+      if (this.gone.signal.aborted) return;
+      this.viewing(answer);
+      this.set({ superseded: null, notSaved: false, pickedUpAt: answer.startAt > 0 ? answer.startAt : null, offered: null });
+      this.jump(answer.startAt);
       this.play();
     } catch (e) {
       this.set({ goOnError: e });
@@ -264,7 +271,7 @@ export class Screening {
       if (this.gone.signal.aborted) return;
       // Once the player has been told where to begin, it isn't moved about any more.
       if (this.told) this.set({ offered: answer.startAt > 0 ? answer.startAt : null });
-      else if (answer.startAt > 0) {
+      else if (answer.startAt > 0 && !this.begun) {
         this.beginsAt = answer.startAt;
         this.set({ pickedUpAt: answer.startAt, time: answer.startAt });
       }

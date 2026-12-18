@@ -13,7 +13,7 @@ public enum Reason {
     PICTURE_TOO_LARGE("The picture is larger than 1920 × 1080."),
     TOO_DEMANDING("This file needs more time or memory than we give one clip."),
     DAMAGED("The file begins well, but part of it can't be read."),
-    GAVE_UP("Something on our side didn't work for a whole day. Please upload it again.");
+    GAVE_UP("Something on our side kept going wrong with this clip. Please upload it again.");
 
     private final String text;
 

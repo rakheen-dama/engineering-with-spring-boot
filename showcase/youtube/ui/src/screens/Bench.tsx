@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Failure, Link, Quiet, StatusBadge, Still, textLink, Words } from "../app/components";
 import { useApp, useTitle } from "../app/context";
 import { useAction, useLive } from "../app/live";
+import { useStages } from "../app/uploading";
 import type { Clip, Page } from "../app/types";
 import { dayAndTime, megabytes } from "../logic/format";
 import { onItsWay, statusWord } from "../logic/saying";
@@ -10,9 +11,10 @@ import { onItsWay, statusWord } from "../logic/saying";
 const newestFirst = (a: Clip, b: Clip) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id);
 
 export function Bench() {
-  const { client, person } = useApp();
+  const { client, person, uploading } = useApp();
   useTitle("My bench");
   const list = useLive<Page<Clip>>("/api/bench/clips", (page) => (page === null ? 5000 : page.items.some((c) => onItsWay(c.status)) ? 2000 : null));
+  useStages(uploading.job?.phase, list.reload);
   const [older, setOlder] = useState<{ items: Clip[]; cursor: string | null } | null>(null);
   const { busy, error, run } = useAction();
   const next = older ? older.cursor : (list.data?.nextCursor ?? null);

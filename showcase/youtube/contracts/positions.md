@@ -14,7 +14,7 @@ A report `(viewing, order)` is compared with what is stored:
 | a larger viewing, any order | `saved` | another device has taken over |
 | the same viewing, a larger order | `saved` | jumping back counts: the position itself is never compared |
 | the same viewing, the same or a smaller order | `late` | nothing changes; the page does nothing |
-| a smaller viewing | `superseded` | nothing changes. The page pauses, says "You carried on on another device", sends no more reports, and offers "Go on here at 1:11" (the `position` in the answer), which starts a new viewing |
+| a smaller viewing | `superseded` | nothing changes. The page pauses, says "You carried on on another device", sends no more reports, and offers "Go on here at 1:11" (the `position` in the answer), which starts a new viewing and plays from that answer's `startAt`: the other device may have gone on since |
 
 - **Opening a clip changes nothing.** A new viewing counts from its first report. So a page that is merely opened doesn't stop the
   other device.

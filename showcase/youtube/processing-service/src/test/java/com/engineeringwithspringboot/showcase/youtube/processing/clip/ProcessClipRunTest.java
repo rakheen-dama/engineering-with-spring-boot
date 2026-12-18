@@ -12,6 +12,8 @@ import com.engineeringwithspringboot.showcase.youtube.processing.media.Reason;
 import com.engineeringwithspringboot.showcase.youtube.processing.media.Unusable;
 import com.engineeringwithspringboot.showcase.youtube.processing.support.Away;
 import com.engineeringwithspringboot.showcase.youtube.processing.support.Infra;
+import com.engineeringwithspringboot.showcase.youtube.processing.support.OurFault;
+import io.temporal.api.history.v1.HistoryEvent;
 import io.temporal.api.workflowservice.v1.DescribeWorkflowExecutionRequest;
 import io.temporal.client.WorkflowClient;
 import io.temporal.client.WorkflowClientOptions;
@@ -24,6 +26,7 @@ import io.temporal.serviceclient.WorkflowServiceStubsOptions;
 import io.temporal.testing.WorkflowReplayer;
 import io.temporal.worker.WorkerFactory;
 import io.temporal.worker.WorkerOptions;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -31,6 +34,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -175,7 +179,7 @@ class ProcessClipRunTest {
     @Test
     void aClipThatNeedsNothingIsLeftAlone() throws Exception {
         var tasks = new FakeTasks();
-        tasks.answer = new Start(false, null, null, "already-published");
+        tasks.answer = new Start(false, null, null, "already-published", 0, 0);
         worker(tasks);
 
         assertThat(result(start(Duration.ofMinutes(1)))).isEqualTo(Outcome.nothingToDo("already-published"));
@@ -318,6 +322,68 @@ class ProcessClipRunTest {
         worker(tasks);
         assertThatThrownBy(() -> result(start(Duration.ofMinutes(1)))).isInstanceOf(WorkflowFailedException.class);
         assertThat(tasks.refused).isEmpty();
+    }
+
+    /** What failed five times fails again: without this it would be tried for ever, with all its transcoding. */
+    @Test
+    void theSixthRunDoesNoWork() throws Exception {
+        var tasks = new FakeTasks();
+        tasks.answer = new Start(true, "tomas", Instant.now(), null, 1, 6);
+        worker(tasks);
+        var run = start(Duration.ofMinutes(1));
+
+        assertThat(result(run)).isEqualTo(Outcome.refused(Reason.GAVE_UP));
+        assertThat(tasks.log).containsExactly("+ ask", "- ask", "+ removeAll", "- removeAll", "+ reportRefused",
+                "- reportRefused");
+        assertThat(tasks.reported.steps().get(1).state()).isEqualTo(StepState.FAILED);
+        replays(run);
+
+        tasks.answer = new Start(true, "tomas", Instant.now(), null, 1, 5);
+        assertThat(result(start(Duration.ofMinutes(1)))).as("the fifth is a run like any other").isEqualTo(Outcome.published());
+    }
+
+    /** A run that another worker began before {@code start} said more: its answer had neither a size nor a count. */
+    @Test
+    void runsThatWereUnderWayGoOn() throws Exception {
+        try (var file = getClass().getResourceAsStream("/before-runs-were-counted.json")) {
+            WorkflowReplayer.replayWorkflowExecution(new String(file.readAllBytes(), StandardCharsets.UTF_8), ProcessClipRun.class);
+        }
+    }
+
+    /** 5 GB at 5 MB/s are 1,000 s, and the step has work to do besides. */
+    @Test
+    void aLargeFileHasTimeToArrive() throws Exception {
+        var tasks = new FakeTasks();
+        worker(tasks);
+        var run = start(Duration.ofHours(5));
+        result(run);
+        var limits = client.fetchHistory(run.getExecution().getWorkflowId()).getEvents().stream()
+                .filter(HistoryEvent::hasActivityTaskScheduledEventAttributes)
+                .map(HistoryEvent::getActivityTaskScheduledEventAttributes)
+                .collect(Collectors.toMap(a -> a.getActivityType().getName(), a -> a.getStartToCloseTimeout().getSeconds(),
+                        (one, same) -> one));
+        assertThat(limits.get("Check")).isGreaterThanOrEqualTo(1000 + 30);
+        assertThat(limits.get("Cut")).isGreaterThanOrEqualTo(1000 + 2 * 3600);
+        assertThat(limits.get("Transcode")).as("from one chunk, which may be all of it").isGreaterThanOrEqualTo(1000 + 70);
+    }
+
+    /** A full disk isn't the file's fault, however often it happens. */
+    @Test
+    void whatGoesWrongOnOurSideIsTriedAgain() throws Exception {
+        var tasks = new FakeTasks();
+        tasks.before = (task, time) -> {
+            if (List.of("check", "cut").contains(task) && time <= 4) {
+                throw new OurFault("no space left");
+            }
+        };
+        tasks.during = (task, time) -> {
+            if (task.equals("piece-480p-2") && time <= 4) {
+                throw new OurFault("no space left");
+            }
+        };
+        worker(tasks);
+        assertThat(result(start(Duration.ofMinutes(1)))).isEqualTo(Outcome.published());
+        assertThat(tasks.reported.qualities().get(1).pieces().get(2).tries()).isEqualTo(5);
     }
 
     /** video-service doesn't want it any more (404, 409): what nobody will ever show doesn't stay behind. */

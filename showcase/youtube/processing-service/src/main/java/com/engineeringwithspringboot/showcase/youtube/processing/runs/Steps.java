@@ -2,6 +2,7 @@ package com.engineeringwithspringboot.showcase.youtube.processing.runs;
 
 import com.engineeringwithspringboot.showcase.youtube.processing.clip.Attempt.Notes;
 import com.engineeringwithspringboot.showcase.youtube.processing.clip.ProcessClip.Order;
+import com.engineeringwithspringboot.showcase.youtube.processing.clip.ProcessClip.View;
 import com.engineeringwithspringboot.showcase.youtube.processing.clip.ProcessClipRun;
 import com.engineeringwithspringboot.showcase.youtube.processing.clip.Processing;
 import com.engineeringwithspringboot.showcase.youtube.processing.clip.Processing.Piece;
@@ -10,6 +11,7 @@ import com.engineeringwithspringboot.showcase.youtube.processing.clip.Processing
 import com.engineeringwithspringboot.showcase.youtube.processing.clip.Processing.QualityPieces;
 import com.engineeringwithspringboot.showcase.youtube.processing.clip.Processing.State;
 import com.engineeringwithspringboot.showcase.youtube.processing.clip.Processing.Step;
+import com.engineeringwithspringboot.showcase.youtube.processing.clip.Processing.StepState;
 import com.engineeringwithspringboot.showcase.youtube.processing.support.Fact;
 import io.temporal.api.enums.v1.PendingActivityState;
 import io.temporal.api.enums.v1.WorkflowExecutionStatus;
@@ -68,11 +70,31 @@ record Steps(String workflowId, State state, List<Step> steps, Pieces pieces, Li
         boolean running = seen.tasks().getWorkflowExecutionInfo().getStatus()
                 == WorkflowExecutionStatus.WORKFLOW_EXECUTION_STATUS_RUNNING;
         var run = seen.view().processing();
+        tasks.keySet().removeIf(task -> done(task, seen.view()));
         var qualities = run.qualities().stream().map(q -> new QualityPieces(q.name(), withTasks(q, tasks))).toList();
         var pieces = Processing.sum(qualities);
         var trouble = trouble(tasks.values());
         return new Steps(run.workflowId(), running ? State.RUNNING : State.FINISHED, run.steps(), pieces, qualities, trouble,
                 facts(seen.view().order(), repeats, pieces, seen.view().lost(), trouble));
+    }
+
+    /** The run was asked after Temporal, so it may know of a task's end that Temporal's list doesn't have yet. */
+    private static boolean done(String task, View view) {
+        var run = view.processing();
+        for (var quality : run.qualities()) {
+            for (int i = 0; i < quality.pieces().size(); i++) {
+                if (task.equals(ProcessClipRun.pieceTask(quality.name(), i))) {
+                    return quality.pieces().get(i).state() == PieceState.DONE;
+                }
+            }
+        }
+        return view.ended().contains(task) || run.steps().stream().anyMatch(s -> s.state() == StepState.DONE
+                && task.equals(switch (s.step()) {
+                    case CHECKED -> "check";
+                    case CUT -> "cut";
+                    case PUBLISHED -> "playlists";
+                    default -> "";
+                }));
     }
 
     private static List<Piece> withTasks(QualityPieces quality, Map<String, Task> tasks) {

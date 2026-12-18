@@ -86,6 +86,10 @@ export class Mock {
    * answer breaks off after its first bytes. "cut" breaks off before them: then Chrome sends the request again by itself, POST or not.
    */
   instead: ((call: { method: string; path: string; person: string | null; body: any }) => { status: number; code: string; more?: object } | "lost" | "cut" | "late" | undefined) | null = null;
+  /** A call waits here before anything is done with it. */
+  before: ((call: { method: string; path: string }) => Promise<void> | undefined) | null = null;
+  /** Asked once the first MiB of a part is there: the door takes nothing more of it until this is settled. */
+  standstill: ((part: { clip: string; part: number }) => Promise<void> | undefined) | null = null;
   atTheDoor: ((part: { clip: string; part: number; query: URLSearchParams }) => number | "lost" | "late" | undefined) | null = null;
   atTheEdge: ((file: { clip: string; file: string }) => number | "late" | undefined) | null = null;
   /** Watching addresses made before this one are answered 410 (or 403). */
@@ -97,6 +101,7 @@ export class Mock {
   private signed = 0;
 
   calls: ApiCall[] = [];
+  /** What was sent to the door; status 0: it broke off. */
   parts: { clip: string; part: number; status: number; bytes: number }[] = [];
   watched: { clip: string; file: string; status: number; cache: string }[] = [];
   /** Whatever didn't keep to the contract. The tests want this empty. */
@@ -271,6 +276,7 @@ export class Mock {
   private async api(req: IncomingMessage, res: ServerResponse, url: URL) {
     const method = req.method!;
     const raw = await read(req);
+    if (!raw) return; // broke off halfway: nobody has asked for anything
     const body = raw.length ? JSON.parse(raw.toString()) : undefined;
     const header = req.headers["x-acting-as"];
     const person = typeof header === "string" ? header : null;
@@ -289,6 +295,7 @@ export class Mock {
     };
     const problem = (status: number, code: string, detail: string, more: object = {}) => answer(status, { title: code, status, detail, code, ...more });
     try {
+      await this.before?.({ method, path: url.pathname });
       if (!op) throw new Refused(404, "not-found", "There is no such thing.");
       const instead = this.instead?.({ method, path: url.pathname, person, body });
       if (instead === "late") return;
@@ -503,7 +510,8 @@ export class Mock {
     if (req.method === "OPTIONS") return void res.writeHead(204, { ...open, "Access-Control-Allow-Methods": "PUT", "Access-Control-Allow-Headers": "*" }).end();
     const clip = url.pathname.split("/").at(-1)!;
     const part = Number(url.searchParams.get("partNumber"));
-    const bytes = await read(req);
+    const bytes = await read(req, () => this.standstill?.({ clip, part }));
+    if (!bytes) return void this.parts.push({ clip, part, status: 0, bytes: 0 }); // storage keeps a part only when all of it has arrived
     const answer = (status: number, headers: Record<string, string> = {}) => {
       this.parts.push({ clip, part, status, bytes: bytes.length });
       res.writeHead(status, { ...open, ...headers }).end();
@@ -557,14 +565,20 @@ export class Mock {
   }
 }
 
-async function read(req: IncomingMessage): Promise<Buffer> {
+/** The whole body, or null: who asked gave up in the middle. */
+async function read(req: IncomingMessage, standstill?: () => Promise<void> | undefined): Promise<Buffer | null> {
   const all: Buffer[] = [];
+  let bytes = 0;
   try {
-    for await (const chunk of req) all.push(chunk as Buffer);
+    for await (const chunk of req) {
+      all.push(chunk as Buffer);
+      bytes += (chunk as Buffer).length;
+      if (bytes >= 2 ** 20) await standstill?.();
+    }
   } catch {
-    // The page gave up in the middle.
+    return null;
   }
-  return Buffer.concat(all);
+  return req.complete ? Buffer.concat(all) : null;
 }
 
 /** Something on every screen. */

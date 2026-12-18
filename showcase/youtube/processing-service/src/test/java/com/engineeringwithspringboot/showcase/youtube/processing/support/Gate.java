@@ -52,8 +52,9 @@ public final class Gate {
 
     private void accept(ServerSocket listening) {
         while (true) {
+            Socket in = null;
             try {
-                var in = listening.accept();
+                in = listening.accept();
                 open.add(in);
                 var out = new Socket(InetAddress.getLoopbackAddress(), target);
                 open.add(out);
@@ -65,6 +66,10 @@ public final class Gate {
                 pipe(in, out);
                 pipe(out, in);
             } catch (IOException e) {
+                if (in != null) {                 // the server behind it isn't there
+                    open.remove(in);
+                    close(in);
+                }
                 if (listening.isClosed()) {
                     return;
                 }

@@ -81,7 +81,15 @@ public final class Api {
     }
 
     public Reply start(UUID clip) {
-        return internal("POST", "/internal/clips/" + clip + "/start", null);
+        return start(clip, "the-first-run");
+    }
+
+    public Reply start(UUID clip, String run) {
+        return internal("POST", "/internal/clips/" + clip + "/start", "{\"run\":\"" + run + "\"}");
+    }
+
+    public Reply waiting(String after) {
+        return internal("GET", "/internal/clips/waiting" + (after == null ? "" : "?after=" + after), null);
     }
 
     public Reply published(UUID clip, String body) {

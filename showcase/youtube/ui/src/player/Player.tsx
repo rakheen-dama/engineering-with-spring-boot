@@ -93,6 +93,7 @@ export function Player({ clipId, title, poster, children }: { clipId: string; ti
 /** The ruler, the trail on it, and the hand that moves along: one thing to look at, and to drag. */
 function Timeline({ state, length, jump, jumpBy, toggle }: { state: ScreeningState; length: number; jump: (seconds: number) => void; jumpBy: (seconds: number) => void; toggle: () => void }) {
   const [held, setHeld] = useState<number | null>(null); // while it is being dragged
+  const dragging = useRef(false);
   const at = held ?? state.time;
   const [small, large] = marks(length || 1);
   const ticks = length ? Array.from({ length: Math.floor(length / small) + 1 }, (_, i) => i * small) : [];
@@ -108,8 +109,11 @@ function Timeline({ state, length, jump, jumpBy, toggle }: { state: ScreeningSta
   };
   const letGo = () => {
     if (held !== null) jump(held);
+    dragging.current = false;
     setHeld(null);
   };
+  // Assistive technology moves the value without a pointer or a key.
+  const moved = (to: number) => (dragging.current ? setHeld(to) : jump(to));
   return (
     <div className="relative h-[4.75rem] select-none">
       <div aria-hidden className="absolute inset-x-0 top-0 h-6 text-foreground/60">
@@ -125,7 +129,7 @@ function Timeline({ state, length, jump, jumpBy, toggle }: { state: ScreeningSta
         <div aria-hidden className="absolute -top-2 h-10 w-0.5 -translate-x-1/2 bg-foreground" style={{ left: where(at) }}><span className="absolute -top-1 left-1/2 size-2.5 -translate-x-1/2 rotate-45 rounded-[2px] bg-foreground" /></div>
         <input type="range" min={0} max={length || 1} step={0.1} value={at} disabled={!length} aria-label="Where in the clip" aria-valuetext={`${spoken(at)} of ${spoken(length)}`} data-testid="timeline"
           className="absolute inset-x-0 -top-2 h-10 w-full cursor-pointer opacity-0" onKeyDown={keys}
-          onChange={(e) => setHeld(Number(e.target.value))} onPointerUp={letGo} onPointerCancel={() => setHeld(null)} onBlur={letGo} />
+          onChange={(e) => moved(Number(e.target.value))} onPointerDown={() => (dragging.current = true)} onPointerUp={letGo} onPointerCancel={() => ((dragging.current = false), setHeld(null))} onBlur={letGo} />
         <span className="pointer-events-none absolute -inset-x-1 -top-2.5 h-11 rounded-md outline-2 outline-transparent [input:focus-visible+&]:outline-ring" />
       </div>
     </div>

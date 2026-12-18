@@ -32,6 +32,9 @@ public class Clips {
             c.refusal_text, c.processing::text AS processing""";
     private static final String SELECT = "SELECT " + COLUMNS + " FROM clips c JOIN benches b USING (maker) ";
 
+    private static final String WAITING = "waiting";
+    private static final int MOST_WAITING = 100;
+
     /** A bench that has something to watch, with its newest clips. */
     public record Shelved(Bench bench, Page<Clip> clips) {
     }
@@ -113,13 +116,22 @@ public class Clips {
         return counts;
     }
 
-    /** Uploaded or in processing, and nothing has changed for over a minute; the longest first. */
-    public List<Waiting> waiting() {
-        return jdbc.sql("""
-                SELECT id, uploaded_at FROM clips
+    /**
+     * Uploaded or in processing, and nothing has changed for over a minute; the longest first, a page at a time. A clip that
+     * changes in between leaves the list, and the others keep their places.
+     */
+    public Page<Waiting> waiting(String after) {
+        var from = Cursor.after(WAITING, after);
+        record Row(Waiting clip, Instant since) {
+        }
+        var rows = jdbc.sql("""
+                SELECT id, uploaded_at, changed_at FROM clips
                 WHERE status IN ('uploaded', 'processing') AND changed_at < now() - interval '1 minute'
-                ORDER BY changed_at LIMIT 100""")
-                .query((row, n) -> new Waiting(row.getObject(1, UUID.class), instant(row, "uploaded_at"))).list();
+                  AND (changed_at, id) > (?, ?)
+                ORDER BY changed_at, id LIMIT ?""").params(Timestamp.from(from.at()), from.id(), MOST_WAITING + 1)
+                .query((row, n) -> new Row(new Waiting(row.getObject("id", UUID.class), instant(row, "uploaded_at")),
+                        instant(row, "changed_at"))).list();
+        return Page.of(rows, MOST_WAITING, last -> Cursor.of(WAITING, last.since(), last.clip().clipId())).map(Row::clip);
     }
 
     /** Every clip that changed this recently. */

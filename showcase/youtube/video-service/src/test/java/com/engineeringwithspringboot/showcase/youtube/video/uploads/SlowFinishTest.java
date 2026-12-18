@@ -92,4 +92,20 @@ class SlowFinishTest extends WholeTest {
         assertThat(opened.status()).isEqualTo(201);
         assertThat(announce.apply(0).text("clipId")).isEqualTo(opened.text("clipId"));
     }
+
+    /** Opening isn't repeatable: storage would open a second one, and nobody would know the first. The page asks again. */
+    @Test
+    void openedOnceAlsoWhenTheAnswerGetsLost() {
+        jdbc.sql("UPDATE clips SET status = 'discarded', upload_id = NULL WHERE status IN ('opening', 'unfinished')").update();
+        sweeper.sweep();
+        var key = UUID.randomUUID().toString();
+        int before = StorageServer.openUploads();
+        STORAGE.loseAnswer("uploads");
+
+        var answer = api.post("mara", "/api/uploads", Maker.file("Lost", 10), key);
+
+        assertThat(StorageServer.openUploads()).as("uploads opened by one request").isEqualTo(before + 1);
+        isProblem(answer, 503, "storage-unavailable");
+        assertThat(api.post("mara", "/api/uploads", Maker.file("Lost", 10), key).status()).isEqualTo(201);
+    }
 }

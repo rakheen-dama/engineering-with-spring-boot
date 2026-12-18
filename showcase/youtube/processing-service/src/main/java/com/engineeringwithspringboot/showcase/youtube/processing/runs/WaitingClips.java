@@ -1,6 +1,7 @@
 package com.engineeringwithspringboot.showcase.youtube.processing.runs;
 
 import com.engineeringwithspringboot.showcase.youtube.processing.clip.VideoService;
+import com.engineeringwithspringboot.showcase.youtube.processing.clip.VideoService.Waiting;
 import com.engineeringwithspringboot.showcase.youtube.processing.support.Away;
 import com.engineeringwithspringboot.showcase.youtube.processing.support.Refused;
 import io.temporal.failure.ApplicationFailure;
@@ -18,6 +19,9 @@ class WaitingClips {
 
     private static final Logger log = LoggerFactory.getLogger(WaitingClips.class);
 
+    /** So many failures in a row aren't about the clips: the next round is soon enough. */
+    private static final int AWAY = 3;
+
     private final VideoService videoService;
     private final Runs runs;
 
@@ -29,14 +33,40 @@ class WaitingClips {
     @Scheduled(initialDelayString = "${processing.video-service.ask-every}",
             fixedDelayString = "${processing.video-service.ask-every}")
     void start() {
-        try {
-            for (var clip : videoService.waiting()) {
-                if (runs.start(clip.clipId(), clip.uploadedAt(), null)) {
-                    log.info("clip {}: nobody had announced it", clip.clipId());
+        String after = null;
+        int failedInARow = 0;
+        while (true) {
+            VideoService.Page page;
+            try {
+                page = videoService.waiting(after);
+            } catch (Away | ApplicationFailure e) {
+                return;                          // the log has a line about it
+            }
+            for (var clip : page.items()) {
+                failedInARow = started(clip) ? 0 : failedInARow + 1;
+                if (failedInARow == AWAY) {
+                    return;
                 }
             }
-        } catch (Away | Refused | ApplicationFailure e) {
-            // it is asked again soon, and the log has a line about who isn't answering
+            if (page.next() == null || page.next().equals(after)) {
+                return;
+            }
+            after = page.next();
+        }
+    }
+
+    /** One that can't be started must not hide those behind it. */
+    private boolean started(Waiting clip) {
+        try {
+            if (runs.start(clip.clipId(), clip.uploadedAt(), null)) {
+                log.info("clip {}: nobody had announced it", clip.clipId());
+            }
+            return true;
+        } catch (Refused e) {
+            return false;                        // Temporal, and the log has a line about it
+        } catch (RuntimeException e) {
+            log.warn("clip {} couldn't be started: {}", clip.clipId(), e.toString());
+            return false;
         }
     }
 }

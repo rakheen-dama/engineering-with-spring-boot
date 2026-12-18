@@ -7,14 +7,19 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
+import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
+import software.amazon.awssdk.awscore.retry.AwsRetryStrategy;
 import software.amazon.awssdk.core.checksums.RequestChecksumCalculation;
 import software.amazon.awssdk.core.checksums.ResponseChecksumValidation;
+import software.amazon.awssdk.core.client.config.ClientOverrideConfiguration;
 import software.amazon.awssdk.core.exception.SdkClientException;
+import software.amazon.awssdk.http.SdkHttpClient;
 import software.amazon.awssdk.http.apache5.Apache5HttpClient;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
@@ -29,7 +34,8 @@ import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 
 /**
  * {@code uploads/<clip id>} in storage (contracts/storage.md): opening an upload, what it has, putting the file together,
- * and signed addresses for single parts. The bytes never come through here. A call gets 2 s a try and 5 s in all.
+ * and signed addresses for single parts. The bytes never come through here. A call gets 2 s a try and 5 s in all;
+ * opening gets one try.
  */
 @Component
 public class Storage implements AutoCloseable {
@@ -54,7 +60,9 @@ public class Storage implements AutoCloseable {
     private static final int NOT_ALLOWED = 403;            // our own key: storage is still starting, or set up wrong
 
     private final OutageLog log = new OutageLog(LoggerFactory.getLogger(Storage.class), "storage");
+    private final SdkHttpClient http;                  // shared by both
     private final S3Client s3;
+    private final S3Client once;                       // for what must not be repeated by itself
     private final S3Presigner signer;
     private final String bucket;
 
@@ -62,25 +70,34 @@ public class Storage implements AutoCloseable {
         var storage = properties.storage();
         var key = StaticCredentialsProvider.create(AwsBasicCredentials.create(storage.accessKey(), storage.secretKey()));
         this.bucket = storage.bucket();
-        this.s3 = S3Client.builder()
-                .endpointOverride(storage.endpoint()).region(Region.of(storage.region())).credentialsProvider(key)
-                .forcePathStyle(true)
-                // Every other S3 understands requests without the newer checksums; parts get none from the browser either.
-                .requestChecksumCalculation(RequestChecksumCalculation.WHEN_REQUIRED)
-                .responseChecksumValidation(ResponseChecksumValidation.WHEN_REQUIRED)
-                .httpClientBuilder(Apache5HttpClient.builder().maxConnections(100)
-                        .connectionTimeout(Duration.ofSeconds(1)).connectionAcquisitionTimeout(Duration.ofSeconds(1)))
-                .overrideConfiguration(o -> o.apiCallAttemptTimeout(TRY).apiCallTimeout(IN_ALL))
-                .build();
+        this.http = Apache5HttpClient.builder().maxConnections(100)
+                .connectionTimeout(Duration.ofSeconds(1)).connectionAcquisitionTimeout(Duration.ofSeconds(1)).build();
+        this.s3 = client(storage, key, o -> o.apiCallAttemptTimeout(TRY).apiCallTimeout(IN_ALL));
+        this.once = client(storage, key, o -> o.apiCallTimeout(IN_ALL).retryStrategy(AwsRetryStrategy.doNotRetry()));
         this.signer = S3Presigner.builder()
                 .endpointOverride(properties.upload().baseUrl()).region(Region.of(storage.region())).credentialsProvider(key)
                 .serviceConfiguration(S3Configuration.builder().pathStyleAccessEnabled(true).build())
                 .build();
     }
 
-    /** Opens an upload and says what storage calls it. */
+    private S3Client client(VideoProperties.Storage storage, AwsCredentialsProvider key,
+                            Consumer<ClientOverrideConfiguration.Builder> limits) {
+        return S3Client.builder()
+                .endpointOverride(storage.endpoint()).region(Region.of(storage.region())).credentialsProvider(key)
+                .forcePathStyle(true)
+                // Every other S3 understands requests without the newer checksums; parts get none from the browser either.
+                .requestChecksumCalculation(RequestChecksumCalculation.WHEN_REQUIRED)
+                .responseChecksumValidation(ResponseChecksumValidation.WHEN_REQUIRED)
+                .httpClient(http).overrideConfiguration(limits)
+                .build();
+    }
+
+    /**
+     * Opens an upload and says what storage calls it. One try with all the time there is: storage opens another one each time
+     * it is asked, and nobody would know the one whose answer got lost.
+     */
     String open(UUID clip) {
-        return ask(() -> s3.createMultipartUpload(r -> r.bucket(bucket).key(key(clip))).uploadId());
+        return ask(() -> once.createMultipartUpload(r -> r.bucket(bucket).key(key(clip))).uploadId());
     }
 
     /** Every part storage has, by number. Empty: it knows no such upload (any more). */
@@ -195,5 +212,7 @@ public class Storage implements AutoCloseable {
     public void close() {
         signer.close();
         s3.close();
+        once.close();
+        http.close();
     }
 }

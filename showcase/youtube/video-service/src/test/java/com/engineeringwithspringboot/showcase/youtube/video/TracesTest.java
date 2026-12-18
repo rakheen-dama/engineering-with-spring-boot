@@ -51,6 +51,7 @@ class TracesTest extends WholeTest {
                 "{\"fingerprint\":\"" + "0".repeat(64) + "\",\"parts\":[1]}");
         Contract.fits("post", "/api/uploads/{id}/addresses", address);
         var uploadId = jdbc.sql("SELECT upload_id FROM clips WHERE id = ?").param(upload).query(String.class).single();
+        assertThat(api.internal("GET", "/internal/clips/waiting", null).status()).as("processing-service's question, every 30 s").isEqualTo(200);
         // The flusher asks Redis for the time every 5 s. Two rounds, then what was asked for last must be here.
         long rounds = timesAsked();
         await("two flushes").atMost(Duration.ofSeconds(30)).until(() -> timesAsked() >= rounds + 2);
@@ -58,7 +59,7 @@ class TracesTest extends WholeTest {
         await("the last request's span").atMost(Duration.ofSeconds(30)).until(() -> RECEIVED.indexOf("/api/benches/{bench}/clips") >= 0);
 
         assertThat(RECEIVED).contains("/api/clips/{id}/watch", "hget");
-        assertThat(RECEIVED.toString().toLowerCase()).doesNotContain("zrangebyscore", "ping", "task ")
+        assertThat(RECEIVED.toString().toLowerCase()).doesNotContain("zrangebyscore", "ping", "task ", "/internal/clips/waiting")
                 .doesNotContain("x-amz", "uploadid", watch.split("/")[4].toLowerCase(), uploadId.toLowerCase(),
                         StorageServer.SECRET, StorageServer.EDGE_SECRET);
     }

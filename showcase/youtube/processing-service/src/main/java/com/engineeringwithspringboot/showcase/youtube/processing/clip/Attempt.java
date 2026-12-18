@@ -4,6 +4,7 @@ import com.engineeringwithspringboot.showcase.youtube.processing.media.Reason;
 import com.engineeringwithspringboot.showcase.youtube.processing.media.Unusable;
 import com.engineeringwithspringboot.showcase.youtube.processing.support.Away;
 import com.engineeringwithspringboot.showcase.youtube.processing.support.Interrupted;
+import com.engineeringwithspringboot.showcase.youtube.processing.support.OurFault;
 import io.temporal.activity.Activity;
 import io.temporal.activity.ActivityExecutionContext;
 import io.temporal.client.ActivityCanceledException;
@@ -90,6 +91,10 @@ public final class Attempt {
             throw Failures.tryAgain(e.getMessage());
         } catch (ApplicationFailure | ActivityCompletionException e) {
             throw e;
+        } catch (OurFault e) {
+            attempt.note(n -> n.failed(attempt.begun));
+            log.warn("{} of {} is tried again: {}", attempt.notes.task(), attempt.clip(), e.getMessage());
+            throw Failures.tryAgain("something on our side didn't work; the log has it");
         } catch (RuntimeException e) {
             attempt.note(n -> n.failed(attempt.begun));
             log.error("{} of {} failed", attempt.notes.task(), attempt.clip(), e);
@@ -111,6 +116,11 @@ public final class Attempt {
         if (notes.away() != null) {
             note(Notes::answered);
         }
+    }
+
+    /** Temporal's id of the run this belongs to. */
+    String run() {
+        return context.getInfo().getWorkflowRunId();
     }
 
     int tries() {

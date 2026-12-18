@@ -78,8 +78,8 @@ class ServiceTest {
 
     @DynamicPropertySource
     static void settings(DynamicPropertyRegistry registry) throws IOException {
-        Files.createDirectories(WORK.resolve("task-left-by-a-killed-worker"));                           // gap 17
-        Files.writeString(WORK.resolve("task-left-by-a-killed-worker/source"), "500 MB");
+        Files.createDirectories(WORK.resolve("instance-killed/task-1"));                                 // gap 17
+        Files.writeString(WORK.resolve("instance-killed/task-1/source"), "500 MB");
         Map.of("TEMPORAL_ADDRESS", "127.0.0.1:" + TEMPORAL_GATE.port(),
                 "STORAGE_URL", "http://127.0.0.1:" + STORAGE_GATE.port(),
                 "VIDEO_URL", "http://127.0.0.1:" + VIDEO.port(),
@@ -146,7 +146,9 @@ class ServiceTest {
 
         until().until(() -> files("work/" + id + "/").isEmpty());
         until().until(() -> steps(id, "tomas").getBody().contains("\"state\":\"finished\""));
-        assertThat(Files.list(WORK)).as("its own disk is empty again").isEmpty();
+        try (var all = Files.walk(WORK)) {
+            assertThat(all.filter(f -> f.getFileName().toString().startsWith("task-"))).as("its own disk is empty again").isEmpty();
+        }
     }
 
     @Test
@@ -204,7 +206,7 @@ class ServiceTest {
     @Test
     void aClipThatWasNeverAnnouncedIsFoundByAsking() {
         var id = upload(Films.film("640x360", 2));
-        VIDEO.waiting.add(id);
+        VIDEO.waiting.addAll(List.of(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), id));      // on the second page
         ready(id);
         assertThat(facts(id)).contains("nobody announced this file: found by asking video-service");
         assertThat(runs(id)).isEqualTo(1);
@@ -301,7 +303,7 @@ class ServiceTest {
 
     @Test
     void whatAKilledWorkerLeftIsGone() {
-        assertThat(WORK.resolve("task-left-by-a-killed-worker")).doesNotExist();
+        assertThat(WORK.resolve("instance-killed")).doesNotExist();
     }
 
     @Test

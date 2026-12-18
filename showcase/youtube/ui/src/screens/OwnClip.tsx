@@ -3,8 +3,9 @@ import { ArrowLeft, Check, Circle, Loader, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Failure, focusRing, Link, Notice, Quiet, StatusBadge, textLink, Words } from "../app/components";
-import { useFacts, useTitle } from "../app/context";
+import { useApp, useFacts, useTitle } from "../app/context";
 import { useLive } from "../app/live";
+import { useStages } from "../app/uploading";
 import type { Clip, Processing, Step, Steps } from "../app/types";
 import { ApiError } from "../logic/apiError";
 import { clock, megabytes, timeOfDay, took } from "../logic/format";
@@ -13,7 +14,10 @@ import { looks } from "../player/Trail";
 
 /** One of the maker's clips: how far it is, live, and afterwards how it went. */
 export function OwnClip({ id }: { id: string }) {
-  const { data: clip, error } = useLive<Clip>(`/api/clips/${id}`, (c, e) => (c ? (onItsWay(c.status) ? 1000 : null) : e instanceof ApiError && e.maybeLater ? 2000 : null));
+  const { uploading } = useApp();
+  const job = uploading.job?.id === id ? uploading.job : null;
+  const { data: clip, error, reload } = useLive<Clip>(`/api/clips/${id}`, (c, e) => (c ? (onItsWay(c.status) ? 1000 : null) : e instanceof ApiError && e.maybeLater ? 2000 : null));
+  useStages(job?.phase, reload);
   // A run may begin, and end, between two looks at the clip, so both are asked for as long as the clip is on its way.
   const asking = clip !== null && onItsWay(clip.status);
   const answer = useLive<Steps>(asking ? `/api/clips/${id}/steps` : null, () => 1000);
@@ -49,7 +53,12 @@ export function OwnClip({ id }: { id: string }) {
       <Failure error={error} before="This is how far it was." />
       {clip.refusal && <Notice tone="error" testId="refusal" action={<Link to="/upload" className={textLink}>Upload another file</Link>}>{clip.refusal.text}</Notice>}
       {trouble && <Notice tone="warn" testId={trouble.testId}>{trouble.text}</Notice>}
-      {clip.status === "unfinished" && (
+      {clip.status === "unfinished" && (job?.phase === "sending" || job?.phase === "finishing") && (
+        <Notice testId="still-unfinished" action={<Link to="/upload" className={textLink}>Look at it</Link>}>
+          It is being uploaded from this page: {job.parts.filter((p) => p === "sent").length} of {job.parts.length} parts are there.
+        </Notice>
+      )}
+      {clip.status === "unfinished" && job?.phase !== "sending" && job?.phase !== "finishing" && (
         <Notice tone="warn" testId="still-unfinished" action={<Link to="/upload" className={textLink}>Go on with it</Link>}>
           {clip.upload && `${clip.upload.stored} of ${clip.upload.parts} parts are reported. `}Nobody sees this clip until all of it is uploaded.
         </Notice>

@@ -228,6 +228,98 @@ test("it goes on while the maker looks elsewhere, and can be discarded on its wa
   expect(mock.clips.size).toBe(0);
 });
 
+for (const where of ["the list", "the clip"])
+  test(`${where} on My bench notices when the upload of this page is complete`, async ({ mock, as, page }) => {
+    let arrive = () => {};
+    const arrived = new Promise<void>((r) => (arrive = r));
+    mock.before = ({ path }) => (path.endsWith("/finish") ? arrived : undefined);
+    await as("mara", "/upload");
+    await announce(page, filled(1000, 1));
+    await expect(page.getByTestId("sending")).toHaveAttribute("data-phase", "finishing");
+    await page.getByRole("link", { name: "My bench" }).click();
+    const row = page.getByTestId(`clip-${only(mock).id}`);
+    await expect(row.getByTestId("clip-status")).toHaveAttribute("data-status", "unfinished");
+    if (where === "the clip") {
+      await row.click();
+      await expect(page.getByTestId("clip-status")).toHaveAttribute("data-status", "unfinished");
+      await expect(page.getByTestId("still-unfinished")).toContainText("being uploaded from this page");
+    }
+    const asked = mock.calls.length;
+    await page.waitForTimeout(2500);
+    expect(mock.calls.length, "nothing is asked again and again meanwhile").toBe(asked);
+    arrive();
+    await expect(page.getByTestId("clip-status")).toHaveAttribute("data-status", "ready", { timeout: 15_000 });
+  });
+
+test("while one upload is being opened no other can begin", async ({ mock, as, page }) => {
+  const half = mock.clip("mara", "Half", { status: "unfinished", sizeBytes: 1000 });
+  let open = () => {};
+  const opened = new Promise<void>((r) => (open = r));
+  mock.before = ({ method, path }) => (method === "POST" && path === "/api/uploads" ? opened : undefined);
+  await as("mara", "/upload");
+  await announce(page, filled(12_000_000, 1), "First");
+  await expect.poll(() => openings(mock).length).toBe(1);
+  await page.getByRole("link", { name: "My bench" }).click();
+  await page.getByRole("link", { name: "Upload", exact: true }).click();
+  await page.getByTestId("upload-file").setInputFiles(file(filled(2000, 2)));
+  await page.getByTestId("upload-title").fill("Second");
+  await expect(page.getByTestId("upload-start")).toBeDisabled();
+  await expect(page.getByTestId(`unfinished-${half.id}`).getByRole("button", { name: "Choose the same file" })).toBeDisabled();
+  open();
+  await expect(page.getByTestId("sending")).toHaveAttribute("data-phase", "done", { timeout: 15_000 });
+  await expect(page.getByTestId("sending")).toContainText("First");
+  await expect(page.getByTestId("upload-start")).toBeEnabled();
+  expect(openings(mock)).toHaveLength(1);
+});
+
+/** One part of 5 MB on a line of 12 Mbit/s, with the page's clock in the test's hands. */
+async function slowly(page: Page, as: (person: string, path: string) => Promise<unknown>) {
+  await page.clock.install();
+  await as("mara", "/upload");
+  await expect(page.getByTestId("limits")).toContainText("500 MB");
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Network.enable");
+  await cdp.send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: 1_500_000 });
+  await announce(page, filled(5_000_000, 8));
+  await expect(page.getByTestId("part-1")).toHaveAttribute("data-state", "sending");
+}
+
+test("a slow part is left alone for as long as it moves", async ({ mock, as, page }) => {
+  await slowly(page, as);
+  const moved = () => page.getByTestId("sent-so-far").innerText();
+  // 6 x 25 s pass in the page while bytes trickle: more than a limit on the whole would allow.
+  for (let i = 0; i < 6; i++) {
+    const before = await moved();
+    await expect.poll(moved, { intervals: [50] }).not.toBe(before);
+    await page.clock.runFor(25_000);
+  }
+  await expect(page.getByTestId("part-1")).toHaveAttribute("data-state", "sending");
+  await expect(page.getByTestId("sending")).toHaveAttribute("data-phase", "done", { timeout: 15_000 });
+  expect(mock.parts).toEqual([expect.objectContaining({ part: 1, status: 200, bytes: 5_000_000 })]);
+});
+
+test("a part that stands still for 30 s is sent again, and the half that arrived counts for nothing", async ({ mock, as, page }) => {
+  let times = 0;
+  let letGo = () => {};
+  const stuck = new Promise<void>((r) => (letGo = r));
+  let finish = () => {};
+  const mayFinish = new Promise<void>((r) => (finish = r));
+  mock.standstill = () => (mock.parts.length === 0 && times++ === 0 ? stuck : undefined);
+  mock.before = ({ path }) => (path.endsWith("/finish") ? mayFinish : undefined);
+  await slowly(page, as);
+  await expect.poll(() => times, { intervals: [20] }).toBeGreaterThan(0);
+  await page.clock.runFor(31_000);
+  await expect(page.getByTestId("part-1")).toHaveAttribute("data-state", "sent", { timeout: 15_000 });
+  expect(mock.parts.map((p) => [p.status, p.bytes])).toEqual([[200, 5_000_000]]);
+  // Only now does the door come to the end of what was given up. It must not take the place of the whole part.
+  letGo();
+  await expect.poll(() => mock.parts.length).toBe(2);
+  expect(mock.parts[1].status).toBe(0);
+  expect(only(mock).parts.get(1)!.bytes).toBe(5_000_000);
+  finish();
+  await expect(page.getByTestId("sending")).toHaveAttribute("data-phase", "done");
+});
+
 test("a refused file says why", async ({ mock, as, page }) => {
   const clip = mock.clip("mara", "A letter", { status: "uploaded", refusal: "not-a-video" });
   await as("mara", `/bench/${clip.id}`);

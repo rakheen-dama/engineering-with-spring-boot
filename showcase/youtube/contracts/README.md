@@ -120,7 +120,7 @@ The reason and a text that is ready to show, both from processing-service. Nothi
 | `picture-too-large` | The picture is larger than 1920 × 1080. |
 | `too-demanding` | This file needs more time or memory than we give one clip. |
 | `damaged` | The file begins well, but part of it can't be read. |
-| `gave-up` | Something on our side didn't work for a whole day. Please upload it again. |
+| `gave-up` | Something on our side kept going wrong with this clip. Please upload it again. |
 
 A clip that is refused has no published files: what was written to `media/` is removed **before** `refused` is reported, and so are
 the work files.
@@ -135,7 +135,7 @@ the work files.
 | Its result | `{"outcome": "published"}`, `{"outcome": "refused", "reason": "too-long"}`, `{"outcome": "nothing-to-do", "reason": "already-published"}`: all three end as *completed*. The UI says "already published" for the last |
 | Failed | only for a bug, or an error that repeating can't cure |
 | Steps | 1 ask (`start`), 2 check (probe), 3 cut, 4 transcode each (piece, quality), the sound and the still, 5 report `published`, 6 remove `work/<clip id>/`. What becomes of 6 doesn't change the result |
-| When something is away | storage, video-service: again for up to 24 h, at most `RETRY_PAUSE_MAX` apart, then `gave-up`; if even that can't be reported the run fails, and `waiting` gets it started again. A file ffmpeg refuses: 3 tries for a piece, none for the check |
+| When something is away | storage, video-service: again for up to 24 h, at most `RETRY_PAUSE_MAX` apart, then `gave-up`; if even that can't be reported the run fails, and `waiting` gets it started again, five runs at most. A file ffmpeg refuses: 3 tries for a piece, none for the check |
 | One clip at a time has | at most 12 pieces waiting or running |
 
 **Pieces.** Every 4 s of the clip is one piece, and a remainder of at least 1 s is one more (a shorter one belongs to the piece before):
@@ -198,7 +198,7 @@ Each layer is longer than the one inside it. From PLAN.md, "Timeouts".
 
 | Call | Limit | Tries |
 |---|---|---|
-| browser → gateway | 12 s; a part to the upload door: 2 min | the page shows a button; parts are sent again by themselves, 3 times |
+| browser → gateway | 12 s; a part to the upload door: given up after 30 s in which no byte moved, however long it takes in all | the page shows a button; parts are sent again by themselves, 3 times |
 | gateway → services | 1 s to connect, 10 s | none |
 | video-service → storage | 2 s a try, 5 s in all; putting the file together: 8 s, then 202 | the SDK's |
 | video-service → Redis, a database connection | 500 ms, 1 s | none |

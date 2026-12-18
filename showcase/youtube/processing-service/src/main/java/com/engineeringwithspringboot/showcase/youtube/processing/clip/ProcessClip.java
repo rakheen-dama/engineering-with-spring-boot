@@ -7,6 +7,7 @@ import io.temporal.workflow.WorkflowInterface;
 import io.temporal.workflow.WorkflowMethod;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Set;
 
 /** One clip, from the uploaded file to one that plays (contracts/README.md, "Runs in Temporal"). */
 @WorkflowInterface
@@ -41,9 +42,10 @@ public interface ProcessClip {
      * How far it is, as far as the run itself knows: what is running at this moment only Temporal knows.
      *
      * @param owner whom it may be shown to; null until video-service has said
+     * @param ended of sound and still, what is done: {@code processing} has no place for them
      * @param lost  pieces that were being transcoded when a worker died
      */
-    record View(Order order, String owner, Processing processing, int lost) {
+    record View(Order order, String owner, Processing processing, Set<String> ended, int lost) {
     }
 
     @WorkflowMethod(name = "ProcessClip")

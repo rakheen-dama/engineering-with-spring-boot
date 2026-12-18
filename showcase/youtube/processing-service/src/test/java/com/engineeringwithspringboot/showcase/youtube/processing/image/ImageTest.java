@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -95,7 +96,7 @@ class ImageTest {
     void ffmpegRunsWithNothingToKnowAndLittleToUse() {
         ready(upload(Films.film("640x360", 2)));
         var seen = service.run("cat /work/limits");
-        assertThat(seen).containsPattern("Max data size +500000000 +500000000").containsPattern("Max cpu time +60 +60")
+        assertThat(seen).containsPattern("Max data size +500000000 +500000000").containsPattern("Max cpu time +60 +65")
                 .containsPattern("Max file size +20000000 +20000000").containsPattern("Max open files +64 +64")
                 .containsPattern("Max core file size +0 +0").containsPattern("(?m)^1000$").containsPattern("(?m)^environment: *$");
         assertThat(service.run("id -u")).isEqualTo("1001");
@@ -114,6 +115,28 @@ class ImageTest {
             assertThat(service.piecesStarted().stream().filter(p -> p.equals("320:180 0"))).as("three tries").hasSize(3);
         } finally {
             service.run("mv /work/write-too-much /work/enough");
+        }
+    }
+
+    /** A full disk, with and without a word about it, and being killed by somebody else. */
+    @Test
+    void whatGoesWrongOnOurSideRefusesNobody() throws Exception {
+        service.run("touch /work/trouble");
+        var ids = new ArrayList<UUID>();
+        try {
+            for (var size : List.of("300x168", "256x144", "192x108")) {
+                ids.add(upload(Films.film(size, 3)));
+            }
+            ids.forEach(id -> until().until(() -> {
+                assertThat(video.clips.get(id.toString()).status).isEqualTo("processing");
+                return steps(id).path("pieces").path("tries").asInt() > 3;
+            }));
+        } finally {
+            service.run("mv /work/trouble /work/no-trouble");
+        }
+        for (var id : ids) {
+            ready(id);
+            assertThat(read(id, "240p/00000.m4s").length).as("a whole piece").isGreaterThan(8 * 1024);
         }
     }
 

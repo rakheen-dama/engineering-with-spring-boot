@@ -45,13 +45,16 @@ public class Bucket implements AutoCloseable {
                 .forcePathStyle(true)
                 .httpClientBuilder(Apache5HttpClient.builder()
                         .connectionTimeout(Duration.ofSeconds(2)).socketTimeout(Duration.ofSeconds(10)))
-                .overrideConfiguration(o -> o.apiCallTimeout(Duration.ofMinutes(2))
+                .overrideConfiguration(o -> o.apiCallTimeout(Transfers.time(0))
                         .retryStrategy(AwsRetryStrategy.doNotRetry()))
                 .build();
     }
 
     public void download(String key, Path to) {
-        ask(() -> s3.getObject(b -> b.bucket(bucket).key(key), to));
+        ask(() -> {
+            var time = Transfers.time(s3.headObject(b -> b.bucket(bucket).key(key)).contentLength());
+            return s3.getObject(b -> b.bucket(bucket).key(key).overrideConfiguration(o -> o.apiCallTimeout(time)), to);
+        });
     }
 
     public byte[] read(String key) {
@@ -67,7 +70,9 @@ public class Bucket implements AutoCloseable {
     }
 
     private void put(RequestBody body, String key) {
-        ask(() -> s3.putObject(b -> b.bucket(bucket).key(key).contentType(type(key)).cacheControl(FOR_EVER), body));
+        var time = Transfers.time(body.optionalContentLength().orElse(0L));
+        ask(() -> s3.putObject(b -> b.bucket(bucket).key(key).contentType(type(key)).cacheControl(FOR_EVER)
+                .overrideConfiguration(o -> o.apiCallTimeout(time)), body));
     }
 
     /** Everything below {@code prefix}. */

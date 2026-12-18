@@ -25,7 +25,7 @@ public class ClipWork implements ClipTasks {
 
     @Override
     public Start ask(String clipId) {
-        return Attempt.of("ask", attempt -> videoService.mayIStart(clipId));
+        return Attempt.of("ask", attempt -> videoService.mayIStart(clipId, attempt.run()));
     }
 
     @Override

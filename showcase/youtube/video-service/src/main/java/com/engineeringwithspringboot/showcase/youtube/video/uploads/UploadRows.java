@@ -21,6 +21,9 @@ class UploadRows {
     static final int MOST_UNFINISHED = 3;
     private static final String COLUMNS = "id, title, summary, size_bytes, fingerprint, upload_id";
 
+    /** Who was asked about longest ago, or has waited since then without being asked about, is next. */
+    private static final String IN_TURN = " ORDER BY coalesce(attempted_at, changed_at), id LIMIT 100";
+
     /** {@code isNew}: by this request, so storage has to open it yet. */
     record Announced(UUID id, boolean isNew) {
     }
@@ -114,10 +117,14 @@ class UploadRows {
 
     // ── For the sweep ──
 
+    void attempted(UUID id) {
+        jdbc.sql("UPDATE clips SET attempted_at = now() WHERE id = ?").param(id).update();
+    }
+
     /** Finished more than 10 s ago, and storage hasn't said that it is done. */
     List<Upload> stuckInFinishing() {
         return jdbc.sql("SELECT " + COLUMNS + " FROM clips WHERE status = 'finishing'"
-                + " AND changed_at < now() - interval '10 seconds' ORDER BY changed_at LIMIT 100").query(UploadRows::upload).list();
+                + " AND changed_at < now() - interval '10 seconds'" + IN_TURN).query(UploadRows::upload).list();
     }
 
     /** Still {@code finishing}, and has been for over a minute. */
@@ -134,7 +141,7 @@ class UploadRows {
     /** Discarded, and their parts are still in storage. */
     List<Upload> toClearAway() {
         return jdbc.sql("SELECT " + COLUMNS + " FROM clips WHERE status = 'discarded' AND upload_id IS NOT NULL"
-                + " ORDER BY changed_at LIMIT 100").query(UploadRows::upload).list();
+                + IN_TURN).query(UploadRows::upload).list();
     }
 
     void clearedAway(UUID id) {

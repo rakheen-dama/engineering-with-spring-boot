@@ -42,6 +42,15 @@ final class ServiceContainer {
                 echo "environment: $(tr '\\0' ' ' < /proc/$$/environ)" >> /work/limits
                 [ -e /work/hold ] && echo held >> /work/held.log
                 while [ -e /work/hold ]; do /usr/bin/sleep 0.1; done
+                # What isn't the file's fault, each for a film of its own size. 1: the disk is full, as ffmpeg's HLS writer
+                # takes it: the file ends early, and it says nothing and exits with 0.
+                if [ -e /work/trouble ]; then
+                    case "$*" in
+                    *scale=300:168*) trap '' XFSZ; ulimit -f 8 ;;
+                    *scale=256:144*) echo "Error closing file: No space left on device" >&2; exit 228 ;;
+                    *scale=192:108*) kill -9 $$ ;;
+                    esac
+                fi
                 if [ -e /work/write-too-much ]; then /usr/bin/head -c 30000000 /dev/zero > /work/too-much; exit $?; fi
                 ;;
             esac

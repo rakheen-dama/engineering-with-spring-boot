@@ -18,6 +18,7 @@ import io.temporal.client.WorkflowException;
 import io.temporal.client.WorkflowExecutionAlreadyStarted;
 import io.temporal.client.WorkflowNotFoundException;
 import io.temporal.client.WorkflowOptions;
+import io.temporal.client.WorkflowTargetOptions;
 import io.temporal.opentracing.OpenTracingClientInterceptor;
 import io.temporal.opentracing.OpenTracingOptions;
 import java.time.Instant;
@@ -96,7 +97,7 @@ public class Runs {
                 if (tasks.getWorkflowExecutionInfo().getHistoryLength() < FIRST_STEP) {
                     return Optional.empty();              // Temporal couldn't ask it anything yet
                 }
-                return Optional.of(new Seen(tasks, looking.newWorkflowStub(ProcessClip.class, id(clipId)).view()));
+                return Optional.of(new Seen(tasks, view(clipId, tasks.getWorkflowExecutionInfo().getExecution().getRunId())));
             } catch (WorkflowNotFoundException e) {
                 return Optional.empty();
             } catch (StatusRuntimeException e) {
@@ -106,6 +107,12 @@ public class Runs {
                 throw e;
             }
         });
+    }
+
+    /** Of this run: the next one of the same clip may have begun since Temporal was asked about the tasks. */
+    View view(UUID clipId, String runId) {
+        return looking.newWorkflowStub(ProcessClip.class,
+                WorkflowTargetOptions.newBuilder().setWorkflowId(id(clipId)).setRunId(runId).build()).view();
     }
 
     private static <T> T ask(Supplier<T> call) {

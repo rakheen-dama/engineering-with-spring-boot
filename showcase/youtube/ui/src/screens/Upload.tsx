@@ -8,11 +8,11 @@ import { cn } from "@/lib/utils";
 import { Failure, Link, Notice, Words } from "../app/components";
 import { useApp, useFacts, useTitle } from "../app/context";
 import { useAction, useLive } from "../app/live";
-import type { Clip, Limits, Upload as UploadState, Uploads } from "../app/types";
+import type { Clip, Limits, Uploads } from "../app/types";
 import { ApiError } from "../logic/apiError";
 import { dayAndTime, limit, megabytes, plural } from "../logic/format";
 import { NOT_THE_SAME, NOT_UPLOADED, said } from "../logic/saying";
-import { sameFile, type JobView } from "../logic/uploadJob";
+import type { JobView } from "../logic/uploadJob";
 import { alreadyHere, looksRefused, whatsWrong, type Wrong } from "../logic/uploadPlan";
 
 const ACCEPTED = "video/*,.mp4,.mov,.mkv,.webm,.avi,.ts,.mts";
@@ -120,7 +120,7 @@ function NewUpload({ limits, unfinished, below, failed, changed }: { limits: Lim
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <Button size="lg" type="submit" data-testid="upload-start" disabled={busy || uploading.busy || full}>{busy ? "Opening the upload…" : "Upload"}</Button>
         <p id="limits" data-testid="limits" className="max-w-prose min-w-0 flex-1 basis-64 text-sm text-muted-foreground">
-          {uploading.busy ? "One file at a time: the one above is still on its way." : limits && `Up to ${limit(limits.fileBytes)}, ${plural(Math.round(limits.clipSeconds / 60), "minute")} and ${limits.width} × ${limits.height}. MP4, MOV, MKV, WebM, AVI or MPEG-TS.`}
+          {uploading.busy ? "One file at a time: another is still on its way." : limits && `Up to ${limit(limits.fileBytes)}, ${plural(Math.round(limits.clipSeconds / 60), "minute")} and ${limits.width} × ${limits.height}. MP4, MOV, MKV, WebM, AVI or MPEG-TS.`}
         </p>
       </div>
     </form>
@@ -221,9 +221,7 @@ function UnfinishedRow({ clip, changed }: { clip: Clip; changed: () => Promise<v
   const goOn = (file: File) => run(async () => {
     setOther(null);
     try {
-      const upload = await client.get<UploadState>(`/api/uploads/${clip.id}`);
-      if (await sameFile(file, upload)) uploading.goOn(file, upload);
-      else setOther(file.name);
+      if (!(await uploading.goOn(file, clip.id))) setOther(file.name);
     } catch (e) {
       if (e instanceof ApiError && (e.code === "upload-finished" || e.code === "not-found")) await changed();
       throw e;

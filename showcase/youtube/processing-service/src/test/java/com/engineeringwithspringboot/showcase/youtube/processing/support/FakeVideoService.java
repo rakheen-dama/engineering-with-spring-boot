@@ -13,6 +13,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -35,6 +36,7 @@ public final class FakeVideoService {
         public volatile String status = "uploaded";
         public volatile JsonNode report;                 // what was published, or why it was refused
         public final List<String> calls = new CopyOnWriteArrayList<>();
+        public final Set<String> runs = ConcurrentHashMap.newKeySet();
     }
 
     public final Map<String, Clip> clips = new ConcurrentHashMap<>();
@@ -84,8 +86,11 @@ public final class FakeVideoService {
             }
             var body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
             if (path.equals("/internal/clips/waiting")) {
-                var items = waiting.stream().map(id -> Map.of("clipId", id.toString(), "uploadedAt", "2026-12-18T10:00:00Z")).toList();
-                send(exchange, 200, JSON.writeValueAsString(Map.of("items", items)));
+                var query = exchange.getRequestURI().getQuery();          // two at a time; "next" is whatever we like
+                int from = query == null ? 0 : Integer.parseInt(query.replace("after=", "").replace("+ & next ", ""));
+                var items = waiting.stream().skip(from).limit(2).map(id -> Map.of("clipId", id.toString(), "uploadedAt", "2026-12-18T10:00:00Z")).toList();
+                send(exchange, 200, JSON.writeValueAsString(Map.of("items", items))
+                        .replaceFirst("}$", ",\"next\":" + (waiting.size() > from + 2 ? "\"+ & next " + (from + 2) + "\"" : "null") + "}"));
                 return;
             }
             var call = PATH.matcher(path);
@@ -98,7 +103,7 @@ public final class FakeVideoService {
                 clip.calls.add(call.group(2));
             }
             var answer = switch (call.group(2)) {
-                case "start" -> new Answer(200, start(clip));
+                case "start" -> start(clip, body);
                 case "published" -> published(clip, body);
                 default -> refused(clip, body);
             };
@@ -109,14 +114,21 @@ public final class FakeVideoService {
     private record Answer(int status, String body) {
     }
 
-    private static String start(Clip clip) {
-        if (clip == null) {
-            return "{\"start\":false,\"reason\":\"unknown-clip\"}";
+    private static Answer start(Clip clip, String body) {
+        var run = body.isEmpty() ? "" : JSON.readTree(body).path("run").asString("");
+        if (run.isEmpty() || run.length() > 100) {
+            return new Answer(400, "{\"code\":\"invalid-request\"}");
         }
+        return new Answer(200, clip == null ? "{\"start\":false,\"reason\":\"unknown-clip\"}" : yesOrNo(clip, run));
+    }
+
+    private static String yesOrNo(Clip clip, String run) {
         return switch (clip.status) {
             case "finishing", "uploaded", "processing" -> {
                 clip.status = "processing";
-                yield "{\"start\":true,\"owner\":\"tomas\",\"sizeBytes\":1,\"uploadedAt\":\"2026-12-18T10:00:00Z\",\"more\":1}";
+                clip.runs.add(run);
+                yield "{\"start\":true,\"owner\":\"tomas\",\"sizeBytes\":1,\"uploadedAt\":\"2026-12-18T10:00:00Z\",\"more\":1,\"runs\":"
+                        + clip.runs.size() + "}";
             }
             case "ready" -> "{\"start\":false,\"reason\":\"already-published\"}";
             case "refused" -> "{\"start\":false,\"reason\":\"already-refused\"}";

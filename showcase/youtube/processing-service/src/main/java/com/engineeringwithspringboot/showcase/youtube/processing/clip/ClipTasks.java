@@ -13,9 +13,9 @@ import java.util.List;
 @ActivityInterface
 public interface ClipTasks {
 
-    /** video-service's answer: yes, with whose clip it is, or no with a reason. */
+    /** video-service's answer: yes, with whose clip it is and how many runs it has had with this one, or no with a reason. */
     @JsonIgnoreProperties(ignoreUnknown = true)
-    record Start(boolean start, String owner, Instant uploadedAt, String reason) {
+    record Start(boolean start, String owner, Instant uploadedAt, String reason, long sizeBytes, int runs) {
     }
 
     /** {@code pieceBytes}: each piece's, in order. */
@@ -34,7 +34,7 @@ public interface ClipTasks {
     record PublishedQuality(String name, int width, int height, long bitsPerSecond) {
     }
 
-    /** May this clip be processed? Yes also makes it {@code processing}. */
+    /** May this run process the clip? Yes also makes it {@code processing}, and counts the run. */
     Start ask(String clipId);
 
     /** Writes the playlists, the one that names all others last. {@code sound}: null without. */

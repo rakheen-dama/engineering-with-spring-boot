@@ -54,6 +54,11 @@ record Pictures(long[] times, long[] keyframes) {
         return Math.round(Double.parseDouble(seconds) * 1_000_000);
     }
 
+    /** From the first to the last. */
+    double seconds() {
+        return (times[times.length - 1] - times[0]) / 1e6;
+    }
+
     /** The longest time without a keyframe, in microseconds. */
     long longestWithoutKeyframe() {
         if (keyframes.length == 0) {

@@ -3,7 +3,8 @@ package com.engineeringwithspringboot.showcase.youtube.video.uploads;
 import com.engineeringwithspringboot.showcase.youtube.video.clips.Changes;
 import com.engineeringwithspringboot.showcase.youtube.video.support.PollLog;
 import java.time.Duration;
-import java.util.UUID;
+import java.util.List;
+import java.util.function.Consumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -20,6 +21,7 @@ class Sweeper {
     private static final Logger log = LoggerFactory.getLogger(Sweeper.class);
     /** Nobody waits for the answer here. */
     private static final Duration FINISH = Duration.ofMinutes(1);
+    private static final int REALLY_AWAY = 3;
 
     private final UploadRows rows;
     private final Changes changes;
@@ -38,23 +40,30 @@ class Sweeper {
             rows.forgetNeverOpened();
             rows.forgetDiscarded();
             rows.silentForADay().forEach(changes::abandon);
-            try {
-                rows.stuckInFinishing().forEach(upload -> one(upload.id(), () -> finish(upload)));
-                rows.toClearAway().forEach(upload -> one(upload.id(), () -> clearAway(upload)));
-            } catch (Storage.Away e) {
-                // nor will it answer about the others; it has said so in the log
-            }
+            each(rows.stuckInFinishing(), this::finish);
+            each(rows.toClearAway(), this::clearAway);
         });
     }
 
-    /** One clip's trouble doesn't keep the others waiting. An outage is everybody's. */
-    private void one(UUID id, Runnable work) {
-        try {
-            work.run();
-        } catch (Storage.Away e) {
-            throw e;
-        } catch (SdkException e) {
-            log.warn("clip {}: storage refused ({}); tried again in 10 s", id, e.getMessage());
+    /**
+     * One clip's trouble doesn't keep the others waiting: the next one is tried, and this one is last the next time. After
+     * {@value #REALLY_AWAY} in a row without an answer storage is away for everybody, and has said so in the log.
+     */
+    private void each(List<Upload> uploads, Consumer<Upload> work) {
+        int unanswered = 0;
+        for (var upload : uploads) {
+            rows.attempted(upload.id());
+            try {
+                work.accept(upload);
+                unanswered = 0;
+            } catch (Storage.Away e) {
+                if (++unanswered == REALLY_AWAY) {
+                    return;
+                }
+            } catch (SdkException e) {
+                unanswered = 0;
+                log.warn("clip {}: storage refused ({}); tried again in 10 s", upload.id(), e.getMessage());
+            }
         }
     }
 

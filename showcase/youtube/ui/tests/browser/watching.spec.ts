@@ -108,13 +108,71 @@ test("carries on on another device, and the first one is told", async ({ mock, a
   await page.waitForTimeout(5500);
   expect(reports(mock).filter((c) => body(c).viewing === body(reports(mock)[0]).viewing)).toHaveLength(ours);
 
+  const latest = reports(mock).at(-1)!.body.position;
   const promised = await page.getByTestId("go-on-here").innerText();
   await page.getByTestId("go-on-here").click();
   await expect(page.getByTestId("carried-on")).toHaveCount(0);
-  await expect.poll(async () => promised.endsWith(`0:${Math.floor((await one.now()).time)}`)).toBe(true);
+  // Where the other one is by now, which may be a little further than it was when the button was drawn.
+  await expect.poll(async () => Math.abs((await one.now()).time - latest)).toBeLessThan(1.5);
+  expect(promised).toMatch(/^Go on here at 0:3\d$/);
   await expect.poll(() => reports(mock).at(-1)!.body).toMatchObject({ order: 1 });
   expect(body(reports(mock).at(-1)!).viewing).toBeGreaterThan(body(reports(mock)[0]).viewing + 1);
   await context.close();
+});
+
+test("going on here starts where the other device is now, not where it was when this page was told", async ({ mock, as, page }) => {
+  const clip = mock.clip("tomas", "Noise", { media: "noise" });
+  const video = await as("ines");
+  await open(page, clip);
+  await video.runs();
+  mock.position("ines", clip, 12, 900);
+  await page.getByTestId("play-pause").click();
+  await expect(page.getByTestId("go-on-here")).toHaveText("Go on here at 0:12");
+  mock.position("ines", clip, 33, 900, 7); // it went on
+  mock.viewings = 900;
+  const before = reports(mock).length;
+  await page.getByTestId("go-on-here").click();
+  await video.reaches(33.3);
+  await expect.poll(() => reports(mock).length).toBeGreaterThan(before);
+  expect(reports(mock).slice(before).filter((c) => body(c).position < 33)).toEqual([]);
+});
+
+test("starting over before the first picture starts over", async ({ mock, as, page }) => {
+  const clip = mock.clip("tomas", "Noise", { media: "noise" });
+  mock.position("ines", clip, 18);
+  const video = await as("ines");
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Network.enable");
+  const pieces = () => mock.watched.filter((w) => /^\d+p\/\d/.test(w.file)).map((w) => Number(/(\d{5})/.exec(w.file)![1]));
+  await expect(page.getByTestId(`pick-up-${clip.id}`)).toBeVisible();
+  await cdp.send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: 0.3e6 / 8, uploadThroughput: -1 });
+  await open(page, clip);
+  await expect.poll(pieces, { timeout: 20_000, intervals: [20] }).toContain(4); // the piece with 0:18 is on its way
+  expect(await video.element.evaluate((v: HTMLVideoElement) => v.readyState)).toBe(0);
+  await page.getByTestId("start-over").click();
+  await cdp.send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+  await video.reaches(0.5);
+  expect((await video.now()).time).toBeLessThan(5);
+  expect(pieces()).toContain(0);
+});
+
+test("the timeline moved without a pointer, as assistive technology does, jumps", async ({ mock, as, page }) => {
+  const clip = mock.clip("tomas", "Noise", { media: "noise" });
+  const video = await as("ines");
+  await open(page, clip);
+  await video.runs();
+  await page.getByTestId("timeline").fill("30");
+  await video.reaches(30);
+  expect((await video.now()).time).toBeLessThan(36);
+  // Dragged, it jumps once: when it is let go.
+  const jumps = reports(mock).length;
+  const box = (await page.getByTestId("timeline").boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.6, box.y + 20);
+  await page.mouse.down();
+  for (const to of [0.5, 0.4, 0.3, 0.2]) await page.mouse.move(box.x + box.width * to, box.y + 20);
+  expect(reports(mock).length).toBe(jumps);
+  await page.mouse.up();
+  await expect.poll(async () => (await video.now()).time).toBeLessThan(16);
 });
 
 test("a page that is hidden or left reports where it was", async ({ mock, as, page }) => {

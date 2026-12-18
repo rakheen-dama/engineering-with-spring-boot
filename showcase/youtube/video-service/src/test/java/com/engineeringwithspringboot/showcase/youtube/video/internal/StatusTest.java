@@ -7,12 +7,14 @@ import com.engineeringwithspringboot.showcase.youtube.video.support.Contract;
 import com.engineeringwithspringboot.showcase.youtube.video.support.TestClips;
 import com.engineeringwithspringboot.showcase.youtube.video.support.Together;
 import com.engineeringwithspringboot.showcase.youtube.video.support.WholeTest;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.jdbc.support.SqlArrayValue;
 import tools.jackson.databind.node.ObjectNode;
 
 /** What processing-service may do to a clip, from every status, and when it does two things at once. */
@@ -37,7 +39,7 @@ class StatusTest extends WholeTest {
     @ParameterizedTest
     @ValueSource(strings = {"00000000-0000-4000-8000-000000000000", "------------------------------------", "1-1-1-1-1"})
     void nobodyKnowsThisClip(String id) {
-        var answer = api.internal("POST", "/internal/clips/" + id + "/start", null);
+        var answer = api.internal("POST", "/internal/clips/" + id + "/start", "{\"run\":\"a\",\"more\":1}");
 
         assertThat(answer.status()).isEqualTo(200);
         assertThat(answer.text("reason")).isEqualTo("unknown-clip");
@@ -56,8 +58,93 @@ class StatusTest extends WholeTest {
         assertThat(answer.text("owner")).isEqualTo("tomas");
         assertThat(answer.body().required("sizeBytes").asLong()).isEqualTo(12_000_000);
         assertThat(answer.text("uploadedAt")).isNotNull();
+        assertThat(answer.body().required("runs").asInt()).isEqualTo(1);
         assertThat(status(clip)).isEqualTo("processing");
         assertThat(version(clip)).isEqualTo(version);
+    }
+
+    /** A run asks again whenever an answer got lost. Only a new run is one more. */
+    @Test
+    void eachRunIsCountedOnce() {
+        var clip = clips.in("uploaded", "mara");
+        for (int run = 1; run <= 7; run++) {
+            for (int again = 0; again < 3; again++) {
+                assertThat(api.start(clip, "run-" + run).body().path("runs").asInt()).isEqualTo(run);
+            }
+        }
+        assertThat(api.start(clip, "run-1").body().required("runs").asInt()).as("all of them").isEqualTo(7);
+        assertThat(version(clip)).as("the clip has changed once").isEqualTo(6);
+        api.refused(clip, TestClips.refusal("gave-up", "x"));
+        assertThat(api.start(clip, "run-8").text("reason")).isEqualTo("already-refused");
+    }
+
+    @Test
+    void runsThatAskAtTheSameMoment() {
+        for (int round = 0; round < 10; round++) {
+            var clip = clips.in("uploaded", "mara");
+
+            var answers = Together.run(15, i -> api.start(clip, "run-" + i % 5));
+
+            assertThat(answers).allMatch(a -> a.status() == 200);
+            for (int run = 0; run < 5; run++) {
+                final int count = run + 1;
+                assertThat(answers).as("one of them was number %d", count)
+                        .anyMatch(a -> a.body().path("runs").asInt() == count);
+            }
+            assertThat(api.start(clip, "run-0").body().required("runs").asInt()).isEqualTo(5);
+            assertThat(version(clip)).isEqualTo(6);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{}", "{\"run\":null}", "{\"run\":\"\"}", "{\"run\":5}", "long"})
+    void aRunSaysWhichOneItIs(String body) {
+        var clip = clips.in("uploaded", "mara");
+        isProblem(api.internal("POST", "/internal/clips/" + clip + "/start",
+                body.equals("long") ? "{\"run\":\"" + "x".repeat(101) + "\"}" : body), 400, "invalid-request");
+        assertThat(status(clip)).isEqualTo("uploaded");
+    }
+
+    /** The process died between the commit and the write to Redis, and the same report comes again. */
+    @ParameterizedTest
+    @ValueSource(strings = {"published", "refused", "start", "start after published"})
+    void theSameAgainRepairsWhatRedisHas(String call) {
+        var clip = clips.in("uploaded", "mara");
+        var key = "clip:" + clip;
+        if (call.equals("start")) {
+            jdbc.sql("UPDATE clips SET status = 'finishing' WHERE id = ?").param(clip).update();
+            api.clip("mara", clip);
+            jdbc.sql("UPDATE clips SET status = 'uploaded', version = version + 1 WHERE id = ?").param(clip).update();
+        }
+        Runnable report = () -> {
+            switch (call) {
+                case "published" -> assertThat(api.published(clip, TestClips.published(90)).status()).isEqualTo(204);
+                case "refused" -> assertThat(api.refused(clip, TestClips.refusal("damaged", "x")).status()).isEqualTo(204);
+                default -> assertThat(api.start(clip).status()).isEqualTo(200);
+            }
+        };
+        if (!call.equals("start")) {
+            api.start(clip);
+        }
+        api.clip("mara", clip);
+        var old = redis().commands().hgetall(key);
+        if (call.equals("start after published")) {
+            api.published(clip, TestClips.published(90));
+        } else {
+            report.run();
+        }
+        redis().commands().del(key);
+        redis().commands().hset(key, old);                               // as if it never got there
+
+        report.run();
+
+        assertThat(api.clip("mara", clip).facts()).contains("details-from-cache");
+        assertThat(api.clip("mara", clip).text("status")).isEqualTo(status(clip));
+        assertThat(api.clip("ines", clip).status()).isEqualTo(status(clip).equals("ready") ? 200 : 404);
+
+        redis().commands().hset(key, "version", "99");
+        report.run();
+        assertThat(redis().commands().hget(key, "version")).as("never over a newer one").isEqualTo("99");
     }
 
     @Test
@@ -151,13 +238,49 @@ class StatusTest extends WholeTest {
                 .map(status -> clips.in(status, "mara")).toList();
         others.forEach(clip -> clips.age(clip, "2 hours"));
 
-        var answer = api.internal("GET", "/internal/clips/waiting", null);
+        var answer = api.waiting(null);
 
         assertThat(answer.status()).isEqualTo(200);
         var listed = answer.body().required("items").valueStream().map(i -> UUID.fromString(i.required("clipId").asString())).toList();
         assertThat(listed).contains(waiting, longer).doesNotContain(lately).doesNotContainAnyElementsOf(others);
         assertThat(listed.indexOf(longer)).isLessThan(listed.indexOf(waiting));
         assertThat(answer.body().required("items").get(0).required("uploadedAt").isString()).isTrue();
+    }
+
+    /** Page after page, while the clips of the pages before change: everybody is listed, nobody twice. */
+    @Test
+    void moreThanAHundredAreWaiting() {
+        jdbc.sql("UPDATE clips SET changed_at = now() WHERE status IN ('uploaded', 'processing')").update();
+        var all = new ArrayList<UUID>();
+        for (int i = 0; i < 203; i++) {
+            all.add(clips.in("uploaded", "tomas"));
+        }
+        jdbc.sql("UPDATE clips SET changed_at = now() - interval '1 hour' WHERE status = 'uploaded' AND maker = 'tomas'"
+                + " AND changed_at > now() - interval '1 minute' AND id = ANY (?)")        // all in the same moment
+                .param(new SqlArrayValue("uuid", all.toArray())).update();
+        try {
+            everybodyIsListedOnce(all);
+        } finally {
+            jdbc.sql("DELETE FROM clips WHERE id = ANY (?)").param(new SqlArrayValue("uuid", all.toArray())).update();
+        }
+    }
+
+    private void everybodyIsListedOnce(List<UUID> all) {
+        var seen = new ArrayList<UUID>();
+        String after = null;
+        int pages = 0;
+        do {
+            var page = api.waiting(after);
+            assertThat(page.status()).isEqualTo(200);
+            var ids = page.body().required("items").valueStream().map(i -> UUID.fromString(i.required("clipId").asString())).toList();
+            assertThat(ids).hasSizeLessThanOrEqualTo(100);
+            seen.addAll(ids);
+            ids.stream().limit(30).forEach(api::start);
+            after = page.body().required("next").asString(null);
+        } while (after != null && ++pages < 10);
+
+        assertThat(seen).containsExactlyInAnyOrderElementsOf(all);
+        isProblem(api.waiting("made-up"), 400, "invalid-request");
     }
 
     @ParameterizedTest

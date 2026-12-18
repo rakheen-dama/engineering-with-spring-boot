@@ -28,6 +28,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -55,17 +56,24 @@ class InternalController {
             @NotNull @Valid Processing processing) {
     }
 
+    /** {@code run}: Temporal's id of it. */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record Run(@NotNull @Size(min = 1, max = 100) String run) {
+    }
+
     sealed interface MayStart {
         boolean start();
     }
 
-    record Yes(boolean start, String owner, long sizeBytes, Instant uploadedAt) implements MayStart {
+    /** {@code runs}: how many have been told yes, this one included. */
+    record Yes(boolean start, String owner, long sizeBytes, Instant uploadedAt, int runs) implements MayStart {
     }
 
     record No(boolean start, String reason) implements MayStart {
     }
 
-    record WaitingClips(List<Clips.Waiting> items) {
+    /** {@code next}: ask for the next page with it; null on the last. */
+    record WaitingClips(List<Clips.Waiting> items, String next) {
     }
 
     private final Changes changes;
@@ -77,31 +85,27 @@ class InternalController {
     }
 
     @PostMapping("/{id}/start")
-    MayStart start(@PathVariable String id) {
-        return ClipId.read(id).map(this::start).orElseGet(() -> no("unknown-clip"));
+    MayStart start(@PathVariable String id, @Valid @RequestBody Run run) {
+        return ClipId.read(id).map(clip -> start(clip, run.run())).orElseGet(() -> no("unknown-clip"));
     }
 
-    private MayStart start(UUID id) {
-        var started = changes.start(id);
+    private MayStart start(UUID id, String run) {
+        var started = changes.start(id, run);
         if (started.isPresent()) {
-            return yes(started.get());
+            var clip = started.get().clip();
+            return new Yes(true, clip.maker(), clip.sizeBytes(), clip.uploadedAt(), started.get().runs());
         }
-        var clip = clips.find(id);
+        var clip = changes.unchanged(id);
         if (clip.isEmpty()) {
             return no("unknown-clip");
         }
         return switch (clip.get().status()) {
-            case PROCESSING -> yes(clip.get());
             case READY -> no("already-published");
             case REFUSED -> no("already-refused");
             case OPENING, UNFINISHED -> no("not-uploaded");
             case DISCARDED -> no("unknown-clip");
-            case FINISHING, UPLOADED -> start(id);         // since we tried, a moment ago
+            case FINISHING, UPLOADED, PROCESSING -> start(id, run);         // since we tried, a moment ago
         };
-    }
-
-    private static MayStart yes(Clip clip) {
-        return new Yes(true, clip.maker(), clip.sizeBytes(), clip.uploadedAt());
     }
 
     private static MayStart no(String reason) {
@@ -134,12 +138,13 @@ class InternalController {
     }
 
     @GetMapping("/waiting")
-    WaitingClips waiting() {
-        return new WaitingClips(clips.waiting());
+    WaitingClips waiting(@RequestParam(required = false) @Size(max = 200) String after) {
+        var page = clips.waiting(after);
+        return new WaitingClips(page.items(), page.nextCursor());
     }
 
     private Status status(UUID id) {
-        return clips.find(id).map(Clip::status).orElseThrow(ClipId::notFound);
+        return changes.unchanged(id).map(Clip::status).orElseThrow(ClipId::notFound);
     }
 
     private static Refused notProcessing() {

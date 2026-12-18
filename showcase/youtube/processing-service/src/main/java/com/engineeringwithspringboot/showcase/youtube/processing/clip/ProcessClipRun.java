@@ -10,7 +10,9 @@ import com.engineeringwithspringboot.showcase.youtube.processing.clip.Processing
 import com.engineeringwithspringboot.showcase.youtube.processing.clip.Processing.StepName;
 import com.engineeringwithspringboot.showcase.youtube.processing.media.Cut;
 import com.engineeringwithspringboot.showcase.youtube.processing.media.Quality;
+import com.engineeringwithspringboot.showcase.youtube.processing.media.Reason;
 import com.engineeringwithspringboot.showcase.youtube.processing.media.Source;
+import com.engineeringwithspringboot.showcase.youtube.processing.storage.Transfers;
 import io.temporal.activity.ActivityCancellationType;
 import io.temporal.activity.ActivityOptions;
 import io.temporal.common.RetryOptions;
@@ -22,6 +24,8 @@ import io.temporal.workflow.Workflow;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * Ask, check, cut, transcode, publish, tidy up. Temporal writes down every finished task, so when a worker dies only what was
@@ -36,13 +40,18 @@ public class ProcessClipRun implements ProcessClip {
     /** Tasks of one clip that wait or run at once. All clips share the slots: more would hold up the clip behind it. */
     private static final int AT_ONCE = 12;
 
-    /** Three files may take 2 min each, and ffmpeg has 20 s and ten times the length of a piece (5 s at most). */
-    private static final Duration PIECE_TIME = Duration.ofMinutes(10);
+    /** A clip whose runs have failed so often gets no more: they would go on for ever, with all their transcoding. */
+    private static final int MOST_RUNS = 5;
+
+    /** Besides fetching a chunk: two files may take 2 min each, and ffmpeg has 20 s and ten times the length of a piece (5 s at most). */
+    private static final Duration PIECE_TIME = Duration.ofMinutes(8);
     private static final Duration SOUND_TIME = Duration.ofHours(2);
 
     private final Journal journal = new Journal();
     private Order order;
     private String owner;
+    private Duration transfer;                     // for the uploaded file, or what is cut from it
+    private final Set<String> ended = new TreeSet<>();
 
     @Override
     public Outcome process(Order order) {
@@ -55,11 +64,23 @@ public class ProcessClipRun implements ProcessClip {
         owner = start.owner();
         journal.uploaded(order.completedAt() != null ? order.completedAt() : start.uploadedAt());
 
+        transfer = Transfers.time(start.sizeBytes());
+        if (start.runs() > MOST_RUNS) {
+            journal.begin(StepName.CHECKED);
+            return refuse(id, Reason.GAVE_UP);
+        }
+
         Published clip;
         try {
             clip = make(id);
         } catch (ActivityFailure e) {
-            return refuse(id, e);
+            var reason = Failures.reason(e);
+            if (reason.isEmpty()) {                          // a bug: nobody is told "refused"
+                journal.failed();
+                clip(Duration.ofMinutes(5)).removeAll(id);
+                throw e;
+            }
+            return refuse(id, reason.get());
         }
         try {
             clip(Duration.ofSeconds(10)).reportPublished(id, clip);
@@ -79,11 +100,11 @@ public class ProcessClipRun implements ProcessClip {
 
     private Published make(String id) {
         journal.begin(StepName.CHECKED);
-        var source = media("check", Duration.ofMinutes(5)).check(id);
+        var source = media("check", Duration.ofMinutes(3).plus(transfer)).check(id);
         journal.done();
 
         journal.begin(StepName.CUT);
-        var cut = media("cut", Duration.ofHours(3)).cut(id, source);
+        var cut = media("cut", Duration.ofHours(3).plus(transfer)).cut(id, source);
         journal.planned(source.qualities().stream().map(Quality::name).toList(), cut.count());
         journal.done();
 
@@ -134,11 +155,11 @@ public class ProcessClipRun implements ProcessClip {
         var made = new Made();
         var pending = new ArrayList<Promise<?>>();
         var scope = Workflow.newCancellationScope(() -> {
-            made.still = Async.function(media("still", PIECE_TIME)::still,
-                    order(id, source, cut, cut.count() / 3, source.qualities().getFirst()));
+            made.still = ending("still", Async.function(media("still", PIECE_TIME.plus(transfer))::still,
+                    order(id, source, cut, cut.count() / 3, source.qualities().getFirst())));
             pending.add(made.still);
             if (source.sound() != null) {
-                made.sound = Async.function(media("sound", SOUND_TIME)::sound, id, cut);
+                made.sound = ending("sound", Async.function(media("sound", SOUND_TIME.plus(transfer))::sound, id, cut));
                 pending.add(made.sound);
             }
             for (var ignored : source.qualities()) {
@@ -170,9 +191,16 @@ public class ProcessClipRun implements ProcessClip {
         return made;
     }
 
+    private <T> Promise<T> ending(String task, Promise<T> made) {
+        return made.thenApply(result -> {
+            ended.add(task);
+            return result;
+        });
+    }
+
     private Promise<PieceDone> piece(String id, Source source, Cut cut, int p, int q) {
         var quality = source.qualities().get(q);
-        return Async.function(media(pieceTask(quality.name(), p), PIECE_TIME)::transcode, order(id, source, cut, p, quality))
+        return Async.function(media(pieceTask(quality.name(), p), PIECE_TIME.plus(transfer))::transcode, order(id, source, cut, p, quality))
                 .handle((done, failure) -> {
                     var result = failure instanceof ActivityFailure e ? Failures.soFar(e).orElse(null) : done;
                     if (result != null) {
@@ -202,16 +230,12 @@ public class ProcessClipRun implements ProcessClip {
         }
     }
 
-    /** Takes back what was published before it says so, or, for a bug, only fails: then nobody is told "refused". */
-    private Outcome refuse(String id, ActivityFailure failure) {
+    /** Takes back what was published before it says so. */
+    private Outcome refuse(String id, Reason reason) {
         journal.failed();
-        var reason = Failures.reason(failure);
         clip(Duration.ofMinutes(5)).removeAll(id);
-        if (reason.isEmpty()) {
-            throw failure;
-        }
-        clip(Duration.ofSeconds(10)).reportRefused(id, reason.get(), processing(State.FINISHED));
-        return Outcome.refused(reason.get());
+        clip(Duration.ofSeconds(10)).reportRefused(id, reason, processing(State.FINISHED));
+        return Outcome.refused(reason);
     }
 
     private static PieceOrder order(String id, Source source, Cut cut, int piece, Quality quality) {
@@ -248,7 +272,7 @@ public class ProcessClipRun implements ProcessClip {
 
     @Override
     public View view() {
-        return new View(order, owner, processing(State.RUNNING), journal.lost());
+        return new View(order, owner, processing(State.RUNNING), ended, journal.lost());
     }
 
     private Processing processing(State state) {

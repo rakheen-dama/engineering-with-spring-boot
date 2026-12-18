@@ -2,14 +2,17 @@ package com.engineeringwithspringboot.showcase.youtube.processing.media;
 
 import com.engineeringwithspringboot.showcase.youtube.processing.ProcessingProperties;
 import com.engineeringwithspringboot.showcase.youtube.processing.support.Interrupted;
+import com.engineeringwithspringboot.showcase.youtube.processing.support.OurFault;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.lang.ProcessBuilder.Redirect;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -36,9 +39,17 @@ public class Tools {
     private static final String LARGEST_PICTURE = "2088960";          // 1920 x 1088: H.264 stores 1080 rows as 1088
     private static final String LARGEST_PICTURE_TO_NAME = "67108864";    // so that the check can say how large it is
     private static final String MEMORY = "500000000";                 // private memory; address space would be much more
-    private static final Set<Integer> ENDED_BY_A_LIMIT = Set.of(128 + 9, 128 + 24, 128 + 25);    // SIGKILL, SIGXCPU, SIGXFSZ
+    /** The CPU limit is a signal first, and a kill only 5 s later. ffmpeg ends with 255 at the signal, ffprobe by it. */
+    private static final Set<Integer> ENDED_BY_A_LIMIT = Set.of(255, 128 + 24, 128 + 25);          // …, SIGXCPU, SIGXFSZ
+    /** Killed, and not by us: memory ran out, whoever used it. And what prlimit and choom end with when they can't start it. */
+    private static final Set<Integer> OUR_FAULT = Set.of(128 + 9, 126, 127);
+    /** How a line ends that is about our disk, our files or our system; none of them is about what is in a file. */
+    private static final List<String> OUR_WORDS = List.of("No space left on device", "Disk quota exceeded",
+            "Read-only file system", "No such file or directory", "Permission denied", "Operation not permitted",
+            "Too many open files", "Resource temporarily unavailable", "Stale file handle");
+    private static final String CANT_READ = "Input/output error";          // also said of a file that ends too early
 
-    /** It ran and didn't end well. {@code limit}: one of the limits ended it, so the file may be fine but too much. */
+    /** The file's doing: it ran and didn't end well. (What is ours is an {@link OurFault}.) {@code limit}: one of the limits ended it, so the file may be fine but too much. */
     public static final class Failed extends RuntimeException {
 
         private final boolean limit;
@@ -120,7 +131,7 @@ public class Tools {
             all.addAll(List.of(settings.choom(), "-n", "1000", "--"));
         }
         if (!settings.prlimit().isBlank()) {
-            all.addAll(List.of(settings.prlimit(), "--data=" + MEMORY, "--cpu=" + limits.cpu().toSeconds(),
+            all.addAll(List.of(settings.prlimit(), "--data=" + MEMORY, "--cpu=" + limits.cpu().toSeconds() + ":" + (limits.cpu().toSeconds() + 5),
                     "--fsize=" + limits.fileBytes(), "--nofile=64", "--core=0", "--"));
         }
         all.addAll(command);
@@ -138,7 +149,8 @@ public class Tools {
         try {
             process = builder.start();
         } catch (IOException e) {
-            throw new UncheckedIOException("can't start " + command.getFirst(), e);
+            log.error("can't start {}: {}", command.getFirst(), e.toString());
+            throw new OurFault("can't start " + what);
         }
         try {
             var said = new Output<>(process.getErrorStream(), Tools::tail);
@@ -159,6 +171,9 @@ public class Tools {
                         || words.contains("Cannot allocate memory");
                 log.warn("{} {}: {}", what, ended ? "ended with " + process.exitValue() : "took longer than " + limits.time(),
                         words.strip());
+                if (ended && ours(process.exitValue(), words, command)) {
+                    throw new OurFault(what + " failed on our side");
+                }
                 throw new Failed(limit, words);
             }
             var result = printed == null ? null : printed.get();
@@ -171,6 +186,31 @@ public class Tools {
             kill(process);                          // only after this may its files be deleted
             Timer.builder("media.processes").description("ffmpeg and ffprobe runs").tag("what", what).tag("outcome", outcome)
                     .register(meters).record(System.nanoTime() - started, TimeUnit.NANOSECONDS);
+        }
+    }
+
+    private static boolean ours(int exit, String words, List<String> command) {
+        if (OUR_FAULT.contains(exit)) {
+            return true;
+        }
+        var lines = words.lines().map(String::strip).toList();
+        return lines.stream().anyMatch(l -> OUR_WORDS.stream().anyMatch(l::endsWith))
+                || lines.stream().anyMatch(l -> l.endsWith(CANT_READ)) && !readable(input(command));
+    }
+
+    /** After {@code -i}; ffprobe has it at the end. */
+    private static Path input(List<String> command) {
+        int at = command.indexOf("-i");
+        return Path.of(at < 0 ? command.getLast() : command.get(at + 1));
+    }
+
+    private static boolean readable(Path file) {
+        try (var in = Files.newInputStream(file)) {
+            in.transferTo(OutputStream.nullOutputStream());
+            return true;
+        } catch (IOException e) {
+            log.error("can't read {}: {}", file, e.toString());
+            return false;
         }
     }
 

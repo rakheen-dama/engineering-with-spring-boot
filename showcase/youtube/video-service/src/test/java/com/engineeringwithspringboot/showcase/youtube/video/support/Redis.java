@@ -4,6 +4,7 @@ import io.lettuce.core.RedisClient;
 import io.lettuce.core.RedisURI;
 import io.lettuce.core.api.sync.RedisCommands;
 import java.time.Duration;
+import java.util.concurrent.TimeUnit;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 
@@ -15,6 +16,7 @@ public final class Redis {
 
     private final int port = Containers.freePort();
     private final GenericContainer<?> server;
+    private RedisClient client;
     private RedisCommands<String, String> commands;
 
     private Redis(String memory) {
@@ -48,8 +50,9 @@ public final class Redis {
     /** As whoever opens redis-cli. */
     public synchronized RedisCommands<String, String> commands() {
         if (commands == null) {
-            commands = RedisClient.create(RedisURI.builder().withHost("127.0.0.1").withPort(port)
-                    .withPassword(PASSWORD.toCharArray()).withTimeout(Duration.ofSeconds(10)).build()).connect().sync();
+            client = RedisClient.create(RedisURI.builder().withHost("127.0.0.1").withPort(port)
+                    .withPassword(PASSWORD.toCharArray()).withTimeout(Duration.ofSeconds(10)).build());
+            commands = client.connect().sync();
         }
         return commands;
     }
@@ -71,7 +74,10 @@ public final class Redis {
         Containers.start(server);
     }
 
-    public void stop() {
+    public synchronized void stop() {
+        if (client != null) {
+            client.shutdown(0, 2, TimeUnit.SECONDS);                     // or it tries to reconnect until the tests end
+        }
         server.stop();
     }
 }

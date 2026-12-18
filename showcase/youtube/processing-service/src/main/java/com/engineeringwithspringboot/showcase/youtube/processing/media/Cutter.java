@@ -66,6 +66,9 @@ public class Cutter {
             Files.delete(sound);
         }
         var pictures = pictures(whole, clock);
+        if (pictures.seconds() > Check.seconds(maxLength)) {         // the file's header may have said something else
+            throw new Unusable(Reason.TOO_LONG);
+        }
         if (pictures.longestWithoutKeyframe() <= 20 * MICROS) {
             return chunks(whole, pictures, source, most, clock, taker);
         }
@@ -101,7 +104,7 @@ public class Cutter {
      * so that the limit on the file follows from the length: a noisy picture at 60 a second needs 50 otherwise.
      */
     private void space(Path whole, Path spaced, Pictures pictures) {
-        long seconds = (pictures.times()[pictures.times().length - 1] - pictures.times()[0]) / MICROS;
+        long seconds = (long) pictures.seconds();
         var limits = new Limits(Duration.ofSeconds(30 + seconds), Duration.ofSeconds(60 + 2 * seconds),
                 (64 + 3 * seconds) * Limits.MB);
         tools.ffmpeg("space-keyframes", limits, with(Tools.open(), "-copyts", "-i", whole, "-map", "0:v:0",

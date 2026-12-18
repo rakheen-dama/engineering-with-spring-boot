@@ -28,12 +28,12 @@ One bucket, `clips`, in RustFS (S3's API). `storage-setup/setup.sh` makes the bu
 | Answer | When |
 |---|---|
 | 200 | stored; `ETag` |
-| 403 | any method but `PUT` and the preflight; not a signed part address; a signature that is wrong or has expired (ask for a new address) |
+| 403 | any method but `PUT` and the preflight; not a signed part address; a signature that is wrong or has expired (ask for a new address); `x-amz-copy-source`, which would fetch another file |
 | 404 | storage knows no such upload any more (finished or discarded) |
 | 413 | over 6 MiB; storage never sees it |
 | 502, 504 | storage isn't answering |
 
-Every answer, errors too, has `Access-Control-Allow-Origin: *` and exposes `ETag`. The door logs one JSON line per request: `{"at":
+Every answer, errors too, has `Access-Control-Allow-Origin: *` and exposes `ETag`. None of the sender's headers reaches storage. The door logs one JSON line per request: `{"at":
 "upload-door","method":"PUT","status":200,"clip":"6f1c…","part":"3","storage":"200","bytes":5242880,…}`, without the address.
 
 ## The fingerprint

@@ -30,7 +30,8 @@ class FakeTasks implements ClipTasks, MediaTasks {
 
     volatile Script before = (task, time) -> { };
     volatile Script during = (task, time) -> { };
-    volatile Start answer = new Start(true, "tomas", Instant.parse("2026-12-18T10:00:00Z"), null);
+    volatile int pieces = 15;
+    volatile Start answer = new Start(true, "tomas", Instant.parse("2026-12-18T10:00:00Z"), null, 5_000_000_000L, 1);
     /** "+ check", "- check": began, ended. */
     final List<String> log = new CopyOnWriteArrayList<>();
     final Map<String, AtomicInteger> times = new ConcurrentHashMap<>();
@@ -83,10 +84,10 @@ class FakeTasks implements ClipTasks, MediaTasks {
     @Override
     public Cut cut(String clipId, Source source) {
         var chunks = new ArrayList<Cut.Chunk>();
-        for (int i = 0; i < 15; i++) {
+        for (int i = 0; i < pieces; i++) {
             chunks.add(new Cut.Chunk(i, Ratio.of(10 + 4 * i), i, i));
         }
-        return task("cut", new Cut(Ratio.of(25), Ratio.of(10), 1500, chunks));
+        return task("cut", new Cut(Ratio.of(25), Ratio.of(10), 100 * pieces, chunks));
     }
 
     @Override

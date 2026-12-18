@@ -3,6 +3,9 @@ package com.engineeringwithspringboot.showcase.youtube.processing.media;
 import static com.engineeringwithspringboot.showcase.youtube.processing.media.Cutter.with;
 
 import com.engineeringwithspringboot.showcase.youtube.processing.media.Cut.Piece;
+import com.engineeringwithspringboot.showcase.youtube.processing.support.OurFault;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
@@ -40,6 +43,8 @@ public class Transcoder {
                 "-hls_playlist_type", "vod", "-start_number", piece.index(), "-hls_fmp4_init_filename", "init.mp4",
                 "-hls_segment_filename", folder.resolve("%05d.m4s"),
                 "-hls_segment_options", "movflags=+negative_cts_offsets+frag_discont", folder.resolve("piece.m3u8")));
+        Whole.mp4(folder.resolve(Playlists.piece(piece.index())));
+        Whole.mp4(folder.resolve("init.mp4"));
     }
 
     /**
@@ -59,6 +64,19 @@ public class Transcoder {
                 "-hls_playlist_type", "vod", "-hls_fmp4_init_filename", "init.mp4",
                 "-hls_segment_filename", folder.resolve("%05d.m4s"),
                 "-hls_segment_options", "movflags=+frag_discont", folder.resolve("index.m3u8")));
+        Whole.playlist(folder.resolve("index.m3u8"));
+        Whole.mp4(folder.resolve("init.mp4"));
+        for (int i = 0; i < pieces(folder); i++) {
+            Whole.mp4(folder.resolve(Playlists.piece(i)));
+        }
+    }
+
+    private static int pieces(Path folder) {
+        try {
+            return Playlists.lengths(Files.readString(folder.resolve("index.m3u8"))).size();
+        } catch (IOException e) {
+            throw new OurFault("a file wasn't written to its end");
+        }
     }
 
     /** One picture, the first of {@code piece}, as {@code still.jpg} next to the chunk. */

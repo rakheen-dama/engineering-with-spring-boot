@@ -38,7 +38,10 @@ public class VideoService {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    record AllWaiting(List<Waiting> items) {
+    public record Page(List<Waiting> items, String next) {
+    }
+
+    private record Asking(String run) {
     }
 
     private final Link link = new Link("video-service");
@@ -54,8 +57,9 @@ public class VideoService {
         this.maxLength = properties.media().maxClipLength();
     }
 
-    Start mayIStart(String clipId) {
-        return ask(() -> http.post().uri("/internal/clips/{id}/start", clipId).retrieve().body(Start.class));
+    /** @param run counted once, however often it asks */
+    Start mayIStart(String clipId, String run) {
+        return ask(() -> http.post().uri("/internal/clips/{id}/start", clipId).body(new Asking(run)).retrieve().body(Start.class));
     }
 
     Void published(String clipId, Published clip) {
@@ -69,9 +73,14 @@ public class VideoService {
         return null;
     }
 
-    /** Clips that nobody seems to be working on. */
-    public List<Waiting> waiting() {
-        return ask(() -> http.get().uri("/internal/clips/waiting").retrieve().body(AllWaiting.class)).items();
+    /**
+     * Clips that nobody seems to be working on, a page of them.
+     *
+     * @param after the page before's {@code next}; null for the first
+     */
+    public Page waiting(String after) {
+        return ask(() -> (after == null ? http.get().uri("/internal/clips/waiting")
+                : http.get().uri("/internal/clips/waiting?after={after}", after)).retrieve().body(Page.class));
     }
 
     private <T> T ask(Supplier<T> call) {
