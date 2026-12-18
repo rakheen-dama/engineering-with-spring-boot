@@ -1,0 +1,5 @@
+# For the exploratory checks only: app-2's own API on the host, so that a check can choose which instance it asks.
+services:
+  app-2:
+    ports:
+      - "127.0.0.1:31141:31100"

@@ -31,29 +31,37 @@ const killed = await newProduct("two-killed", FRONT);
 const running = play({ scenario: "stream", productId: killed, readsPerSecond: 200, seconds: 20, reviewEverySeconds: 1 }, FRONT);
 await pause(8_000);
 container("kill", "app-2");
-const survived = await running;
-const left = await books(killed);
+let survived, left;
+try {
+  survived = await running;
+  left = await books(killed);
+} finally {
+  container("start", "app-2");
+}
 report([
   ["app-2 killed in the stream: the other goes on", pages(survived) >= 3_900, `${JSON.stringify(survived.told)} ${JSON.stringify(survived.instances)} ${JSON.stringify(survived.errors)}`],
   ["pages older than a confirmed review", survived.olderThanConfirmed === 0, survived.olderThanConfirmed],
   ["confirmed reviews are all counted, the books agree", left.reviews >= survived.reviewsConfirmed && left.agrees, `${survived.reviewsConfirmed} confirmed, ${left.reviews} counted`],
 ]);
-container("start", "app-2");
 await until("app-2 is ready", async () => (await fetch("http://localhost:31152/actuator/health/readiness")).ok);
 
 const orphan = await newProduct("two-orphan", FRONT);
 container("pause", "postgres");
+let turnLeft, answer;
 try {
-  const lost = ask("GET", `/api/products/${orphan}`).catch(() => null);      // straight to app-1
-  await until("app-1 has the product's turn", () => redis("EXISTS", `product:${orphan}:rebuild`) === "1", 5_000);
-  container("kill", "app");
-  await lost;
+  try {
+    const lost = ask("GET", `/api/products/${orphan}`).catch(() => null);      // straight to app-1
+    await until("app-1 has the product's turn", () => redis("EXISTS", `product:${orphan}:rebuild`) === "1", 5_000);
+    container("kill", "app");
+    await lost;
+  } finally {
+    container("unpause", "postgres");
+  }
+  await until("Postgres answers", () => sql("SELECT 1") === "1");
+  turnLeft = redis("PTTL", `product:${orphan}:rebuild`);
+  answer = await ask("GET", `/api/products/${orphan}`, undefined, FRONT);
 } finally {
-  container("unpause", "postgres");
+  container("start", "app");
 }
-await until("Postgres answers", () => sql("SELECT 1") === "1");
-const turnLeft = redis("PTTL", `product:${orphan}:rebuild`);
-const answer = await ask("GET", `/api/products/${orphan}`, undefined, FRONT);
-container("start", "app");
 report([["a rebuild's holder killed: the other instance answers within 3 s", answer.status === 200 && answer.ms < 3_000,
   `${answer.status} from ${answer.json.served?.answeredBy} in ${answer.ms} ms, the dead one's turn had ${turnLeft} ms left`]]);

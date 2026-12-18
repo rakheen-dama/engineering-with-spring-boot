@@ -17,12 +17,15 @@ test("J6 Redis dies under load, then freezes", async ({ page, browser, request }
     await wait(10_000);
     containers.kill("redis");
     let most = 0;
-    await expect(page.getByTestId("system-health")).toContainText("cache away", { timeout: 5_000 });
-    while (Date.now() - started < 30_000) {
-      most = Math.max(most, Number(sql("SELECT count(*) FROM pg_stat_activity WHERE state = 'active' AND query LIKE '%/* product-page */%' AND pid <> pg_backend_pid()")));
-      most = Math.max(most, await metric("thistlewick_database_reads"));
+    try {
+      await expect(page.getByTestId("system-health")).toContainText("cache away", { timeout: 5_000 });
+      while (Date.now() - started < 30_000) {
+        most = Math.max(most, Number(sql("SELECT count(*) FROM pg_stat_activity WHERE state = 'active' AND query LIKE '%/* product-page */%' AND pid <> pg_backend_pid()")));
+        most = Math.max(most, await metric("thistlewick_database_reads"));
+      }
+    } finally {
+      containers.start("redis");
     }
-    containers.start("redis");
     await containers.healthy("redis");
     const healthy = Date.now();
     await eventually(async () => (await read(api, product)).served.from === "cache", 5_000, "answers come from the cache again");

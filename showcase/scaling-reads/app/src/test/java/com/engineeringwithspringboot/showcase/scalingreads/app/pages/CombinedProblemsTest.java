@@ -153,7 +153,7 @@ class CombinedProblemsTest {
     @Test
     void problem6_aTurnWhoseHolderDiedCostsASecondAndNothingElse() {
         b.context.getBean(StringRedisTemplate.class).opsForValue()
-                .set(Copies.turnKey(product), "somebody who was killed", Copies.TURN);
+                .set(Copies.turnKey(product), "somebody who was killed", Copies.REBUILD);
         long start = System.nanoTime();
 
         var reading = b.read(product);

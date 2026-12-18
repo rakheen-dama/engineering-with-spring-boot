@@ -6,6 +6,7 @@ import com.engineeringwithspringboot.showcase.scalingreads.app.pages.HeldCopies;
 import com.engineeringwithspringboot.showcase.scalingreads.app.pages.ProductPages;
 import com.engineeringwithspringboot.showcase.scalingreads.app.pages.Reading;
 import com.engineeringwithspringboot.showcase.scalingreads.app.pages.RedisGate;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.LinkedHashMap;
@@ -49,6 +50,11 @@ public final class Instance implements AutoCloseable {
 
     public Reading read(long product) {
         return pages.read(product);
+    }
+
+    /** Products this instance is rebuilding right now. */
+    public int rebuilding() {
+        return (int) context.getBean(MeterRegistry.class).get("thistlewick.pages.rebuilding").gauge().value();
     }
 
     public Shop shop() {

@@ -59,5 +59,8 @@ those of PLAN.md section 2).
 - **A note in the change's transaction** (7) for what happens between the commit and the mark.
 - **A Redis that comes back isn't believed until every open note is applied** (8), and a page built before it was lost
   isn't stored in it (9).
+- **A page that took too long to rebuild isn't stored, by Redis's clock,** and **a connection that failed once is never used
+  again** (`RedisTroubleTest`). Both were found by QA: an instance that had stood still brought an old page back, and after a
+  long freeze of Redis the client handed out answers to other people's questions.
 - Reading from Redis opens no transaction (10), so cached pages outlive the database.
 - The UI, the demo visitors, the books (`/api/products/{id}/check`) and the showcase's production defaults.

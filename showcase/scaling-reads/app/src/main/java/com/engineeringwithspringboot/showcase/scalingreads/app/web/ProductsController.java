@@ -60,10 +60,14 @@ class ProductsController {
     record Product(ProductPage product, Served served, List<Fact> facts) {
     }
 
+    /** At least one letter, digit, sign or symbol: not only blanks that nobody can see. */
+    private static final String SOMETHING_TO_READ = "(?s).*[\\p{L}\\p{N}\\p{P}\\p{S}].*|\\s*";
+    private static final String NOTHING_TO_READ = "must have something to read in it";
+
     record NewProduct(
             @NotBlank @Pattern(regexp = "[A-Za-z0-9][A-Za-z0-9_-]{0,39}", message = "must be 1 to 40 letters, digits, _ or -") String sku,
-            @NotBlank @Size(max = 200) String name,
-            @NotBlank @Size(max = 2_000) String description,
+            @NotBlank @Size(max = 200) @Pattern(regexp = SOMETHING_TO_READ, message = NOTHING_TO_READ) String name,
+            @NotBlank @Size(max = 2_000) @Pattern(regexp = SOMETHING_TO_READ, message = NOTHING_TO_READ) String description,
             @NotNull @DecimalMin("0.01") @DecimalMax("99999.99") @Digits(integer = 5, fraction = 2) BigDecimal price,
             @NotBlank String category) {
     }

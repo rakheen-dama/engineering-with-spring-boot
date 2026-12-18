@@ -14,11 +14,16 @@ import type { Product, ProductPage, Review, ReviewSaved } from "@/app/types";
 // after the other, so an answer may be a version older than the one before, and such an answer is not shown.
 
 export function ProductScreen({ id }: { id: string }) {
+  if (!/^\d{1,18}$/.test(id)) return <ErrorBanner error="there is no such product: the address should end with a number" />;
+  return <OneProduct id={id} />;
+}
+
+function OneProduct({ id }: { id: string }) {
   const { meta, shopper } = useApp();
   const [page, setPage] = useState<ProductPage | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [facts, setFacts] = useState<Fact[]>([]);
-  const [saidUntil, setSaidUntil] = useState(0); // what a save was told stays readable for a while
+  const saidUntil = useRef(0); // what a save was told stays readable for a while
   const [older, setOlder] = useState<Review[]>([]);
   const [more, setMore] = useState(true);
   const before = useRef<ProductPage | null>(null);
@@ -36,11 +41,18 @@ export function ProductScreen({ id }: { id: string }) {
             price: now.price !== was.price,
             reviews: new Set(now.newest.filter((r) => !known.has(r.id) || known.get(r.id) !== r.editedAt).map(key)),
           });
+          // With older reviews open, what drops out of the newest moves there. If more came in than the page shows, there
+          // is a gap between the two: then the older ones are asked for again.
+          if (now.newest.some((r) => known.has(r.id))) setOlder((o) => (o.length ? merged(was.newest, o) : o));
+          else {
+            setOlder([]);
+            setMore(true);
+          }
         }
         before.current = now;
         setPage(now);
       }
-      if (Date.now() > saidUntil) setFacts(answer.facts);
+      if (Date.now() > saidUntil.current) setFacts(answer.facts);
       setError(null);
     } catch (e) {
       setError(e); // the page keeps what it shows
@@ -55,22 +67,27 @@ export function ProductScreen({ id }: { id: string }) {
   useFacts(facts);
 
   function saved(result: ReviewSaved) {
-    setSaidUntil(Date.now() + 10_000);
+    saidUntil.current = Date.now() + 10_000;
     setFacts(result.facts);
     setOlder((o) => o.map((r) => (r.id === result.review.id ? result.review : r)));
     load(false);
   }
 
-  const shown = [...(page?.newest ?? []), ...older.filter((r) => !page?.newest.some((n) => n.id === r.id))];
+  const shown = merged(page?.newest ?? [], older);
 
+  const olderInFlight = useRef(false);
   async function showOlder() {
     const last = shown[shown.length - 1];
+    if (!last || olderInFlight.current) return; // a double click must not ask twice
+    olderInFlight.current = true;
     try {
       const answer = await get<{ reviews: Review[]; more: boolean }>(`/api/products/${id}/reviews?before=${last.id}`);
-      setOlder((o) => [...o, ...answer.reviews]);
+      setOlder((o) => merged(o, answer.reviews));
       setMore(answer.more);
     } catch (e) {
       setError(e);
+    } finally {
+      olderInFlight.current = false;
     }
   }
 
@@ -78,20 +95,20 @@ export function ProductScreen({ id }: { id: string }) {
   return (
     <div className="space-y-4">
       <ErrorBanner error={error} />
-      <div className="grid items-start gap-4 lg:grid-cols-[1fr_22rem]">
+      <div className="grid items-start gap-4 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="space-y-4">
           <section className="rounded-lg border bg-card p-5">
             <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
-              <h1 className="text-xl font-semibold break-words" data-testid="product-title">{page.name}</h1>
+              <h1 className="min-w-0 text-xl font-semibold wrap-anywhere" data-testid="product-title">{page.name}</h1>
               <span key={page.price} className={cn("rounded px-1 font-mono text-xl tabular-nums", fresh.price && "flash")} data-testid="price">{money(page.price)}</span>
             </div>
             <p className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
               <Rating rating={page.rating} reviews={page.reviews} testId="rating" />
               <span>{page.category}</span>
-              <span className="font-mono text-xs">{page.sku}</span>
+              <span className="min-w-0 font-mono text-xs wrap-anywhere">{page.sku}</span>
               <span className="text-xs" data-testid="version" data-version={page.version}>version {page.version}</span>
             </p>
-            <p className="mt-4 text-sm leading-relaxed break-words whitespace-pre-line" data-testid="description">{page.description}</p>
+            <p className="mt-4 text-sm leading-relaxed wrap-anywhere whitespace-pre-line" data-testid="description">{page.description}</p>
             {meta?.demoVisitors && (
               <a className="mt-4 inline-block text-sm text-primary hover:underline" href={`#/visitors?product=${page.id}`}>Send visitors here…</a>
             )}
@@ -103,10 +120,10 @@ export function ProductScreen({ id }: { id: string }) {
                 <li key={key(r)} data-testid="review" data-shopper={r.shopper} className={cn("rounded-md px-2 py-3", fresh.reviews.has(key(r)) && "flash")}>
                   <div className="flex flex-wrap items-center gap-x-3 text-sm">
                     <Stars rating={r.rating} />
-                    <span className="font-medium">{r.shopper}</span>
+                    <span className="min-w-0 font-medium wrap-anywhere">{r.shopper}</span>
                     <span className="text-xs text-muted-foreground">{dateTime(r.createdAt)}{r.editedAt && ", changed"}</span>
                   </div>
-                  {r.comment && <p className="mt-1 text-sm break-words whitespace-pre-line" data-testid="review-comment">{r.comment}</p>}
+                  {r.comment && <p className="mt-1 text-sm wrap-anywhere whitespace-pre-line" data-testid="review-comment">{r.comment}</p>}
                 </li>
               ))}
             </ul>
@@ -122,6 +139,10 @@ export function ProductScreen({ id }: { id: string }) {
     </div>
   );
 }
+
+/** Newest first, each once; where both have a review, the first list's. */
+const merged = (first: Review[], second: Review[]) =>
+  [...first, ...second.filter((r) => !first.some((f) => f.id === r.id))].sort((a, b) => b.id - a.id);
 
 const key = (r: Review) => `${r.id}-${r.editedAt ?? ""}`;
 

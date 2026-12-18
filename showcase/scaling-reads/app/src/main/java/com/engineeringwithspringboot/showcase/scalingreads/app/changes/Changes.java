@@ -19,8 +19,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * <ol>
  *   <li>One transaction: raise the version in the product's summary row, which locks it, so changes to one product
  *       happen one after the other; make the change; write the note. From the commit on it is true.</li>
- *   <li>Mark all copies in Redis with the new version. Tried even while this instance counts Redis as away: changes are
- *       rare, and 200 ms is cheap against an old page.</li>
+ *   <li>Mark all copies in Redis with the new version. Not while this instance counts Redis as away: nothing is sent
+ *       to a Redis that doesn't answer, where it would only pile up. The note is there for that.</li>
  *   <li>Delete the note.</li>
  * </ol>
  * If step 2 worked, every read that begins after this returns shows the change. If it didn't, the change is saved all
@@ -30,6 +30,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class Changes {
 
     private static final Logger log = LoggerFactory.getLogger(Changes.class);
+
+    private static final int LONGEST = 3;        // s, for the statements of a change together; each has its own 2 s
 
     /** @param marked every copy is marked; false: the change may take a few seconds to show everywhere */
     public record Saved<T>(T value, long version, boolean marked) {
@@ -48,6 +50,7 @@ public class Changes {
             Copies copies) {
         this.jdbc = jdbc;
         this.transaction = new TransactionTemplate(transactions);
+        this.transaction.setTimeout(LONGEST);
         this.database = database;
         this.refreshes = refreshes;
         this.copies = copies;

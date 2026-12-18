@@ -25,5 +25,6 @@ BASE_URL=http://localhost:31100 QA_ENV=local npx playwright test
 |---|---|
 | `node exploratory/stores.mjs` | 1,000 visitors at once, 20 reviews at once, made-up numbers, `FLUSHALL` under load, Postgres frozen |
 | `exploratory/two-instances.sh up`, `node exploratory/two-instances.mjs`, `… down` | two instances behind one address |
+| `node exploratory/after-a-freeze.mjs`, `two-staleness.mjs`, `staleness.mjs`, … | QA's own, described in [QA.md](QA.md) |
 | `node exploratory/killed-rebuild.mjs` | J7 step 3, taken apart: whose statement is each of the counted ones |
 | `npx playwright test -c exploratory/playwright.config.ts` | what people do to the UI; both themes, contrast, keyboard |

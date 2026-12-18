@@ -1,5 +1,6 @@
 -- Demo data, only with DEMO_DATA=true (history table flyway_demo_history): 2,000 products and 60,000 reviews, 20,000 of
--- them on product 1, the trowel. Everything is computed, so every machine gets the same shop.
+-- them on the trowel (product 1 of a new shop). Everything is computed, so every machine gets the same shop. Products are
+-- found by SKU, not by number: the shop may have had some before.
 
 INSERT INTO products (sku, name, description, price, category_id)
 VALUES ('TW-TROWEL', 'The Thistlewick trowel',
@@ -27,17 +28,18 @@ SELECT format('%s-%s', prefix, lpad(n::text, 4, '0')),
 FROM named ORDER BY n;
 
 -- The trowel's 20,000, then 20 each for the others and one more for the first 20 of them: 60,000.
-WITH wanted AS (
-    SELECT 1::bigint AS product_id, r FROM generate_series(1, 20000) r
-    UNION ALL
-    SELECT p, r FROM generate_series(2, 2000) p CROSS JOIN generate_series(1, 21) r WHERE r <= 20 OR p <= 21),
+WITH demo AS (
+    SELECT id AS product_id, CASE WHEN sku = 'TW-TROWEL' THEN 1 ELSE substr(sku, 4)::int END AS p
+    FROM products WHERE sku = 'TW-TROWEL' OR sku ~ '^(HT|WA|SE|PO|SF|CL)-[0-9]{4}$'),
+wanted AS (
+    SELECT product_id, p, r FROM demo CROSS JOIN LATERAL generate_series(1, CASE WHEN p = 1 THEN 20000 WHEN p <= 21 THEN 21 ELSE 20 END) r),
 written AS (
-    SELECT product_id, r, hashint8(product_id * 100003 + r) AS h,
-           now() - interval '1 year' + (interval '364 days') * r / (CASE WHEN product_id = 1 THEN 20000 ELSE 21 END) AS at
+    SELECT product_id, p, r, hashint8(p::bigint * 100003 + r) AS h,
+           now() - interval '1 year' + (interval '364 days') * r / (CASE WHEN p = 1 THEN 20000 ELSE 21 END) AS at
     FROM wanted)
 INSERT INTO reviews (product_id, shopper, rating, comment, created_at)
 SELECT product_id, 'gardener-' || lpad(r::text, 5, '0'),
-       (ARRAY[5, 5, 5, 4, 5, 4, 4, 3, 5, 2, 4, 1])[1 + abs(h % (CASE WHEN product_id = 1 THEN 9 ELSE 12 END))],
+       (ARRAY[5, 5, 5, 4, 5, 4, 4, 3, 5, 2, 4, 1])[1 + abs(h % (CASE WHEN p = 1 THEN 9 ELSE 12 END))],
        (ARRAY['Does what it says, season after season.', 'Bought a second one for my sister.', 'Lighter than I expected, in a good way.',
               'Survived a winter outside.', 'Arrived well packed. No complaints.', 'Good, though I would have liked it in green.',
               'My neighbour keeps borrowing it.', 'Solid. You can tell somebody thought about it.'])[1 + abs(h / 16 % 8)],

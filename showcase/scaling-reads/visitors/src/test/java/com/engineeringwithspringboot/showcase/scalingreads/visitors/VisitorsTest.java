@@ -27,7 +27,8 @@ import org.springframework.web.client.RestClient;
 
 /**
  * The visitors against a stand-in for the app: product 7 is answered from the cache, product 8 always with the page from
- * before every review (what must be noticed), product 9 is refused as busy and product 10 as unavailable.
+ * before every review (what must be noticed), product 9 is refused as busy, product 10 as unavailable, and for product 11
+ * the answers are empty.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "management.server.port=0", "management.tracing.export.enabled=false", "LOG_FORMAT="})
@@ -48,6 +49,11 @@ class VisitorsTest {
             server.createContext("/", exchange -> {
                 var path = exchange.getRequestURI().getPath();
                 exchange.getRequestBody().readAllBytes();
+                if (path.contains("/11")) {
+                    exchange.sendResponseHeaders(200, -1);
+                    exchange.close();
+                    return;
+                }
                 int status = path.endsWith("/9") || path.endsWith("/10") ? 503 : 200;
                 String body;
                 if (exchange.getRequestMethod().equals("PUT")) {
@@ -109,6 +115,13 @@ class VisitorsTest {
 
         var stale = play(Map.of("scenario", "stream", "productId", 8, "readsPerSecond", 100, "seconds", 2, "reviewEverySeconds", 1));
         assertThat(stale.olderThanConfirmed()).as("everyone who asked after the first review, 0.5 s in").isBetween(120, 160);
+    }
+
+    @Test
+    void emptyAnswersAreCountedAsErrors() {
+        var run = play(Map.of("scenario", "stream", "productId", 11, "readsPerSecond", 10, "seconds", 2, "reviewEverySeconds", 1));
+        assertThat(run.told()).containsEntry("error", 20);
+        assertThat(run.errors()).isEqualTo(Map.of("an empty answer", 20, "review: an empty answer", 2));
     }
 
     @Test

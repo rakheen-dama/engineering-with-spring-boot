@@ -65,7 +65,7 @@ function Shell() {
           >
             {health ? (down.length ? down.join(", ") : "all services up") : "status unknown"}
           </span>
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
             <ShopperSwitcher />
             <a className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-muted" href="/swagger-ui.html" target="_blank" rel="noreferrer">
               <FileJson className="size-4" /> API

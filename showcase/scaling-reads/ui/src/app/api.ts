@@ -64,6 +64,9 @@ function log(call: LoggedCall) {
   listeners.forEach((l) => l());
 }
 
+/** For the whole answer, its body included. Longer than the app's own limits; nothing is sent twice. */
+const PATIENCE_MS = 15_000;
+
 export interface CallOptions {
   /** Polling: hidden from the request log unless "include polling" is on. */
   background?: boolean;
@@ -72,19 +75,22 @@ export interface CallOptions {
 export async function api<T>(method: string, path: string, body?: unknown, options: CallOptions = {}): Promise<T> {
   const started = performance.now();
   let response: Response;
+  let text: string;
   try {
     response = await fetch(path, {
       method,
       headers: body === undefined ? { Accept: "application/json" } : { "Content-Type": "application/json", Accept: "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(PATIENCE_MS),
     });
+    text = await response.text();
   } catch (e) {
     log({ id: nextId++, method, path, status: null, durationMs: Math.round(performance.now() - started), traceId: null, at: Date.now(), background: !!options.background });
-    throw new ApiError(0, "Network error", "the app could not be reached", null);
+    const late = e instanceof DOMException && e.name === "TimeoutError";
+    throw new ApiError(0, "Network error", late ? "the app took too long to answer" : "the app could not be reached", null);
   }
   const traceId = response.headers.get("X-Trace-Id");
   log({ id: nextId++, method, path, status: response.status, durationMs: Math.round(performance.now() - started), traceId, at: Date.now(), background: !!options.background });
-  const text = await response.text();
   const json = text ? safeJson(text) : null;
   if (!response.ok) {
     const problem = (json !== null && typeof json === "object" ? json : {}) as Problem;

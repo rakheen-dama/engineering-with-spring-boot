@@ -31,7 +31,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const nextToast = useRef(1);
 
   useEffect(() => {
-    get<Meta>("/api/meta").then(setMeta).catch(() => setMeta(null));
+    let timer: ReturnType<typeof setTimeout>;
+    // Until it is there: a page opened while the app restarts finds out what it is as soon as it is back.
+    const ask = () => get<Meta>("/api/meta", { background: true }).then(setMeta).catch(() => (timer = setTimeout(ask, 2_000)));
+    ask();
+    return () => clearTimeout(timer);
   }, []);
 
   const setShopper = useCallback((b: string) => {

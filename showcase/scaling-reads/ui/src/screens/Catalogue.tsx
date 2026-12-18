@@ -85,7 +85,7 @@ function List({ title, query }: { title: string; query: string }) {
       <ErrorBanner error={error} />
       {rows === null && !error && <Empty>Loading…</Empty>}
       {rows?.length === 0 && <Empty>Nothing here yet.</Empty>}
-      <ul className="grid gap-x-6 sm:grid-cols-2 lg:grid-cols-3">
+      <ul className="grid grid-cols-1 gap-x-6 sm:grid-cols-2 lg:grid-cols-3">
         {rows?.map((p) => (
           <li key={p.id} className="border-b">
             <a
@@ -95,7 +95,7 @@ function List({ title, query }: { title: string; query: string }) {
               className="flex h-full items-start justify-between gap-3 rounded-md px-2 py-3 hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
             >
               <span className="min-w-0">
-                <span className="block font-medium break-words" data-testid="product-name">{p.name}</span>
+                <span className="block font-medium wrap-anywhere" data-testid="product-name">{p.name}</span>
                 <Rating rating={p.rating} reviews={p.reviews} testId="product-rating" />
               </span>
               <span className="font-mono text-sm tabular-nums" data-testid="product-price">{money(p.price)}</span>

@@ -19,5 +19,5 @@ public record Reading(ProductPage page, From from, int copy, Found found, By by,
 
     public enum By { NOBODY, ANOTHER_READER, ANOTHER_INSTANCE }
 
-    public enum Stored { NOT_NEEDED, IN_EVERY_COPY, NEWER_VERSION_EXISTS, REDIS_AWAY }
+    public enum Stored { NOT_NEEDED, IN_EVERY_COPY, NEWER_VERSION_EXISTS, REDIS_AWAY, TOOK_TOO_LONG }
 }

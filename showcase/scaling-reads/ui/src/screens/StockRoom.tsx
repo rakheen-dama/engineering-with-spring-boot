@@ -12,13 +12,13 @@ import type { Category, ListRow, PriceChanged } from "@/app/types";
 // The shopkeeper's side: add a product, change a price. There are no accounts, so anybody can (README, known limits).
 
 /** Anything that isn't a number goes to the server as typed, which says what is wrong with it. */
-const number = (raw: string) => (raw.trim() !== "" && Number.isFinite(Number(raw)) ? Number(raw) : raw.trim() === "" ? null : raw);
+const number = (raw: string) => (raw.trim() === "" ? null : /^-?(\d+\.?\d*|\.\d+)$/.test(raw.trim()) ? Number(raw) : raw);
 
 export function StockRoomScreen() {
   const [facts, setFacts] = useState<Fact[]>([]);
   useFacts(facts);
   return (
-    <div className="grid items-start gap-4 lg:grid-cols-[1fr_22rem]">
+    <div className="grid items-start gap-4 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_22rem]">
       <AddProduct onFacts={setFacts} />
       <ChangePrice onFacts={setFacts} />
     </div>
@@ -79,7 +79,7 @@ function AddProduct({ onFacts }: { onFacts: (f: Fact[]) => void }) {
         }}
       >
         <div className="flex flex-wrap gap-4">
-          <Field id="new-name" label="Name" hint="up to 200 characters" error={problem(error, "name")}><Input className="w-72" {...text("name")} /></Field>
+          <Field id="new-name" label="Name" hint="up to 200 characters" error={problem(error, "name")}><Input className="w-72 max-w-full" {...text("name")} /></Field>
           <Field id="new-sku" label="SKU" hint="its own, e.g. HT-2001" error={problem(error, "sku")}><Input className="w-36" {...text("sku")} /></Field>
           <Field id="new-price" label="Price in £" hint="0.01 to 99,999.99" error={problem(error, "price")}><Input className="w-28" inputMode="decimal" {...text("price")} /></Field>
           <Field id="new-category" label="Category" hint="">

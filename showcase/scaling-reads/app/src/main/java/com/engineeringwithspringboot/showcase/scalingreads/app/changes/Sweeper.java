@@ -59,8 +59,9 @@ class Sweeper {
     }
 
     private void reopen() {
+        copies.newConnection();             // whatever went wrong, it was on the old one
         var losses = gate.losses();
-        if (copies.answers()) {
+        if (copies.answers() && gate.takeMarks(losses)) {
             // A change committed after this is marked by whoever made it. If that fails, the instance that made it
             // loses Redis itself, and its answer says that it may take a few seconds.
             report(refreshes.applyOlderThan(Duration.ZERO));

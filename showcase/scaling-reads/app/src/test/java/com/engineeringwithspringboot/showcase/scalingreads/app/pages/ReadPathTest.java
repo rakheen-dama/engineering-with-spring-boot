@@ -1,6 +1,7 @@
 package com.engineeringwithspringboot.showcase.scalingreads.app.pages;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.engineeringwithspringboot.showcase.scalingreads.app.Instance;
 import com.engineeringwithspringboot.showcase.scalingreads.app.Stores;
@@ -79,17 +80,35 @@ class ReadPathTest {
         var version2 = app.read(product).page();
         long losses = app.gate.losses();
 
-        assertThat(app.copies.store(version1, losses)).as("the newer version is named").isEqualTo(2);
+        assertThat(app.copies.store(version1, app.copies.now(), losses)).as("the newer version is named").isEqualTo(2);
         app.copies.mark(product, 1);
         app.copies.mark(product, 2);
         assertThat(app.copies.all(product)).allSatisfy(copy -> assertThat(copy.page()).isEqualTo(version2));
 
         app.copies.mark(product, 3);
-        assertThat(app.copies.store(version2, losses)).isEqualTo(3);
+        assertThat(app.copies.store(version2, app.copies.now(), losses)).isEqualTo(3);
         assertThat(app.copies.all(product)).allSatisfy(copy -> {
             assertThat(copy.version()).isEqualTo(3);
             assertThat(copy.page()).isNull();
         });
+    }
+
+    /** Redis itself may have stood still between taking the page in and storing it: the time limit is judged there. */
+    @Test
+    void whatIsTooLateIsRefusedByRedisItself() {
+        var page = app.read(product).page();
+        app.copies.mark(product, 2);
+        var longAgo = app.copies.now() - Copies.REBUILD.toMillis() - 1;
+        assertThat(app.copies.store(page, longAgo, app.gate.losses())).isEqualTo(Copies.TOO_LATE);
+        assertThat(app.copies.all(product)).allSatisfy(copy -> assertThat(copy.version()).isEqualTo(2));
+    }
+
+    /** Taken for this change's answer, another one's would promise "everybody sees it now". */
+    @Test
+    void anAnswerAboutAnotherCopyIsNoAnswer() {
+        assertThat(Copies.versionIn("product:42:5 8", "product:42:5")).isEqualTo(8);
+        assertThatThrownBy(() -> Copies.versionIn("product:43:5 9", "product:42:5")).isInstanceOf(RedisGate.MixedUp.class)
+                .hasMessage("wrote to product:42:5, got an answer about product:43:5 9");
     }
 
     @Test

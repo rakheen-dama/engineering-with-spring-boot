@@ -140,8 +140,10 @@ apps:
     source: engineering-patterns/scaling-reads
     lesson_infra: [postgres, redis]
     ui_idea: "Product pages with reviews; cache hit/miss badge per request; hot-product traffic generator"
-    status: planned
-    source_commit: null
+    status: deploy-plan                      # first pass done 2026-12-18: 8/8 on Compose (qa/QA.md); k3d, Helm and DEPLOYMENT.md come in the second pass
+    approved_at: 2026-12-18
+    may_commit: true
+    source_commit: 145e47620db1077157781d2bed30d644483833c2
 
   - id: scaling-writes
     title: "Likes and engagement: writes at scale"

@@ -71,13 +71,20 @@ test("J7 the app is killed in the middle", async ({ request, baseURL }) => {
       expect(held, "the rebuild has its turn").toBe(true);
       containers.kill("app");
       await lost;
+    } catch (e) {
+      containers.start("app"); // or every later journey would fail too
+      throw e;
     } finally {
       containers.unpause("postgres");
     }
     // The dead app's statement is still in the thawed server's socket: it runs, for nobody, and is counted.
-    await eventually(async () => sql("SELECT count(*) FROM pg_stat_activity WHERE usename = 'thistlewick'") === "0", 10_000, "the dead app's connections are gone");
-    const nobodys = queries() - before;
-    containers.start("app");
+    let nobodys: number;
+    try {
+      await eventually(async () => sql("SELECT count(*) FROM pg_stat_activity WHERE usename = 'thistlewick'") === "0", 10_000, "the dead app's connections are gone");
+      nobodys = queries() - before;
+    } finally {
+      containers.start("app");
+    }
     const first = await firstRead(url(unread));
     console.log(`  first read after the restart: ${first.status} in ${first.took} ms, ${first.body.served?.from}`);
     expect(first.status).toBe(200);

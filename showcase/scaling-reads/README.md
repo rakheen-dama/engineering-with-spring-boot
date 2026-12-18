@@ -57,13 +57,22 @@ the number of reviews, and stores all 8 copies.
 note. After the commit, every copy is marked with the new version, the note is deleted, and only then is the change
 answered: *every read that begins after the answer shows it.*
 
-**Three rules make that hold** when reads, writes and failures overlap:
+**Five rules make that hold** when reads, writes and failures overlap:
 
 1. **A copy never goes back to a lower version.** A change leaves a mark ("there is a version 8"), which refuses the
    page that a slower rebuild read before the change.
 2. **Nobody joins a rebuild that has already begun to read.** Someone who has just sent a review waits for the next one.
 3. **Notes before trust.** A Redis that was away may still hold old pages, so an instance reads from it again only when
-   every open note has been applied.
+   every open note has been applied. Until then it sends nothing there.
+4. **A page is stored within 6 s of the moment its rebuild began, or not at all.** Both times are Redis's: the rebuild asks
+   for it *before* it reads Postgres, and the script that stores judges by it. Every change the page doesn't show was
+   committed after that moment, so its mark was made after it too, and a mark lives for at least 27 s (checked at start).
+   So whenever a page may still be stored, the mark that would refuse it is still there, however long the instance, or
+   Redis itself, stood still in between.
+5. **A connection to Redis on which anything failed is never used again.** Redis answers in the order it was asked and
+   doesn't say what the answer is about. If the client loses one (it ran out of memory to read into, or stopped
+   waiting), the next answers can end up with the wrong questions. So the connection is thrown away with everything on
+   it, nothing is sent twice, and a reader checks that the page it got is the one it asked for.
 
 ### What the eight copies do here, and what they don't
 
@@ -98,7 +107,7 @@ Nothing has to be restarted afterwards. The badge in the top bar says what is aw
 
 - A change whose mark failed: up to 3 s, at *other* instances than the one that made it. Its answer says so.
 - If a mark disappears in the few milliseconds in which a rebuild overlaps a change (`FLUSHALL` by hand, memory
-  pressure, a Redis frozen for longer than a page lives): until the page expires. Accepted.
+  pressure): until the page expires. Accepted.
 - A database restored from a backup: its versions go back while Redis remembers higher ones. Empty Redis as part of the
   restore.
 
@@ -131,15 +140,15 @@ Nothing has to be restarted afterwards. The badge in the top bar says what is aw
 
 | Container | mem_limit | JVM heap | After the journeys | After the exploratory checks |
 |---|---|---|---|---|
-| app | 640m | 256m | 271 MiB | 363 MiB |
-| visitors | 384m | 128m | 261 MiB | 178 MiB |
-| postgres | 512m | – | 58 MiB | 60 MiB |
-| redis | 128m | – (`maxmemory` 64 MB) | 16 MiB | 13 MiB |
-| jaeger | 384m | – | 42 MiB | 60 MiB |
-| **Total** | **2.0 GB of limits** | | **0.63 GiB** | **0.66 GiB** |
+| app | 640m | 256m | 284 MiB | 502 MiB |
+| visitors | 384m | 128m | 248 MiB | 297 MiB |
+| postgres | 512m | – | 57 MiB | 89 MiB |
+| redis | 128m | – (`maxmemory` 64 MB) | 11 MiB | 9 MiB |
+| jaeger | 384m | – | 35 MiB | 58 MiB |
+| **Total** | **2.0 GB of limits** | | **0.62 GiB** | **0.93 GiB** |
 
 Measured with `docker stats` on 2026-12-18 (Apple M1 Pro laptop, Docker Desktop). The two-instance check adds 672 MB of
-limits; with it, 0.80 GiB were in use.
+limits.
 
 ## Development
 
@@ -160,10 +169,15 @@ Redis). The user journeys are Playwright specs in `qa/` (see [ACCEPTANCE.md](ACC
   production.
 - **Made-up product numbers** each cost an index lookup. They share the 14 turns, so they can slow rebuilds down, but not
   cached pages or changes. Limiting a caller is an API gateway's job.
+- **In the first second after a start,** hundreds of people at once can make the cold app wait longer than 200 ms for
+  Redis. It then reads from Postgres for up to a second, and nobody sees anything wrong. (49 queries instead of 1 for 1,000
+  people, 0.7 s after a start.) Let a new instance warm up before it gets the whole crowd.
 - **Both stores away at once:** an instance that loses Redis while Postgres is away can't look for open notes, so it
   doesn't read cached pages again until Postgres is back.
 - **In the first seconds of a Postgres freeze** some requests may be told `busy` instead of `database-unavailable`: until
   the first calls time out, a frozen database looks like a crowded one.
+- **With a Postgres that has almost no CPU left** a change can take about 10 s to be answered: each step has its own limit, and
+  they add up.
 - **Categories can't be renamed:** every page in one would need a new version.
 - No HTTP caching and no CDN: they aren't part of the lesson.
 - The demo visitors keep their runs in memory (the last 20) and play one at a time.

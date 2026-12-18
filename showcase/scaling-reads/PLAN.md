@@ -75,7 +75,8 @@ pages do, which is at least 30 s and so far longer than any rebuild that could s
 `PUT /api/products/{id}/reviews/{shopper}` (and, the same way, a price)
 1. One transaction: lock the product's summary row; insert or change the review; add it to count and sum; raise the
    version; note "product 42 must be refreshed, version 8" in `pending_refreshes`. Commit. From here on it is true.
-2. Put the mark for version 8 on all 8 copies (one trip). Tried even while Redis counts as away: writes are rare, 200 ms is cheap.
+2. Put the mark for version 8 on all 8 copies (one trip). *(Changed after QA, 2026-12-18: not while Redis counts as away. The
+   marks piled up in the client until it had no memory to read answers into; the note is there for that.)*
 3. Delete the note. Answer 201 with the new page's figures. **Every read that starts after this answer shows the review.**
 4. If step 2 fails or the app dies: the note is still there. Every instance looks every second for notes older than 1 s
    and does steps 2–3. The answer then says so: "in, may take a few seconds to show everywhere".

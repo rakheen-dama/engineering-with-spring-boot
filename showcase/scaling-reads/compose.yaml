@@ -7,7 +7,10 @@ name: showcase-scaling-reads
 
 x-jvm: &jvm
   # Paketo's memory calculator checks that heap + metaspace + code cache + thread stacks fit in mem_limit, so
-  # JAVA_TOOL_OPTIONS sizes every region. 50 platform threads: requests run on virtual threads.
+  # JAVA_TOOL_OPTIONS sizes every region. 50 platform threads: requests run on virtual threads. The app's direct memory is
+  # where the Redis client reads answers into; Paketo's 10 MB are soon used up by a crowd or a Redis that freezes. G1,
+  # because a container this small gets the Serial collector otherwise, which stood still for up to 135 ms while the app
+  # warmed up: too close to the 200 ms after which Redis counts as away.
   BPL_JVM_THREAD_COUNT: "50"
   OTLP_TRACES_ENDPOINT: http://jaeger:4318/v1/traces
 
@@ -81,7 +84,7 @@ services:
       # Not on Redis: the shop works without it, and starts without it.
     environment:
       <<: *jvm
-      JAVA_TOOL_OPTIONS: -Xmx256m -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=48m -Xss512k
+      JAVA_TOOL_OPTIONS: -Xmx256m -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=48m -XX:MaxDirectMemorySize=64m -XX:+UseG1GC -Xss512k
       INSTANCE_NAME: app-1
       THISTLEWICK_DB_URL: jdbc:postgresql://postgres:5432/thistlewick
       THISTLEWICK_DB_PASSWORD: ${THISTLEWICK_DB_PASSWORD:?}

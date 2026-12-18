@@ -41,7 +41,8 @@ class CatalogueTest {
     @Test
     void theDemoShopIsComplete() {
         var jdbc = app.shop().jdbc;
-        assertThat(jdbc.sql("SELECT count(*) FROM product_summaries").query(Integer.class).single()).isEqualTo(2_000);
+        assertThat(jdbc.sql("SELECT count(*) FROM product_summaries s JOIN products p ON p.id = s.product_id "
+                + "WHERE p.sku <> 'SPADE-1'").query(Integer.class).single()).isEqualTo(2_000);
         assertThat(jdbc.sql("SELECT count(*) FROM reviews").query(Integer.class).single()).isEqualTo(60_000);
         assertThat(jdbc.sql("SELECT count(*) FROM product_summaries s WHERE review_count <> (SELECT count(*) FROM reviews r "
                 + "WHERE r.product_id = s.product_id)").query(Integer.class).single()).isZero();

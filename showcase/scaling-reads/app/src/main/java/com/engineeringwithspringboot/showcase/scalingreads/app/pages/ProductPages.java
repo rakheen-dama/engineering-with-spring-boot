@@ -72,7 +72,7 @@ public class ProductPages {
         }
         int asked = copy;
         var outcome = database.inRoom(() -> rebuilds.joinOrStart(product,
-                door -> database.turn(() -> rebuild(product, asked == 0 ? Copies.any() : asked, door))));
+                door -> rebuild(product, asked == 0 ? Copies.any() : asked, door)));
         var rebuilt = outcome.value();
         var by = outcome.mine() ? rebuilt.by() : By.ANOTHER_READER;
         return counted(by == By.NOBODY
@@ -85,7 +85,8 @@ public class ProductPages {
     /**
      * Closes the door first: whoever comes from now on might know of a change this rebuild won't see. Then takes the
      * product's turn and looks at the copy once more; what lies there was good enough for everybody who waits, since
-     * a change that was answered before they asked has marked it. Only then is Postgres asked.
+     * a change that was answered before they asked has marked it. Only then is Postgres asked, and only for that a turn at
+     * the database is taken: whoever waits for another instance is in nobody's way there.
      */
     private Rebuilt rebuild(long product, int copy, Runnable door) {
         door.run();
@@ -95,34 +96,40 @@ public class ProductPages {
         }
         var turn = new Turn(product, UUID.randomUUID().toString());
         try {
-            var found = lookAgain(turn, copy);
-            // Found although this reader missed a moment ago: somebody's rebuild ended in between.
-            return found != null
-                    ? new Rebuilt(found, found.builtBy().equals(query.instance()) ? By.ANOTHER_READER : By.ANOTHER_INSTANCE,
-                            Stored.NOT_NEEDED)
-                    : store(fromPostgres(product), losses);
+            var looked = lookAgain(turn, copy);
+            if (looked.page() != null) {
+                // Found although this reader missed a moment ago: somebody's rebuild ended in between.
+                return new Rebuilt(looked.page(), looked.page().builtBy().equals(query.instance()) ? By.ANOTHER_READER
+                        : By.ANOTHER_INSTANCE, Stored.NOT_NEEDED);
+            }
+            var page = fromPostgres(product);
+            return looked.redisAway() ? new Rebuilt(page, By.NOBODY, Stored.REDIS_AWAY) : store(page, looked.began(), losses);
         } finally {
             turn.giveBack();
         }
     }
 
+    /** @param began Redis's time when there was still no page: the rebuild begins now */
+    private record Looked(ProductPage page, long began, boolean redisAway) {
+    }
+
     /** Takes the product's turn and looks at the copy; while somebody else has the turn, again and again, for a second. */
-    private ProductPage lookAgain(Turn turn, int copy) {
+    private Looked lookAgain(Turn turn, int copy) {
         try {
             var until = System.nanoTime() + WAIT_FOR_OTHERS.toNanos();
             while (true) {
                 turn.take();
                 var there = copies.read(turn.product, copy);
                 if (there != null && there.page() != null) {
-                    return there.page();
+                    return new Looked(there.page(), 0, false);
                 }
                 if (turn.mine || System.nanoTime() > until) {
-                    return null;                 // a turn whose holder died is worth this much waiting, no more
+                    return new Looked(null, copies.now(), false);      // a turn whose holder died is worth this much waiting, no more
                 }
                 pause();
             }
         } catch (RedisGate.Away e) {
-            return null;                         // goes on without Redis
+            return new Looked(null, 0, true);          // goes on without Redis
         }
     }
 
@@ -154,12 +161,16 @@ public class ProductPages {
     }
 
     private ProductPage fromPostgres(long product) {
-        return query.read(product).orElseThrow(() -> new NotFound("no product " + product));
+        return database.turn(() -> query.read(product)).orElseThrow(() -> new NotFound("no product " + product));
     }
 
-    private Rebuilt store(ProductPage page, long losses) {
+    private Rebuilt store(ProductPage page, long began, long losses) {
         try {
-            var newest = copies.store(page, losses);
+            var newest = copies.store(page, began, losses);
+            if (newest == Copies.TOO_LATE) {
+                outdated.increment();
+                return new Rebuilt(page, By.NOBODY, Stored.TOOK_TOO_LONG);
+            }
             if (newest > page.version()) {
                 outdated.increment();
                 return new Rebuilt(page, By.NOBODY, Stored.NEWER_VERSION_EXISTS, newest);

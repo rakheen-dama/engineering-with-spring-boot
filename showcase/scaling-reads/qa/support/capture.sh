@@ -61,8 +61,15 @@ watch_stats() {
         if [[ $env == k3d ]]; then
             kc top pods 2>&1 || true
         else
-            docker stats --no-stream --format '{{.Name}} {{.MemUsage}} {{.MemPerc}} {{.CPUPerc}}' \
-                $(docker ps -q --filter "label=com.docker.compose.project=$ns") 2>&1 || true
+            # Without ids, docker stats would show every container on the machine.
+            local ids
+            ids="$(docker ps -q --filter "label=com.docker.compose.project=$ns" 2>/dev/null || true)"
+            if [[ -n $ids ]]; then
+                # shellcheck disable=SC2086
+                docker stats --no-stream --format '{{.Name}} {{.MemUsage}} {{.MemPerc}} {{.CPUPerc}}' $ids 2>&1 || true
+            else
+                echo "(no container of $ns is running)"
+            fi
         fi
         sleep "$interval"
     done >>"$dir/stats.txt"

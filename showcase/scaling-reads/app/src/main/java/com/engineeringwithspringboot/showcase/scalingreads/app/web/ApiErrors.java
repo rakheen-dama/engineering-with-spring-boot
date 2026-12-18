@@ -98,7 +98,7 @@ class ApiErrors extends ResponseEntityExceptionHandler {
         for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
             if (cause instanceof MismatchedInputException mismatch && !mismatch.getPath().isEmpty()) {
                 var message = mismatch instanceof InvalidFormatException format && format.getValue() instanceof String text
-                        && text.indexOf('\0') >= 0 ? TextInput.NUL : expected(mismatch.getTargetType());
+                        && TextInput.problem(text) != null ? TextInput.problem(text) : expected(mismatch.getTargetType());
                 return invalid(ex, List.of(new FieldProblem(path(mismatch), message)), headers, request);
             }
         }

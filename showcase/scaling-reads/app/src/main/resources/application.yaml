@@ -89,6 +89,10 @@ management:
           endpoint: ${OTLP_TRACES_ENDPOINT:http://localhost:31131/v1/traces}
 
 logging:
+  level:
+    # When the connection breaks in the middle of a change it logs an ERROR with a stack trace: "overridden by rollback
+    # exception". The caller is told, and ApiErrors logs it in one line.
+    org.springframework.transaction.support.TransactionTemplate: "OFF"
   structured:
     format:
       console: ${LOG_FORMAT:ecs}                   # JSON lines with the trace id; LOG_FORMAT= for plain text

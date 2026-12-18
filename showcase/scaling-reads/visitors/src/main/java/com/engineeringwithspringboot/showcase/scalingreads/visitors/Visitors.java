@@ -155,7 +155,9 @@ class Visitors {
                     .accept(MediaType.APPLICATION_JSON, MediaType.APPLICATION_PROBLEM_JSON)
                     .retrieve().onStatus(status -> true, (request, response) -> { })     // a refusal is an answer
                     .body(Page.class);
-            if (page.served() != null) {
+            if (page == null) {
+                run.refused("error", "an empty answer");
+            } else if (page.served() != null) {
                 run.told(new Run.Answer(page.served().from(), page.served().copy(), page.product().version(),
                         page.served().answeredBy()), confirmed, theProduct);
             } else {
@@ -178,7 +180,9 @@ class Visitors {
                         .body(Map.of("rating", 1 + i % 5, "comment", "Saw it in the paper."))
                         .retrieve().onStatus(status -> true, (request, response) -> { })
                         .body(Reviewed.class);
-                if (saved.version() != null) {
+                if (saved == null) {
+                    run.wrong("review: an empty answer");
+                } else if (saved.version() != null) {
                     run.reviewConfirmed(saved.version());
                 } else {
                     run.wrong("review: " + saved.code() + ": " + saved.detail());

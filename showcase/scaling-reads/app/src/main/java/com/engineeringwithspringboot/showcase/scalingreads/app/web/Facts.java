@@ -40,6 +40,8 @@ final class Facts {
                 if (reading.stored() == Reading.Stored.NEWER_VERSION_EXISTS) {
                     facts.add(new Fact("outdated", "The rebuild read version %d, but %d exists by now: not stored"
                             .formatted(page.version(), reading.newest())));
+                } else if (reading.stored() == Reading.Stored.TOOK_TOO_LONG) {
+                    facts.add(new Fact("outdated", "The rebuild took so long that there may be a newer version: not stored"));
                 }
             }
         }

@@ -81,14 +81,14 @@ public class HeldCopies extends Copies {
     }
 
     @Override
-    public long store(ProductPage page, long losses) {
+    public long store(ProductPage page, long began, long losses) {
         arrived.countDown();
         try {
             goOn.await(10, TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
-        return super.store(page, losses);
+        return super.store(page, began, losses);
     }
 
     @Override
