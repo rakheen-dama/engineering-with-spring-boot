@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pennywell.example/contracts/wallet-movement.schema.json",
+  "title": "WalletMovement",
+  "description": "Money moved. Topic wallet.movements, key = userId (contracts/events.md). One event per movement, for the one person to tell.",
+  "type": "object",
+  "required": ["movementId", "kind", "userId", "amount", "payer", "note", "reference", "occurredAt"],
+  "properties": {
+    "movementId": { "type": "string", "pattern": "^mv_[0-9A-Za-z]{24}$", "description": "The same movement always has the same id: keep one notification per id." },
+    "kind": { "enum": ["transfer", "top_up", "cash_out_hold", "cash_out_paid", "cash_out_given_back", "cash_out_returned"] },
+    "userId": { "type": "string", "pattern": "^usr_[0-9A-Za-z]{24}$", "description": "Who to tell: who was paid, or who topped up or cashed out." },
+    "amount": { "type": "integer", "minimum": 1, "description": "Cents." },
+    "payer": {
+      "description": "Who paid them; null unless it is a transfer.",
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["handle", "name"],
+          "properties": { "handle": { "type": "string" }, "name": { "type": "string" } }
+        }
+      ]
+    },
+    "note": { "type": ["string", "null"] },
+    "reference": { "type": ["string", "null"], "pattern": "^(tu|co)_[0-9A-Za-z]{24}$", "description": "The top-up or cash-out; null for a transfer." },
+    "occurredAt": { "type": "string", "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?Z$", "description": "When the money moved." }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "kind": { "const": "transfer" } } },
+      "then": { "properties": { "payer": { "type": "object" }, "reference": { "type": "null" } } },
+      "else": { "properties": { "payer": { "type": "null" }, "reference": { "type": "string" } } }
+    }
+  ]
+}

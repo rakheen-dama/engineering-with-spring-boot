@@ -1,0 +1,130 @@
+# wallet-service: the ledger. Every value that differs between environments comes from an
+# environment variable (.env.example lists them); the defaults here are production's, except addresses, which are for
+# bootRun against `run.sh infra` on this machine. No secret has a default.
+server:
+  port: ${PORT:31101}
+  shutdown: graceful
+
+spring:
+  application:
+    name: wallet-service
+  jackson:                                        # numbers are read as sent: 1.5 is not a whole number, and "12" is
+    deserialization:                               # not a number (no silent truncation); a field the request doesn't
+      accept-float-as-int: false                   # have is refused (a client's response records that should tolerate
+      fail-on-unknown-properties: true             # new fields say so: @JsonIgnoreProperties(ignoreUnknown = true))
+    mapper:
+      allow-coercion-of-scalars: false
+  threads:
+    virtual:
+      enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  mvc:
+    problemdetails:
+      enabled: true                                # errors are RFC 9457 ProblemDetail
+  datasource:
+    url: ${WALLET_DB_URL:jdbc:postgresql://localhost:31120/wallet}
+    username: ${WALLET_DB_USER:wallet}
+    password: ${WALLET_DB_PASSWORD}
+    hikari:
+      maximum-pool-size: ${WALLET_DB_POOL:20}
+      connection-timeout: 1000                     # ms; then the request is answered 503. Short, because in an outage
+      validation-timeout: 1000                     # every request waits this long, holding its memory
+      # A stuck lock or query becomes a 503, not a request that hangs.
+      connection-init-sql: SET statement_timeout = '3s'; SET lock_timeout = '1500ms'
+      data-source-properties:
+        connectTimeout: 3                          # s
+        loginTimeout: 5                            # s; else the pool would allow a new connection 1 s in all
+        socketTimeout: 10                         # s; a server that vanished without closing the connection
+        logServerErrorDetail: false                # it quotes the row, and a movement's row has a user id in it
+  flyway:
+    user: ${WALLET_OWNER_DB_USER:wallet_owner}      # migrations run as the tables' owner, which the service isn't: what an
+    password: ${WALLET_OWNER_DB_PASSWORD}          # entry says can't be changed by this service, not even by granting itself
+    locations: classpath:db/wallet                   # not db/migration: the end-to-end test shares one classpath
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:31122}
+    admin:
+      auto-create: false                           # topics are declared in the background: a start never waits for Kafka
+      operation-timeout: 10s
+    producer:
+      acks: all
+      properties:
+        enable.idempotence: true
+        max.block.ms: 2000                         # send() waits this long for a broker, not a minute: the relay holds a
+        request.timeout.ms: 2000                   # database transaction meanwhile
+        delivery.timeout.ms: 4000
+        linger.ms: 5
+
+management:
+  server:
+    port: ${MANAGEMENT_PORT:31151}   # actuator on its own port: probes and Prometheus, never on one the gateway forwards to
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db   # the database only: without Kafka the wallet still works
+  otlp:
+    metrics:
+      export:
+        enabled: false     # metrics are scraped from /actuator/prometheus; Jaeger takes traces only
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING:0.1}         # of the traces that start here; a caller's decision is followed
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTLP_TRACES_ENDPOINT:http://localhost:31131/v1/traces}
+
+logging:
+  level:                                           # else a stack trace at every probe while Postgres is away; what
+    org.springframework.boot.jdbc.health.DataSourceHealthIndicator: ERROR       # fails for it says so once
+    # A broken connection gives each of these a stack trace of its own, beside the one line that ApiErrors or the poller
+    # writes about what they threw.
+    org.springframework.transaction.interceptor.TransactionInterceptor: "OFF"
+    org.springframework.transaction.support.TransactionTemplate: "OFF"
+    org.springframework.jdbc.support.JdbcTransactionManager: "OFF"
+    com.zaxxer.hikari.pool.ProxyConnection: ERROR
+    org.apache.kafka.clients.NetworkClient: ERROR  # else a warning a second while Kafka is away; the relay says so once
+  structured:
+    format:
+      console: ${LOG_FORMAT:ecs}                   # JSON lines with the trace id; LOG_FORMAT= for plain text
+
+springdoc:
+  api-docs:
+    enabled: ${API_DOCS_ENABLED:true}                # stated, not defaulted (springdoc warns otherwise)
+    path: /v3/api-docs
+  paths-to-exclude: /internal/**                 # calls between services: nobody else's business
+  swagger-ui:
+    enabled: false                                 # the gateway serves one Swagger UI for every service
+
+wallet:
+  topic:
+    name: wallet.movements
+    create: ${WALLET_CREATE_TOPICS:true}                   # false where topics are managed elsewhere
+    partitions: 3
+    replicas: ${KAFKA_REPLICATION_FACTOR:1}
+    retention: 7d                                          # in Kafka; as notification-service declares it
+  relay:
+    interval: ${WALLET_RELAY_INTERVAL:200ms}
+    batch: 500
+    retention: 7d                                          # sent rows; the outbox isn't the history, the ledger is
+  ledger-check:
+    first-after: 1m                                        # a start
+    interval: ${WALLET_LEDGER_CHECK_INTERVAL:10m}
+    timeout: 20s                                           # for the whole check; under the gateway's 25 s
+    retention: 90d                                         # of what they found; the last one is always kept
+
+callers:                                                 # who may call this service (CallerRules says what)
+  gateway: ${GATEWAY_TO_WALLET_TOKEN}
+  funding-service: ${FUNDING_TO_WALLET_TOKEN}
+
+api:
+  max-body-size: ${API_MAX_BODY_SIZE:64KB}           # larger request bodies are refused with 413 (BodyLimit)
+  max-concurrent-requests: ${API_MAX_CONCURRENT_REQUESTS:256}   # refused above it (503 busy); about 0.15 MB of heap each

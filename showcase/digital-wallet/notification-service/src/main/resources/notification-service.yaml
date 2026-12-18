@@ -1,0 +1,134 @@
+# notification-service: tells people what happened to their money. Every value that differs between environments comes from an
+# environment variable (.env.example lists them); the defaults here are production's, except addresses, which are for
+# bootRun against `run.sh infra` on this machine. No secret has a default.
+server:
+  port: ${PORT:31103}
+  shutdown: graceful
+
+spring:
+  application:
+    name: notification-service
+  jackson:                                        # numbers are read as sent: 1.5 is not a whole number, and "12" is
+    deserialization:                               # not a number (no silent truncation); a field the request doesn't
+      accept-float-as-int: false                   # have is refused (a client's response records that should tolerate
+      fail-on-unknown-properties: true             # new fields say so: @JsonIgnoreProperties(ignoreUnknown = true))
+    mapper:
+      allow-coercion-of-scalars: false
+  threads:
+    virtual:
+      enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  mvc:
+    problemdetails:
+      enabled: true                                # errors are RFC 9457 ProblemDetail
+  datasource:
+    url: ${NOTIFICATION_DB_URL:jdbc:postgresql://localhost:31120/notification}
+    username: ${NOTIFICATION_DB_USER:notification}
+    password: ${NOTIFICATION_DB_PASSWORD}
+    hikari:
+      maximum-pool-size: ${NOTIFICATION_DB_POOL:5}
+      connection-timeout: 1000                     # ms; then the request is answered 503. Short, because in an outage
+      validation-timeout: 1000                     # every request waits this long, holding its memory
+      # A stuck lock or query becomes a 503, not a request that hangs.
+      connection-init-sql: SET statement_timeout = '5s'; SET lock_timeout = '3s'
+      data-source-properties:
+        connectTimeout: 3                          # s
+        loginTimeout: 5                            # s; else the pool would allow a new connection 1 s in all
+        socketTimeout: 10                         # s; a server that vanished without closing the connection
+  flyway:
+    locations: classpath:db/notification                   # not db/migration: the end-to-end test shares one classpath
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:31122}
+    admin:
+      auto-create: false                           # topics are declared in the background: a start never waits for Kafka
+      operation-timeout: 10s
+    producer:                                      # the dead-letter topic: bytes as they came
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.ByteArraySerializer
+      value-serializer: org.apache.kafka.common.serialization.ByteArraySerializer
+      properties:
+        max.block.ms: 2000
+        request.timeout.ms: 2000
+        delivery.timeout.ms: 4000
+    consumer:
+      group-id: notification-service
+      auto-offset-reset: earliest                  # a new group reads everything that is kept
+      enable-auto-commit: false
+      max-poll-records: 100                        # few enough for the slowest database to store between two polls
+      key-deserializer: org.apache.kafka.common.serialization.ByteArrayDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.ByteArrayDeserializer
+      properties:
+        session.timeout.ms: 10000                  # an instance that was killed holds its partitions this long
+        heartbeat.interval.ms: 3000
+        allow.auto.create.topics: false
+        metadata.max.age.ms: 5000                  # notice a topic created after this consumer within seconds
+    listener:
+      concurrency: 3                               # one per partition
+      observation-enabled: true                    # continues the trace of the request that moved the money
+
+management:
+  server:
+    port: ${MANAGEMENT_PORT:31153}   # actuator on its own port: probes and Prometheus, never on one the gateway forwards to
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db   # the database only
+  otlp:
+    metrics:
+      export:
+        enabled: false     # metrics are scraped from /actuator/prometheus; Jaeger takes traces only
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING:0.1}         # of the traces that start here; a caller's decision is followed
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTLP_TRACES_ENDPOINT:http://localhost:31131/v1/traces}
+
+logging:
+  level:                                           # else a stack trace at every probe while Postgres is away; what
+    org.springframework.boot.jdbc.health.DataSourceHealthIndicator: ERROR       # fails for it says so once
+    # A broken connection gives each of these a stack trace of its own, beside the one line that ApiErrors or the poller
+    # writes about what they threw.
+    org.springframework.transaction.interceptor.TransactionInterceptor: "OFF"
+    org.springframework.transaction.support.TransactionTemplate: "OFF"
+    org.springframework.jdbc.support.JdbcTransactionManager: "OFF"
+    com.zaxxer.hikari.pool.ProxyConnection: ERROR
+    org.apache.kafka.clients.NetworkClient: ERROR  # the same for Kafka: a line per try to connect, twice a second
+  structured:
+    format:
+      console: ${LOG_FORMAT:ecs}                   # JSON lines with the trace id; LOG_FORMAT= for plain text
+
+springdoc:
+  api-docs:
+    enabled: ${API_DOCS_ENABLED:true}                # stated, not defaulted (springdoc warns otherwise)
+    path: /v3/api-docs
+  swagger-ui:
+    enabled: false                                 # the gateway serves one Swagger UI for every service
+
+notification:
+  topic:
+    name: wallet.movements
+    dead-letter: wallet.movements.dlt
+    create: ${NOTIFICATION_CREATE_TOPICS:true}             # false where topics are managed elsewhere
+    partitions: 3                                          # as wallet-service declares it
+    replicas: ${KAFKA_REPLICATION_FACTOR:1}
+    declare-every: 5s                                      # until Kafka answers
+  retention: 90d                                           # longer than the topic keeps events, or a replay would tell again
+  retention-every: 1h
+
+callers:                                                 # who may call this service (CallerRules says what)
+  gateway: ${GATEWAY_TO_NOTIFICATION_TOKEN}
+
+api:
+  max-body-size: ${API_MAX_BODY_SIZE:64KB}           # larger request bodies are refused with 413 (BodyLimit)
+  max-concurrent-requests: ${API_MAX_CONCURRENT_REQUESTS:128}   # refused above it (503 busy); about 0.15 MB of heap each

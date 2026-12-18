@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pennywell.example/contracts/network-event.schema.json",
+  "title": "NetworkEvent",
+  "description": "What the payment network POSTs to /webhooks/payments when a charge or payout changes. Headers, signature and delivery are in events.md. It only says: look now.",
+  "type": "object",
+  "required": ["id", "type", "created", "data"],
+  "properties": {
+    "id": { "type": "string", "pattern": "^evt_[0-9A-Za-z]{24}$", "description": "The same for every delivery of one event. One change can still come under two ids." },
+    "type": { "enum": ["charge.succeeded", "charge.failed", "payout.paid", "payout.failed", "payout.returned"] },
+    "created": { "type": "integer", "description": "Unix seconds." },
+    "data": {
+      "type": "object",
+      "required": ["object"],
+      "properties": {
+        "object": {
+          "type": "object",
+          "description": "The charge or payout as it was then. Only its reference is read.",
+          "required": ["id", "reference", "amount", "status"],
+          "properties": {
+            "id": { "type": "string", "pattern": "^(ch|po)_[0-9A-Za-z]{24}$" },
+            "reference": { "type": "string", "description": "Our id: tu_... or co_..." },
+            "amount": { "type": "integer", "minimum": 1 },
+            "status": { "enum": ["succeeded", "failed", "paid", "returned"] }
+          }
+        }
+      }
+    }
+  }
+}

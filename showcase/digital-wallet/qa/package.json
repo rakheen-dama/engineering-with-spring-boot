@@ -1,0 +1,20 @@
+{
+  "name": "showcase-digital-wallet-qa",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.11.0"
+  },
+  "scripts": {
+    "test": "playwright test",
+    "checks": "playwright test -c checks/playwright.config.ts",
+    "screens": "playwright test -c screens/playwright.config.ts",
+    "typecheck": "tsc --noEmit -p .",
+    "report": "playwright show-report"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0",
+    "@types/node": "24.19.5",
+    "typescript": "7.0.2"
+  }
+}

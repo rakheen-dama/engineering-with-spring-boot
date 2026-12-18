@@ -1,0 +1,81 @@
+{
+  "description": "Network-Signature (events.md). The HMAC key is the UTF-8 bytes of the secret as it is in the environment, not decoded from hex. `now` is the receiver's clock in Unix seconds. Made with Node's crypto.",
+  "secret": "0123456789abcdef0123456789abcdef",
+  "timestamp": 1797602607,
+  "body": "{\"id\":\"evt_0123456789abcdefABCDEFgh\",\"type\":\"payout.paid\",\"created\":1797602606,\"data\":{\"object\":{\"id\":\"po_0123456789abcdefABCDEFgh\",\"reference\":\"co_0123456789abcdefABCDEFgh\",\"amount\":2000,\"status\":\"paid\"}}}",
+  "signedText": "1797602607.{\"id\":\"evt_0123456789abcdefABCDEFgh\",\"type\":\"payout.paid\",\"created\":1797602606,\"data\":{\"object\":{\"id\":\"po_0123456789abcdefABCDEFgh\",\"reference\":\"co_0123456789abcdefABCDEFgh\",\"amount\":2000,\"status\":\"paid\"}}}",
+  "cases": [
+    {
+      "name": "one signature",
+      "header": "t=1797602607,v1=fb610a029789477f82bac8fd2ce37182b3fe9407bcc062036eac47a2b3dc9694",
+      "now": 1797602608,
+      "valid": true
+    },
+    {
+      "name": "two, while the network changes its secret: any one that matches is enough",
+      "header": "t=1797602607,v1=f2bd516d2ef6c565de697559840dd38b70198a193e413415b4c092db12edb5c5,v1=fb610a029789477f82bac8fd2ce37182b3fe9407bcc062036eac47a2b3dc9694",
+      "now": 1797602608,
+      "valid": true
+    },
+    {
+      "name": "unknown parts are ignored",
+      "header": "t=1797602607,v0=abc,v1=fb610a029789477f82bac8fd2ce37182b3fe9407bcc062036eac47a2b3dc9694",
+      "now": 1797602608,
+      "valid": true
+    },
+    {
+      "name": "exactly 5 minutes old",
+      "header": "t=1797602607,v1=fb610a029789477f82bac8fd2ce37182b3fe9407bcc062036eac47a2b3dc9694",
+      "now": 1797602907,
+      "valid": true
+    },
+    {
+      "name": "older than 5 minutes",
+      "header": "t=1797602607,v1=fb610a029789477f82bac8fd2ce37182b3fe9407bcc062036eac47a2b3dc9694",
+      "now": 1797602908,
+      "valid": false
+    },
+    {
+      "name": "more than 5 minutes ahead",
+      "header": "t=1797602607,v1=fb610a029789477f82bac8fd2ce37182b3fe9407bcc062036eac47a2b3dc9694",
+      "now": 1797602306,
+      "valid": false
+    },
+    {
+      "name": "another secret",
+      "header": "t=1797602607,v1=f2bd516d2ef6c565de697559840dd38b70198a193e413415b4c092db12edb5c5",
+      "now": 1797602608,
+      "valid": false
+    },
+    {
+      "name": "a time that wasn't signed",
+      "header": "t=1797602608,v1=fb610a029789477f82bac8fd2ce37182b3fe9407bcc062036eac47a2b3dc9694",
+      "now": 1797602608,
+      "valid": false
+    },
+    {
+      "name": "no v1",
+      "header": "t=1797602607",
+      "now": 1797602608,
+      "valid": false
+    },
+    {
+      "name": "no t",
+      "header": "v1=fb610a029789477f82bac8fd2ce37182b3fe9407bcc062036eac47a2b3dc9694",
+      "now": 1797602608,
+      "valid": false
+    },
+    {
+      "name": "not hex",
+      "header": "t=1797602607,v1=zz",
+      "now": 1797602608,
+      "valid": false
+    },
+    {
+      "name": "empty",
+      "header": "",
+      "now": 1797602608,
+      "valid": false
+    }
+  ]
+}
