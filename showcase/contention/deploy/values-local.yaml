@@ -1,0 +1,41 @@
+# The contention chart on the local k3d cluster (showcase/k3d), next to the contention-data chart:
+#   helm --kube-context k3d-showcase -n showcase-contention upgrade --install contention-data helm/contention-data --create-namespace --wait
+#   helm --kube-context k3d-showcase -n showcase-contention upgrade --install contention helm/contention -f values-local.yaml --wait
+# DEPLOYMENT.md has the whole sequence (images, import, health).
+
+environment: k3d
+
+route:
+  hostname: contention.localhost     # http://contention.localhost:38080
+
+jaegerUrl: http://jaeger.localhost:38080
+
+observability:
+  otlpTracesEndpoint: http://jaeger.observability:4318/v1/traces   # showcase/k3d/manifests/jaeger.yaml
+  tracingSampling: "1.0"
+
+database:
+  host: contention-pg-rw             # the CloudNativePG cluster's read-write Service (contention-data)
+  port: 5432
+  secret: contention-db-frontrow
+  maxConnections: 110                # as in contention-data: (3 + 1) x 20 + 20 = 100 at most
+
+frontrow:
+  holdTtl: 2m                        # PLAN.md decision 2: short enough to watch a hold run out (journey J7)
+
+crowd:
+  enabled: true                      # the demo crowd and the app's /api/demo-crowd route
+
+# Two app pods: several instances on one database is the design's normal case.
+services:
+  app:
+    autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 3, cpu: 80 }
+    resources:
+      requests: { cpu: 250m, memory: 640Mi }
+      # 2 CPUs, as in production: a JVM that has just started compiles its code while it serves. Held to 1, the first
+      # rush of a thousand buyers got 18 "busy" answers; the same pods gave none once warm.
+      limits: { cpu: "2", memory: 640Mi }
+
+networkPolicy:
+  postgres:
+    - podSelector: { matchLabels: { cnpg.io/cluster: contention-pg } }

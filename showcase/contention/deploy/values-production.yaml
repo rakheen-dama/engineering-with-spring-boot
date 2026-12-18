@@ -1,0 +1,70 @@
+# The contention chart in production. DOCUMENTATION ONLY: never installed from this repository (showcase/CLAUDE.md).
+#
+# NOT DEPLOYABLE AS IS: buyers are not authenticated and nothing is charged. The API trusts the buyer name in the
+# request, so "four per customer" means "four per name", and anyone can create events. Add accounts, an organiser role
+# and a payment provider first (DEPLOYMENT.md, "Before production").
+# Placeholders are <ANGLE_BRACKETED>, or example.com / example CIDRs where the field must be valid to render.
+#
+#   helm upgrade --install contention helm/contention -n frontrow -f values-production.yaml --wait
+#
+# What differs from values-local.yaml:
+#   - managed Postgres (Amazon RDS for PostgreSQL 18, Multi-AZ, TLS);
+#   - the password from an external secrets manager (External Secrets Operator syncing AWS Secrets Manager into the
+#     Secret named below), never from the chart;
+#   - 10 minutes to pay, 2 to 6 app pods;
+#   - no demo crowd, no demo route;
+#   - traces to the team's OpenTelemetry Collector, sampled at 10%.
+
+environment: production
+
+image:
+  registry: <ACCOUNT>.dkr.ecr.<REGION>.amazonaws.com
+  repository: frontrow
+  tag: <GIT_SHA>                     # immutable tags in production; never latest
+  pullPolicy: IfNotPresent
+
+route:
+  hostname: tickets.example.com     # placeholder: your public hostname
+  parentRef: { name: public, namespace: gateway-system }   # the platform team's Gateway (TLS terminates there)
+  requestTimeout: 15s
+
+jaegerUrl: https://tracing.example.com   # placeholder: the team's trace viewer
+observability:
+  otlpTracesEndpoint: http://otel-collector.observability:4318/v1/traces
+  tracingSampling: "0.1"
+  logFormat: ecs
+
+database:
+  host: <FRONTROW_DB>.<ID>.<REGION>.rds.amazonaws.com
+  port: 5432
+  name: frontrow
+  user: frontrow
+  secret: frontrow-db                # synced by External Secrets
+  jdbcParams: sslmode=require        # RDS enforces TLS (rds.force_ssl, on by default from PostgreSQL 15)
+  poolPerPod: 20
+  maxConnections: 200                # set it in the RDS parameter group: (6 + 1) x 20 + 20 = 160 at most
+  reservedConnections: 20
+
+frontrow:
+  holdTtl: 10m                       # PLAN.md decision 2
+  standingPoolCap: 200
+  retention: 30d
+
+crowd:
+  enabled: false
+
+services:
+  app:
+    autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 6, cpu: 70 }
+    resources:
+      requests: { cpu: 500m, memory: 768Mi }
+      limits: { cpu: "2", memory: 768Mi }
+    javaToolOptions: -Xmx384m -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=64m -Xss512k
+
+networkPolicy:
+  enabled: true
+  gatewayNamespace: gateway-system
+  postgres:
+    - ipBlock: { cidr: 10.20.32.0/22 }       # placeholder: the RDS subnet group's CIDR
+  otlp:
+    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: observability } }

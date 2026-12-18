@@ -1,0 +1,79 @@
+{{- $root := . }}
+{{- range $name, $svc := .Values.services }}
+{{- if include "contention.enabled" (dict "root" $root "svc" $svc) }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "contention.labels" $root | nindent 4 }}
+    {{- include "contention.selector" (dict "root" $root "name" $name) | nindent 4 }}
+spec:
+  {{- if not (and $svc.autoscaling $svc.autoscaling.enabled) }}
+  replicas: {{ $svc.replicas }}
+  {{- end }}
+  revisionHistoryLimit: 3
+  strategy:                              # one pod more at a time: stated, because the database's connections count on it
+    rollingUpdate: { maxSurge: {{ $root.Values.rollout.maxSurge }}, maxUnavailable: 0 }
+  selector:
+    matchLabels:
+      {{- include "contention.selector" (dict "root" $root "name" $name) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "contention.labels" $root | nindent 8 }}
+        {{- include "contention.selector" (dict "root" $root "name" $name) | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $root.Template.BasePath "/configmaps.yaml") $root | sha256sum }}
+        prometheus.io/scrape: "true"
+        prometheus.io/path: /actuator/prometheus
+        prometheus.io/port: {{ $svc.managementPort | quote }}
+    spec:
+      serviceAccountName: contention
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: {{ $svc.terminationGracePeriodSeconds | default 30 }}
+      securityContext:
+        {{- toYaml $root.Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: {{ $name }}
+          image: {{ include "contention.image" (dict "root" $root "name" $name) }}
+          imagePullPolicy: {{ $root.Values.image.pullPolicy }}
+          ports:
+            - { name: http, containerPort: {{ $svc.port }} }
+            - { name: management, containerPort: {{ $svc.managementPort }} }
+          envFrom:
+            - configMapRef: { name: {{ $name }} }
+          {{- if eq $name "app" }}
+          env:
+            - name: FRONTROW_DB_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ $root.Values.database.secret }}, key: password }
+          {{- end }}
+          startupProbe:                  # a JVM start and Flyway take tens of seconds on a busy node
+            httpGet: { path: /actuator/health/liveness, port: management }
+            periodSeconds: 5
+            failureThreshold: 36
+          livenessProbe:
+            httpGet: { path: /actuator/health/liveness, port: management }
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            {{- /*
+            The app's probe leaves the database out (its "traffic" group). An outage would otherwise take every pod
+            out of the Service, and the Gateway would answer in the app's place. /actuator/health/readiness still
+            says DOWN then, for monitoring and for /api/system/health.
+            */}}
+            httpGet: { path: /actuator/health/{{ ternary "traffic" "readiness" (eq $name "app") }}, port: management }
+            periodSeconds: 5
+            failureThreshold: 3
+          resources:
+            {{- toYaml $svc.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml $root.Values.containerSecurityContext | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: tmp, emptyDir: {} }
+---
+{{- end }}
+{{- end }}

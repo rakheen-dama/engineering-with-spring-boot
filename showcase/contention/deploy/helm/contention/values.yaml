@@ -1,0 +1,96 @@
+# Defaults shared by every environment. ../../values-local.yaml (k3d) and ../../values-production.yaml (documented,
+# never installed) override what differs.
+
+environment: production            # SHOWCASE_ENV: the badge in the UI's top bar
+
+image:
+  registry: ""                     # empty: the images imported into k3d (showcase-contention/<service>)
+  repository: showcase-contention  # <registry>/<repository>/<service>:<tag>
+  tag: latest
+  pullPolicy: IfNotPresent
+
+# The route from the cluster's Gateway (Gateway API) to the app.
+route:
+  hostname: tickets.example.com
+  parentRef: { name: showcase, namespace: envoy-gateway-system }
+  requestTimeout: 15s              # longer than the app can take: 5 s for a connection, 5 s per statement
+
+jaegerUrl: ""                      # where the UI's trace links go
+lessonUrl: https://github.com/rakheen-dama/engineering-with-spring-boot/tree/main/engineering-patterns/contention
+
+observability:
+  otlpTracesEndpoint: http://otel-collector.observability:4318/v1/traces
+  tracingSampling: "1.0"
+  logFormat: ecs                   # JSON lines with the trace id
+
+database:
+  host: postgres.example.internal
+  port: 5432                       # also what the NetworkPolicy allows
+  name: frontrow
+  user: frontrow
+  # An existing Secret whose key `password` is the user's. Locally the contention-data chart creates it; in production
+  # an external secrets manager does.
+  secret: contention-db-frontrow
+  jdbcParams: ""                   # appended to the JDBC URL, e.g. sslmode=require
+  # The database is the ceiling. The chart refuses to render unless
+  #   (most app pods + rollout.maxSurge) x poolPerPod + reservedConnections <= maxConnections
+  # maxConnections states the database's own max_connections; it doesn't set it (DEPLOYMENT.md, "Scaling").
+  poolPerPod: 20
+  maxConnections: 200
+  reservedConnections: 20          # superuser slots, the operator or provider, monitoring, somebody's psql
+
+rollout:
+  maxSurge: 1                      # extra pods while a new version rolls out
+
+frontrow:
+  holdTtl: 10m                     # how long a checkout may take (PLAN.md decision 2)
+  standingPoolCap: 200
+  bestAvailableTurns: 4            # best-available requests at the database at once, per pod (of poolPerPod)
+  bestAvailableWait: 3s            # for a turn; then 503 busy
+  retention: 30d                   # released and expired orders
+
+# The demo crowd is outside the product: on for the local showcase, never in production. When on, the app gets its
+# /api/demo-crowd route.
+crowd:
+  enabled: false
+
+apiMaxBodySize: 64KB
+
+podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile: { type: RuntimeDefault }
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true     # Tomcat's work files go to the /tmp emptyDir
+  capabilities: { drop: [ALL] }
+
+# One entry per workload. port: the HTTP port; managementPort: the actuator on its own port, which no route reaches.
+# javaToolOptions sizes every JVM region so Paketo's memory calculator fits the limit.
+services:
+  app:
+    replicas: 2
+    port: 8080
+    managementPort: 8081
+    autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 6, cpu: 70 }
+    resources:
+      requests: { cpu: 250m, memory: 640Mi }
+      limits: { cpu: "1", memory: 640Mi }
+    javaToolOptions: -Xmx256m -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=48m -Xss512k
+  crowd:
+    demo: true                     # deployed only when crowd.enabled
+    replicas: 1
+    port: 8080
+    managementPort: 8081
+    resources:
+      requests: { cpu: 100m, memory: 384Mi }
+      limits: { cpu: "1", memory: 384Mi }
+    javaToolOptions: -Xmx128m -XX:MaxMetaspaceSize=96m -XX:ReservedCodeCacheSize=40m -Xss512k
+
+networkPolicy:
+  enabled: true
+  # Where the Gateway's proxy runs: the only source allowed to call the app (besides the demo crowd).
+  gatewayNamespace: envoy-gateway-system
+  # Peers for the database and the trace collector (NetworkPolicyPeer lists).
+  postgres: []
+  otlp:
+    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: observability } }

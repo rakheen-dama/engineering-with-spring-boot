@@ -85,8 +85,10 @@ apps:
     source: engineering-patterns/contention
     lesson_infra: [postgres, redis]
     ui_idea: "Event seat map with live holds; checkout with a 10-minute hold timer; flash-sale inventory counter"
-    status: planned
-    source_commit: null
+    status: done                             # 2026-12-18: 8/8 locally and on k3d (J7 re-run once, the laptop slept); qa/QA.md
+    approved_at: 2026-12-18
+    may_commit: true
+    source_commit: 20f4902a5d34cc38b9cc5cbf024b091e279f950b
 
   - id: long-running-tasks
     title: "Report exports: accept quickly, work later"
