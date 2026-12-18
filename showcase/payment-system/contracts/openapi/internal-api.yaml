@@ -1,0 +1,197 @@
+openapi: 3.1.0
+info:
+  title: Copperbell's calls between services
+  version: "1"
+  description: >
+    Never routed by the gateway. Every call carries X-Caller-Token (README.md, "Caller tokens"); x-caller names who may
+    make it, x-service who answers. Times are UTC. The card network's part is ours to call and not ours to specify: the
+    stand-in speaks JSON where a real one speaks ISO 8583 and sends settlement as files.
+paths:
+  /internal/signing-keys/{publishableKey}:
+    get:
+      x-service: payment-service
+      x-caller: gateway
+      operationId: signingKey
+      summary: The merchant behind a publishable key, and the key its requests are signed with
+      description: The gateway keeps the answer 30 s, in memory, and never a 404.
+      parameters: [{ name: publishableKey, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [merchantId, secretKey], properties: { merchantId: { type: string }, secretKey: { type: string } } } } } }
+        "404": { $ref: "#/components/responses/Problem" }
+  /internal/transactions/{id}:
+    parameters: [{ $ref: "#/components/parameters/Reference" }]
+    get:
+      x-service: payment-service
+      x-caller: reconciliation-service
+      operationId: transaction
+      summary: A charge as payment-service has it now (asked before anything is called a discrepancy)
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TransactionState" } } } }
+        "404": { $ref: "#/components/responses/Problem" }
+  /internal/transactions/{id}/resolution:
+    parameters: [{ $ref: "#/components/parameters/Reference" }]
+    post:
+      x-service: payment-service
+      x-caller: reconciliation-service
+      operationId: resolveTransaction
+      summary: Settle an open charge (pending or unknown) with the network's verdict
+      description: >
+        The intent follows in the same transaction. Idempotent: the verdict it already has is 200 and changes nothing.
+        The other verdict on a settled charge is 409 `transaction-settled-differently` (its `status` says how it is), and
+        changes nothing either. The change continues the trace it is called in.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [status, resolvedBy]
+              properties:
+                status: { type: string, enum: [succeeded, failed] }
+                resolvedBy: { type: string, enum: [inquiry, settlement] }
+                authCode: { type: [string, "null"] }
+                declineCode: { type: [string, "null"], description: "with failed: not_received, reversed, not_settled, or the network's" }
+                last4: { type: [string, "null"], description: kept only if the charge has none yet (its process died before the answer) }
+      responses:
+        "200": { description: As it is now, content: { application/json: { schema: { $ref: "#/components/schemas/TransactionState" } } } }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /internal/authorizations:
+    post:
+      x-service: card-vault
+      x-caller: payment-service
+      operationId: authorize
+      summary: Send a charge to the card network with the card behind a token
+      description: >
+        The token is spent by this call, whatever comes of it; its number is erased when the network call ends, before
+        this answers. Never retried. 422 `token-unusable` with `reason` unknown (another merchant's token
+        is too), used or expired: the network was not asked. 504 `network-no-answer` after 8 s, or when the connection broke:
+        the network may or may not have charged. Both carry brand and last4 when the card was found.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reference, order, merchantId, amount, currency, token]
+              properties:
+                reference: { type: string, description: tx_... }
+                order: { type: string, description: pi_... }
+                merchantId: { type: string }
+                amount: { type: integer, format: int64 }
+                currency: { type: string }
+                token: { type: string }
+      responses:
+        "200":
+          description: The network answered
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, brand, last4, authCode, declineCode, cardErasedAfterMs]
+                properties:
+                  status: { type: string, enum: [approved, declined] }
+                  brand: { type: string }
+                  last4: { type: string }
+                  authCode: { type: [string, "null"] }
+                  declineCode: { type: [string, "null"] }
+                  cardErasedAfterMs: { type: integer, description: from the network's answer to the erased row's commit }
+        "422": { $ref: "#/components/responses/CardProblem" }
+        "504": { $ref: "#/components/responses/CardProblem" }
+  /authorizations:
+    post:
+      x-service: card-network
+      x-caller: card-vault
+      operationId: networkAuthorize
+      summary: "Stand-in: authorize (ISO 8583 0100/0200)"
+      description: >
+        Repeated under the same reference, it gives the first answer again. By the end of the number: 0002 is declined
+        card_declined, 9995 insufficient_funds, any other that passes the Luhn check is approved. Only the last four
+        digits are stored.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reference, order, merchant, pan, expMonth, expYear, amount, currency]
+              properties: { reference: { type: string }, order: { type: string }, merchant: { type: string }, pan: { type: string }, expMonth: { type: integer }, expYear: { type: integer }, amount: { type: integer, format: int64 }, currency: { type: string } }
+      responses:
+        "200": { description: Decided, content: { application/json: { schema: { $ref: "#/components/schemas/Authorization" } } } }
+  /inquiries/{reference}:
+    parameters: [{ name: reference, in: path, required: true, schema: { type: string } }]
+    get:
+      x-service: card-network
+      x-caller: reconciliation-service
+      operationId: networkInquire
+      summary: "Stand-in: what became of a reference. 404: it never arrived"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Authorization" } } } }
+        "404": { $ref: "#/components/responses/Problem" }
+  /reversals:
+    post:
+      x-service: card-network
+      x-caller: reconciliation-service
+      operationId: networkReverse
+      summary: "Stand-in: void a reference (ISO 8583 0400)"
+      description: >
+        200: it is reversed now, or was. 404: the network has no such authorization, and keeps the reversal, so one
+        that arrives later is refused. Both mean no money will move. Safe to repeat.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [reference], properties: { reference: { type: string } } } } }
+      responses:
+        "200": { description: Reversed, content: { application/json: { schema: { $ref: "#/components/schemas/Authorization" } } } }
+        "404": { $ref: "#/components/responses/Problem" }
+  /settlement-files/{date}:
+    parameters: [{ name: date, in: path, required: true, schema: { type: string, format: date } }]
+    get:
+      x-service: card-network
+      x-caller: reconciliation-service
+      operationId: networkSettlementFile
+      summary: "Stand-in: what the network pays for a UTC day"
+      responses:
+        "200":
+          description: Approvals of that day, not reversed and not left out
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [date, cutoff, lines]
+                properties:
+                  date: { type: string, format: date }
+                  cutoff: { type: string, format: date-time, description: the end of the day, or now for a day not yet over }
+                  lines:
+                    type: array
+                    items: { type: object, required: [reference, order, merchant, amount, currency, authCode, at], properties: { reference: { type: string }, order: { type: string }, merchant: { type: string }, amount: { type: integer, format: int64 }, currency: { type: string }, authCode: { type: string }, at: { type: string, format: date-time } } }
+components:
+  parameters:
+    Reference: { name: id, in: path, required: true, schema: { type: string, pattern: "^tx_[0-9A-Za-z]{24}$" } }
+  responses:
+    Problem: { description: ProblemDetail with a code, content: { application/problem+json: { schema: { $ref: "merchant-api.yaml#/components/schemas/Problem" } } } }
+    CardProblem:
+      description: ProblemDetail with a code, and the card's brand and last4 (or null)
+      content: { application/problem+json: { schema: { allOf: [{ $ref: "merchant-api.yaml#/components/schemas/Problem" }, { type: object, properties: { reason: { type: string, enum: [unknown, used, expired] }, brand: { type: [string, "null"] }, last4: { type: [string, "null"] } } }] } } }
+  schemas:
+    TransactionState:
+      type: object
+      required: [id, paymentIntent, merchantId, amount, currency, status, resolvedBy, createdAt]
+      properties: { id: { type: string }, paymentIntent: { type: string }, merchantId: { type: string }, amount: { type: integer, format: int64 }, currency: { type: string }, status: { type: string, enum: [pending, succeeded, failed, unknown] }, resolvedBy: { type: [string, "null"] }, createdAt: { type: string, format: date-time } }
+    Authorization:
+      type: object
+      required: [reference, order, merchant, last4, amount, currency, status, authCode, declineCode, at]
+      description: A reversal kept for a reference that never arrived has null order, merchant, last4, amount and currency.
+      properties:
+        reference: { type: string }
+        order: { type: [string, "null"] }
+        merchant: { type: [string, "null"] }
+        last4: { type: [string, "null"] }
+        amount: { type: [integer, "null"], format: int64 }
+        currency: { type: [string, "null"] }
+        status: { type: string, enum: [approved, declined, reversed] }
+        authCode: { type: [string, "null"] }
+        declineCode: { type: [string, "null"] }
+        at: { type: string, format: date-time }

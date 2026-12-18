@@ -1,0 +1,95 @@
+# demo-shop: a stand-in for a merchant's shop, NOT part of Copperbell. Every value that differs between environments comes from an
+# environment variable (.env.example lists them); the defaults here are production's, except addresses, which are for
+# bootRun against `run.sh infra` on this machine. No secret has a default.
+server:
+  port: ${PORT:31140}
+  shutdown: graceful
+
+spring:
+  application:
+    name: demo-shop
+  jackson:                                        # numbers are read as sent: 1.5 is not a whole number, and "12" is
+    deserialization:                               # not a number (no silent truncation); a field the request doesn't
+      accept-float-as-int: false                   # have is refused (a client's response records that should tolerate
+      fail-on-unknown-properties: true             # new fields say so: @JsonIgnoreProperties(ignoreUnknown = true))
+    mapper:
+      allow-coercion-of-scalars: false
+  threads:
+    virtual:
+      enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  mvc:
+    problemdetails:
+      enabled: true                                # errors are RFC 9457 ProblemDetail
+  datasource:
+    url: ${SHOP_DB_URL:jdbc:postgresql://localhost:31120/shop}
+    username: ${SHOP_DB_USER:shop}
+    password: ${SHOP_DB_PASSWORD}
+    hikari:
+      maximum-pool-size: ${SHOP_DB_POOL:3}
+      connection-timeout: 5000                     # ms; then the request is answered 503
+      # A stuck lock or query becomes a 503, not a request that hangs.
+      connection-init-sql: SET statement_timeout = '5s'; SET lock_timeout = '3s'
+      data-source-properties:
+        connectTimeout: 3                          # s
+        socketTimeout: 10                          # s; a server that vanished without closing the connection
+  flyway:
+    locations: classpath:db/shop                 # not db/migration: the end-to-end test shares one classpath
+
+management:
+  server:
+    port: ${MANAGEMENT_PORT:31156}   # actuator on its own port: probes and Prometheus, never on one the gateway forwards to
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db
+  otlp:
+    metrics:
+      export:
+        enabled: false     # metrics are scraped from /actuator/prometheus; Jaeger takes traces only
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING:0.1}
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTLP_TRACES_ENDPOINT:http://localhost:31131/v1/traces}
+
+logging:
+  structured:
+    format:
+      console: ${LOG_FORMAT:ecs}                   # JSON lines with the trace id; LOG_FORMAT= for plain text
+
+springdoc:
+  api-docs:
+    enabled: ${API_DOCS_ENABLED:true}                # stated, not defaulted (springdoc warns otherwise)
+    path: /v3/api-docs
+  swagger-ui:
+    enabled: false                                 # the gateway serves one Swagger UI for every service
+
+shop:
+  publishable-key: ${SHOP_PUBLISHABLE_KEY:pk_test_demo00000000000000000000}
+  secret-key: ${SHOP_SECRET_KEY}                           # signs every request to Copperbell; never leaves this server
+  copperbell-url: ${COPPERBELL_URL:http://localhost:31100}               # its API, as this server reaches it
+  copperbell-public-url: ${COPPERBELL_PUBLIC_URL:http://localhost:31100} # the same, as the customer's browser does
+  webhook-url: ${SHOP_WEBHOOK_URL:http://localhost:31140/webhooks}       # this shop, as Copperbell reaches it
+  connect-timeout: 2s
+  timeout: 20s                                             # longer than Copperbell's own 15 s at the gateway
+  signature-tolerance: 5m
+  price: 2499
+  currency: usd
+
+callers:                                                 # who may call this service (CallerRules says what)
+  gateway: ${GATEWAY_TO_SHOP_TOKEN}
+
+api:
+  max-body-size: ${API_MAX_BODY_SIZE:64KB}           # larger request bodies are refused with 413 (BodyLimit)

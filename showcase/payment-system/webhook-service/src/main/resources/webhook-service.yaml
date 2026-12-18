@@ -1,0 +1,112 @@
+# webhook-service: merchants' endpoints and deliveries. Every value that differs between environments comes from an
+# environment variable (.env.example lists them); the defaults here are production's, except addresses, which are for
+# bootRun against `run.sh infra` on this machine. No secret has a default.
+server:
+  port: ${PORT:31104}
+  shutdown: graceful
+
+spring:
+  application:
+    name: webhook-service
+  jackson:                                        # numbers are read as sent: 1.5 is not a whole number, and "12" is
+    deserialization:                               # not a number (no silent truncation); a field the request doesn't
+      accept-float-as-int: false                   # have is refused (a client's response records that should tolerate
+      fail-on-unknown-properties: true             # new fields say so: @JsonIgnoreProperties(ignoreUnknown = true))
+    mapper:
+      allow-coercion-of-scalars: false
+  threads:
+    virtual:
+      enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  mvc:
+    problemdetails:
+      enabled: true                                # errors are RFC 9457 ProblemDetail
+  datasource:
+    url: ${WEBHOOKS_DB_URL:jdbc:postgresql://localhost:31120/webhooks}
+    username: ${WEBHOOKS_DB_USER:webhooks}
+    password: ${WEBHOOKS_DB_PASSWORD}
+    hikari:
+      maximum-pool-size: ${WEBHOOKS_DB_POOL:8}
+      connection-timeout: 5000                     # ms; then the request is answered 503
+      # A stuck lock or query becomes a 503, not a request that hangs.
+      connection-init-sql: SET statement_timeout = '5s'; SET lock_timeout = '3s'
+      data-source-properties:
+        connectTimeout: 3                          # s
+        socketTimeout: 10                          # s; a server that vanished without closing the connection
+  flyway:
+    locations: classpath:db/webhooks                 # not db/migration: the end-to-end test shares one classpath
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:31122}
+    consumer:
+      group-id: webhook-service
+      auto-offset-reset: earliest                  # a new group reads the stream from its start
+      enable-auto-commit: false
+      properties:
+        session.timeout.ms: 10000                  # an instance that was killed holds its partitions this long
+        heartbeat.interval.ms: 3000
+        metadata.max.age.ms: 5000                  # notice a topic created after this consumer within seconds
+    listener:
+      concurrency: 3                               # one per partition
+
+management:
+  server:
+    port: ${MANAGEMENT_PORT:31154}   # actuator on its own port: probes and Prometheus, never on one the gateway forwards to
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db
+  otlp:
+    metrics:
+      export:
+        enabled: false     # metrics are scraped from /actuator/prometheus; Jaeger takes traces only
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING:0.1}
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTLP_TRACES_ENDPOINT:http://localhost:31131/v1/traces}
+
+logging:
+  structured:
+    format:
+      console: ${LOG_FORMAT:ecs}                   # JSON lines with the trace id; LOG_FORMAT= for plain text
+
+springdoc:
+  api-docs:
+    enabled: ${API_DOCS_ENABLED:true}                # stated, not defaulted (springdoc warns otherwise)
+    path: /v3/api-docs
+  swagger-ui:
+    enabled: false                                 # the gateway serves one Swagger UI for every service
+
+webhooks:
+  topic: payments.public.payment_intents
+  secrets-key: ${WEBHOOKS_SECRETS_KEY}                     # AES, 16 or 32 bytes in hex: endpoints' signing secrets at rest
+  allowed-hosts: ${WEBHOOKS_ALLOWED_HOSTS:}                # exempt from the address check; none in production
+  max-endpoints: 10                                        # per merchant
+  connect-timeout: 2s
+  timeout: ${WEBHOOKS_TIMEOUT:5s}                          # the deadline of a whole attempt
+  dns-timeout: 2s
+  # Defaults (production): 15 tries, doubling from 30 s up to 6 h. compose.yaml sets the short local schedule.
+  max-attempts: ${WEBHOOKS_MAX_ATTEMPTS:15}
+  retry-base: ${WEBHOOKS_RETRY_BASE:30s}
+  retry-cap: ${WEBHOOKS_RETRY_CAP:6h}
+  lease: ${WEBHOOKS_LEASE:30s}                             # longer than any attempt can take
+  poll-interval: 250ms
+  workers: 16
+  retention: ${WEBHOOKS_RETENTION:30d}
+
+callers:                                                 # who may call this service (CallerRules says what)
+  gateway: ${GATEWAY_TO_WEBHOOKS_TOKEN}
+
+api:
+  max-body-size: ${API_MAX_BODY_SIZE:64KB}           # larger request bodies are refused with 413 (BodyLimit)

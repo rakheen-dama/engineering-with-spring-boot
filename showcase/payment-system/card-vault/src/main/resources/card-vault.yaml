@@ -1,0 +1,95 @@
+# card-vault: the PCI boundary. Every value that differs between environments comes from an
+# environment variable (.env.example lists them); the defaults here are production's, except addresses, which are for
+# bootRun against `run.sh infra` on this machine. No secret has a default.
+server:
+  port: ${PORT:31102}
+  shutdown: graceful
+
+spring:
+  application:
+    name: card-vault
+  jackson:                                        # numbers are read as sent: 1.5 is not a whole number, and "12" is
+    deserialization:                               # not a number (no silent truncation); a field the request doesn't
+      accept-float-as-int: false                   # have is refused (a client's response records that should tolerate
+      fail-on-unknown-properties: true             # new fields say so: @JsonIgnoreProperties(ignoreUnknown = true))
+    mapper:
+      allow-coercion-of-scalars: false
+  threads:
+    virtual:
+      enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  mvc:
+    problemdetails:
+      enabled: true                                # errors are RFC 9457 ProblemDetail
+  datasource:
+    url: ${VAULT_DB_URL:jdbc:postgresql://localhost:31120/vault}
+    username: ${VAULT_DB_USER:vault}
+    password: ${VAULT_DB_PASSWORD}
+    hikari:
+      maximum-pool-size: ${VAULT_DB_POOL:5}
+      connection-timeout: 5000                     # ms; then the request is answered 503
+      # A stuck lock or query becomes a 503, not a request that hangs.
+      connection-init-sql: SET statement_timeout = '5s'; SET lock_timeout = '3s'
+      data-source-properties:
+        connectTimeout: 3                          # s
+        socketTimeout: 10                          # s; a server that vanished without closing the connection
+  flyway:
+    locations: classpath:db/vault                 # not db/migration: the end-to-end test shares one classpath
+
+management:
+  server:
+    port: ${MANAGEMENT_PORT:31152}   # actuator on its own port: probes and Prometheus, never on one the gateway forwards to
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db
+  otlp:
+    metrics:
+      export:
+        enabled: false     # metrics are scraped from /actuator/prometheus; Jaeger takes traces only
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING:0.1}
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTLP_TRACES_ENDPOINT:http://localhost:31131/v1/traces}
+
+logging:
+  structured:
+    format:
+      console: ${LOG_FORMAT:ecs}                   # JSON lines with the trace id; LOG_FORMAT= for plain text
+
+springdoc:
+  api-docs:
+    enabled: ${API_DOCS_ENABLED:true}                # stated, not defaulted (springdoc warns otherwise)
+    path: /v3/api-docs
+  swagger-ui:
+    enabled: false                                 # the gateway serves one Swagger UI for every service
+
+vault:
+  data-key: ${VAULT_DATA_KEY}                              # AES, 16 or 32 bytes in hex: card numbers and the private key
+  network:
+    url: ${CARD_NETWORK_URL:http://localhost:31141}
+    token: ${VAULT_TO_NETWORK_TOKEN}
+    connect-timeout: 1s
+    timeout: ${VAULT_NETWORK_TIMEOUT:8s}                   # then "no answer": the network may or may not have charged
+  shop-origins: ${VAULT_SHOP_ORIGINS:http://127.0.0.1:31140}   # pages that may embed the card fields
+  token-ttl: ${VAULT_TOKEN_TTL:15m}                        # an unused card is erased, and a ciphertext refused, after this
+  token-retention: ${VAULT_TOKEN_RETENTION:90d}            # rows without a number
+
+callers:                                                 # who may call this service (CallerRules says what)
+  gateway: ${GATEWAY_TO_VAULT_TOKEN}
+  payment-service: ${PAYMENTS_TO_VAULT_TOKEN}
+
+api:
+  max-body-size: ${API_MAX_BODY_SIZE:64KB}           # larger request bodies are refused with 413 (BodyLimit)

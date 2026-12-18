@@ -1,0 +1,32 @@
+<!doctype html>
+<!-- The card fields: a page on Copperbell's origin, in an iframe on a shop's page (contracts/card-fields.md). -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Card details</title>
+  <link rel="stylesheet" href="card.css">
+  <script src="card.js" defer></script>
+</head>
+<body>
+  <form id="card" novalidate>
+    <label for="number">Card number</label>
+    <input id="number" data-testid="card-number" name="number" autocomplete="cc-number" inputmode="numeric" maxlength="23"
+           placeholder="1234 1234 1234 1234" aria-describedby="problem" required>
+    <div class="row">
+      <div>
+        <label for="expiry">Expiry</label>
+        <input id="expiry" data-testid="card-expiry" name="expiry" autocomplete="cc-exp" inputmode="numeric" maxlength="7"
+               placeholder="MM / YY" aria-describedby="problem" required>
+      </div>
+      <div>
+        <label for="cvc">CVC</label>
+        <input id="cvc" data-testid="card-cvc" name="cvc" autocomplete="cc-csc" inputmode="numeric" maxlength="4"
+               placeholder="123" aria-describedby="problem" required>
+      </div>
+    </div>
+    <p id="problem" role="alert"></p>
+    <p class="note">Encrypted in your browser. The shop never sees it.</p>
+  </form>
+</body>
+</html>

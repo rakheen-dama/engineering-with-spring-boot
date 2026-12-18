@@ -1,0 +1,14 @@
+{
+  "description": "A webhook as it is sent (events.md). The HMAC key is the UTF-8 bytes of the whole secret, whsec_ included.",
+  "paymentIntent": "pi_0123456789abcdefABCDEFgh",
+  "lsn": 52758656,
+  "eventId": "evt_a080bca5eea51b40ac3b06d9",
+  "secret": "whsec_0123456789abcdef0123456789abcdef0123456789abcdef",
+  "timestamp": 1797580802,
+  "body": "{\"id\":\"evt_a080bca5eea51b40ac3b06d9\",\"type\":\"payment_intent.succeeded\",\"created\":1797580801,\"data\":{\"object\":{\"id\":\"pi_0123456789abcdefABCDEFgh\",\"object\":\"payment_intent\",\"amount\":2499,\"currency\":\"usd\",\"status\":\"succeeded\",\"lastError\":null}}}",
+  "signedText": "1797580802.{\"id\":\"evt_a080bca5eea51b40ac3b06d9\",\"type\":\"payment_intent.succeeded\",\"created\":1797580801,\"data\":{\"object\":{\"id\":\"pi_0123456789abcdefABCDEFgh\",\"object\":\"payment_intent\",\"amount\":2499,\"currency\":\"usd\",\"status\":\"succeeded\",\"lastError\":null}}}",
+  "headers": {
+    "Copperbell-Signature": "t=1797580802,v1=ef2e0ae2acfda24a4bf6036bfccc429f1ce896d7f418d53494e29be56dbea98f",
+    "Copperbell-Event-Id": "evt_a080bca5eea51b40ac3b06d9"
+  }
+}

@@ -1,0 +1,13 @@
+:root { color-scheme: light; --text: #1d2430; --muted: #5b6472; --border: #c9ced6; --focus: #2b5fd9; --error: #b3261e; }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 2px; color: var(--text); background: transparent; font: 15px/1.4 system-ui, sans-serif; }
+label { display: block; margin-bottom: 4px; font-size: 13px; color: var(--muted); }
+input { width: 100%; margin-bottom: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px;
+        color: var(--text); background: #fff; font: inherit; }
+input:focus-visible { outline: 2px solid var(--focus); outline-offset: -1px; }
+input[aria-invalid="true"] { border-color: var(--error); }
+.row { display: flex; gap: 10px; }
+.row > div { flex: 1; }
+p { margin: 0 0 4px; font-size: 13px; }
+#problem { min-height: 18px; color: var(--error); }
+.note { color: var(--muted); }
