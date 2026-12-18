@@ -1,0 +1,61 @@
+# The showcase dashboard. Loopback only: it runs commands on this machine (showcase/dashboard/README.md, "Security").
+server:
+  address: 127.0.0.1
+  port: ${PORT:31000}
+  shutdown: graceful
+  max-http-request-header-size: 8KB
+
+spring:
+  application:
+    name: dashboard
+  threads:
+    virtual:
+      enabled: true
+  mvc:
+    problemdetails:
+      enabled: true
+    async:
+      request-timeout: 2h          # SSE streams (an action's output, a log tail) stay open; the client closes them
+  jackson:
+    deserialization:
+      accept-float-as-int: false
+      fail-on-unknown-properties: true
+    mapper:
+      allow-coercion-of-scalars: false
+
+management:
+  server:
+    address: 127.0.0.1
+    port: ${MANAGEMENT_PORT:31001}  # actuator on its own port (showcase/CLAUDE.md); run.sh waits on its health
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  tracing:
+    export:
+      enabled: false               # no Jaeger of its own: spans only put trace ids in the logs
+  otlp:
+    metrics:
+      export:
+        enabled: false
+
+logging:
+  structured:
+    format:
+      console: ${LOG_FORMAT:ecs}
+
+springdoc:
+  api-docs:
+    enabled: true
+    path: /api/docs
+  swagger-ui:
+    enabled: true
+    path: /swagger-ui.html
+
+dashboard:
+  root: ${SHOWCASE_ROOT:}
+  kube-context: k3d-showcase

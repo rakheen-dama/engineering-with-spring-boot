@@ -44,8 +44,14 @@ a React UI and a deployment plan. The lesson modules are the *story*; the showca
 - **`templates/run.sh`**: the shared logic of `run.sh` (`up [--replace] [--no-build]`, `down`, `status`, `logs`,
   `reset`, `infra`). An app's `run.sh` sets `APP_ID`, `APP_DIR`, `IMAGES`, `HEALTH_URL`, `INFRA`, `URLS`,
   `SECRET_VARS` and sources it (see `webhooks/run.sh`). It counts as running: a compose project `showcase-*`, or a
-  Helm release in a namespace `showcase-*` on the `k3d-showcase` context. `up` generates `.env` from
-  `.env.example` with random secrets on the first run.
+  Helm release in a namespace `showcase-*` on the `k3d-showcase` context. A listing that fails stops `up` ("can't
+  tell" never reads as "nothing runs"). Whether the cluster runs is asked of Docker (containers labelled
+  `k3d.cluster=showcase`), so k3d needn't be on the PATH; a running cluster must then be listed by helm.
+  **Deploy marker:** right before its first change to this app's own containers or releases, `up` prints
+  `showcase:deploy-begins <id> local` (`... k3d` in `deploy/k3d.sh`) alone on a line; every app's scripts must. The
+  dashboard cleans up a failed start with `down`, except when the app already ran there and the marker never came.
+  `up` generates `.env` from `.env.example` with random secrets on the first run, and refuses when the project's
+  volumes already exist without their `.env` (they keep the old passwords): copy that `.env`, or `reset`.
 - **`templates/qa/`**: the Playwright project (one worker, no retries; screenshots and video for every test;
   reports in `qa/reports/<date>-<env>/`). `support/api.ts` records each call's `X-Trace-Id` on the test;
   `support/infra.ts` stops, kills (SIGKILL) or starts a service with docker locally or kubectl on k3d.
@@ -181,6 +187,13 @@ React + Vite + TypeScript, Tailwind, shadcn/ui components. Follow `ui-kit/README
 
 It runs only the app's `run.sh` and the documented Helm/k3d commands, nothing else.
 It is the first thing the pilot phase builds after the pilot app.
+
+**As built** (`dashboard/README.md`): `dashboard/run.sh up` runs the jar on the host (it needs the host's docker,
+helm, kubectl, k3d and the apps' scripts), actuator on 127.0.0.1:31001. Actions per app: `run.sh up [--replace]
+[--no-build] | down | reset` locally, `deploy/k3d.sh` with the same verbs on k3d, and `k3d/platform.sh up | down`.
+For a new app to appear runnable it needs only those scripts and a catalogue entry; its health is read from
+`/api/system/health` on its entry point (locally `localhost:31100`, on k3d `127.0.0.1:38080` with
+`Host: <id>.localhost`), and its containers from compose project `showcase-<id>` or namespace `showcase-<id>`.
 
 ## Deployment (Kubernetes + Helm; planned, verified locally, never deployed)
 

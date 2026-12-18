@@ -1,0 +1,8 @@
+{"ID": "130c69babad6", "Name": "showcase-webhooks-delivery-service-1", "Service": "delivery-service", "State": "running", "Health": "", "Status": "Up 31 seconds", "ExitCode": 0, "Image": "showcase-webhooks/delivery-service"}
+{"ID": "b398f96cf8b0", "Name": "showcase-webhooks-gateway-1", "Service": "gateway", "State": "running", "Health": "", "Status": "Up 30 seconds", "ExitCode": 0, "Image": "showcase-webhooks/gateway"}
+{"ID": "26defe37d3ef", "Name": "showcase-webhooks-jaeger-1", "Service": "jaeger", "State": "running", "Health": "", "Status": "Up 35 seconds", "ExitCode": 0, "Image": "jaegertracing/jaeger:2.23.0"}
+{"ID": "44884b371e11", "Name": "showcase-webhooks-kafka-1", "Service": "kafka", "State": "running", "Health": "healthy", "Status": "Up 35 seconds (healthy)", "ExitCode": 0, "Image": "apache/kafka:4.4.0"}
+{"ID": "fcaa2877696c", "Name": "showcase-webhooks-merchant-app-1", "Service": "merchant-app", "State": "running", "Health": "", "Status": "Up 33 seconds", "ExitCode": 0, "Image": "showcase-webhooks/merchant-app"}
+{"ID": "274d6398a18b", "Name": "showcase-webhooks-orders-service-1", "Service": "orders-service", "State": "running", "Health": "", "Status": "Up 31 seconds", "ExitCode": 0, "Image": "showcase-webhooks/orders-service"}
+{"ID": "471a290df44a", "Name": "showcase-webhooks-postgres-1", "Service": "postgres", "State": "running", "Health": "healthy", "Status": "Up 35 seconds (healthy)", "ExitCode": 0, "Image": "postgres:18.7-alpine"}
+{"ID": "f215e1b370a7", "Name": "showcase-webhooks-subscription-service-1", "Service": "subscription-service", "State": "running", "Health": "", "Status": "Up 31 seconds", "ExitCode": 0, "Image": "showcase-webhooks/subscription-service"}

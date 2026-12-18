@@ -141,3 +141,15 @@ files aren't untracked, so it looked complete. CI failed to compile; CodeRabbit 
   `comm -3 <(find <dirs> -type f -not -path '*/build/*' | sort) <(git ls-files -c <dirs> | sort)` after `git add`.
   Any line is a file that won't be in the commit.
 - Don't name a package or folder `articles` (or anything else `.gitignore` lists without a leading `/`).
+
+## Keep gitignored QA evidence before removing a worktree (2026-12-18)
+
+**What happened:** After merging the webhooks showcase (#63), I ran `git worktree remove` on its worktree. That also
+deleted `showcase/webhooks/qa/reports/` (screenshots, videos, logs, observer reports), which is gitignored and so never
+reached the main checkout. `qa/QA.md` survived, but its links now point to reports that no longer exist.
+
+**Rule:**
+- Before removing a showcase app's worktree, copy its gitignored evidence into the main checkout:
+  `rsync -a .claude/worktrees/<wt>/showcase/<id>/qa/reports/ showcase/<id>/qa/reports/`.
+- In general, before `git worktree remove`, list what only the worktree holds:
+  `git -C <wt> status --ignored --short | grep '^!!'`, and keep what is evidence (not build output).

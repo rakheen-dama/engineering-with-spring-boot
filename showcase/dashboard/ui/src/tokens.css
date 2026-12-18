@@ -1,0 +1,67 @@
+/* Showcase design tokens. Copy into each app's ui/src/ and import once (e.g. from index.css).
+   With Tailwind v4, map them in the app's CSS with @theme inline { --color-bg: var(--bg); ... }. */
+
+:root {
+  color-scheme: light;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+
+  --radius: 0.625rem;
+  --space: 0.25rem;               /* base spacing unit; Tailwind's default scale matches it */
+
+  --bg: #f8fafc;                  /* page */
+  --surface: #ffffff;             /* cards, panels */
+  --surface-muted: #f1f5f9;       /* table stripes, code blocks */
+  --border: #e2e8f0;
+  --text: #0f172a;
+  --text-muted: #475569;
+
+  --accent: #4f46e5;              /* one accent: links, primary buttons, focus ring */
+  --accent-contrast: #ffffff;
+
+  --ok: #15803d;
+  --warn: #b45309;
+  --error: #b91c1c;
+  --info: #0369a1;
+  --pending: #6b7280;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #0b1120;
+    --surface: #111827;
+    --surface-muted: #1f2937;
+    --border: #1f2a3c;
+    --text: #e5e7eb;
+    --text-muted: #9ca3af;
+    --accent: #818cf8;
+    --accent-contrast: #0b1120;
+    --ok: #4ade80;
+    --warn: #fbbf24;
+    --error: #f87171;
+    --info: #38bdf8;
+    --pending: #9ca3af;
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0b1120;
+  --surface: #111827;
+  --surface-muted: #1f2937;
+  --border: #1f2a3c;
+  --text: #e5e7eb;
+  --text-muted: #9ca3af;
+  --accent: #818cf8;
+  --accent-contrast: #0b1120;
+  --ok: #4ade80;
+  --warn: #fbbf24;
+  --error: #f87171;
+  --info: #38bdf8;
+  --pending: #9ca3af;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}

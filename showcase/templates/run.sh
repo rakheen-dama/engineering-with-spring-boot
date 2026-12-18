@@ -22,7 +22,13 @@ set -euo pipefail
 REPO_ROOT="$(cd "$APP_DIR/../.." && pwd)"
 PROJECT="showcase-$APP_ID"
 K3D_CONTEXT="${K3D_CONTEXT:-k3d-showcase}"
-compose() { docker compose -p "$PROJECT" -f "$APP_DIR/compose.yaml" --env-file "$APP_DIR/.env" "$@"; }
+# .env holds this checkout's generated passwords; before the first `up` (down, reset, status in a new checkout)
+# .env.example stands in, which is enough to name the project's containers and volumes.
+compose() {
+    local env_file="$APP_DIR/.env"
+    [ -f "$env_file" ] || env_file="$APP_DIR/.env.example"
+    docker compose -p "$PROJECT" -f "$APP_DIR/compose.yaml" --env-file "$env_file" "$@"
+}
 
 say() { printf '\033[1m%s\033[0m\n' "$*"; }
 die() { printf 'run.sh: %s\n' "$*" >&2; exit 1; }
@@ -32,20 +38,29 @@ require() {
     docker info >/dev/null 2>&1 || die "Docker is not running"
 }
 
-# Other showcase apps running, one per line: "local <project>" or "k3d <namespace>/<release>".
+# Other showcase apps running, one per line: "local <project>" or "k3d <namespace>/<release>". A listing that fails,
+# or answers something unreadable, stops the script: "can't tell" must never read as "nothing runs" (that is how two
+# apps would end up running). Whether the k3d cluster `showcase` runs is asked of Docker, by the label k3d puts on its
+# containers, so the answer doesn't depend on k3d being on the PATH; a running cluster must then be listed by helm.
 others_running() {
-    docker compose ls --format json 2>/dev/null \
-        | python3 -c 'import json,sys
-for p in json.load(sys.stdin):
+    local projects nodes releases
+    projects="$(docker compose ls --format json)" || die "can't tell which showcase app runs: docker compose ls failed"
+    python3 -c 'import json,sys
+for p in json.loads(sys.argv[2]):
     if p["Name"].startswith("showcase-") and p["Name"] != sys.argv[1] and "running" in p["Status"]:
-        print("local", p["Name"])' "$PROJECT" || true
-    if command -v helm >/dev/null && kubectl config get-contexts "$K3D_CONTEXT" >/dev/null 2>&1; then
-        helm list -A --kube-context "$K3D_CONTEXT" -o json 2>/dev/null \
-            | python3 -c 'import json,sys
-for r in json.load(sys.stdin):
+        print("local", p["Name"])' "$PROJECT" "$projects" \
+        || die "can't tell which showcase app runs: docker compose ls answered something unexpected"
+    nodes="$(docker ps -q --filter label=k3d.cluster=showcase)" \
+        || die "can't tell whether the k3d cluster runs: docker ps failed"
+    [ -n "$nodes" ] || return 0
+    command -v helm >/dev/null || die "the k3d cluster showcase runs, but helm is not installed: can't tell what runs on it"
+    releases="$(helm list -A --kube-context "$K3D_CONTEXT" -o json)" \
+        || die "can't tell which showcase app runs on $K3D_CONTEXT: helm list failed"
+    python3 -c 'import json,sys
+for r in json.loads(sys.argv[1]):
     if r["namespace"].startswith("showcase-"):
-        print("k3d", r["namespace"] + "/" + r["name"])' || true
-    fi
+        print("k3d", r["namespace"] + "/" + r["name"])' "$releases" \
+        || die "can't tell which showcase app runs on $K3D_CONTEXT: helm list answered something unexpected"
 }
 
 stop_other() {
@@ -59,6 +74,15 @@ stop_other() {
 
 ensure_env() {
     if [ ! -f "$APP_DIR/.env" ]; then
+        # The project's volumes are named after it, not after this checkout: another checkout's (or a deleted .env's)
+        # database would still hold the old passwords, and fresh ones would only lock the services out.
+        local volumes
+        volumes="$(docker volume ls -q --filter "label=com.docker.compose.project=$PROJECT")" \
+            || die "can't tell whether volumes of $PROJECT exist: docker volume ls failed"
+        if [ -n "$volumes" ]; then
+            die "volumes of $PROJECT exist from an earlier run, but this checkout has no .env with their passwords.
+  Either copy that .env here, or delete the old data first: ./run.sh reset"
+        fi
         say "Creating .env with generated passwords (git-ignored)"
         cp "$APP_DIR/.env.example" "$APP_DIR/.env"
         for var in ${SECRET_VARS:-}; do
@@ -108,7 +132,7 @@ cmd_up() {
     done
     require
     local others
-    others="$(others_running)"
+    others="$(others_running)" || exit 1
     if [ -n "$others" ]; then
         if ! $replace; then
             die "another showcase app is running: $(echo "$others" | tr '\n' ' ')- stop it, or run: ./run.sh up --replace"
@@ -118,6 +142,9 @@ cmd_up() {
     ensure_env
     $build && build_images
     say "Starting $PROJECT"
+    # The deploy marker, alone on its line: from here on this app's containers change. The dashboard reads it: a start
+    # that fails before it leaves an app that was already running alone (showcase/CLAUDE.md, "templates/run.sh").
+    echo "showcase:deploy-begins $APP_ID local"
     compose up -d --wait --wait-timeout 180
     wait_healthy
     print_urls

@@ -43,3 +43,6 @@ include(
     ":webhooks:merchant-app",
     ":webhooks:e2e-tests",
 )
+
+// The dashboard: starts, stops and watches the apps above (127.0.0.1:31000, never deployed).
+include(":dashboard:app")

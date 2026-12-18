@@ -1,0 +1,11 @@
+rancher/k3s
+postgres
+postgres
+postgres
+postgres
+postgres
+showcase-webhooks/merchant-app
+showcase-webhooks/orders-service
+showcase-webhooks/delivery-service
+showcase-webhooks/gateway
+showcase-webhooks/subscription-service
