@@ -248,6 +248,87 @@ test("a cash-out's own page finds its entries without looking through the activi
   expect(lists).toEqual([]);
 });
 
+for (const [how, script] of [
+  ["blocked", () => { for (const name of ["sessionStorage", "localStorage"]) Object.defineProperty(window, name, { get() { throw new DOMException("denied", "SecurityError"); } }); }],
+  ["full", () => { Storage.prototype.setItem = () => { throw new DOMException("full", "QuotaExceededError"); }; }],
+] as const) {
+  test(`browser storage is ${how}: everything works, and the page says what it can't keep`, async ({ page, request }) => {
+    await page.addInitScript(script);
+    await page.goto("/");
+    await expect(page.getByTestId("chooser")).toContainText("can't remember");
+    await page.getByTestId("theme-toggle").click();
+    const wallet = await as(page, ADA);
+    const before = Number(await wallet.balance.getAttribute("data-amount"));
+    const keys = keysTo(page, "/api/transfers");
+    await control(request, "lose", { path: "/api/transfers" });
+    await wallet.send("ben", "5.00");
+    await expect(page.getByTestId("send-unanswered")).toContainText("We didn't get an answer");
+    await expect(page.getByTestId("not-kept")).toContainText("Don't close or reload this page");
+    await wallet.close();
+    await page.getByTestId("send-open").click();
+    await page.getByTestId("send-submit").click();
+    await expect(page.getByTestId("send-said")).toContainText("not paid twice");
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
+    await wallet.close();
+    await wallet.has(before - 500);
+    await actAs(page, BEN);
+    await expect(wallet.balance).toBeVisible();
+    await expect(page.getByTestId("payment-left-open")).toHaveCount(0);
+  });
+}
+
+test("an account that is opened after its form was left doesn't become who is acting", async ({ page, request }) => {
+  await as(page, ADA);
+  await control(request, "hold", { path: "/api/people", ms: 700 });
+  await page.getByTestId("acting-as").click();
+  await page.getByTestId("open-account").click();
+  await page.getByTestId("open-handle").fill("late-1");
+  await page.getByTestId("open-name").fill("Late");
+  const opened = page.waitForResponse((r) => r.url().endsWith("/api/people") && r.request().method() === "POST");
+  await page.getByTestId("open-submit").click();
+  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByTestId("open-account").click();
+  await page.getByTestId("open-handle").fill("another");
+  expect((await opened).status()).toBe(201);
+  await (await opened).finished();
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  await expect(page.getByTestId("open-handle"), "the new form is untouched").toHaveValue("another");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("acting-as")).toHaveAttribute("data-handle", "ada");
+});
+
+test("a name of 80 characters without a blank stays on a phone's page", async ({ page, request }) => {
+  const handle = "long-name";
+  expect((await request.post("/api/people", { data: { handle, name: "W".repeat(80), kind: "shop" } })).status()).toBe(201);
+  const wallet = await as(page, ADA);
+  await page.setViewportSize({ width: 375, height: 800 });
+  await wallet.send(handle, "1.00", "N".repeat(80));
+  await page.getByTestId("send-movement").click();
+  await expect(page.getByTestId("story-note")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), "pixels that stick out").toBe(0);
+});
+
+test("half an answer is a failed call behind the scenes too", async ({ page }) => {
+  await page.route("**/api/movements?*", (route) => route.fulfill({ status: 200, contentType: "application/json", body: "{\"items\": [" }));
+  await page.route("**/api/movements", (route) => route.fulfill({ status: 200, contentType: "application/json", body: "{\"items\": [" }));
+  await as(page, ADA);
+  await expect(page.getByTestId("activity-error")).toBeVisible();
+  await page.getByTestId("behind-the-scenes-toggle").click();
+  const row = page.getByTestId("request-log").locator("tr", { hasText: "/api/movements" }).first();
+  await expect(row).toBeVisible();
+  await expect(row).not.toContainText("200");
+});
+
+test("a run whose last look at the ledger failed says so, and doesn't say that it differs", async ({ page }) => {
+  const at = new Date().toISOString();
+  const told = { payments: 9, paid: 9, paidAmount: 9, repeated: 0, refused: 0, failed: 0, waiting: 0, givenUp: 0, retries: 4 };
+  await page.route("**/api/demo/crowd/runs", (route) => route.fulfill({ json: { items: [1, 2].map((n) => ({ id: `run_${n}`, kind: "lunch_rush", state: "done", shop: "chloes-cafe", people: [], startedAt: at, firstPaymentAt: at, endedAt: at, error: null, told, ledger: null })) } }));
+  await as(page, ADA, "/outside");
+  await expect(page.getByTestId("crowd-ledger")).toContainText("couldn't be read");
+  await expect(page.getByTestId("crowd")).not.toContainText("differs");
+});
+
 test("an amount that isn't one is refused with the reason, and nothing is sent", async ({ page }) => {
   const wallet = await as(page, ADA);
   const keys = [...["/api/transfers", "/api/top-ups", "/api/cash-outs"].map((p) => keysTo(page, p))];

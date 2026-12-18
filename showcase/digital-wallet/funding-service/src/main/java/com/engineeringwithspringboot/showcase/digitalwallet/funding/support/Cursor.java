@@ -19,7 +19,7 @@ public record Cursor(Instant at, String id) {
 
     /** Null for no cursor; one that this list didn't give out is refused. */
     public static Cursor read(String list, String cursor) {
-        if (cursor == null) {
+        if (cursor == null || cursor.isEmpty()) {
             return null;
         }
         String text;

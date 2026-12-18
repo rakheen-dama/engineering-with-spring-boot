@@ -1,5 +1,6 @@
 package com.engineeringwithspringboot.showcase.digitalwallet.outside.faults;
 
+import java.util.Locale;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
@@ -50,7 +51,7 @@ public class Faults {
 
     /** True when it was on. It is off from then on, if the transaction this is part of goes through. */
     public boolean take(Once fault) {
-        var column = fault.name().toLowerCase();
+        var column = fault.name().toLowerCase(Locale.ROOT);
         return db.sql("UPDATE faults SET " + column + " = false WHERE " + column).update() == 1;
     }
 }

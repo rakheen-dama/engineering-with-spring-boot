@@ -30,8 +30,9 @@ paths:
         No answer, 503 or any other 5xx: send it again, it can't post twice.
 
 
-        Refusals are final for that request. 422 `insufficient-funds`, for a hold, with `balance`. 409
-        `movement-recorded`: this step, or the other outcome of this cash-out, was posted under another key. 409
+        Two copies at the same moment are one posting too, and both hear of it. Refusals are final for that request. 422
+        `insufficient-funds`, for a hold, with `balance`. 409 `movement-recorded`: this step, or the other outcome of this
+        cash-out, was posted under another key; GET says which. 409
         `cash-out-not-held`: paid or given back without a hold of the same amount and account. 409 `cash-out-not-paid`:
         returned without having been paid. 404 `not-found`: no such account. 422 `idempotency-key-reused`.
       parameters:
@@ -57,6 +58,33 @@ paths:
         "409": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
         "503": { $ref: "#/components/responses/Problem" }
+    get:
+      x-service: wallet-service
+      operationId: postingsOf
+      summary: Every step posted for one top-up or cash-out, in order
+      description: For a caller that was told `movement-recorded` and has to know what is recorded before it decides. An empty list when there is none.
+      parameters: [{ name: reference, in: query, required: true, schema: { type: string, pattern: "^(tu|co)_[0-9A-Za-z]{24}$" } }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [kind, accountId, amount, movementId, occurredAt]
+                      properties:
+                        kind: { type: string, enum: [top_up, cash_out_hold, cash_out_paid, cash_out_given_back, cash_out_returned] }
+                        accountId: { type: string, description: whose top-up or cash-out it is }
+                        amount: { type: integer, format: int64 }
+                        movementId: { type: string }
+                        occurredAt: { type: string, format: date-time }
+        "400": { $ref: "#/components/responses/Problem" }
   /internal/totals:
     get:
       x-service: wallet-service

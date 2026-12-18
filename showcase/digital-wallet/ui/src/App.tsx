@@ -5,6 +5,7 @@ import { get } from "@/app/api";
 import { Bell } from "@/app/Bell";
 import { ErrorBanner, Link } from "@/app/components";
 import { AppProvider, useApp, useData } from "@/app/context";
+import { keep } from "@/app/keep";
 import { BehindTheScenes } from "@/app/Panel";
 import { go, routeOf, usePath, type Route } from "@/app/route";
 import { useSession, type Acting } from "@/app/session";
@@ -159,7 +160,7 @@ function ThemeToggle() {
   const toggle = () => {
     const next = theme === "dark" ? "light" : "dark";
     document.documentElement.setAttribute("data-theme", next);
-    localStorage.setItem("theme", next);
+    keep("localStorage", "theme", next);
     setTheme(next);
   };
   return (

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BookCheck, ChevronsUpDown, Store, UserPlus, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -9,6 +9,7 @@ import { post, url } from "./api";
 import { Empty, ErrorBanner, Field } from "./components";
 import { useAction, useApp, useData, useSettled } from "./context";
 import { HANDLE, typedHandle } from "./format";
+import { remembers } from "./keep";
 import type { Acting } from "./session";
 import type { Person, PersonToActAs } from "./types";
 
@@ -32,7 +33,7 @@ export function AccountSwitcher({ switchTo }: { switchTo: Switch }) {
           {acting?.role === "person" && (
             <>
               <KindIcon kind={acting.kind} />
-              <span className="truncate">{acting.name}</span>
+              <bdi className="truncate">{acting.name}</bdi>
               <span className="truncate font-normal text-muted-foreground">@{acting.handle}</span>
             </>
           )}
@@ -63,6 +64,7 @@ export function Chooser({ switchTo, lost }: { switchTo: Switch; lost: boolean })
       ) : (
         <>
           <p className="text-sm text-muted-foreground">Pennywell has no sign-in. Instead you choose whose wallet to open, or open a new one.</p>
+          {!remembers() && <p role="status" className="rounded-md border border-warn/50 bg-warn/10 px-3 py-2 text-sm">This browser doesn't let the page store anything, so it can't remember who you are: after a reload you choose again.</p>}
           <Choices switchTo={switchTo} />
         </>
       )}
@@ -102,7 +104,7 @@ function Choices({ switchTo }: { switchTo: Switch }) {
               className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring aria-[current]:bg-muted"
             >
               <KindIcon kind={p.kind} className="text-muted-foreground" />
-              <span className="min-w-0 flex-1 truncate">{p.name}</span>
+              <bdi className="min-w-0 flex-1 truncate">{p.name}</bdi>
               <span className="truncate text-xs text-muted-foreground">@{p.handle}{p.kind === "shop" && ", shop"}</span>
             </button>
           </li>
@@ -118,6 +120,11 @@ function OpenAccount({ switchTo, back }: { switchTo: Switch; back: () => void })
   const [kind, setKind] = useState<Person["kind"]>("person");
   const [tried, setTried] = useState(false);
   const action = useAction();
+  const here = useRef(false); // whoever has left this form doesn't want to become the one it opens
+  useEffect(() => {
+    here.current = true;
+    return () => void (here.current = false);
+  }, []);
   const wanted = typedHandle(handle);
   const problems = {
     handle: HANDLE.test(wanted) ? null : "3 to 30 small letters, digits or dashes.",
@@ -132,7 +139,10 @@ function OpenAccount({ switchTo, back }: { switchTo: Switch; back: () => void })
         e.preventDefault();
         setTried(true);
         if (problems.handle || problems.name) return;
-        action.run(async () => switchTo(asPerson(await post<PersonToActAs>("/api/people", { handle: wanted, name: name.trim(), kind }))));
+        action.run(async () => {
+          const opened = await post<PersonToActAs>("/api/people", { handle: wanted, name: name.trim(), kind });
+          if (here.current) switchTo(asPerson(opened));
+        });
       }}
     >
       <Field id="open-handle" label="Handle" hint="Others find you by it." problem={tried ? problems.handle : null}>

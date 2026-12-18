@@ -3,6 +3,7 @@ package com.engineeringwithspringboot.showcase.digitalwallet.wallet.ledger;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
@@ -25,15 +26,17 @@ class Movements {
     }
 
     /**
-     * Writes the movement down and, with that, claims its key. Empty when the key has been used. While another request
-     * with this key is still at work, this waits for it to end: committed, the key is used; rolled back, it is ours.
+     * Writes the movement down and, with that, claims its key. Empty when the key has been used, or when this step of a
+     * top-up or cash-out has been taken. While another request with this key or for this step is still at work, this waits
+     * for it to end: committed, it was first; rolled back, it is ours. No constraint is named: of two copies at the
+     * same moment, the second may meet "each step once" before it meets the key.
      */
     Optional<Movement> claim(String id, Posting posting) {
         return db.sql("""
                 INSERT INTO movements (id, kind, from_account, to_account, owner_account, amount, note, reference,
                                        key_owner, idempotency_key, request_hash)
                 VALUES (:id, :kind, :from, :to, :owner, :amount, :note, :reference, :keyOwner, :key, :hash)
-                ON CONFLICT ON CONSTRAINT one_movement_per_key DO NOTHING
+                ON CONFLICT DO NOTHING
                 RETURNING\s""" + COLUMNS)
                 .param("id", id).param("kind", posting.kind().key()).param("from", posting.from().id())
                 .param("to", posting.to().id()).param("owner", posting.owner().id()).param("amount", posting.amount())
@@ -43,9 +46,15 @@ class Movements {
                 .query(Movements::read).optional().map(Earlier::movement);
     }
 
-    Earlier withKey(IdempotencyKey key) {
+    Optional<Earlier> withKey(IdempotencyKey key) {
         return db.sql("SELECT " + COLUMNS + " FROM movements WHERE key_owner = :owner AND idempotency_key = :key")
-                .param("owner", key.owner()).param("key", key.value()).query(Movements::read).single();
+                .param("owner", key.owner()).param("key", key.value()).query(Movements::read).optional();
+    }
+
+    /** Every step of a top-up or cash-out, whatever its key. */
+    List<Movement> of(String reference) {
+        return db.sql("SELECT " + COLUMNS + " FROM movements WHERE reference = :reference ORDER BY created_at, id")
+                .param("reference", reference).query(Movements::read).list().stream().map(Earlier::movement).toList();
     }
 
     private static Earlier read(ResultSet row, int number) throws SQLException {

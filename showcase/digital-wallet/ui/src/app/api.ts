@@ -119,13 +119,15 @@ export async function call<T>(method: string, path: string, body?: unknown, opti
     // No answer, or only half of one.
   }
   if (mine.aborted) throw new ApiError(0, "Canceled", "somebody else is acting now", null, { code: "aborted" });
-  calls.unshift({ id: nextId++, method, path, status, durationMs: Math.round(performance.now() - started), traceId, background: options.background ?? false, quiet: options.quiet ?? false });
+  const json = text === null ? undefined : parse(text);
+  const whole = status !== null && text !== null && (status >= 400 || json !== undefined);
+  // Half an answer is none: the log says the same as the page.
+  calls.unshift({ id: nextId++, method, path, status: whole ? status : null, durationMs: Math.round(performance.now() - started), traceId, background: options.background ?? false, quiet: options.quiet ?? false });
   // Keep plenty, so that live refresh doesn't push the person's own calls out; the panel shows 20.
   if (calls.length > 200) calls.length = 200;
   listeners.forEach((l) => l());
 
-  const json = text === null ? undefined : parse(text);
-  if (status === null || text === null || (status < 400 && json === undefined)) throw new ApiError(0, "No answer", "Pennywell could not be reached", traceId);
+  if (status === null || !whole) throw new ApiError(0, "No answer", "Pennywell could not be reached", traceId);
   if (status >= 400) {
     const problem = (json !== null && typeof json === "object" ? json : {}) as Problem;
     if (acting && status === 401 && (problem.code === "person-unknown" || problem.code === "not-signed-in")) gone();

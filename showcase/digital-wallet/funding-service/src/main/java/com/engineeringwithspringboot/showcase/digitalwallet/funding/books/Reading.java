@@ -5,15 +5,18 @@ import com.engineeringwithspringboot.showcase.digitalwallet.funding.books.Networ
 import com.engineeringwithspringboot.showcase.digitalwallet.funding.books.NetworkCheck.Sides;
 import com.engineeringwithspringboot.showcase.digitalwallet.funding.books.NetworkCheck.Why;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
  * Everything read once. Money moves while that happens, so a doubt needs a second reading.
  *
+ * @param said      about each difference, what the network said: tells a new one from one that was looked into
  * @param ledgerOff how far the ledger's totals are from what we have booked, in either direction
  */
-record Reading(Sides charged, Sides paidOut, OnHold onHold, List<Difference> differences, LedgerOff ledgerOff) {
+record Reading(Sides charged, Sides paidOut, OnHold onHold, List<Difference> differences,
+               Map<String, String> said, LedgerOff ledgerOff) {
 
     record LedgerOff(long toppedUp, long paidOut) {
     }
@@ -28,7 +31,7 @@ record Reading(Sides charged, Sides paidOut, OnHold onHold, List<Difference> dif
                 .collect(Collectors.toSet());
         return new Reading(charged, paidOut, onHold, differences.stream()
                 .map(d -> d.why() == Why.unexplained && !doubted.contains(d.reference()) ? d.because(Why.in_progress) : d)
-                .toList(),
+                .toList(), said,
                 new LedgerOff(Math.min(ledgerOff.toppedUp(), first.ledgerOff.toppedUp()),
                         Math.min(ledgerOff.paidOut(), first.ledgerOff.paidOut())));
     }

@@ -101,20 +101,24 @@ services:
       <<: *jvm
       JAVA_TOOL_OPTIONS: -Xmx192m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=48m -Xss512k
       WALLET_URL: http://wallet-service:31101
-      FUNDING_URL: http://funding-service:31102
+      FUNDING_URL: http://funding-internal:31102         # its address on `product`: it listens nowhere else
       NOTIFICATION_URL: http://notification-service:31103
       DEMO_OUTSIDE_URL: http://outside-world:31140       # the stand-in's controls; unset in production
       WALLET_HEALTH_URL: http://wallet-service:31151     # each service's actuator, on its own port
-      FUNDING_HEALTH_URL: http://funding-service:31152
+      FUNDING_HEALTH_URL: http://funding-internal:31152
       NOTIFICATION_HEALTH_URL: http://notification-service:31153
       DEMO_OUTSIDE_HEALTH_URL: http://outside-world:31154
+      MANAGEMENT_SERVER_ADDRESS: gateway-internal        # not on the network it shares with the outside world
       GATEWAY_TO_WALLET_TOKEN: ${GATEWAY_TO_WALLET_TOKEN:?}
       GATEWAY_TO_FUNDING_TOKEN: ${GATEWAY_TO_FUNDING_TOKEN:?}
       GATEWAY_TO_NOTIFICATION_TOKEN: ${GATEWAY_TO_NOTIFICATION_TOKEN:?}
       GATEWAY_TO_OUTSIDE_TOKEN: ${GATEWAY_TO_OUTSIDE_TOKEN:?}
       DEMO_ACCOUNT_SWITCHER: "true"                      # off by default: whoever opens the page can act as anyone
       JAEGER_URL: http://localhost:31130
-    networks: [product, outside, ports]
+    networks:
+      product: { aliases: [gateway-internal] }
+      outside: {}
+      ports: {}
     ports:
       - "127.0.0.1:31100:31100"    # +00: the showcase, http://localhost:31100
     mem_limit: 448m
@@ -155,8 +159,12 @@ services:
       FUNDING_TO_NETWORK_TOKEN: ${FUNDING_TO_NETWORK_TOKEN:?}
       NETWORK_WEBHOOK_SECRET: ${NETWORK_WEBHOOK_SECRET:?}
       GATEWAY_TO_FUNDING_TOKEN: ${GATEWAY_TO_FUNDING_TOKEN:?}
+      SERVER_ADDRESS: funding-internal                   # it calls the outside world and is never called from there
+      MANAGEMENT_SERVER_ADDRESS: funding-internal
       SETTLE_CHECK_MAX: ${SETTLE_CHECK_MAX:-1m}          # production: 1h (PLAN.md, "Local-only timings")
-    networks: [product, outside]
+    networks:
+      product: { aliases: [funding-internal] }
+      outside: {}
     mem_limit: 448m                                      # 362 MiB at its peak, after 35 s without Postgres at 20 people/s
 
   notification-service:

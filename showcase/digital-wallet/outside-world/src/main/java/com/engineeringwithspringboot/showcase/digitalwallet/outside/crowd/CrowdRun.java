@@ -3,6 +3,7 @@ package com.engineeringwithspringboot.showcase.digitalwallet.outside.crowd;
 import com.fasterxml.jackson.annotation.JsonValue;
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 
 /** One run of the crowd, as it is now (contracts/openapi/demo-api.yaml). */
 record CrowdRun(String id, Kind kind, State state, String shop, List<String> people, Instant startedAt,
@@ -13,7 +14,7 @@ record CrowdRun(String id, Kind kind, State state, String shop, List<String> peo
 
         @JsonValue
         String text() {
-            return name().toLowerCase();
+            return name().toLowerCase(Locale.ROOT);
         }
     }
 
@@ -22,7 +23,7 @@ record CrowdRun(String id, Kind kind, State state, String shop, List<String> peo
 
         @JsonValue
         String text() {
-            return name().toLowerCase();
+            return name().toLowerCase(Locale.ROOT);
         }
     }
 
@@ -31,7 +32,7 @@ record CrowdRun(String id, Kind kind, State state, String shop, List<String> peo
                 int givenUp, int retries) {
     }
 
-    /** What the wallet says moved. */
+    /** What the wallet says moved. Null before the first payment, and when it couldn't be read as the run ended. */
     record Ledger(long received, boolean agrees) {
 
         static Ledger of(Kind kind, long received, long paidAmount) {

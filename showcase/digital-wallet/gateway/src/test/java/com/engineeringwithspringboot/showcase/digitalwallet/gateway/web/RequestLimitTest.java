@@ -9,6 +9,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -29,6 +30,21 @@ class RequestLimitTest {
             Thread.currentThread().interrupt();
         }
     };
+
+    @BeforeEach
+    void started() {
+        limit.open();
+    }
+
+    /** Before that the gateway can't forward, and would answer 500. */
+    @Test
+    void nobodyIsLetInBeforeTheGatewayHasStarted() throws Exception {
+        var notYet = new MockHttpServletResponse();
+        new RequestLimit(2, meters).doFilter(new MockHttpServletRequest("GET", "/"), notYet, holding);
+        assertThat(notYet.getStatus()).isEqualTo(503);
+        assertThat(notYet.getHeader("Retry-After")).isEqualTo("1");
+        assertThat(worked).hasValue(0);
+    }
 
     @Test
     void oneTooManyIsRefusedAtOnceAndAPlaceComesBack() throws Exception {

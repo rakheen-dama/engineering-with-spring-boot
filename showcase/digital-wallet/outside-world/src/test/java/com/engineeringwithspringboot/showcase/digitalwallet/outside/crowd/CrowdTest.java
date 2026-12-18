@@ -131,6 +131,23 @@ class CrowdTest extends OutsideTest {
         assertThat(run.at("/told/givenUp").asInt()).as("each customer once, and then they stop").isEqualTo(6);
     }
 
+    /** Nobody knows any more what the run itself moved, so nobody says so: not now, and not from what the shop has later. */
+    @Test
+    void whatTheLedgerSaidAtTheEndIsNeverMadeUpLater() {
+        var begun = start(rush("cafe"));
+        await().atMost(Duration.ofSeconds(10)).until(() -> get(begun).at("/told/paid").asInt() > 20);
+        PENNYWELL.away = true;
+        var run = ended(begun);
+        assertThat(run.path("state").asString()).isEqualTo("done");
+        assertThat(run.path("firstPaymentAt").isNull()).isFalse();
+        assertThat(run.path("ledger").isNull()).as(run.toString()).isTrue();
+
+        PENNYWELL.away = false;
+        PENNYWELL.give("cafe", 12_345);
+        assertThat(get(begun)).isEqualTo(run);
+        assertThat(runs().path("items").get(0)).isEqualTo(run);
+    }
+
     @Test
     void whoHasNothingLeftIsRefused() {
         PENNYWELL.give("ada", -5000);
@@ -191,8 +208,7 @@ class CrowdTest extends OutsideTest {
         assertThat(run.path("state").asString()).isEqualTo("failed");
         assertThat(run.path("error").asString()).contains("restarted");
         assertThat(run.at("/told/waiting").asInt()).isEqualTo(2);
-        assertThat(run.at("/ledger/received").asLong()).as("asked of the ledger now").isEqualTo(7);
-        assertThat(run.at("/ledger/agrees").asBoolean()).isTrue();
+        assertThat(run.path("ledger").isNull()).as("nobody read it when the run ended").isTrue();
         db.sql("DELETE FROM crowd_runs WHERE id = 'run_0123456789abcdefABCDEFgh'").update();
     }
 

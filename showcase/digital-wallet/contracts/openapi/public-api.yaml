@@ -425,7 +425,7 @@ components:
   parameters:
     IdempotencyKey: { name: Idempotency-Key, in: header, required: true, schema: { type: string, minLength: 1, maxLength: 255, pattern: "^[\\x21-\\x7e]+$" }, description: "names this request of this person, for this path. Missing or malformed: 400 on field Idempotency-Key" }
     Limit: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
-    Cursor: { name: cursor, in: query, schema: { type: string, maxLength: 200 }, description: one it didn't give out is 400 }
+    Cursor: { name: cursor, in: query, schema: { type: string, maxLength: 200 }, description: "one it didn't give out is 400; empty is the same as none" }
   requestBodies:
     InOrOut:
       required: true
@@ -443,7 +443,7 @@ components:
   schemas:
     Handle: { type: string, pattern: "^[a-z0-9-]{3,30}$" }
     Amount: { type: integer, format: int64, minimum: 1, maximum: 1000000, description: cents }
-    Note: { type: [string, "null"], maxLength: 80, description: "without NUL. Blank is stored as null" }
+    Note: { type: [string, "null"], maxLength: 80, description: "Blank is stored as null. Like every text: without NUL, half characters, and characters that turn the text around (U+202A to U+202E, U+2066 to U+2069)" }
     TestToken: { type: string, enum: [test-card, test-card-declined, test-bank], description: "test-card ends in 4242 and works; test-card-declined ends in 0002 and is always declined; test-bank ends in 6789" }
     Problem:
       type: object

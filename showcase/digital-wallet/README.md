@@ -146,7 +146,8 @@ Apple M1 Pro, Docker Desktop (13 GB), everything on this one machine, 2026-12-18
 | The books afterwards | add up, and agree with the network; nobody charged or paid twice |
 
 The first try of this found a fault: the worker that settles top-ups and cash-outs took four per poll, so four a second, and
-only 282 of 1,374 people got through within four minutes. Now it takes the next one as soon as a worker is free.
+only 282 of 1,374 people got through within four minutes. Now it takes the next one as soon as a worker is free. Repeated
+after the fixes that followed QA: 1,434 of 1,434, with every service ready after 5.8 s, and a rush of 1,266 payments a second.
 
 ## Ports and memory
 
@@ -161,18 +162,18 @@ only 282 of 1,374 people got through within four minutes. Now it takes the next 
 
 | Container | `mem_limit` | JVM heap | In use after the journeys | Highest seen |
 |---|---|---|---|---|
-| gateway | 448m | 192m | 264 MiB | 375 MiB |
-| wallet-service | 512m | 224m | 266 MiB | 435 MiB |
-| funding-service | 448m | 160m | 254 MiB | 362 MiB |
-| notification-service | 384m | 160m | 229 MiB | 260 MiB |
-| outside-world (stand-in) | 384m | 128m | 254 MiB | 287 MiB |
-| postgres | 512m | – | 175 MiB | 280 MiB |
-| kafka | 768m | 384m | 386 MiB | 424 MiB |
-| jaeger | 384m | – | 31 MiB | 169 MiB |
-| **Total** | **3.75 GiB of limits** | | **1.82 GiB** | |
+| gateway | 448m | 192m | 276 MiB | 384 MiB |
+| wallet-service | 512m | 224m | 280 MiB | 435 MiB |
+| funding-service | 448m | 160m | 252 MiB | 374 MiB |
+| notification-service | 384m | 160m | 234 MiB | 266 MiB |
+| outside-world (stand-in) | 384m | 128m | 248 MiB | 287 MiB |
+| postgres | 512m | – | 182 MiB | 303 MiB |
+| kafka | 768m | 384m | 390 MiB | 427 MiB |
+| jaeger | 384m | – | 31 MiB | 188 MiB |
+| **Total** | **3.75 GiB of limits** | | **1.85 GiB** | |
 
-Measured with `docker stats`: in use right after all eight journeys on a fresh database, and the highest during the rushes and
-the Postgres outage above.
+Measured with `docker stats`: in use right after all eight journeys on a fresh database, and the highest in any
+run so far (rushes, outages, and services frozen and killed under load).
 
 ## Development
 
@@ -198,8 +199,11 @@ every service. The user journeys are Playwright specs in [`qa/`](qa/README.md), 
   one row and some are told to try again.
 
 **When things are down**
+- A payout that the bank sends back while funding-service is away is found by the comparison of the books: a minute after it
+  is back, then every 10 minutes, or at once with *Check now*. Until then the money is missing from the balance.
 - If the wallet refuses to book a payout that the bank sent back, the cash-out stays `paid`. The log says so, and Books
-  shows the difference as unexplained.
+  shows the difference as unexplained. The same goes for anything else the network changes its mind about: Pennywell asks once
+  more, and then it is for a person.
 - If the network answers nothing about a request for 12 hours, or after 12 hours has never heard of it, it waits for a
   person. It isn't sent again, but Pennywell goes on asking, and a clear answer still settles it.
 - funding-service asks the network about four requests at a time. While the network is silent each question takes its 2
@@ -208,13 +212,16 @@ every service. The user journeys are Playwright specs in [`qa/`](qa/README.md), 
 - Books read every entry and every charge each time. A large ledger needs daily closing totals.
 
 **On the page**
-- A payment without an answer keeps its key through a reload, but not when somebody else is chosen in the switcher.
+- A payment without an answer keeps its key through a reload, but not when somebody else is chosen in the switcher, nor in a
+  browser that doesn't let the page store anything. There the page says so before anybody closes it.
+- Of two things that happened to one person at the same moment, the later notification can appear below the earlier one.
 - An idle page doesn't ask by itself: a payment that comes in shows on focus, on refresh, or after something is done.
 
 **Locally**
 - Plain HTTP between the services, and the secrets in `.env`.
 - Jaeger keeps the newest 5,000 traces, and 1% of the crowd's payments.
-- Anybody can have their request traced by sending a sampled `traceparent`.
+- Anybody can have their request traced by sending a sampled `traceparent`. User ids are cut out of the traces.
+- If the crowd couldn't read the shop's balance as its run ended, the run says so; nobody works it out later.
 - Copies of `.env` and the volumes belong together: a volume keeps the passwords it was made with.
 
 ## Lesson and sources

@@ -25,6 +25,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /** What funding-service asks for, and nobody else: how money from and to the outside world is posted. */
@@ -47,6 +48,12 @@ class PostingsController {
     }
 
     record PostingAnswer(String movementId, Instant occurredAt, boolean replayed, List<Fact> facts) {
+    }
+
+    record RecordedStep(String kind, String accountId, long amount, String movementId, Instant occurredAt) {
+    }
+
+    record Recorded(List<RecordedStep> items) {
     }
 
     private final Accounts accounts;
@@ -80,6 +87,14 @@ class PostingsController {
         return ResponseEntity.status(posted.replayed() ? HttpStatus.OK : HttpStatus.CREATED)
                 .body(new PostingAnswer(posted.movement().id(), posted.movement().createdAt(), posted.replayed(),
                         posted.replayed() ? List.of(PostingFacts.replayed(posted, Instant.now())) : List.of()));
+    }
+
+    /** What was posted for one top-up or cash-out, for a caller that heard {@code movement-recorded}. */
+    @GetMapping("/postings")
+    Recorded recorded(@RequestParam
+            @Pattern(regexp = "(tu|co)_[0-9A-Za-z]{24}", message = "must name a top-up or cash-out") String reference) {
+        return new Recorded(ledger.recorded(reference).stream().map(movement -> new RecordedStep(movement.kind().key(),
+                movement.ownerAccount(), movement.amount(), movement.id(), movement.createdAt())).toList());
     }
 
     @GetMapping("/totals")

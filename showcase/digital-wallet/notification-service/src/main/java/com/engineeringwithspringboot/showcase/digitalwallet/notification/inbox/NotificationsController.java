@@ -33,7 +33,7 @@ class NotificationsController {
     Page list(@Parameter(hidden = true) @RequestHeader(name = "X-User-Id", required = false) String userId,
               @RequestParam(defaultValue = "25") @Min(1) @Max(100) int limit,
               @RequestParam(required = false) String cursor) {
-        return notifications.page(person(userId), limit, cursor == null ? null : Cursor.parse(cursor));
+        return notifications.page(person(userId), limit, cursor == null || cursor.isEmpty() ? null : Cursor.parse(cursor));
     }
 
     @Operation(summary = "Mark everything stored until now as read")

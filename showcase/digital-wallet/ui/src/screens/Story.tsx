@@ -1,6 +1,6 @@
 import { ArrowRight } from "lucide-react";
 import { ApiError } from "@/app/api";
-import { Empty, ErrorBanner, KeyValue, Money, Mono, Refresh, Section, StatusBadge } from "@/app/components";
+import { Empty, ErrorBanner, KeyValue, Money, Mono, Name, Refresh, Section, StatusBadge } from "@/app/components";
 import { useData, useFacts, useNews } from "@/app/context";
 import { dateTime, money, time } from "@/app/format";
 import { Explained, FundingBadge, Method } from "@/app/funding";
@@ -80,7 +80,7 @@ function TransferStory({ movement: m }: { movement: Movement }) {
         <p className="text-sm">A payment between two wallets happens in one step: it left one and reached the other at the same moment.</p>
         <KeyValue
           rows={[
-            [m.effect < 0 ? "To" : "From", m.other ? <>{m.other.name} <span className="font-mono text-xs text-muted-foreground">@{m.other.handle}</span></> : "–"],
+            [m.effect < 0 ? "To" : "From", m.other ? <><Name className="[overflow-wrap:anywhere]">{m.other.name}</Name> <span className="font-mono text-xs text-muted-foreground">@{m.other.handle}</span></> : "–"],
             ["Note", <span key="n" data-testid="story-note" className="break-words">{m.note ?? "–"}</span>],
             ["At", <span key="a" className="tabular-nums">{dateTime(m.occurredAt)}</span>],
             ["Movement", <Mono key="m">{m.id}</Mono>],
@@ -177,7 +177,7 @@ function EntryTable({ movement: m, entries, current }: { movement: Movement; ent
   return (
     <section data-testid="movement-entries" data-movement-id={m.id} data-kind={m.kind} aria-label={movementSaid(m).what} className={cn("rounded-md border", current && "border-primary")}>
       <h3 className="flex flex-wrap justify-between gap-2 border-b px-3 py-1.5 text-sm">
-        <span className="font-medium break-words">{movementSaid(m).what}{current && <span className="font-normal text-muted-foreground"> (this one)</span>}</span>
+        <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{movementSaid(m).what}{current && <span className="font-normal text-muted-foreground"> (this one)</span>}</span>
         <span className="text-xs text-muted-foreground tabular-nums">{dateTime(m.occurredAt)}</span>
       </h3>
       <div className="grid grid-cols-2 divide-x">
@@ -187,7 +187,7 @@ function EntryTable({ movement: m, entries, current }: { movement: Movement; ent
             <ul className="space-y-1 text-sm">
               {side.entries.map((e) => (
                 <li key={e.account} data-testid="entry" data-account={e.account} className="flex flex-wrap justify-between gap-x-3">
-                  <span className="min-w-0 break-words">{e.account}</span>
+                  <bdi className="min-w-0 [overflow-wrap:anywhere]">{e.account}</bdi>
                   <Money cents={e.amount} sign testId="entry-amount" />
                 </li>
               ))}

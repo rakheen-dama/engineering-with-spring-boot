@@ -1,10 +1,12 @@
 package com.engineeringwithspringboot.showcase.digitalwallet.funding.books;
 
+import static com.engineeringwithspringboot.showcase.digitalwallet.funding.support.Stub.refusal;
 import static com.engineeringwithspringboot.showcase.digitalwallet.funding.support.Stub.unreached;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.engineeringwithspringboot.showcase.digitalwallet.funding.support.Api.Reply;
 import com.engineeringwithspringboot.showcase.digitalwallet.funding.support.Contract;
+import com.engineeringwithspringboot.showcase.digitalwallet.funding.support.FakeWallet.Place;
 import com.engineeringwithspringboot.showcase.digitalwallet.funding.support.FundingTest;
 import com.engineeringwithspringboot.showcase.digitalwallet.funding.support.Person;
 import com.engineeringwithspringboot.showcase.digitalwallet.funding.support.Together;
@@ -68,6 +70,94 @@ class BooksTest extends FundingTest {
         assertThat(reply.body().at("/paidOut/there").asLong()).isEqualTo(500);
         assertThat(differences(reply.body())).isEmpty();
         assertThat(api.get("operator", "/api/books/network").body().required("check")).isEqualTo(reply.body());
+    }
+
+    private String paid(Person person, long amount) {
+        var id = api.cashOut(person, "c" + amount, amount).text("id");
+        NETWORK.settle(id, "paid");
+        api.event("payout.paid", id);
+        awaitStatus(id, "paid");
+        awaitRest(id, 1);
+        return id;
+    }
+
+    /** The bank sent it back while we were away, and the network has given its event up: nothing else would ask again. */
+    @Test
+    void whatTheBankSentBackUnheardIsFoundByTheComparison() {
+        var ada = person(5_000);
+        var id = paid(ada, 500);
+        NETWORK.settle(id, "returned");
+        ledger(0, 0, 500);
+
+        assertThat(check().body().required("unexplained").asLong()).isEqualTo(500);
+
+        awaitStatus(id, "returned");
+        assertThat(column(id, "learned_by")).isEqualTo("lookup");
+        assertThat(WALLET.kinds(id)).containsExactly("cash_out_hold", "cash_out_paid", "cash_out_returned");
+        assertThat(WALLET.place(ada.accountId())).isEqualTo(new Place(5_000, 0, 0));
+        ledger(0, 0, 0);
+        assertThat(check().body().required("agrees").asBoolean()).isTrue();
+    }
+
+    /** It asks until the network answers, like any other. */
+    @Test
+    void theQuestionIsKeptUntilItIsAnswered() {
+        var ada = person(5_000);
+        var id = paid(ada, 500);
+        NETWORK.settle(id, "returned");
+        NETWORK.on("find", id, unreached());
+        int asked = questions(id);
+        check();
+        awaitQuestions(id, asked + 1);
+        assertThat(column(id, "next_check_at")).isNotNull();
+        NETWORK.reset();
+        due(id);
+        awaitStatus(id, "returned");
+    }
+
+    /** Only a person can explain it. Asked about once, and again when the network says something else. */
+    @Test
+    void aDifferenceThatStaysIsAskedAboutOnce() {
+        var ada = person(5_000);
+        var id = paid(ada, 500);
+        NETWORK.settle(id, "failed");
+        int asked = questions(id);
+        check();
+        awaitRest(id, asked + 1);
+        for (int i = 0; i < 2; i++) {
+            assertThat(check().body().required("unexplained").asLong()).isPositive();
+            assertThat(column(id, "next_check_at")).isNull();
+        }
+        assertThat(questions(id)).isEqualTo(asked + 1);
+        assertThat(status(id)).isEqualTo("paid");
+
+        NETWORK.settle(id, "returned");
+        check();
+        awaitStatus(id, "returned");
+    }
+
+    @Test
+    void whatAgreesIsNotAskedAbout() {
+        var ada = person(5_000);
+        var id = paid(ada, 500);
+        int asked = questions(id);
+        ledger(0, 0, 500);
+        check();
+        assertThat(column(id, "next_check_at")).isNull();
+        assertThat(questions(id)).isEqualTo(asked);
+    }
+
+    /** The wallet wouldn't hold the money, so there is none on hold, though a person has to look at the cash-out. */
+    @Test
+    void aCashOutWithoutAHoldIsNotOnHold() {
+        var ada = person(5_000);
+        WALLET.on("cash_out_hold", ada.accountId(), refusal(404, "not-found"));
+        assertThat(api.cashOut(ada, "c", 500).text("status")).isEqualTo("needs_person");
+
+        var body = check().body();
+        assertThat(body.at("/onHold/openCashOuts").asLong()).isZero();
+        assertThat(body.required("agrees").asBoolean()).as("%s", body).isTrue();
+        assertThat(differences(body)).as("and it is still listed").hasSize(1);
     }
 
     /** J8.3: a difference with a name is explained. */

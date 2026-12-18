@@ -7,7 +7,9 @@ import jakarta.servlet.ServletInputStream;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.Ordered;
@@ -82,6 +84,7 @@ class BodyLimit extends OncePerRequestFilter {
 
         private final long limit;
         private ServletInputStream counted;
+        private BufferedReader reader;
 
         Counted(HttpServletRequest request, long limit) {
             super(request);
@@ -137,6 +140,17 @@ class BodyLimit extends OncePerRequestFilter {
                 };
             }
             return counted;
+        }
+
+        /** The same bytes, counted the same way. */
+        @Override
+        public BufferedReader getReader() throws IOException {
+            if (reader == null) {
+                var encoding = getCharacterEncoding();
+                reader = new BufferedReader(new InputStreamReader(getInputStream(),
+                        encoding == null ? StandardCharsets.UTF_8.name() : encoding));
+            }
+            return reader;
         }
     }
 }

@@ -179,7 +179,7 @@ components:
             givenUp: { type: integer, description: no answer for 120 s }
             retries: { type: integer, description: "calls sent again with their key, every 1 s" }
         ledger:
-          description: What the wallet says moved, read through the public API when the run begins and whenever this is asked, until the run's last answer; from then on it stays as it was, whatever the shop does with its money. null until the first payment.
+          description: What the wallet says moved, read through the public API when the run begins and whenever this is asked, until the run's last answer; from then on it stays as it was, whatever the shop does with its money. null until the first payment, and for a run that ended without being able to read it (Pennywell didn't answer, or outside-world was restarted), since what they have later isn't this run's doing
           oneOf:
             - { type: "null" }
             - type: object

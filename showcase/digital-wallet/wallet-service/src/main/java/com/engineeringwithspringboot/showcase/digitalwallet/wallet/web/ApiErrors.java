@@ -254,8 +254,8 @@ class ApiErrors extends ResponseEntityExceptionHandler {
             return "is not a field of this request";
         }
         if (mismatch instanceof InvalidFormatException format && format.getValue() instanceof String text
-                && text.indexOf('\0') >= 0) {
-            return TextInput.NUL;
+                && TextInput.problem(text) != null) {
+            return TextInput.problem(text);
         }
         var type = mismatch.getTargetType();
         if (type == null) {

@@ -262,5 +262,6 @@ export interface CrowdRun {
     givenUp: number;
     retries: number;
   };
+  /** Null before the first payment, and of a run that ended without being able to read it. */
   ledger: { received: number; agrees: boolean } | null;
 }

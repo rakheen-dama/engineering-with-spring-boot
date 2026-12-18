@@ -2,6 +2,7 @@ package com.engineeringwithspringboot.showcase.digitalwallet.gateway.support;
 
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
 
@@ -35,7 +36,7 @@ public class Refused extends RuntimeException {
 
         /** As the API says it, e.g. {@code idempotency-key-reused}. */
         public String key() {
-            return name().toLowerCase().replace('_', '-');
+            return name().toLowerCase(Locale.ROOT).replace('_', '-');
         }
     }
 

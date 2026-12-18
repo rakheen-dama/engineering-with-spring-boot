@@ -21,7 +21,7 @@ import org.springframework.test.context.DynamicPropertySource;
         "spring.config.name=funding-service", "management.server.port=0", "management.tracing.export.enabled=false",
         "LOG_FORMAT=", "FUNDING_DB_PASSWORD=" + Postgres.PASSWORD, "GATEWAY_TO_FUNDING_TOKEN=" + Api.GATEWAY,
         "FUNDING_TO_WALLET_TOKEN=test-token-funding-to-wallet", "FUNDING_TO_NETWORK_TOKEN=test-token-funding-to-network",
-        "NETWORK_WEBHOOK_SECRET=" + Api.SECRET, "funding.settle.poll-interval=30ms", "FUNDING_BOOKS_INTERVAL=1d",
+        "NETWORK_WEBHOOK_SECRET=" + Api.SECRET, "funding.settle.poll-interval=30ms", "FUNDING_BOOKS_INTERVAL=1d", "funding.books.first-after=1d",
         "funding.books.recheck-after=300ms", "funding.books.page=2"})
 public abstract class FundingTest {
 

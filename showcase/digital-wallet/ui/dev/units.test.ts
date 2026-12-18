@@ -66,3 +66,8 @@ test("when we ask next is the server's time, and only while there is something t
   assert.equal(learned("lookup").word, "lookup");
   assert.equal(learned(null).word, "not yet");
 });
+
+test("a cash-out whose hold was refused doesn't say that money is on hold", () => {
+  assert.match(explain(cashOut("needs_person", ["requested", "on_hold", "needs_person"])), /stays on hold/);
+  assert.match(explain(cashOut("needs_person", ["requested", "needs_person"])), /Nothing was taken/);
+});

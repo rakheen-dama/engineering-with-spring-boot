@@ -17,7 +17,6 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.Bean;
 import org.springframework.test.context.TestPropertySource;
 
 /** What is written to the traces, and what isn't. */
@@ -28,11 +27,6 @@ class TracesTest extends EdgeTest {
 
     @TestConfiguration(proxyBeanMethods = false)
     static class Recording implements SpanProcessor {
-
-        @Bean
-        static SpanProcessor recordingSpanProcessor() {
-            return new Recording();
-        }
 
         @Override
         public void onStart(Context parent, ReadWriteSpan span) {
@@ -83,6 +77,7 @@ class TracesTest extends EdgeTest {
 
         served();
         assertThat(FINISHED.toString()).contains("/api/wallet").doesNotContain(ADA, "token-");
+        assertThat(FINISHED).filteredOn(span -> span.getKind() == SpanKind.SERVER).as("recorded once").hasSize(1);
     }
 
     /** run.sh, the dashboard and the UI ask every few seconds, and Jaeger keeps the newest traces only. */

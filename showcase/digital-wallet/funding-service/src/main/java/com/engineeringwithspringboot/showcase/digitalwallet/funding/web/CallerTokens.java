@@ -63,6 +63,10 @@ class CallerTokens extends OncePerRequestFilter {
                 throw new IllegalStateException("callers." + caller + " needs a token of at least 16 characters");
             }
         });
+        if (Set.copyOf(tokens.values()).size() < tokens.size()) {
+            throw new IllegalStateException("two callers have the same token, so it can't tell them apart: callers."
+                    + String.join(", callers.", tokens.keySet()));
+        }
     }
 
     @Override

@@ -3,6 +3,7 @@ package com.engineeringwithspringboot.showcase.digitalwallet.gateway;
 import java.net.URI;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
@@ -17,6 +18,13 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties("gateway")
 public record GatewayProperties(Map<String, Service> services, boolean accountSwitcher, String environment,
                                 String jaegerUrl, String lessonUrl) {
+
+    public GatewayProperties {
+        var tokens = services.values().stream().filter(Service::present).map(Service::token).toList();
+        if (Set.copyOf(tokens).size() < tokens.size()) {
+            throw new IllegalStateException("two services have the same caller token, so each could call the other as us");
+        }
+    }
 
     /**
      * @param url       where its API is

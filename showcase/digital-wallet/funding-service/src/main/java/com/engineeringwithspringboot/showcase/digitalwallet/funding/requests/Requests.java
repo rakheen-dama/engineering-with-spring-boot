@@ -160,6 +160,22 @@ public class Requests {
         return false;
     }
 
+    /**
+     * The books differ about one that has ended: ask once more, as long as it takes to get an answer. {@code said} is what
+     * the network said, and the same difference isn't asked about twice. One that is being asked about already, or waits
+     * for a person, stays as it is.
+     */
+    public void askAgain(String reference, String said) {
+        for (var kind : Kind.values()) {
+            if (reference.startsWith(kind.prefix())) {
+                jdbc.sql("UPDATE " + kind.table() + """
+                         SET next_check_at = now(), asked_about = :said
+                        WHERE id = :id AND next_check_at IS NULL AND status <> 'needs_person'
+                          AND asked_about IS DISTINCT FROM :said""").param("id", reference).param("said", said).update();
+            }
+        }
+    }
+
     /** The network knows it, and calls it this. */
     public void known(MoneyRequest request, String networkId) {
         jdbc.sql("UPDATE " + request.kind().table() + " SET network_id = ?, heard_at = now() WHERE id = ?")

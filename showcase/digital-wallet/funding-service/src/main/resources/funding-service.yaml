@@ -69,6 +69,12 @@ management:
 logging:
   level:                                           # else a stack trace at every probe while Postgres is away; what
     org.springframework.boot.jdbc.health.DataSourceHealthIndicator: ERROR       # fails for it says so once
+    # A broken connection gives each of these a stack trace of its own, beside the one line that ApiErrors or the poller
+    # writes about what they threw.
+    org.springframework.transaction.interceptor.TransactionInterceptor: "OFF"
+    org.springframework.transaction.support.TransactionTemplate: "OFF"
+    org.springframework.jdbc.support.JdbcTransactionManager: "OFF"
+    com.zaxxer.hikari.pool.ProxyConnection: ERROR
   structured:
     format:
       console: ${LOG_FORMAT:ecs}                   # JSON lines with the trace id; LOG_FORMAT= for plain text
@@ -108,6 +114,7 @@ funding:
     check-max: ${SETTLE_CHECK_MAX:1h}                      # compose: 1m
     give-up-after: 12h                                     # then a person looks; networks keep a key at least 24 h
   books:
+    first-after: 1m                                        # after a start: what we missed while we were away
     interval: ${FUNDING_BOOKS_INTERVAL:10m}
     page: 500                                              # charges and payouts read from the network at a time
     recheck-after: 2s                                      # before a difference is called unexplained

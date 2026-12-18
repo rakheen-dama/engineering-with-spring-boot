@@ -1,6 +1,7 @@
 package com.engineeringwithspringboot.showcase.digitalwallet.funding.books;
 
 import com.engineeringwithspringboot.showcase.digitalwallet.funding.FundingProperties;
+import com.engineeringwithspringboot.showcase.digitalwallet.funding.requests.Requests;
 import com.engineeringwithspringboot.showcase.digitalwallet.funding.support.PollLog;
 import com.engineeringwithspringboot.showcase.digitalwallet.funding.support.Refused;
 import com.engineeringwithspringboot.showcase.digitalwallet.funding.support.Refused.Code;
@@ -26,14 +27,16 @@ class NetworkChecks {
 
     private final JdbcClient jdbc;
     private final Comparison comparison;
+    private final Requests requests;
     private final JsonMapper json;
     private final Duration recheckAfter;
     private final Duration limit;
     private final PollLog polls = new PollLog(log, "comparing with the network");
 
-    NetworkChecks(JdbcClient jdbc, Comparison comparison, JsonMapper json, FundingProperties properties) {
+    NetworkChecks(JdbcClient jdbc, Comparison comparison, Requests requests, JsonMapper json, FundingProperties properties) {
         this.jdbc = jdbc;
         this.comparison = comparison;
+        this.requests = requests;
         this.json = json;
         this.recheckAfter = properties.books().recheckAfter();
         this.limit = properties.books().limit();
@@ -83,10 +86,14 @@ class NetworkChecks {
                 reading.paidOut(), reading.onHold(), reading.differences(), reading.unexplained());
         jdbc.sql("UPDATE network_checks SET finished_at = now(), result = cast(? AS jsonb) WHERE id = ?")
                 .params(json.writeValueAsString(check), run.id()).update();
+        // An event we never got may be all that is missing, as when the bank sends something back while we are away.
+        reading.differences().stream().filter(d -> d.why() == NetworkCheck.Why.unexplained && d.here() != 0)
+                .forEach(d -> requests.askAgain(d.reference(), reading.said().get(d.reference())));
         return check;
     }
 
-    @Scheduled(initialDelayString = "${funding.books.interval}", fixedDelayString = "${funding.books.interval}")
+    /** Soon after a start too: whatever the network told us while we were away is lost by then. */
+    @Scheduled(initialDelayString = "${funding.books.first-after}", fixedDelayString = "${funding.books.interval}")
     void onSchedule() {
         polls.poll(() -> {
             try {

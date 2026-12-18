@@ -71,6 +71,12 @@ Each has a test that failed first. PLAN.md explains them.
   12 h, the network having never heard of it. It is never sent again then, since the network may have dropped the key, but
   the questions go on, and a clear outcome still settles it. One that needs a person because the amount differs stays so.
 - **The page keeps a payment's key until an answer says what happened.** After a 500 the money may have moved.
+- **The comparison of the books asks, too.** A payout can come back from the bank while nobody listens, and the network gives
+  its event up after a minute. So whatever the comparison can't explain is asked about once more, and again only when
+  the network says something else. (QA's finding: the money was gone for good.)
+- **A step of a cash-out has two guards, its key and "each step once",** and two copies at the same moment can meet either
+  first. The lesson's `ON CONFLICT` names the key only, so the second copy was refused and a paid cash-out ended with
+  a person. Here no constraint is named, and funding-service looks at what is recorded before it believes a refusal.
 - **One service may hold 120 of the gateway's 300 places,** so one that stopped answering can't shut the others out.
 - **Six caller tokens** instead of two, one per link, so nobody sees a token meant for somebody else.
 

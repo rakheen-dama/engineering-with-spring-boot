@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { actAs, onNobody } from "./api";
 import { forgetUnanswered } from "./attempt";
+import { keep, read } from "./keep";
 import { go, currentPath } from "./route";
 import type { PersonToActAs } from "./types";
 
@@ -21,7 +22,7 @@ const KEPT = "pennywell-acting-as";
 
 function remembered(): Acting | null {
   try {
-    const kept = JSON.parse(sessionStorage.getItem(KEPT) ?? "null") as Acting | null;
+    const kept = JSON.parse(read("sessionStorage", KEPT) ?? "null") as Acting | null;
     if (kept?.role === "operator") return kept;
     return kept?.role === "person" && /^usr_[0-9A-Za-z]{24}$/.test(kept.userId) ? kept : null;
   } catch {
@@ -34,8 +35,8 @@ const idOf = (acting: Acting | null) => (acting?.role === "person" ? acting.user
 function become(acting: Acting | null) {
   if (idOf(remembered()) !== idOf(acting)) forgetUnanswered();
   actAs(idOf(acting));
-  if (acting) sessionStorage.setItem(KEPT, JSON.stringify(acting));
-  else sessionStorage.removeItem(KEPT);
+  // Refused, it is only this page that knows who acts: a reload asks again.
+  if (!keep("sessionStorage", KEPT, acting && JSON.stringify(acting))) keep("sessionStorage", KEPT, null);
 }
 
 /** Before anything is drawn or asked. */

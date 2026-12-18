@@ -71,10 +71,21 @@ public final class FakeWallet extends Stub {
         if (path.equals("/internal/totals")) {
             return react("totals", "", () -> new Answer(200, totals));
         }
+        if (exchange.getRequestMethod().equals("GET")) {
+            var reference = exchange.getRequestURI().getQuery().substring("reference=".length());
+            return react("recorded", reference, () -> new Answer(200, Map.of("items", movements.stream()
+                    .filter(m -> m.reference().equals(reference)).map(m -> Map.of("kind", m.kind(), "accountId", m.accountId(),
+                            "amount", m.amount(), "movementId", "mv_" + m.key(), "newField", 1)).toList())));
+        }
         var movement = new Movement(body.required("kind").asString(), body.required("accountId").asString(),
                 body.required("amount").asLong(), body.required("reference").asString(),
                 exchange.getRequestHeaders().getFirst("Idempotency-Key"));
         return react(movement.kind(), movement.accountId(), () -> post(movement));
+    }
+
+    /** Booked by somebody else, under a key that isn't funding-service's. */
+    public void book(String kind, String accountId, long amount, String reference) {
+        post(new Movement(kind, accountId, amount, reference, "by-hand:" + kind + reference));
     }
 
     private Answer post(Movement m) {

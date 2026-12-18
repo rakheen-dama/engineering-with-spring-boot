@@ -101,7 +101,7 @@ class MovementsTest extends ApiTest {
         var seen = new ArrayList<String>();
         String cursor = null;
         do {
-            var page = api.get("/api/movements?limit=3" + (cursor == null ? "" : "&cursor=" + cursor), ada.userId());
+            var page = api.get("/api/movements?limit=3" + "&cursor=" + (cursor == null ? "" : cursor), ada.userId());
             assertThat(page.status()).isEqualTo(200);
             seen.addAll(ids(page.json()));
             cursor = page.json().get("nextCursor").isNull() ? null : page.get("/nextCursor");
@@ -112,7 +112,7 @@ class MovementsTest extends ApiTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"limit=0", "limit=101", "limit=many", "limit=", "cursor=many", "cursor=", "cursor=%00",
+    @ValueSource(strings = {"limit=0", "limit=101", "limit=many", "limit=", "cursor=many", "cursor=%00",
             "cursor=MTIzLm12XzE", "cursor=OTk5OTk5OTk5OTk5OTk5OTk5OS5tdl8wMTIzNDU2Nzg5YWJjZGVmQUJDREVGZ2g"})
     void aPageNobodyGaveOutIsRefused(String query) {
         var refused = api.get("/api/movements?" + query, person("Ada").userId());

@@ -8,6 +8,7 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import org.springframework.stereotype.Component;
 
 /** What we are doing about a top-up or cash-out, for the "Behind the scenes" panel. */
@@ -36,7 +37,7 @@ public class RequestFacts {
                     time(request.nextCheckAt()), request.questions() + 1)));
         }
         if (request.learnedBy() != null) {
-            facts.add(new Fact("learned", switch (LearnedBy.valueOf(request.learnedBy().toUpperCase())) {
+            facts.add(new Fact("learned", switch (LearnedBy.valueOf(request.learnedBy().toUpperCase(Locale.ROOT))) {
                 case EVENT -> "outcome learned from an event, then asked to be sure";
                 case LOOKUP -> "outcome learned by lookup; no event had come";
                 case ANSWER -> "outcome learned from the network's answer to the request: a clear no";

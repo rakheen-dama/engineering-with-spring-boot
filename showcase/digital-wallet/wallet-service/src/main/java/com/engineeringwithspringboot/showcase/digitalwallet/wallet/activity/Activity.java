@@ -48,7 +48,7 @@ public class Activity {
 
     /** Newest first: what is theirs, and what they paid others. Each half reads its own index, a page at most. */
     public Page<MovementView> page(Account me, String cursor, int limit) {
-        var after = cursor == null ? Cursor.START : Cursor.parse(cursor);
+        var after = cursor == null || cursor.isEmpty() ? Cursor.START : Cursor.parse(cursor);
         var rows = db.sql(COLUMNS + """
                 FROM ((SELECT * FROM movements
                        WHERE owner_account = :me AND (created_at, id) < (:at, :id)

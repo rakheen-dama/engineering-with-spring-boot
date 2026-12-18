@@ -14,6 +14,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -76,11 +77,6 @@ class Runs {
                 .param("final", snapshot.ledgerFinal()).param("id", run.id()).update();
     }
 
-    void saveLedger(String id, long received) {
-        db.sql("UPDATE crowd_runs SET received = :received, ledger_final = true WHERE id = :id AND ended_at IS NOT NULL")
-                .param("received", received).param("id", id).update();
-    }
-
     /** Nobody plays them any more. */
     int abandon(String why) {
         return db.sql("UPDATE crowd_runs SET state = 'failed', error = :why, ended_at = now() WHERE ended_at IS NULL")
@@ -96,7 +92,7 @@ class Runs {
     }
 
     private static Snapshot row(ResultSet row, int number) throws SQLException {
-        var kind = Kind.valueOf(row.getString("kind").toUpperCase());
+        var kind = Kind.valueOf(row.getString("kind").toUpperCase(Locale.ROOT));
         int payments = row.getInt("payments");
         int paid = row.getInt("paid");
         int refused = row.getInt("refused");
@@ -105,11 +101,12 @@ class Runs {
         var told = new Told(payments, paid, row.getLong("paid_amount"), row.getInt("repeated"), refused, failed,
                 payments - paid - refused - failed - givenUp, givenUp, row.getInt("retries"));
         var first = row.getTimestamp("first_payment_at");
-        var run = new CrowdRun(row.getString("id"), kind, State.valueOf(row.getString("state").toUpperCase()),
+        boolean known = first != null && (row.getTimestamp("ended_at") == null || row.getBoolean("ledger_final"));
+        var run = new CrowdRun(row.getString("id"), kind, State.valueOf(row.getString("state").toUpperCase(Locale.ROOT)),
                 row.getString("shop"), List.of((String[]) row.getArray("people").getArray()),
                 row.getTimestamp("started_at").toInstant(), instant(first), instant(row.getTimestamp("ended_at")),
                 row.getString("error"), told,
-                first == null ? null : Ledger.of(kind, row.getLong("received"), told.paidAmount()));
+                known ? Ledger.of(kind, row.getLong("received"), told.paidAmount()) : null);
         return new Snapshot(run, row.getObject("balance_before", Long.class), row.getBoolean("ledger_final"));
     }
 

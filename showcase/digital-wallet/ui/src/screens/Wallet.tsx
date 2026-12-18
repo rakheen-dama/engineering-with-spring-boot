@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { ArrowDownToLine, ArrowUpFromLine, CreditCard, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { Attempt } from "@/app/attempt";
-import { Empty, ErrorBanner, Link, linkStyle, ListState, Money, Pager, Refresh, Section, StatusBadge } from "@/app/components";
+import { Empty, ErrorBanner, Link, linkStyle, ListState, Money, Name, Pager, Refresh, Section, StatusBadge } from "@/app/components";
 import { useApp, useData, useNews, usePage, type Loaded } from "@/app/context";
 import { dateTime, money } from "@/app/format";
 import { anyOpen, FundingRow } from "@/app/funding";
@@ -57,7 +57,7 @@ function Balance({ wallet }: { wallet: Loaded<Wallet> }) {
   return (
     <section aria-labelledby="whose" data-testid="wallet" data-handle={w?.handle} className="rounded-lg border bg-card p-5">
       <div className="flex items-start justify-between gap-3">
-        <h1 id="whose" className="min-w-0 text-sm break-words text-muted-foreground">{w ? <>{w.name} <span className="font-mono text-xs">@{w.handle}</span>{w.kind === "shop" && ", shop"}</> : "Your wallet"}</h1>
+        <h1 id="whose" className="min-w-0 text-sm break-words text-muted-foreground">{w ? <><Name>{w.name}</Name> <span className="font-mono text-xs">@{w.handle}</span>{w.kind === "shop" && ", shop"}</> : "Your wallet"}</h1>
         <Refresh list={wallet} testId="wallet-refresh" />
       </div>
       <ErrorBanner error={wallet.error} testId="wallet-error" />
@@ -80,12 +80,12 @@ function Balance({ wallet }: { wallet: Loaded<Wallet> }) {
 }
 
 /** A request whose form was closed before it had an answer, or before anybody saw the answer. */
-function LeftOpen({ what, attempt, show }: { what: string; attempt: Pick<Attempt<{ amount: number }, unknown>, "phase" | "asked" | "error" | "seen" | "forget">; show: () => void }) {
+function LeftOpen({ what, attempt, show }: { what: string; attempt: Pick<Attempt<{ amount: number }, unknown>, "phase" | "asked" | "error" | "seen" | "forget" | "kept">; show: () => void }) {
   if (!attempt.asked || attempt.seen) return null;
   const of = `${what} of ${money(attempt.asked.amount)}`;
   const says = {
     sending: `Your ${of} is being sent.`,
-    unanswered: `We didn't get an answer to your ${of}. It may have been done: look at what is listed below, or send it again. It can't be paid twice.`,
+    unanswered: `We didn't get an answer to your ${of}. It may have been done: look at what is listed below, or send it again. It can't be paid twice.${attempt.kept ? "" : " Don't close or reload this page first: it can't keep this."}`,
     answered: `Your ${of} has been answered.`,
     filling: `Your ${of} was refused. ${attempt.error?.detail ?? ""}`,
   }[attempt.phase];

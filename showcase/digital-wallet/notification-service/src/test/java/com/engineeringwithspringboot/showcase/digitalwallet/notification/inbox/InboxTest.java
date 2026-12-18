@@ -52,7 +52,7 @@ class InboxTest extends NotificationTest {
         int pages = 0;
         do {
             var page = call(HttpMethod.GET, ada,
-                    "/api/notifications?limit=3" + (cursor == null ? "" : "&cursor=" + cursor)).getBody();
+                    "/api/notifications?limit=3" + "&cursor=" + (cursor == null ? "" : cursor)).getBody();
             seen.addAll(movements(page));
             assertThat(page.path("unread").asLong()).isEqualTo(7);
             cursor = page.path("nextCursor").isNull() ? null : page.path("nextCursor").asString();
@@ -64,7 +64,7 @@ class InboxTest extends NotificationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"limit=0", "limit=101", "limit=x", "cursor=", "cursor=!", "cursor=MS4y.x",
+    @ValueSource(strings = {"limit=0", "limit=101", "limit=x", "cursor=!", "cursor=MS4y.x",
             "cursor=OTk5OTk5OTk5OTk5OTk5OS45OTk5OTk5OTk5OTk5OTk5OTk5OTk"})
     void whatItDidNotGiveOutIsRefused(String query) {
         var answer = call(HttpMethod.GET, ada, "/api/notifications?" + query);

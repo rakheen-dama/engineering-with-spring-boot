@@ -94,15 +94,7 @@ class Crowd implements ApplicationRunner {
         if (run != null && run.id.equals(id)) {
             return look(run);
         }
-        var saved = runs.find(id).orElseThrow(() -> new NotFound("no such run"));
-        if (saved.run().firstPaymentAt() == null || saved.ledgerFinal()) {
-            return saved.run();
-        }
-        // It ended without a last look at the ledger: Pennywell didn't answer, or the outside world was restarted.
-        return balances(watched(saved.run())).map(balance -> {
-            runs.saveLedger(id, balance - saved.balanceBefore());
-            return runs.find(id).orElse(saved).run();
-        }).orElse(saved.run());
+        return runs.find(id).orElseThrow(() -> new NotFound("no such run")).run();
     }
 
     private interface Play {
@@ -182,7 +174,8 @@ class Crowd implements ApplicationRunner {
     }
 
     private long balanceBefore(Run run) throws InterruptedException {
-        for (long waited = 0; waited < properties.giveUpAfter().toMillis(); waited += properties.retryEvery().toMillis()) {
+        long until = System.nanoTime() + properties.giveUpAfter().toNanos();        // the looks take time as well
+        while (System.nanoTime() - until < 0) {
             var balance = balances(run.watched());
             if (balance.isPresent()) {
                 return balance.get();
@@ -204,7 +197,10 @@ class Crowd implements ApplicationRunner {
         return run.view();
     }
 
-    /** Every payment has its answer, so this is what the run moved, whatever the people do next. */
+    /**
+     * Every payment has its answer, so this is what the run moved, whatever the people do next. If Pennywell doesn't say it
+     * now, nobody will ever know: what they have later isn't this run's doing.
+     */
     private void lastLook(Run run) throws InterruptedException {
         looking.lockInterruptibly();                                    // an earlier look must not come in after it
         try {
@@ -231,10 +227,6 @@ class Crowd implements ApplicationRunner {
             sum += balance.get();
         }
         return Optional.of(sum);
-    }
-
-    private static List<String> watched(CrowdRun run) {
-        return run.kind() == Kind.LUNCH_RUSH ? List.of(run.shop()) : run.people();
     }
 
     @PreDestroy

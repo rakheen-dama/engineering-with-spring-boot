@@ -49,6 +49,11 @@ public class Ledger {
         }
     }
 
+    /** What has been posted for a top-up or cash-out, in order. */
+    public List<Movement> recorded(String reference) {
+        return movements.of(reference);
+    }
+
     private Posted move(Posting posting) {
         var claimed = movements.claim(Ids.next("mv_"), posting);
         if (claimed.isEmpty()) {
@@ -78,9 +83,12 @@ public class Ledger {
         return new Posted(claimed.get(), false, List.copyOf(entries), waited);
     }
 
-    /** The key has been used: the same request gets the movement it made, another one is refused. */
+    /**
+     * Somebody was first. Under this key: the same request gets the movement it made, another one is refused. Under another
+     * key: this step, or the cash-out's other outcome, has been taken.
+     */
     private Posted again(Posting posting) {
-        var earlier = movements.withKey(posting.key());
+        var earlier = movements.withKey(posting.key()).orElseThrow(() -> Walls.recorded(posting));
         if (!earlier.requestHash().equals(posting.hash())) {
             throw new Refused(Code.IDEMPOTENCY_KEY_REUSED, "this key was used for another request");
         }

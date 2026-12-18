@@ -64,7 +64,7 @@ public class CashOuts implements Settling {
         this.methods = methods;
         this.wallet = wallet;
         this.network = network;
-        this.posting = properties.wallet().postingTimeout().multipliedBy(2);
+        this.posting = properties.wallet().postingTimeout().multipliedBy(2).plus(properties.wallet().accountTimeout());
     }
 
     @Override

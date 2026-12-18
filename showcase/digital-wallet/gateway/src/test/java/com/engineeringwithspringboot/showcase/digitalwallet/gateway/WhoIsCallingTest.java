@@ -66,4 +66,13 @@ class WhoIsCallingTest extends EdgeTest {
         }
         assertThat(SERVICES.received).isEmpty();
     }
+
+    /** Two keys on one payment: whoever reads the other one than we do would send it twice. */
+    @Test
+    void oneIdempotencyKeyOnly() {
+        var response = send(request("POST", "/api/transfers", ADA).header("Idempotency-Key", "one").header("Idempotency-Key", "two"));
+        assertRefused(response, 400, "invalid-request");
+        assertThat(response.body()).contains("Idempotency-Key").doesNotContain("\"one\"");
+        assertThat(SERVICES.received).isEmpty();
+    }
 }

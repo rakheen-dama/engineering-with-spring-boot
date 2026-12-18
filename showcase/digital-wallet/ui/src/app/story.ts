@@ -73,7 +73,9 @@ export function explain(item: InOrOut): string {
       case "refused":
         return "There wasn't enough money in your wallet. Nothing was held, and nothing was sent.";
       case "needs_person":
-        return `We're looking into it. ${amount} stays on hold until a person has found out what happened.`;
+        return item.steps.some((s) => s.step === "on_hold")
+          ? `We're looking into it. ${amount} stays on hold until a person has found out what happened.`
+          : "We're looking into it: your wallet couldn't put the money on hold. Nothing was taken, and nothing was sent.";
     }
   }
   switch (item.status) {

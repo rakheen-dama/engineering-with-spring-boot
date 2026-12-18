@@ -61,6 +61,11 @@ export function Mono({ children, className, title, testId }: { children: ReactNo
   );
 }
 
+/** Somebody's name, as they typed it: however it is written, it stays inside its own box and doesn't turn what follows. */
+export function Name({ children, className }: { children: string; className?: string }) {
+  return <bdi className={cn("break-words", className)}>{children}</bdi>;
+}
+
 /** What went wrong, in words, with the status and code for whoever reports it. */
 export function ErrorBanner({ error, testId = "error-banner", what }: { error: unknown; testId?: string; what?: string }) {
   if (!error) return null;
@@ -90,7 +95,7 @@ export function Section({ title, actions, children, testId }: { title: ReactNode
   return (
     <section data-testid={testId} aria-labelledby={id} className="min-w-0 rounded-lg border bg-card">
       <header className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5">
-        <h2 id={id} className="text-sm font-semibold">{title}</h2>
+        <h2 id={id} className="min-w-0 text-sm font-semibold [overflow-wrap:anywhere]">{title}</h2>
         <div className="flex flex-wrap items-center gap-2">{actions}</div>
       </header>
       <div className="p-4">{children}</div>

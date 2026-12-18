@@ -35,9 +35,9 @@ class UpstreamErrorsTest extends EdgeTest {
         assertThat(response.body()).contains("\"service\":\"notification-service\"").doesNotContain("127.0.0.1");
     }
 
-    /** A stalled funding-service costs its own callers the deadline, and the wallet's nothing. */
+    /** The deadline, for everybody who waits. That the others are served meanwhile is OneStalledServiceTest's. */
     @Test
-    void noAnswerInTimeWhileTheOthersAnswer() throws Exception {
+    void noAnswerInTime() throws Exception {
         var arrived = new CountDownLatch(20);
         SERVICES.answer("funding-service", exchange -> {
             arrived.countDown();
@@ -49,9 +49,6 @@ class UpstreamErrorsTest extends EdgeTest {
                     .mapToObj(i -> threads.submit(() -> send(request("POST", "/api/cash-outs", ADA)))).toList();
             assertThat(arrived.await(10, TimeUnit.SECONDS)).isTrue();
 
-            assertThat(get("/api/wallet", BEN).statusCode()).isEqualTo(200);
-            assertThat(stalled).as("the wallet answered while they all waited").noneMatch(java.util.concurrent.Future::isDone);
-
             for (var one : stalled) {
                 var response = one.get(10, TimeUnit.SECONDS);
                 assertRefused(response, 504, "upstream-timeout");
@@ -61,7 +58,7 @@ class UpstreamErrorsTest extends EdgeTest {
         } finally {
             release.countDown();
         }
-        assertThat(SERVICES.received).as("never retried").hasSize(21);
+        assertThat(SERVICES.received).as("never retried").hasSize(20);
     }
 
     /** The deadline is for the whole call: an answer that keeps trickling in is not one. */

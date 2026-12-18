@@ -50,6 +50,16 @@ class WallsTest extends LedgerTest {
         assertThat(commit(entry(paid, person(), 5))).isEqualTo(CHECK);
     }
 
+    /** They cancel out, so the sum alone would let them through: history would say that other accounts took part. */
+    @Test
+    void norASetThatCancelsOut() throws SQLException {
+        var ada = person(1_000);
+        var paid = pay(ada, person(), 100).movement().id();
+
+        assertThat(commit(entry(paid, person(), -5), entry(paid, person(), 5))).isEqualTo(CHECK);
+        assertThat(commit(entry(paid, Account.FUNDING, -5), entry(paid, Account.PAID_OUT, 5))).isEqualTo(CHECK);
+    }
+
     @Test
     void nobodyGoesBelowZeroButTheWalletsOwnAccountsMay() throws SQLException {
         var ada = person(1_000);

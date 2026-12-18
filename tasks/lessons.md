@@ -162,3 +162,15 @@ this machine, and the pattern matches any Vite server on it; afterwards there wa
 **Rule:**
 - Record the PID of every process you start (`$!` or a PID file) and stop only that PID or its process group.
 - Never `pkill -f` or `killall`. The same goes for containers: stop them by the project or name you started.
+
+## A showcase app keeps its lesson's finished architecture (2026-12-18)
+
+**What happened:** The plan for the top-k showcase replaced the lesson's four TimescaleDB shards, Kafka transactions and
+Redis with one plain Postgres and memory, because at that size they add no capacity. The user asked whether the apps are
+designed from scratch: the finished module, stripped of its ❌ options, should *be* the architecture, done cleanly, as it
+should look in production.
+
+**Rule:**
+- Before planning, list what the lesson runs by default (options in the yaml files, services in `compose.yaml`). The plan
+  keeps all of it, and says for each part what is cleaned up.
+- Simplifying further is a note in `ORIGIN.md`, never the plan's choice. A plan that drops a default part needs the user's word.

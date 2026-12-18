@@ -140,7 +140,7 @@ class ApiTest extends FundingTest {
         var seen = new ArrayList<String>();
         String cursor = null;
         do {
-            var page = api.get(ada.userId(), path + "?limit=2" + (cursor == null ? "" : "&cursor=" + cursor));
+            var page = api.get(ada.userId(), path + "?limit=2" + "&cursor=" + (cursor == null ? "" : cursor));
             assertThat(page.status()).isEqualTo(200);
             page.body().required("items").forEach(item -> {
                 Contract.fits(path.endsWith("top-ups") ? "TopUp" : "CashOut", item);

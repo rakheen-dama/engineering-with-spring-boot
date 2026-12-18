@@ -179,7 +179,7 @@ function Crowd() {
                   <Cell>{who(r)}</Cell>
                   <Cell>{r.state}</Cell>
                   <Cell className="tabular-nums">{money(r.told.paidAmount)}</Cell>
-                  <Cell>{r.ledger ? (r.ledger.agrees ? "agrees" : "differs") : "–"}</Cell>
+                  <Cell>{r.ledger ? (r.ledger.agrees ? "agrees" : "differs") : r.firstPaymentAt ? "couldn't be read" : "–"}</Cell>
                 </tr>
               ))}
             </Table>
@@ -229,7 +229,7 @@ function Tally({ run }: { run: CrowdRun }) {
               {ledger.agrees ? <StatusBadge tone="ok">agrees</StatusBadge> : underWay(run) ? <StatusBadge tone="info">still moving</StatusBadge> : <StatusBadge tone="error">differs</StatusBadge>}
             </div>
           ) : (
-            <p className="text-sm text-muted-foreground">Nothing has been paid yet.</p>
+            <p className="text-sm text-muted-foreground">{run.firstPaymentAt ? "It couldn't be read when the run ended, and what they have now isn't this run's doing alone." : "Nothing has been paid yet."}</p>
           )}
           <p className="mt-3 text-xs text-muted-foreground tabular-nums">
             {run.firstPaymentAt && `First payment ${time(run.firstPaymentAt)}`}{run.endedAt && `, ended ${time(run.endedAt)}`}

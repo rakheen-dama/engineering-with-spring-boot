@@ -2,6 +2,7 @@ package com.engineeringwithspringboot.showcase.digitalwallet.notification.web;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.apache.catalina.Valve;
 import org.apache.catalina.connector.Request;
@@ -53,7 +54,7 @@ public class ProblemReportValve extends ErrorReportValve {
         var reason = HttpStatus.resolve(status);
         var title = reason == null ? "Error" : reason.getReasonPhrase();
         if (detail == null) {
-            detail = title.toLowerCase();
+            detail = title.toLowerCase(Locale.ROOT);
         }
         try {
             response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);

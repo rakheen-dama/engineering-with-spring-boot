@@ -123,7 +123,8 @@ final class Run {
     private CrowdRun now(State state, Instant endedAt, String error) {
         var told = new Told(payments, paid, paidAmount, repeated, refused, failed,
                 payments - paid - refused - failed - givenUp, givenUp, retries);
-        var ledger = firstPaymentAt == null ? null : Ledger.of(kind, received, paidAmount);
+        var known = firstPaymentAt != null && (endedAt == null || ledgerFinal);
+        var ledger = known ? Ledger.of(kind, received, paidAmount) : null;
         return new CrowdRun(id, kind, state, shop, people, startedAt, firstPaymentAt, endedAt, error, told, ledger);
     }
 

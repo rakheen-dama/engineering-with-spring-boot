@@ -67,6 +67,26 @@ class PostingsTest extends ApiTest {
         assertThat(step("cash_out_hold", ada, 999, cashOut).get("/code")).isEqualTo("idempotency-key-reused");
     }
 
+    /** For whoever heard "movement-recorded" and has to know which step it was. */
+    @Test
+    void whatIsRecordedCanBeAskedFor() {
+        var ada = person("Ada", 5_000);
+        var cashOut = reference("co_");
+        assertThat(api.internal("/internal/postings?reference=" + cashOut).get("/items/0/kind")).isEmpty();
+        var hold = step("cash_out_hold", ada, 1_000, cashOut);
+        step("cash_out_paid", ada, 1_000, cashOut);
+
+        var recorded = api.internal("/internal/postings?reference=" + cashOut);
+
+        assertThat(recorded.status()).isEqualTo(200);
+        assertThat(recorded.get("/items/0/kind")).isEqualTo("cash_out_hold");
+        assertThat(recorded.get("/items/0/movementId")).isEqualTo(hold.get("/movementId"));
+        assertThat(recorded.get("/items/0/accountId")).isEqualTo(ada.account());
+        assertThat(recorded.number("/items/0/amount")).isEqualTo(1_000);
+        assertThat(recorded.get("/items/1/kind")).isEqualTo("cash_out_paid");
+        assertRefused(api.internal("/internal/postings?reference=acc_1"), 400, "invalid-request");
+    }
+
     @Test
     void theStepsHaveAnOrder() {
         var ada = person("Ada", 5_000);

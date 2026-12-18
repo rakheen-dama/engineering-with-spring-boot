@@ -156,8 +156,9 @@ message never repeats a value that was sent.
 
 `ledger.Ledger.post(Posting)` is the only way money moves. One transaction, five statements:
 
-1. `INSERT INTO movements … ON CONFLICT (key_owner, idempotency_key) DO NOTHING`: claims the key. A copy waits here for
-   the first to end, then answers from its row or takes over.
+1. `INSERT INTO movements … ON CONFLICT DO NOTHING`: claims the key and, for a top-up or cash-out, the step. A copy waits
+   here for the first to end, then answers from its row or takes over. No constraint is named: of two copies at the same
+   moment, the second may meet `one_outcome` before the key. Nothing under its key, and the step is somebody else's: 409.
 2. One `SELECT … FROM balances … ORDER BY account_id, part FOR UPDATE` for every row the movement touches.
 3. The payer's rows are added up and compared with the amount. Then the entries, and
 4. the balances, by the same amounts.
@@ -172,8 +173,8 @@ their sum is what counts. Nothing outside wallet-service knows about parts, exce
 **No foreign key from `movements` to `accounts`, and none from `entries` to it:** checking one share-locks the account's row,
 which would make a shop's a busy row again. `entries` refers to the rows of `balances` the movement has locked anyway.
 
-**The walls** (V1): `movement_adds_up` at commit (deferred; a movement has entries and they cancel out, and a finished one
-takes no more), `nobody_below_zero`, `one_top_up`, `one_hold`, `one_outcome`, `one_return`, and `cash_out_step_follows` (paid or
+**The walls** (V1, V3): `movement_adds_up` at commit (deferred; a movement has entries and they cancel out, and a finished one
+takes no more, not even a set that cancels out), `nobody_below_zero`, `one_top_up`, `one_hold`, `one_outcome`, `one_return`, and `cash_out_step_follows` (paid or
 given back only after a hold, returned only after paid, with the same amount and account). The service works as `wallet`,
 which may `SELECT` and `INSERT` movements and entries and no more; `wallet_owner` owns the tables and runs the migrations.
 **A new table needs its `GRANT` in the migration that creates it.**
@@ -208,12 +209,15 @@ which may `SELECT` and `INSERT` movements and entries and no more; `wallet_owner
 | `refused` | there wasn't enough money. Nothing was held | – |
 | `needs_person` | another amount, a step the wallet won't book, or nothing heard from the network for 12 h. The money stays on hold (unless the hold itself was refused) | after those 12 h only: `paid`, `given_back` |
 
-- **`paid` isn't quite the end:** an event for a paid cash-out makes the worker ask once more. Only `returned` changes it.
+- **`paid` isn't quite the end:** an event for a paid cash-out makes the worker ask once more, and so does a comparison of the
+  books that finds a difference ("The books"). Only `returned` changes it.
 - **Silence, and only silence, needs a person by age.** `processing` is an answer: the worker goes on asking at the longest wait,
   for days if need be. When the network has not answered for 12 h, or 12 h after the request has never heard of it, the
   request is shown as `needs_person`. It is never sent again after that (the network may have dropped our key), but the
   questions go on, and a clear outcome still settles it. One that needs a person for another reason stays as it is.
 - **A step that moved money names the ledger's movement** (`movementId`), so nobody has to look for it.
+- **Told `movement-recorded`, it looks before it decides** (`GET /internal/postings`): the same step with the same amount is
+  its own, from a try it had given up on. The other outcome needs a person.
 - A cash-out stays `paid` if the wallet refuses to book its return. The log says so, and Books shows it as unexplained.
 - **The answer waits for the money:** `credited`, `given_back` and `returned` are set after the wallet has posted it. A
   posting without an answer is repeated with its key on the next round.
@@ -232,7 +236,7 @@ is `requested` gets its hold first.
 
 ## The books
 
-Two checks, each on request and every 10 minutes, one at a time, and each keeps its results.
+Two checks, each on request, a minute after the service starts and every 10 minutes, one at a time, and each keeps its results.
 
 **The ledger** (wallet-service): every movement's entries add up to 0, every account's balance is the sum of its entries, all
 balances together are 0. One snapshot (`REPEATABLE READ`), 20 s at most. `SET LOCAL statement_timeout` isn't enough for that: the
@@ -252,8 +256,13 @@ it waits for a person, `unexplained` in any other case. A reference that is `nee
 `unexplained` is the sum of `|there − booked|` over the unexplained ones, plus what the ledger's totals differ from the sums of
 `booked` (`|toppedUp − Σ|` and `|paidOut − Σ|`). Money moves while this is read, so before anything is called unexplained, all of
 it is read again after 2 s, and only what is unexplained both times is. `onHold` compares `sys:on-hold` with the sum of the cash-outs
-that are `on_hold`, `sent`, `unconfirmed` or `needs_person`; when they differ, that is read again too. (One that is
+that are `on_hold`, `sent`, `unconfirmed`, or `needs_person` after a hold; when they differ, that is read again too. (One that is
 `requested` may have its hold already, if the wallet's answer was lost; the worker finds out within seconds of its 30.)
+
+**What is unexplained is asked about once more.** The network gives an event up after a minute, so one that came while we were
+away is lost. For every top-up or cash-out of ours that is unexplained, the comparison makes it due, and the worker asks and
+books what the network answers. It remembers what the network had said (`asked_about`): a difference that stays is for
+a person, and isn't asked about again until the network says something else.
 
 ## Facts
 
@@ -302,6 +311,7 @@ A shop's balance in cents: `SELECT sum(amount) FROM balances WHERE account_id = 
   already. A code you don't use, or a new one, changes the table with it.
 - **Ids:** `usr_`, `acc_`, `mv_`, `pm_`, `tu_`, `co_`, `ch_`, `po_`, `evt_`, `run_` + 24 of `0-9A-Za-z`, random (SecureRandom); the
   network's payment methods `npm_…`. Treat other services' ids as opaque.
+- **User ids** are cut out of every span (`web/Observations`): whoever may read traces mustn't find one.
 - **JSON:** camelCase, times as ISO 8601 UTC, amounts as whole cents, absent values as `null` rather than left out.
 - **Config:** each `<service>.yaml` is complete. Bind it with a `@ConfigurationProperties` record; a new variable goes into
   `.env.example` too.
@@ -359,6 +369,15 @@ Through the web layer (`--args=http`, the client in the same process):
 - **The ratio is above the lesson's 2×.** One row is the same ceiling as there (about 600/s, one payment at a time); eight rows
   go further because a payment needs fewer round trips (one lock statement, entries and balances in one each).
 - **The triggers cost 4 to 9%.**
+- **Measured again when V3 made the entries' trigger look at its movement, and the key's claim cover each step** (the same day,
+  before and after; the machine was quieter the second time, so compare within a run). Eight rows, payments per second with and
+  without the triggers:
+
+  | Customers at once | before: with / without | cost | after: with / without | cost |
+  |---:|---:|---:|---:|---:|
+  | 16 | 1,546 / 1,607 | 4% | 1,812 / 1,918 | 6% |
+  | 64 | 1,557 / 1,704 | 9% | 1,777 / 1,943 | 9% |
+
 - **One busy row is unfair.** Whoever has just been served is often first in line again, so a few wait very long: with 40
   customers paying one *person* for 5 s on end, p99 was 605 ms and 13 of about 9,000 payments were answered `busy`.
   That is safe (nothing moved; the retry has its key), and such an account should be opened as a shop. With one processor and

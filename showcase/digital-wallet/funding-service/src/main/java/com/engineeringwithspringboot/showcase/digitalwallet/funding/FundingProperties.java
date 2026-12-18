@@ -28,6 +28,6 @@ public record FundingProperties(Wallet wallet, Network network, Webhook webhook,
                          Duration giveUpAfter) {
     }
 
-    public record Books(Duration interval, int page, Duration recheckAfter, Duration limit) {
+    public record Books(Duration firstAfter, Duration interval, int page, Duration recheckAfter, Duration limit) {
     }
 }

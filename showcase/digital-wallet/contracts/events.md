@@ -38,6 +38,11 @@ they were and a header `reason`, and the partition moves on. Trouble with the da
 | `cash_out_given_back` | Your cash-out of {amount} didn't go through; the money is back in your wallet |
 | `cash_out_returned` | Your bank sent back {amount}; the money is back in your wallet |
 
+**Order.** Each person's events are in one partition and arrive in the order in which their movements were committed, except that a
+batch that partly failed is sent again. People read them sorted by when the money moved (`occurredAt`, when its
+transaction began). Two movements that were under way at the same moment may be stored in either order, so a
+notification can appear below a newer one that was there already. Nothing is told twice or left out.
+
 ## The network's events: `POST /webhooks/payments`
 
 outside-world → gateway → funding-service. Body: `events/network-event.schema.json`.

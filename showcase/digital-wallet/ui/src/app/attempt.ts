@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { ApiError, call } from "./api";
+import { keep as keepInTab, read } from "./keep";
 
 // One payment, top-up or cash-out that must not happen twice (contracts/README.md, "Idempotency keys"). Its key is made
 // when the form opens. Until an answer says what happened the key stays, and so does what was asked: sending again can
@@ -19,6 +20,8 @@ interface State<B, A> {
   error: ApiError | null;
   /** The person has seen the answer or the refusal. */
   seen: boolean;
+  /** Whether the key would survive a reload. It is in memory in any case, and that is what Send again uses. */
+  kept: boolean;
 }
 
 export interface Attempt<B, A> extends State<B, A> {
@@ -37,24 +40,26 @@ type Kept = Record<string, { key: string; asked: unknown }>;
 
 function kept(): Kept {
   try {
-    return (JSON.parse(sessionStorage.getItem(KEPT) ?? "{}") as Kept | null) ?? {};
+    return (JSON.parse(read("sessionStorage", KEPT) ?? "{}") as Kept | null) ?? {};
   } catch {
     return {};
   }
 }
 
-function keep(path: string, request: Kept[string] | null) {
+/** False: the browser doesn't let us. */
+function keep(path: string, request: Kept[string] | null): boolean {
   const { [path]: _, ...others } = kept();
-  sessionStorage.setItem(KEPT, JSON.stringify(request ? { ...others, [path]: request } : others));
+  const left = request ? { ...others, [path]: request } : others;
+  return keepInTab("sessionStorage", KEPT, Object.keys(left).length ? JSON.stringify(left) : null);
 }
 
 /** Somebody else acts in this tab from now on. */
-export const forgetUnanswered = () => sessionStorage.removeItem(KEPT);
+export const forgetUnanswered = () => void keepInTab("sessionStorage", KEPT, null);
 
 /** getRandomValues, unlike randomUUID, also works on a page served over plain http from another host. */
 const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
 
-const fresh = <B, A>(): State<B, A> => ({ phase: "filling", key: newKey(), asked: null, answer: null, repeated: false, error: null, seen: false });
+const fresh = <B, A>(): State<B, A> => ({ phase: "filling", key: newKey(), asked: null, answer: null, repeated: false, error: null, seen: false, kept: true });
 
 function before<B, A>(path: string): State<B, A> {
   const request = kept()[path];
@@ -91,8 +96,12 @@ export function useAttempt<B, A>(path: string, changed: () => void): Attempt<B, 
       if (last.phase === "sending" || last.phase === "answered") return;
       const asked = last.phase === "unanswered" && last.asked ? last.asked : body;
       const asking: State<B, A> = { ...last, asked, seen: false };
+      // First into memory, where the second click and Send again find it; then, if the browser lets us, for a reload.
       set({ ...asking, phase: "sending" });
-      keep(path, { key: last.key, asked });
+      if (!keep(path, { key: last.key, asked })) {
+        asking.kept = false;
+        set({ ...asking, phase: "sending" });
+      }
       try {
         const { status, body: answer } = await call<A>("POST", path, asked, { key: last.key });
         keep(path, null);

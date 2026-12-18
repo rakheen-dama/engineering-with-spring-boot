@@ -66,6 +66,12 @@ function Unanswered({ error, testId }: { error: ApiError | null; testId: string 
   );
 }
 
+/** It was sent, and only this page knows its key. */
+function NotKept({ attempt: { phase, kept } }: { attempt: Pick<Attempt<unknown, unknown>, "phase" | "kept"> }) {
+  if (kept || (phase !== "sending" && phase !== "unanswered")) return null;
+  return <p role="status" data-testid="not-kept" className="text-xs font-medium">This browser doesn't let the page store anything. Don't close or reload this page before there is an answer: it would forget this request, and sending it anew could do it twice.</p>;
+}
+
 function Submit({ phase, testId, children }: { phase: Phase; testId: string; children: ReactNode }) {
   return (
     <Button type="submit" size="lg" className="w-full" data-testid={testId} data-phase={phase} disabled={phase === "sending"}>
@@ -119,7 +125,7 @@ function SendFields({ attempt }: { attempt: Attempt<TransferRequest, TransferAns
           problem={tried ? wrong : null}
           hint={
             <span data-testid="payee" data-found={found.data ? found.data.handle : nobody ? "nobody" : undefined} aria-live="polite">
-              {found.data && settled === handle ? <span className="flex items-center gap-1 font-medium text-foreground"><KindIcon kind={found.data.kind} /> <span className="min-w-0 break-words">{found.data.name}</span></span> : nobody && settled === handle ? "Nobody has this handle." : "The handle of a friend or a shop."}
+              {found.data && settled === handle ? <span className="flex items-center gap-1 font-medium text-foreground"><KindIcon kind={found.data.kind} /> <bdi className="min-w-0 break-words">{found.data.name}</bdi></span> : nobody && settled === handle ? "Nobody has this handle." : "The handle of a friend or a shop."}
             </span>
           }
         >
@@ -130,6 +136,7 @@ function SendFields({ attempt }: { attempt: Attempt<TransferRequest, TransferAns
           {(aria) => <Textarea {...aria} data-testid="send-note" rows={2} maxLength={80} readOnly={locked} className={cn("field-sizing-fixed", readOnly)} value={note} onChange={(e) => setNote(e.target.value.replace(/[\r\n]+/g, " "))} />}
         </Field>
         <Unanswered error={attempt.error} testId="send-unanswered" />
+        <NotKept attempt={attempt} />
         {attempt.phase === "filling" && <Refusal error={attempt.error} testId="send-error" />}
         <Submit phase={attempt.phase} testId="send-submit">Send{amount.typed.cents !== null && ` ${money(amount.typed.cents)}`}</Submit>
       </form>
@@ -241,6 +248,7 @@ function FundingFields({ kind, attempt, methods }: { kind: "top-up" | "cash-out"
       </Field>
       <AmountField id={`${kind}-amount`} amount={amount} locked={locked} />
       <Unanswered error={attempt.error} testId={`${kind}-unanswered`} />
+      <NotKept attempt={attempt} />
       {attempt.phase === "filling" && <Refusal error={attempt.error} testId={`${kind}-error`} />}
       <Submit phase={attempt.phase} testId={`${kind}-submit`}>{words.verb}{amount.typed.cents !== null && ` ${money(amount.typed.cents)}`}</Submit>
       {attempt.phase === "sending" && <p role="status" className="text-xs text-muted-foreground">{words.slow}</p>}

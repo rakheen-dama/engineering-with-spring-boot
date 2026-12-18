@@ -14,14 +14,17 @@ final class Walls {
     private Walls() {
     }
 
+    static Refused recorded(Posting posting) {
+        return new Refused(Code.MOVEMENT_RECORDED,
+                posting.reference() + " already has this step, or the other outcome, under another key");
+    }
+
     static RuntimeException refusal(DataIntegrityViolationException e, Posting posting) {
         if (!(e.getMostSpecificCause() instanceof PSQLException cause) || cause.getServerErrorMessage() == null
                 || cause.getServerErrorMessage().getConstraint() == null) {
             return e;
         }
         return switch (cause.getServerErrorMessage().getConstraint()) {
-            case "one_top_up", "one_hold", "one_outcome", "one_return" -> new Refused(Code.MOVEMENT_RECORDED,
-                    posting.reference() + " already has this step, or the other outcome, under another key");
             case "outcome_needs_hold" -> new Refused(Code.CASH_OUT_NOT_HELD,
                     "no such amount of " + posting.reference() + " is on hold for this account");
             case "return_needs_payout" -> new Refused(Code.CASH_OUT_NOT_PAID,

@@ -10,6 +10,8 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.Semaphore;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.event.ApplicationStartedEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
@@ -29,6 +31,7 @@ class RequestLimit extends OncePerRequestFilter {
 
     private final Semaphore free;
     private final Counter refused;
+    private volatile boolean open;
 
     RequestLimit(@Value("${api.max-concurrent-requests}") int limit, MeterRegistry meters) {
         this.free = new Semaphore(limit);
@@ -39,7 +42,7 @@ class RequestLimit extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        if (!free.tryAcquire()) {
+        if (!open || !free.tryAcquire()) {
             refused.increment();
             refuse(response);
             return;
@@ -49,6 +52,12 @@ class RequestLimit extends OncePerRequestFilter {
         } finally {
             free.release();
         }
+    }
+
+    /** The port is open a moment before the routes can forward anything. */
+    @EventListener(ApplicationStartedEvent.class)
+    void open() {
+        open = true;
     }
 
     private static void refuse(HttpServletResponse response) throws IOException {
