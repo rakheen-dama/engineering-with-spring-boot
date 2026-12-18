@@ -78,7 +78,7 @@ public class Orders {
         settle(paymentIntent, attemptKey, "declined", declineCode);
     }
 
-    /** The attempt with this key never reached Copperbell. */
+    /** The attempt with this key never reached Copperbell, or was turned down there before any card was charged. */
     void awaitingCard(String paymentIntent, String attemptKey) {
         settle(paymentIntent, attemptKey, "awaiting_card", null);
     }

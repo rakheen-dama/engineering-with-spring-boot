@@ -82,7 +82,7 @@ paths:
       x-service: demo-shop
       x-role: operator
       operationId: shopWebhooks
-      summary: The webhook calls the shop received, oldest first
+      summary: The newest 50 webhook calls the shop received, oldest first
       parameters: [{ name: paymentIntent, in: query, schema: { type: string } }]
       responses: { "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { type: object, required: [at, eventId, type, paymentIntent, verified, repeat, answered], properties: { at: { type: string, format: date-time }, eventId: { type: string }, type: { type: string }, paymentIntent: { type: string }, verified: { type: boolean, description: signature and timestamp }, repeat: { type: boolean, description: "its id had been accepted before, so it changed nothing" }, answered: { type: integer, description: "200, 400 (not verified) or 503 (unavailable)" } } } } } } } } } }
   /api/demo/shop/charges:

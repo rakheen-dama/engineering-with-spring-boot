@@ -139,12 +139,12 @@ class SignedRequestsTest extends EdgeTest {
     }
 
     @Test
-    void anUnknownKeyIsRefusedAndAskedForAgainNextTime() {
-        var nobody = new Services.Merchant("m_x", "pk_test_nobody", "secret");
+    void anUnknownKeyIsRefusedAndNotAskedForEachTime() {
+        var nobody = new Services.Merchant("m_x", "pk_test_nobody_at_all", "secret");
 
         assertRefused(send(Signed.request(nobody, "GET", "/v1/balance", null, "")), 401, "key-unknown");
-        SERVICES.merchants.put(nobody.publishableKey(), nobody);
-        assertThat(send(Signed.request(nobody, "GET", "/v1/balance", null, "")).statusCode()).isEqualTo(200);
+        assertRefused(send(Signed.request(nobody, "GET", "/v1/balance", null, "")), 401, "key-unknown");
+        assertThat(SERVICES.keyLookups).containsExactly(nobody.publishableKey());
     }
 
     @Test

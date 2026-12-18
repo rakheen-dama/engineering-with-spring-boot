@@ -1,6 +1,7 @@
 package com.engineeringwithspringboot.showcase.paymentsystem.webhooks.deliveries;
 
 import com.engineeringwithspringboot.showcase.paymentsystem.webhooks.WebhooksProperties;
+import com.engineeringwithspringboot.showcase.paymentsystem.webhooks.support.PollLog;
 import java.time.Duration;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -31,6 +32,7 @@ public class Workers implements SmartLifecycle {
     private final Duration pollInterval;
     private final Duration grace;
     private final Semaphore free;
+    private final PollLog polls = new PollLog(log, "deliveries");
     private final AtomicBoolean woken = new AtomicBoolean();
     private volatile ScheduledExecutorService poller;
     private volatile ExecutorService running;
@@ -58,17 +60,21 @@ public class Workers implements SmartLifecycle {
     private void claimDue() {
         woken.set(false);
         try {
-            deliveries.releaseExpired();
-            int capacity = free.availablePermits();
-            if (capacity == 0) {
-                return;
-            }
-            for (var claimed : deliveries.claim(capacity)) {
-                free.acquireUninterruptibly();
-                running.execute(() -> attempt(claimed));
-            }
+            polls.poll(this::handOut);
         } catch (RuntimeException e) {
             log.warn("deliveries could not be claimed; trying again at the next poll", e);
+        }
+    }
+
+    private void handOut() {
+        deliveries.releaseExpired();
+        int capacity = free.availablePermits();
+        if (capacity == 0) {
+            return;
+        }
+        for (var claimed : deliveries.claim(capacity)) {
+            free.acquireUninterruptibly();
+            running.execute(() -> attempt(claimed));
         }
     }
 

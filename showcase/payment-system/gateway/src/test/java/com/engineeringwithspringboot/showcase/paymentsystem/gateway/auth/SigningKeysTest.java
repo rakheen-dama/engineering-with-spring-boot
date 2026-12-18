@@ -13,11 +13,15 @@ import java.net.InetSocketAddress;
 import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -90,7 +94,52 @@ class SigningKeysTest {
 
         assertThat(keys.of(PK)).isEmpty();
         answer.set(Answer.key("back"));
-        assertThat(secretKey()).as("an unknown key is never kept").isEqualTo("back");
+        later(5);
+        assertThat(secretKey()).as("an unknown key is remembered for seconds only").isEqualTo("back");
+    }
+
+    @Test
+    void anUnknownKeyIsNotLookedUpEveryTime() {
+        answer.set(new Answer(404, "{}", Duration.ZERO));
+        for (int i = 0; i < 10; i++) {
+            assertThat(keys.of(PK)).isEmpty();
+        }
+        assertThat(asked).hasValue(1);
+        later(5);
+        assertThat(keys.of(PK)).isEmpty();
+        assertThat(asked).hasValue(2);
+    }
+
+    /** A busy merchant's key runs out, and everybody who needs it at that moment waits for one question. */
+    @Test
+    void manyAtOnceAskOnce() throws Exception {
+        answer.set(new Answer(200, Answer.key("first").body(), Duration.ofMillis(300)));
+        assertThat(allAtOnce(50, () -> secretKey())).containsOnly("first");
+        assertThat(asked).hasValue(1);
+
+        later(30);
+        answer.set(new Answer(503, "{}", Duration.ofMillis(300)));
+        allAtOnce(50, () -> {
+            assertUnavailable();
+            return "refused";
+        });
+        assertThat(asked).as("one question more, and its retry").hasValue(3);
+    }
+
+    private static List<String> allAtOnce(int callers, Callable<String> call) throws Exception {
+        var together = new CountDownLatch(1);
+        try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
+            var answers = IntStream.range(0, callers).mapToObj(i -> threads.submit(() -> {
+                together.await();
+                return call.call();
+            })).toList();
+            together.countDown();
+            var all = new ArrayList<String>();
+            for (var answer : answers) {
+                all.add(answer.get());
+            }
+            return all;
+        }
     }
 
     @Test

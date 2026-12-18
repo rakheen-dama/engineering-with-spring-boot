@@ -105,7 +105,7 @@ Every error is a ProblemDetail (`application/problem+json`) with a `code`. Progr
 | `headers-too-large` | 431 | any | from Tomcat, before our code |
 | `unexpected` | 500 | any | a bug; the log has it |
 | `database-unavailable` | 503 | services | with Retry-After |
-| `busy` | 503 | services | a lock or a query took too long; with Retry-After |
+| `busy` | 503 | any | more requests at once than it takes on: refused before anything else, so without `X-Trace-Id`, and safe to send again. Or a lock or a query took too long. With Retry-After |
 | `caller-unknown` | 401 | services | see "Caller tokens" |
 | `caller-not-allowed` | 403 | services | see "Caller tokens" |
 | `upstream-unavailable` | 502 | gateway | `service` names who couldn't be reached |
@@ -202,6 +202,8 @@ a line is settled succeeded; one without is reversed at the network first, then 
   lesson's) doesn't**: against a body sent a byte at a time, 1 s ended the first after 1.05 s and let the second run all
   6.2 s. A deadline reached inside the body is a `RestClientException`, not a `ResourceAccessException`: treat both as no
   answer. No call is retried, except where the plan's table says so.
+- **Waiting is bounded.** A service works on so many requests at once (`web/RequestLimit`) and a request waits 1 s for a
+  database connection. Otherwise an outage fills the heap with waiting requests.
 - **Errors** go through `web/ApiErrors`, refusals through `support/Refused` with a code from the table above.
 - **Ids:** `m_`, `pi_`, `tx_`, `tok_`, `ord_` + 24 of `0-9A-Za-z`; `we_`, `evt_` + 24 hex digits; `whsec_` + 48. All random
   (SecureRandom) except `evt_`. Treat other services' ids as opaque.

@@ -22,7 +22,7 @@ class CardNumbersTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"4242424242424242", "4242 4242 4242 4242", "4242-4242-4242-4242", "378282246310005",
-            "3782 822463 10005"})
+            "3782 822463 10005", "424242424242", "4242 4242 4242"})      // the vault takes 12 digits too
     void masksANumberWhereverItStands(String number) {
         assertThat(CardNumbers.mask(number)).isEqualTo("[card number]");
         assertThat(CardNumbers.mask("{\"n\":\"" + number + "\",\"x\":1}")).isEqualTo("{\"n\":\"[card number]\",\"x\":1}");
@@ -31,7 +31,7 @@ class CardNumbersTest {
 
     @Test
     void leavesEverythingElse() {
-        for (var text : new String[] {"", "no digits", "4242424242424241", "424242424242", "1797580800 at 2026-12-18 08:30:00",
+        for (var text : new String[] {"", "no digits", "4242424242424241", "424242424241", "42424242424", "1797580800 at 2026-12-18 08:30:00",
                 "42424242424242424242424242424242", "traceId 4242424242424242a242424242424242 span a242424242424242",
                 "tx_0123456789abcdefABCDEFgh"}) {
             assertThat(CardNumbers.mask(text)).isEqualTo(text);

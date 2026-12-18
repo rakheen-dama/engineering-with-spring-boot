@@ -19,7 +19,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * Sessions are read and written by filters, and written as late as the moment the answer goes out, so a failure can come
  * up where no controller advice hears of it. This filter is outside all of them. Redis not answering is 503
  * {@code auth-unavailable}. A session that ended while a call of it was under way (its user signed out in another tab)
- * is 401 {@code not-signed-in}.
+ * is 401 {@code not-signed-in}, or the answer it already had.
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 5)
@@ -48,11 +48,13 @@ class SessionStoreErrors extends OncePerRequestFilter {
         try {
             chain.doFilter(request, response);
         } catch (ServletException | RuntimeException e) {
-            var refusal = response.isCommitted() ? null : refusal(e);
+            var refusal = refusal(e);
             if (refusal == null) {
                 throw e;
             }
-            Problems.write(response, refusal);
+            if (!response.isCommitted()) {
+                Problems.write(response, refusal);
+            }                                            // else only the session's last use wasn't saved
         }
     }
 }

@@ -15,6 +15,19 @@ import org.springframework.http.HttpMethod;
 class WebhooksTest extends ShopTest {
 
     @Test
+    void theListIsTheNewestFiftyOldestFirst() {
+        for (int i = 1; i <= 60; i++) {
+            jdbc.sql("INSERT INTO webhook_calls (event_id, type, payment_intent, verified, repeat, answered) "
+                    + "VALUES (?, 'x', 'pi_many', true, false, 200)").param("evt_" + i).update();
+        }
+        var ids = new java.util.ArrayList<String>();
+        demo("/webhooks?paymentIntent=pi_many").body().get("items").forEach(call -> ids.add(call.get("eventId").asString()));
+
+        assertThat(ids).hasSize(50).startsWith("evt_11").endsWith("evt_60");
+        assertThat(demo("/webhooks").body().get("items")).hasSize(50);
+    }
+
+    @Test
     void aSignedEventIsAppliedOnceHoweverOftenItComes() {
         var order = processing();
         var id = eventId();

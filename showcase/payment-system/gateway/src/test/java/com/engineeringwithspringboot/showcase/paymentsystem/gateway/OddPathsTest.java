@@ -77,6 +77,17 @@ class OddPathsTest extends EdgeTest {
         assertThat(SERVICES.onlyOne().service()).isEqualTo("payment-service");
     }
 
+    /** A merchant's mistake. Addresses end up in logs and traces, so the request goes no further than here. */
+    @ParameterizedTest
+    @ValueSource(strings = {"/v1/payment-intents/4242424242424242", "/v1/payment-intents/4242-4242-4242-4242",
+            "/v1/payment-intents/424242424242/history", "/v1/balance?card=4242424242424242"})
+    void aCardNumberInTheAddress(String path) throws IOException {
+        var response = get(path, Signed.get(path), "");
+
+        assertThat(response).startsWith("HTTP/1.1 400").contains("\"code\":\"invalid-request\"").doesNotContain("4242");
+        assertThat(SERVICES.received).isEmpty();
+    }
+
     @Test
     void aPlainSignedPathIsForwarded() throws IOException {
         assertThat(get(PLAIN, Signed.get(PLAIN), "")).startsWith("HTTP/1.1 200");

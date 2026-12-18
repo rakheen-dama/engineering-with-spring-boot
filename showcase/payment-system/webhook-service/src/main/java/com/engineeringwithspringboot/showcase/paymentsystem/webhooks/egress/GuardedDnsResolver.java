@@ -1,7 +1,10 @@
 package com.engineeringwithspringboot.showcase.paymentsystem.webhooks.egress;
 
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.UnknownHostException;
+import java.util.Arrays;
+import java.util.List;
 import org.apache.hc.client5.http.DnsResolver;
 
 /**
@@ -26,14 +29,20 @@ public final class GuardedDnsResolver implements DnsResolver {
         this.policy = policy;
     }
 
+    /** What the HTTP client asks before it connects. */
+    @Override
+    public List<InetSocketAddress> resolve(String host, int port) throws UnknownHostException {
+        var addresses = policy.allowed(host, port) ? network.resolve(host) : resolve(host);
+        return Arrays.stream(addresses).map(address -> new InetSocketAddress(address, port)).toList();
+    }
+
+    /** Without a port nothing is exempt. */
     @Override
     public InetAddress[] resolve(String host) throws UnknownHostException {
         var addresses = network.resolve(host);
-        if (!policy.allowed(host)) {
-            for (var address : addresses) {
-                if (EgressPolicy.internal(address)) {
-                    throw new BlockedAddressException(host);
-                }
+        for (var address : addresses) {
+            if (EgressPolicy.internal(address)) {
+                throw new BlockedAddressException(host);
             }
         }
         return addresses;

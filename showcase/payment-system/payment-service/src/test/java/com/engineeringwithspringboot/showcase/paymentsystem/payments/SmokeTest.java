@@ -67,6 +67,8 @@ class SmokeTest {
         assertThat(stranger.getBody()).contains("\"code\":\"caller-unknown\"");
 
         assertThat(get(port, "/v3/api-docs", "test-token-gateway_to_payments_token").getStatusCode().value()).isEqualTo(200);
+        assertThat(get(port, "/v3/api-docs", "test-token-gateway_to_payments_token").getBody().toString())
+                .as("calls between services are nobody else's business").contains("/v1/").doesNotContain("/internal/");
         assertThat(get(port, "/v3/api-docs/no-such-group", "test-token-gateway_to_payments_token").getBody()).contains("\"code\":\"not-found\"");
     }
 

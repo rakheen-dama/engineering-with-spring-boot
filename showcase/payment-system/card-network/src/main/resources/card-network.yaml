@@ -28,7 +28,8 @@ spring:
     password: ${CARDNETWORK_DB_PASSWORD}
     hikari:
       maximum-pool-size: ${CARDNETWORK_DB_POOL:3}
-      connection-timeout: 5000                     # ms; then the request is answered 503
+      connection-timeout: 5000                     # ms; then 503. Longer than Copperbell's own 1 s: an outside party that
+                                                   # takes its time, within the vault's 8 s. RequestLimit bounds who waits
       # A stuck lock or query becomes a 503, not a request that hangs.
       connection-init-sql: SET statement_timeout = '5s'; SET lock_timeout = '3s'
       data-source-properties:
@@ -65,6 +66,8 @@ management:
           endpoint: ${OTLP_TRACES_ENDPOINT:http://localhost:31131/v1/traces}
 
 logging:
+  level:                                           # else a stack trace at every probe while Postgres is away; what
+    org.springframework.boot.jdbc.health.DataSourceHealthIndicator: ERROR       # fails for it says so once
   structured:
     format:
       console: ${LOG_FORMAT:ecs}                   # JSON lines with the trace id; LOG_FORMAT= for plain text
@@ -86,3 +89,4 @@ callers:                                                 # who may call this ser
 
 api:
   max-body-size: ${API_MAX_BODY_SIZE:64KB}           # larger request bodies are refused with 413 (BodyLimit)
+  max-concurrent-requests: ${API_MAX_CONCURRENT_REQUESTS:256}   # refused above it (503 busy); a lost answer holds a place

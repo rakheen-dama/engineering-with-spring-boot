@@ -79,7 +79,7 @@ public class Checkout {
             }
         } else if (answer.status() >= 400 && answer.status() < 500
                 && !"idempotency-key-in-use".equals(answer.text("code"))) {
-            orders.declined(paymentIntent, key, answer.text("code"));      // refused before anything was charged
+            orders.awaitingCard(paymentIntent, key);       // refused before anything was charged: no card was declined
         }
     }
 

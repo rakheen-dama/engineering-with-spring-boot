@@ -1,11 +1,11 @@
 package com.engineeringwithspringboot.showcase.paymentsystem.payments.charges;
 
 import com.engineeringwithspringboot.showcase.paymentsystem.payments.PaymentsProperties;
+import com.engineeringwithspringboot.showcase.paymentsystem.payments.support.PollLog;
 import com.engineeringwithspringboot.showcase.paymentsystem.payments.support.TraceContexts;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.dao.DataAccessException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -24,6 +24,7 @@ public class AbandonedCharges {
     private final TraceContexts traces;
     private final PaymentsProperties properties;
     private final MeterRegistry meters;
+    private final PollLog polls = new PollLog(log, "abandoned charges");
 
     AbandonedCharges(Transactions transactions, TraceContexts traces, PaymentsProperties properties, MeterRegistry meters) {
         this.transactions = transactions;
@@ -34,15 +35,13 @@ public class AbandonedCharges {
 
     @Scheduled(fixedDelayString = "${payments.sweep-interval}")
     public void sweep() {
-        try {
+        polls.poll(() -> {
             for (var found : transactions.abandon(properties.abandonedAfter())) {
                 traces.continueTrace(found.traceparent(), "charge abandoned",
                         () -> log.warn("attempt {} found abandoned after {}: its outcome is unknown", found.id(),
                                 properties.abandonedAfter()));
                 meters.counter("payments.attempts", "outcome", "abandoned").increment();
             }
-        } catch (DataAccessException e) {
-            log.warn("abandoned charges not looked for this time: {}", e.getMostSpecificCause().getMessage());
-        }
+        });
     }
 }

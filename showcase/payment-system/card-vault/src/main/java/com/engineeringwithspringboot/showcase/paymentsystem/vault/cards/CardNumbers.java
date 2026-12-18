@@ -4,7 +4,7 @@ package com.engineeringwithspringboot.showcase.paymentsystem.vault.cards;
 public final class CardNumbers {
 
     static final String MASK = "[card number]";
-    private static final int SHORTEST_MASKED = 13;
+    private static final int SHORTEST_MASKED = 12;      // the shortest the vault takes
     private static final int LONGEST = 19;
 
     private CardNumbers() {
@@ -36,7 +36,7 @@ public final class CardNumbers {
     }
 
     /**
-     * {@code text} without anything that looks like a card number: 13 to 19 digits that pass the Luhn check, in one
+     * {@code text} without anything that looks like a card number: 12 to 19 digits that pass the Luhn check, in one
      * piece or in groups with a space or a dash between them. Trace and span ids are left as they are.
      */
     public static String mask(String text) {

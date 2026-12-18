@@ -90,6 +90,15 @@ class EndpointsTest extends ServiceTest {
         }
     }
 
+    /** The exemption is the shop's own webhook address, not whatever else runs on its host. */
+    @Test
+    void anotherPortOfAnAllowedHostIsRefused() {
+        for (var url : List.of("http://" + SHOP_HOST + ":31156/actuator/env", "http://" + SHOP_HOST + "/", "https://" + SHOP_HOST + "/")) {
+            var refused = call(HttpMethod.POST, merchant, "/v1/webhook-endpoints", Map.of("url", url));
+            assertThat(refused.getStatusCode().value()).as(url).isEqualTo(422);
+        }
+    }
+
     @Test
     void urlsThatArentWebhookUrlsAreInvalidRequests() {
         for (var url : List.of("", "shop.test/hook", "ftp://shop.test/", "http:///hook", "http://user:pw@shop.test/",

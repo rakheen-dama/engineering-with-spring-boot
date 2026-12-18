@@ -8,6 +8,8 @@ import java.time.Instant;
 import java.time.InstantSource;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -21,8 +23,11 @@ import org.springframework.web.client.RestClientException;
 /**
  * The merchant behind a publishable key, asked of payment-service (one retry) and kept in memory for
  * {@code gateway.credentials.cache-ttl}, counted from before the question: a disabled or rotated key stops working
- * within that time on every gateway. An unknown key is never kept, and an answer past its time is never used, so with
- * payment-service down the last merchants are refused once it runs out.
+ * within that time on every gateway. That a key is unknown is remembered for seconds. An answer past its time is never
+ * used, so with payment-service down the last merchants are refused once it runs out.
+ * <p>
+ * Whoever needs the same key at the same moment waits for one question. Without that, a busy merchant's key running out
+ * while payment-service is slow would make every request ask, twice, on top of the load that made it slow.
  */
 @Component
 class SigningKeys {
@@ -42,6 +47,9 @@ class SigningKeys {
         }
     }
 
+    private static final Duration UNKNOWN_FOR = Duration.ofSeconds(5);
+    private static final int MOST_UNKNOWN = 1_000;      // anyone can make up keys; beyond this they are asked about
+
     private record Kept(SigningKey key, Instant until) {
     }
 
@@ -49,6 +57,8 @@ class SigningKeys {
     private final Duration ttl;
     private final InstantSource clock;
     private final Map<String, Kept> kept = new ConcurrentHashMap<>();
+    private final Map<String, Instant> unknown = new ConcurrentHashMap<>();       // until when
+    private final Map<String, CompletableFuture<Optional<SigningKey>>> asking = new ConcurrentHashMap<>();
 
     SigningKeys(RestClient.Builder builder, GatewayProperties properties, InstantSource clock) {
         var service = properties.services().get("payment-service");
@@ -67,10 +77,45 @@ class SigningKeys {
         if (known != null && now.isBefore(known.until())) {
             return Optional.of(known.key());
         }
-        var found = ask(publishableKey);
-        found.ifPresentOrElse(key -> kept.put(publishableKey, new Kept(key, now.plus(ttl))),
-                () -> kept.remove(publishableKey));
-        return found;
+        var unknownUntil = unknown.get(publishableKey);
+        if (unknownUntil != null && now.isBefore(unknownUntil)) {
+            return Optional.empty();
+        }
+        var mine = new CompletableFuture<Optional<SigningKey>>();
+        var first = asking.putIfAbsent(publishableKey, mine);
+        if (first != null) {
+            return answerTo(first);
+        }
+        try {
+            var found = ask(publishableKey);
+            found.ifPresentOrElse(key -> kept.put(publishableKey, new Kept(key, now.plus(ttl))),
+                    () -> forget(publishableKey, now));
+            mine.complete(found);
+            return found;
+        } catch (RuntimeException | Error e) {
+            mine.completeExceptionally(e);
+            throw e;
+        } finally {
+            asking.remove(publishableKey, mine);
+        }
+    }
+
+    private static Optional<SigningKey> answerTo(CompletableFuture<Optional<SigningKey>> question) {
+        try {
+            return question.join();
+        } catch (CompletionException e) {
+            throw e.getCause() instanceof RuntimeException failure ? failure : e;
+        }
+    }
+
+    private void forget(String publishableKey, Instant now) {
+        kept.remove(publishableKey);
+        if (unknown.size() >= MOST_UNKNOWN) {
+            unknown.values().removeIf(until -> !now.isBefore(until));
+        }
+        if (unknown.size() < MOST_UNKNOWN) {
+            unknown.put(publishableKey, now.plus(UNKNOWN_FOR));
+        }
     }
 
     private Optional<SigningKey> ask(String publishableKey) {

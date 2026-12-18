@@ -27,13 +27,14 @@ class WebhookClientTest {
         void to(OutputStream out) throws IOException, InterruptedException;
     }
 
-    private final WebhookClient client = new WebhookClient(SystemDefaultDnsResolver.INSTANCE,
-            new EgressPolicy(List.of("127.0.0.1")), PROPERTIES);
+    private WebhookClient client;
     private ServerSocket server;
 
     @BeforeEach
     void listen() throws IOException {
         server = new ServerSocket(0, 10, InetAddress.getLoopbackAddress());
+        client = new WebhookClient(SystemDefaultDnsResolver.INSTANCE,
+                new EgressPolicy(List.of("127.0.0.1:" + server.getLocalPort())), PROPERTIES);
     }
 
     @AfterEach

@@ -47,7 +47,6 @@ import tools.jackson.databind.json.JsonMapper;
         "management.opentelemetry.tracing.export.schedule-delay=50ms",
         "WEBHOOKS_DB_PASSWORD=" + ServiceTest.PASSWORD,
         "GATEWAY_TO_WEBHOOKS_TOKEN=" + ServiceTest.TOKEN, "WEBHOOKS_SECRETS_KEY=0123456789abcdef0123456789abcdef",
-        "webhooks.allowed-hosts=" + ServiceTest.SHOP_HOST,
         "webhooks.timeout=1s", "webhooks.connect-timeout=500ms", "webhooks.lease=2s", "webhooks.poll-interval=50ms",
         "webhooks.max-attempts=3", "webhooks.retry-base=100ms", "webhooks.retry-cap=400ms"})
 @Import(ServiceTest.Beans.class)
@@ -82,6 +81,7 @@ public abstract class ServiceTest {
 
     @DynamicPropertySource
     static void infra(DynamicPropertyRegistry registry) {
+        registry.add("webhooks.allowed-hosts", () -> SHOP_HOST + ":" + SHOP.port());
         registry.add("WEBHOOKS_DB_URL", () -> "jdbc:postgresql://" + POSTGRES.getHost() + ":"
                 + POSTGRES.getMappedPort(5432) + "/webhooks");
         registry.add("KAFKA_BOOTSTRAP_SERVERS", KAFKA::getBootstrapServers);

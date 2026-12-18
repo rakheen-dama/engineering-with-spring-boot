@@ -146,7 +146,13 @@ class CheckoutTest extends ShopTest {
     void aRefusedChargeIsNoCharge() {
         var order = order();
         COPPERBELL.charges.add(StubCopperbell.problem(400, "invalid-request"));
-        assertThat(pay(order, "nonsense", key()).text("status")).isEqualTo("declined");
+        var refused = pay(order, "nonsense", key());
+        assertThat(refused.text("status")).as("nobody declined a card").isEqualTo("awaiting_card");
+        assertThat(refused.text("declineCode")).isNull();
+        COPPERBELL.charges.add(StubCopperbell.problem(401, "nonce-reused"));
+        assertThat(pay(order, "tok_1", key()).text("status")).isEqualTo("awaiting_card");
+        COPPERBELL.charges.add(StubCopperbell.attempt("succeeded", null));
+        assertThat(pay(order, "tok_2", key()).text("status")).isEqualTo("paid");
 
         var canceled = order();
         COPPERBELL.charges.add(StubCopperbell.problem(409, "payment-not-awaiting-card", "paymentStatus", "canceled"));

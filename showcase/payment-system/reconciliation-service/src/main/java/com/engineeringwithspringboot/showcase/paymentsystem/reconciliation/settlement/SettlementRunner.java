@@ -3,6 +3,7 @@ package com.engineeringwithspringboot.showcase.paymentsystem.reconciliation.sett
 import com.engineeringwithspringboot.showcase.paymentsystem.reconciliation.ReconciliationProperties;
 import com.engineeringwithspringboot.showcase.paymentsystem.reconciliation.clients.NoAnswer;
 import com.engineeringwithspringboot.showcase.paymentsystem.reconciliation.support.InvalidInput;
+import com.engineeringwithspringboot.showcase.paymentsystem.reconciliation.support.PollLog;
 import com.engineeringwithspringboot.showcase.paymentsystem.reconciliation.support.Refused;
 import com.engineeringwithspringboot.showcase.paymentsystem.reconciliation.trace.TraceContexts;
 import jakarta.annotation.PreDestroy;
@@ -25,6 +26,7 @@ public class SettlementRunner {
     private final Settlement settlement;
     private final TraceContexts traces;
     private final boolean scheduled;
+    private final PollLog polls = new PollLog(log, "interrupted settlement runs");
     private final ExecutorService background = Executors.newVirtualThreadPerTaskExecutor();
     private volatile boolean stopping;
 
@@ -64,9 +66,11 @@ public class SettlementRunner {
     /** So that a run whose process died doesn't look alive for ever. */
     @Scheduled(fixedDelay = 30_000)
     void closeInterrupted() {
-        if (runs.closeInterrupted() > 0) {
-            log.warn("a settlement run was interrupted: its process died. Run its day again");
-        }
+        polls.poll(() -> {
+            if (runs.closeInterrupted() > 0) {
+                log.warn("a settlement run was interrupted: its process died. Run its day again");
+            }
+        });
     }
 
     private void work(Runs.Run run) {

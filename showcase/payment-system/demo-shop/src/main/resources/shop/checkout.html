@@ -154,7 +154,7 @@
     else if (order.declineCode === "canceled") note("This order was canceled. Press New order to start again.");
     else if (order.status === "declined") say(DECLINED, "declined");
     else if (order.status === "processing") { say(UNKNOWN); setTimeout(refresh, 2000, order); }
-    else note("The payment didn't go through. Press Pay to try again.");
+    else note("Payment isn't possible right now, and you weren't charged. Press Pay to try again.");
     buttons();
   }
 

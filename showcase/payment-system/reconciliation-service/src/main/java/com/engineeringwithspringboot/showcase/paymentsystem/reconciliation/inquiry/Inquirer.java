@@ -8,6 +8,7 @@ import com.engineeringwithspringboot.showcase.paymentsystem.reconciliation.settl
 import com.engineeringwithspringboot.showcase.paymentsystem.reconciliation.settlement.Discrepancies.Kind;
 import com.engineeringwithspringboot.showcase.paymentsystem.reconciliation.settlement.Discrepancies.Side;
 import com.engineeringwithspringboot.showcase.paymentsystem.reconciliation.settlement.Discrepancies.Subject;
+import com.engineeringwithspringboot.showcase.paymentsystem.reconciliation.support.PollLog;
 import com.engineeringwithspringboot.showcase.paymentsystem.reconciliation.trace.TraceContexts;
 import java.util.List;
 import java.util.concurrent.Executors;
@@ -34,6 +35,7 @@ class Inquirer {
     private final PaymentService payments;
     private final Discrepancies discrepancies;
     private final TraceContexts traces;
+    private final PollLog polls = new PollLog(log, "inquiries");
 
     Inquirer(Inquiries inquiries, CardNetwork network, PaymentService payments, Discrepancies discrepancies,
              TraceContexts traces) {
@@ -46,6 +48,10 @@ class Inquirer {
 
     @Scheduled(fixedDelayString = "${reconciliation.inquiry.poll-interval}")
     void poll() {
+        polls.poll(this::askWhatIsDue);
+    }
+
+    private void askWhatIsDue() {
         List<Inquiries.Claim> claimed;
         do {
             claimed = inquiries.claim(BATCH);

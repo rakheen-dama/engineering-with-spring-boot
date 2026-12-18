@@ -1,10 +1,10 @@
 package com.engineeringwithspringboot.showcase.paymentsystem.vault.cards;
 
 import com.engineeringwithspringboot.showcase.paymentsystem.vault.VaultProperties;
+import com.engineeringwithspringboot.showcase.paymentsystem.vault.support.PollLog;
 import java.time.Duration;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.dao.DataAccessException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -21,6 +21,7 @@ class CardSweeper {
     private final Cards cards;
     private final Duration longestCharge;
     private final Duration retention;
+    private final PollLog polls = new PollLog(log, "card numbers left behind");
 
     CardSweeper(Cards cards, VaultProperties properties) {
         this.cards = cards;
@@ -31,14 +32,12 @@ class CardSweeper {
 
     @Scheduled(fixedDelayString = "${vault.sweep-interval}")
     void sweep() {
-        try {
+        polls.poll(() -> {
             int erased = cards.eraseLeftovers(longestCharge);
             if (erased > 0) {
                 log.info("erased {} card numbers left behind", erased);
             }
             cards.deleteErasedBefore(retention);
-        } catch (DataAccessException e) {
-            log.warn("card numbers left behind are not erased yet: {}", e.getClass().getSimpleName());
-        }
+        });
     }
 }

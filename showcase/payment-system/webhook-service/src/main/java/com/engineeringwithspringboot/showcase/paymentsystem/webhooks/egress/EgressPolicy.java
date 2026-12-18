@@ -7,6 +7,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -18,16 +19,22 @@ import java.util.stream.Collectors;
  */
 public final class EgressPolicy {
 
-    private final Set<String> allowedHosts;
+    private static final Pattern HOST_AND_PORT = Pattern.compile("[^:/\\s]+:[0-9]{1,5}");
 
-    public EgressPolicy(List<String> allowedHosts) {
-        this.allowedHosts = allowedHosts == null ? Set.of()
-                : allowedHosts.stream().map(h -> h.toLowerCase(Locale.ROOT)).collect(Collectors.toSet());
+    private final Set<String> allowed;
+
+    /** @param allowed {@code host:port} each: the port too, or a merchant could reach whatever else runs on that host */
+    public EgressPolicy(List<String> allowed) {
+        this.allowed = allowed == null ? Set.of()
+                : allowed.stream().map(h -> h.toLowerCase(Locale.ROOT)).collect(Collectors.toSet());
+        this.allowed.stream().filter(h -> !HOST_AND_PORT.matcher(h).matches()).findAny().ifPresent(h -> {
+            throw new IllegalArgumentException("webhooks.allowed-hosts: " + h + " must be host:port");
+        });
     }
 
-    /** Hosts exempt from the check: the demo shop, on this project's own network. None in production. */
-    public boolean allowed(String host) {
-        return allowedHosts.contains(host.toLowerCase(Locale.ROOT));
+    /** Exempt from the check: the demo shop's webhook port, on this project's own network. None in production. */
+    public boolean allowed(String host, int port) {
+        return allowed.contains(host.toLowerCase(Locale.ROOT) + ":" + port);
     }
 
     /**

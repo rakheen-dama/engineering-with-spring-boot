@@ -15,7 +15,7 @@ See [`catalog.yaml`](catalog.yaml) for status and ports.
 | App | From | Status |
 |---|---|---|
 | Webhooks: a delivery system (pilot) | `system-designs/webhooks` | 🟢 done ([app](webhooks/README.md)) |
-| Payment system | `system-designs/payment-system` | ⚪ planned |
+| Payment system | `system-designs/payment-system` | 🟡 runs locally ([app](payment-system/README.md)); Kubernetes later |
 | Digital wallet | `system-designs/digital-wallet` | ⚪ planned |
 | YouTube: upload, process, stream | `system-designs/youtube` | ⚪ planned |
 | YouTube top K | `system-designs/top-k` | ⚪ planned |

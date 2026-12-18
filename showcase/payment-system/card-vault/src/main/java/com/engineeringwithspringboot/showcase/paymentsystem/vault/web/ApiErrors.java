@@ -129,7 +129,10 @@ class ApiErrors extends ResponseEntityExceptionHandler {
     }
 
     @ExceptionHandler(Refused.class)
-    ProblemDetail refused(Refused e) {
+    ProblemDetail refused(Refused e, HttpServletRequest request) {
+        if (e.code().status().is5xxServerError()) {
+            failed(e, request);
+        }
         var problem = problem(e.code().status(), e.code().key(), e.getMessage());
         problem.setTitle(e.code().title());
         e.properties().forEach(problem::setProperty);

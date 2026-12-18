@@ -2,6 +2,7 @@ package com.engineeringwithspringboot.showcase.paymentsystem.gateway;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.Base64;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
@@ -188,6 +189,23 @@ class SessionsTest extends EdgeTest {
 
             assertRefused(underWay.get(), 401, "not-signed-in");
         }
-        assertThat(redis.hasKey("copperbell:session:sessions:" + demo.cookies.get(Browser.SESSION))).isFalse();
+        assertThat(redis.hasKey(storedAs(demo))).isFalse();
+    }
+
+    /** The cookie is the session's id in base64. */
+    private static String storedAs(Browser browser) {
+        return "copperbell:session:sessions:" + new String(Base64.getDecoder().decode(browser.cookies.get(Browser.SESSION)));
+    }
+
+    /** What a call leaves behind that saves its session just after the sign-out deleted it. */
+    @Test
+    void halfASessionIsNone() {
+        var demo = Browser.signedIn(port, "demo");
+        var session = storedAs(demo);
+        redis.opsForHash().delete(session, "creationTime", "maxInactiveInterval", "sessionAttr:username");
+        assertThat(redis.hasKey(session)).isTrue();
+
+        assertRefused(demo.get("/api/payments"), 401, "not-signed-in");
+        assertThat(redis.hasKey(session)).as("and it is gone").isFalse();
     }
 }

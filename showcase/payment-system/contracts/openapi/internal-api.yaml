@@ -13,7 +13,7 @@ paths:
       x-caller: gateway
       operationId: signingKey
       summary: The merchant behind a publishable key, and the key its requests are signed with
-      description: The gateway keeps the answer 30 s, in memory, and never a 404.
+      description: The gateway keeps the answer 30 s, in memory, and a 404 for 5 s.
       parameters: [{ name: publishableKey, in: path, required: true, schema: { type: string } }]
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [merchantId, secretKey], properties: { merchantId: { type: string }, secretKey: { type: string } } } } } }

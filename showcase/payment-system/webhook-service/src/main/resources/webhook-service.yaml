@@ -28,11 +28,13 @@ spring:
     password: ${WEBHOOKS_DB_PASSWORD}
     hikari:
       maximum-pool-size: ${WEBHOOKS_DB_POOL:8}
-      connection-timeout: 5000                     # ms; then the request is answered 503
+      connection-timeout: 1000                     # ms; then the request is answered 503. Short, because in an outage
+      validation-timeout: 1000                     # every request waits this long, holding its memory
       # A stuck lock or query becomes a 503, not a request that hangs.
       connection-init-sql: SET statement_timeout = '5s'; SET lock_timeout = '3s'
       data-source-properties:
         connectTimeout: 3                          # s
+        loginTimeout: 5                            # s; else the pool would allow a new connection 1 s in all
         socketTimeout: 10                          # s; a server that vanished without closing the connection
   flyway:
     locations: classpath:db/webhooks                 # not db/migration: the end-to-end test shares one classpath
@@ -77,6 +79,8 @@ management:
           endpoint: ${OTLP_TRACES_ENDPOINT:http://localhost:31131/v1/traces}
 
 logging:
+  level:                                           # else a stack trace at every probe while Postgres is away; what
+    org.springframework.boot.jdbc.health.DataSourceHealthIndicator: ERROR       # fails for it says so once
   structured:
     format:
       console: ${LOG_FORMAT:ecs}                   # JSON lines with the trace id; LOG_FORMAT= for plain text
@@ -91,7 +95,7 @@ springdoc:
 webhooks:
   topic: payments.public.payment_intents
   secrets-key: ${WEBHOOKS_SECRETS_KEY}                     # AES, 16 or 32 bytes in hex: endpoints' signing secrets at rest
-  allowed-hosts: ${WEBHOOKS_ALLOWED_HOSTS:}                # exempt from the address check; none in production
+  allowed-hosts: ${WEBHOOKS_ALLOWED_HOSTS:}                # host:port, exempt from the address check; none in production
   max-endpoints: 10                                        # per merchant
   connect-timeout: 2s
   timeout: ${WEBHOOKS_TIMEOUT:5s}                          # the deadline of a whole attempt
@@ -111,3 +115,4 @@ callers:                                                 # who may call this ser
 
 api:
   max-body-size: ${API_MAX_BODY_SIZE:64KB}           # larger request bodies are refused with 413 (BodyLimit)
+  max-concurrent-requests: ${API_MAX_CONCURRENT_REQUESTS:128}   # refused above it (503 busy)

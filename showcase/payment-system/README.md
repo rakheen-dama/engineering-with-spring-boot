@@ -124,6 +124,10 @@ Each is the lesson's tested answer; [ORIGIN.md](ORIGIN.md) has the assumptions a
 - Liveness, readiness and Prometheus on a management port of each service's own; JSON logs with the trace id; traces to
   Jaeger, where one trace runs from the request through the inquiry that settled it.
 - Every timeout is a deadline for the whole call: the network 8 s, the vault 10 s, the gateway 15 s, the shop 20 s.
+- Waiting is bounded. Each service works on so many requests at once (128 to 300) and refuses one more with 503 `busy`
+  before anything is written down; a request waits 1 s for a database connection. With Postgres gone for 35 s at 20 new
+  customers a second, the app used to run out of heap; now it refuses them clearly and is back within seconds.
+- A container that crashes is started again; one that is stopped or killed from outside stays down.
 - Background jobs are claimed with leases, so more than one instance of a service may run.
 - Keys at rest are encrypted (AES-GCM). Logs of the vault mask anything that looks like a card number.
 
@@ -142,19 +146,19 @@ Each is the lesson's tested answer; [ORIGIN.md](ORIGIN.md) has the assumptions a
 
 | Container | `mem_limit` | JVM heap | In use (measured) |
 |---|---|---|---|
-| gateway | 448m | 192m | 300 MiB |
-| payment-service | 448m | 224m | 252 MiB |
-| card-vault | 384m | 160m | 216 MiB |
-| reconciliation-service | 384m | 160m | 237 MiB |
-| webhook-service | 384m | 160m | 248 MiB |
-| card-network (stand-in) | 352m | 128m | 200 MiB |
-| demo-shop (stand-in) | 352m | 128m | 213 MiB |
-| postgres | 512m | – | 133 MiB |
-| kafka | 768m | 384m | 410 MiB |
-| connect (Debezium) | 1024m | 384m | 660 MiB |
+| gateway | 512m | 192m | 296 MiB |
+| payment-service | 512m | 224m | 255 MiB |
+| card-vault | 448m | 160m | 225 MiB |
+| reconciliation-service | 384m | 160m | 238 MiB |
+| webhook-service | 384m | 160m | 257 MiB |
+| card-network (stand-in) | 352m | 128m | 221 MiB |
+| demo-shop (stand-in) | 352m | 128m | 225 MiB |
+| postgres | 512m | – | 148 MiB |
+| kafka | 768m | 384m | 412 MiB |
+| connect (Debezium) | 1024m | 384m | 639 MiB |
 | redis | 64m | – | 12 MiB |
-| jaeger | 384m | – | 46 MiB |
-| **Total** | **5.4 GB of limits** | | **2.86 GiB in use** |
+| jaeger | 384m | – | 53 MiB |
+| **Total** | **5.6 GB of limits** | | **2.91 GiB in use** |
 
 Measured with `docker stats` right after all eight journeys, on 2026-12-18 (Docker Desktop, 13 GB). `up` took
 62 s on an empty database with the image builds, and 19 s with `--no-build` (Gradle and the base images were cached).
@@ -165,7 +169,7 @@ Measured with `docker stats` right after all eight journeys, on 2026-12-18 (Dock
 ./run.sh infra                                          # Postgres, Redis, Kafka, Kafka Connect, Jaeger
 set -a; . ./.env; set +a
 export DEMO_NETWORK_URL=http://localhost:31141 DEMO_SHOP_URL=http://localhost:31140 SESSION_COOKIE_SECURE=false \
-       PAYMENTS_SEED_DEMO_MERCHANTS=true WEBHOOKS_ALLOWED_HOSTS=localhost
+       PAYMENTS_SEED_DEMO_MERCHANTS=true WEBHOOKS_ALLOWED_HOSTS=localhost:31140
 ./gradlew -p showcase :payment-system:card-network:bootRun     # from the repo root; each service in its own terminal
 cd ui && npm run dev                                           # http://localhost:31190
 ```
@@ -184,7 +188,7 @@ user journeys are Playwright specs in [`qa/`](qa/README.md), from [ACCEPTANCE.md
 
 **Security, locally**
 - Plain HTTP between services, and encryption keys in the environment rather than an HSM or a KMS.
-- Redis keeps nothing on disk. After it restarts, people sign in again, and a captured request could be replayed until
+- Redis keeps nothing on disk. A restart signs everyone out, and a captured request could be replayed until
   it is 5 minutes old; a charge with its idempotency key still can't happen twice.
 - The gateway keeps merchants' keys for 30 seconds, so a disabled one works that much longer.
 - An erased card's ciphertext can stay in the write-ahead log and in dead rows until Postgres reuses them.
@@ -197,6 +201,11 @@ user journeys are Playwright specs in [`qa/`](qa/README.md), from [ACCEPTANCE.md
   is missed by it: after an outage, run that day again.
 - A nightly settlement run that failed or was missed isn't retried by itself; the dashboard shows it, and the operator
   runs it again.
+- A charge that is already recorded when card-vault or the network turns it away (their databases just gone, say) isn't
+  failed at once: it is `unknown` until an inquiry finds that nothing was charged, about 20 seconds, and the customer can
+  then pay again.
+- If card-vault were overloaded, it would turn new cards away before charges that are already recorded; a merchant who
+  floods the API takes places from the others, since the limits aren't per merchant.
 - With a slow database, a charge could take longer than the gateway's 15 seconds. The attempt is recorded all the same.
 
 **Smaller ones**
@@ -205,6 +214,9 @@ user journeys are Playwright specs in [`qa/`](qa/README.md), from [ACCEPTANCE.md
 - An attempt settled by an inquiry no longer says how many seconds the network was waited for.
 - The ledger's totals are summed on every read: fine for this data, a stored balance per day for much more.
 - A change webhook-service can't read is logged as an error and skipped.
+- The network stand-in and Jaeger share a network with card-vault, since compose has no one-way links. The vault's ports
+  aren't bound there, so neither can call it.
+- Jaeger keeps the newest 5,000 traces: under load, minutes.
 - Faults waiting at the card network are forgotten when it restarts.
 
 ## Lesson and sources

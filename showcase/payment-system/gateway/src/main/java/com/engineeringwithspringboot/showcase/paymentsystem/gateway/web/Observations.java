@@ -1,5 +1,9 @@
 package com.engineeringwithspringboot.showcase.paymentsystem.gateway.web;
 
+import io.lettuce.core.protocol.CommandType;
+import io.lettuce.core.tracing.LettuceObservationContext;
+import io.micrometer.common.KeyValue;
+import io.micrometer.observation.ObservationFilter;
 import io.micrometer.observation.ObservationPredicate;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -19,10 +23,25 @@ class Observations {
             if (name.equals("tasks.scheduled.execution")) {
                 return false;
             }
+            if (context instanceof LettuceObservationContext redis && redis.hasCommand()
+                    && redis.getRequiredCommand().getType() == CommandType.INFO) {
+                return false;                           // the readiness probe's question to Redis
+            }
             if (context instanceof ServerRequestObservationContext server) {
                 return !server.getCarrier().getRequestURI().startsWith("/actuator");
             }
             return true;
+        };
+    }
+
+    /** The one place an address with a card number in it is still written down: {@link PlainPaths} refuses it. */
+    @Bean
+    ObservationFilter noCardNumbers() {
+        return context -> {
+            var url = context instanceof ServerRequestObservationContext
+                    ? context.getHighCardinalityKeyValue("http.url") : null;
+            return url == null ? context
+                    : context.addHighCardinalityKeyValue(KeyValue.of("http.url", CardNumbers.mask(url.getValue())));
         };
     }
 }

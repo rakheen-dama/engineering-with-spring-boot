@@ -28,11 +28,13 @@ spring:
     password: ${PAYMENTS_DB_PASSWORD}
     hikari:
       maximum-pool-size: ${PAYMENTS_DB_POOL:10}
-      connection-timeout: 5000                     # ms; then the request is answered 503
+      connection-timeout: 1000                     # ms; then the request is answered 503. Short, because in an outage
+      validation-timeout: 1000                     # every request waits this long, holding its memory
       # A stuck lock or query becomes a 503, not a request that hangs.
       connection-init-sql: SET statement_timeout = '5s'; SET lock_timeout = '3s'
       data-source-properties:
         connectTimeout: 3                          # s
+        loginTimeout: 5                            # s; else the pool would allow a new connection 1 s in all
         socketTimeout: 10                          # s; a server that vanished without closing the connection
   flyway:
     locations: classpath:db/payments                 # not db/migration: the end-to-end test shares one classpath
@@ -70,6 +72,8 @@ management:
           endpoint: ${OTLP_TRACES_ENDPOINT:http://localhost:31131/v1/traces}
 
 logging:
+  level:                                           # else a stack trace at every probe while Postgres is away; what
+    org.springframework.boot.jdbc.health.DataSourceHealthIndicator: ERROR       # fails for it says so once
   structured:
     format:
       console: ${LOG_FORMAT:ecs}                   # JSON lines with the trace id; LOG_FORMAT= for plain text
@@ -78,6 +82,7 @@ springdoc:
   api-docs:
     enabled: ${API_DOCS_ENABLED:true}                # stated, not defaulted (springdoc warns otherwise)
     path: /v3/api-docs
+  paths-to-exclude: /internal/**                 # calls between services: nobody else's business
   swagger-ui:
     enabled: false                                 # the gateway serves one Swagger UI for every service
 
@@ -117,3 +122,4 @@ callers:                                                 # who may call this ser
 
 api:
   max-body-size: ${API_MAX_BODY_SIZE:64KB}           # larger request bodies are refused with 413 (BodyLimit)
+  max-concurrent-requests: ${API_MAX_CONCURRENT_REQUESTS:256}   # a request held here costs about 0.15 MB of heap

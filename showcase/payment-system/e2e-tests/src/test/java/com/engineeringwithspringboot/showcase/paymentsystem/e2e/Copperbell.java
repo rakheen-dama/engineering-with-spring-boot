@@ -155,7 +155,7 @@ final class Copperbell implements AutoCloseable {
             }
             case WEBHOOKS -> {
                 env.put("WEBHOOKS_SECRETS_KEY", KEY);
-                env.put("WEBHOOKS_ALLOWED_HOSTS", "127.0.0.1");
+                env.put("WEBHOOKS_ALLOWED_HOSTS", "127.0.0.1:" + ports.get(Service.SHOP));
             }
             case GATEWAY -> {
                 env.put("REDIS_HOST", redis.getHost());

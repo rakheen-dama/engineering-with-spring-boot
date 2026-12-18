@@ -29,10 +29,12 @@ public class UrlRules {
     }
 
     public void check(String url) {
-        checkAddress(hostOf(url));
+        var uri = read(url);
+        checkAddress(uri.getHost(), uri.getPort() >= 0 ? uri.getPort()
+                : uri.getScheme().equalsIgnoreCase("https") ? 443 : 80);
     }
 
-    private static String hostOf(String url) {
+    private static URI read(String url) {
         if (!StandardCharsets.US_ASCII.newEncoder().canEncode(url)) {
             throw new InvalidInput(FIELD, "must be ASCII (percent-encode the path, punycode the host)");
         }
@@ -55,11 +57,11 @@ public class UrlRules {
         if (uri.getRawFragment() != null) {
             throw new InvalidInput(FIELD, "must not contain a fragment (#)");
         }
-        return uri.getHost();
+        return uri;
     }
 
-    private void checkAddress(String host) {
-        if (policy.allowed(host)) {
+    private void checkAddress(String host, int port) {
+        if (policy.allowed(host, port)) {
             return;
         }
         try {

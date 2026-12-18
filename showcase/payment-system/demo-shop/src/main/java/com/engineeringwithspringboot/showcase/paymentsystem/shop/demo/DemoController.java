@@ -71,8 +71,9 @@ class DemoController {
     @GetMapping("/webhooks")
     Items<WebhookCall> webhooks(@RequestParam(required = false) String paymentIntent) {
         return new Items<>(jdbc.sql("""
-                SELECT at, event_id, type, payment_intent, verified, repeat, answered FROM webhook_calls
-                WHERE ?::text IS NULL OR payment_intent = ? ORDER BY id""")
+                SELECT at, event_id, type, payment_intent, verified, repeat, answered FROM (
+                    SELECT * FROM webhook_calls WHERE ?::text IS NULL OR payment_intent = ? ORDER BY id DESC LIMIT 50) newest
+                ORDER BY id""")
                 .params(paymentIntent, paymentIntent).query(WebhookCall.class).list());
     }
 

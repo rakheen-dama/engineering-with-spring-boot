@@ -1,5 +1,6 @@
 package com.engineeringwithspringboot.showcase.paymentsystem.payments;
 
+import java.security.Security;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
@@ -19,6 +20,8 @@ public class PaymentsApplication {
     public static final String CONFIG_NAME = "payment-service";
 
     public static void main(String[] args) {
+        // A name that didn't resolve (a database restarting) is looked up again after 1 s, not Java's 10.
+        Security.setProperty("networkaddress.cache.negative.ttl", "1");
         new SpringApplicationBuilder(PaymentsApplication.class)
                 .properties("spring.config.name=" + CONFIG_NAME)
                 .run(args);

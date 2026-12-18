@@ -7,7 +7,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 /**
  * @param topic        payment-service's change stream of payment intents
  * @param secretsKey   AES key in hex (16 or 32 bytes): endpoints' secrets are stored encrypted with it
- * @param allowedHosts hosts exempt from the address check (the demo shop, on this project's network; none in production)
+ * @param allowedHosts {@code host:port}s exempt from the address check (the demo shop, on this project's network; none in production)
  * @param timeout      the deadline of one whole attempt, from the name's lookup to the end of the answer
  * @param retryBase    ceiling of the first retry delay; doubles per failed attempt, up to {@code retryCap}
  * @param lease        how long a claimed delivery stays claimed; longer than any attempt can take

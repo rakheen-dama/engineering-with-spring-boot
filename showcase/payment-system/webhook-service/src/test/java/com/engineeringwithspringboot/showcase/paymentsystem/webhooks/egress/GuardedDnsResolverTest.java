@@ -38,12 +38,13 @@ class GuardedDnsResolverTest {
     }
 
     @Test
-    void letsPublicAddressesAndAllowedHostsThrough() throws Exception {
+    void letsPublicAddressesAndTheAllowedPortThrough() throws Exception {
         var dns = new GuardedDnsResolver(network(Map.of("shop.example", "93.184.215.14", "merchant-app", "10.0.0.7")),
-                new EgressPolicy(List.of("merchant-app")));
+                new EgressPolicy(List.of("merchant-app:31140")));
 
         assertThat(dns.resolve("shop.example")).hasSize(1);
-        assertThat(dns.resolve("merchant-app")).hasSize(1);
+        assertThat(dns.resolve("merchant-app", 31140)).hasSize(1);
+        assertThatThrownBy(() -> dns.resolve("merchant-app", 31156)).isInstanceOf(GuardedDnsResolver.BlockedAddressException.class);
     }
 
     @Test

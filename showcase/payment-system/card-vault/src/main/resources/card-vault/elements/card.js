@@ -60,8 +60,9 @@ function readCard() {
 }
 
 async function tokenize(card) {
+  const notNow = (code) => new Refusal(code ?? "unreachable", "Copperbell can't take cards right now. Try again in a moment.");
   const keyResponse = await fetch("key", { cache: "no-store" });
-  if (!keyResponse.ok) throw new Refusal("unreachable", "Copperbell can't take cards right now. Try again.");
+  if (!keyResponse.ok) throw notNow();
   const { keyId, jwk, now } = await keyResponse.json();
   const { kty, n, e, alg } = jwk;
   const key = await crypto.subtle.importKey("jwk", { kty, n, e, alg }, { name: "RSA-OAEP", hash: "SHA-256" }, false, ["encrypt"]);
@@ -78,6 +79,7 @@ async function tokenize(card) {
     const wrong = (body.errors ?? []).map((error) => error.field).filter((name) => name in fields);
     throw new Refusal("card-invalid", "This card can't be used. Check its details.", wrong);
   }
+  if (response.status >= 500) throw notNow(body.code);       // says nothing about the card
   throw new Refusal(body.code ?? "unreachable", "Copperbell couldn't read the card. Try again.");
 }
 
