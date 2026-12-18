@@ -1,0 +1,10 @@
+{
+  "movementId": "mv_0123456789abcdefABCDEFgh",
+  "kind": "transfer",
+  "userId": "usr_0123456789abcdefABCDEFgh",
+  "amount": 3000,
+  "payer": { "handle": "ada", "name": "Ada" },
+  "note": "lunch",
+  "reference": null,
+  "occurredAt": "2026-12-18T14:03:22.123456Z"
+}

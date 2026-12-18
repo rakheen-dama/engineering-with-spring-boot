@@ -81,6 +81,12 @@ a React UI and a deployment plan. The lesson modules are the *story*; the showca
 
 ## What changes from the lesson modules
 
+**The architecture is the lesson's finished version, not a new design.** Start from what the lesson runs by default (the
+options in its yaml files and `compose.yaml`): the same services, data stores and flows. Strip the ❌ options and the
+switches, then do it cleanly, as it should look in production: close the gaps found in the code, add the production defaults.
+A part is left out only if the lesson uses it for nothing but a ❌ option or an alternative that is off by default. Being able
+to do without something at this size is a "switch to … if" note in `ORIGIN.md`, not a reason to leave it out.
+
 | Lessons | Showcase |
 |---|---|
 | Several strategies behind `?strategy=` or config switches | **Only the chosen approach.** No strategy switches |
