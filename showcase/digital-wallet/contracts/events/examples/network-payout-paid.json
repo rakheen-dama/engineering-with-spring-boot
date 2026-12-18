@@ -1,0 +1,13 @@
+{
+  "id": "evt_0123456789abcdefABCDEFgh",
+  "type": "payout.paid",
+  "created": 1797602606,
+  "data": {
+    "object": {
+      "id": "po_0123456789abcdefABCDEFgh",
+      "reference": "co_0123456789abcdefABCDEFgh",
+      "amount": 2000,
+      "status": "paid"
+    }
+  }
+}

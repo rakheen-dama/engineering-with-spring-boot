@@ -50,5 +50,15 @@ include(
     ":contention:crowd",
 )
 
+// digital-wallet: Pennywell, a wallet that keeps its own books, plus a stand-in for the network, the bank and a crowd.
+include(
+    ":digital-wallet:gateway",
+    ":digital-wallet:wallet-service",
+    ":digital-wallet:funding-service",
+    ":digital-wallet:notification-service",
+    ":digital-wallet:outside-world",
+    ":digital-wallet:e2e-tests",
+)
+
 // The dashboard: starts, stops and watches the apps above (127.0.0.1:31000, never deployed).
 include(":dashboard:app")

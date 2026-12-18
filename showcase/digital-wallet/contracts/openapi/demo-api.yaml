@@ -1,0 +1,189 @@
+openapi: 3.1.0
+info:
+  title: The outside world's controls (stand-in)
+  version: "1"
+  description: >
+    NOT Pennywell. The payment network's faults and the simulated crowd, for the "Outside world" screen and for QA. The
+    gateway forwards /api/demo/... unchanged to outside-world when it has an address for it; in production it has none and
+    these paths are 404. They need no chosen person, but the account switcher must be on, else 401 `not-signed-in`. They
+    work while the network is quiet.
+servers: [{ url: "http://localhost:31100" }]
+security: []
+paths:
+  /api/demo/network/faults:
+    get:
+      x-service: outside-world
+      x-role: anyone
+      operationId: faults
+      summary: What is switched on
+      responses: { "200": { $ref: "#/components/responses/Faults" } }
+    put:
+      x-service: outside-world
+      x-role: anyone
+      operationId: setFaults
+      summary: Switch faults on or off
+      description: "Only the fields sent change. `quiet` stays until it is switched off. The others are for the next one only and switch themselves off when they happen. All off: send every field false."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                quiet: { type: boolean }
+                loseNextEvent: { type: boolean }
+                repeatNextEvent: { type: boolean }
+                failNextPayout: { type: boolean }
+                overchargeNextCard: { type: boolean }
+      responses:
+        "200": { $ref: "#/components/responses/Faults" }
+        "400": { $ref: "#/components/responses/Problem" }
+  /api/demo/network/lost-events/send:
+    post:
+      x-service: outside-world
+      x-role: anyone
+      operationId: sendLostEvents
+      summary: Send lost events now
+      description: Every event lost by `quiet` or `loseNextEvent`, oldest first, each once more with its own id and a new signature. Waits until each has been tried once.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [sent], properties: { sent: { type: integer } } } } } }
+  /api/demo/network/payouts/{id}/send-back:
+    post:
+      x-service: outside-world
+      x-role: anyone
+      operationId: sendPayoutBack
+      summary: Send a paid payout back
+      description: It becomes `returned`, with an event. 409 `payout-not-paid` in any other state; 404 when there is none.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, pattern: "^po_[0-9A-Za-z]{24}$" } }]
+      responses:
+        "200": { description: Returned, content: { application/json: { schema: { $ref: "network-api.yaml#/components/schemas/Payout" } } } }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /api/demo/network/records:
+    get:
+      x-service: outside-world
+      x-role: anyone
+      operationId: records
+      summary: What the network recorded, newest first, at most 50 of each; with reference, all for that one
+      parameters: [{ name: reference, in: query, schema: { type: string, maxLength: 64 }, description: tu_... or co_... }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [charges, payouts, events]
+                properties:
+                  charges: { type: array, items: { $ref: "network-api.yaml#/components/schemas/Charge" } }
+                  payouts: { type: array, items: { $ref: "network-api.yaml#/components/schemas/Payout" } }
+                  events:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, type, reference, state, attempts, createdAt, deliveredAt]
+                      properties:
+                        id: { type: string }
+                        type: { type: string }
+                        reference: { type: string }
+                        state: { type: string, enum: [waiting, delivered, lost, given_up], description: "waiting: to be sent or retried" }
+                        attempts: { type: integer }
+                        createdAt: { type: string, format: date-time }
+                        deliveredAt: { type: [string, "null"], format: date-time }
+  /api/demo/crowd/runs:
+    get:
+      x-service: outside-world
+      x-role: anyone
+      operationId: crowdRuns
+      summary: The crowd's runs, newest first, at most 10
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/CrowdRun" } } } } } } } }
+    post:
+      x-service: outside-world
+      x-role: anyone
+      operationId: startCrowd
+      summary: Start the lunch rush, or back and forth
+      description: >
+        lunch_rush: 40 customers (opened and topped up with 20.00 each on the first rush, 10 at a time, and used again
+        while they have enough) pay one shop 0.01 as fast as they are answered, for 15 s from the first payment.
+        back_and_forth: two people pay each other 1.00, 100 times each way, 32 at a time, with their own money. The crowd
+        uses the public API only, one run at a time (409 `crowd-busy`). 404 for a handle nobody has; 400 when `shop` isn't
+        a shop, or the two people are one.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - { type: object, additionalProperties: false, required: [kind, shop], properties: { kind: { const: lunch_rush }, shop: { $ref: "public-api.yaml#/components/schemas/Handle" } } }
+                - { type: object, additionalProperties: false, required: [kind, people], properties: { kind: { const: back_and_forth }, people: { type: array, minItems: 2, maxItems: 2, items: { $ref: "public-api.yaml#/components/schemas/Handle" } } } }
+      responses:
+        "202": { description: Started, content: { application/json: { schema: { $ref: "#/components/schemas/CrowdRun" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "502": { $ref: "#/components/responses/Problem" }
+  /api/demo/crowd/runs/{id}:
+    get:
+      x-service: outside-world
+      x-role: anyone
+      operationId: crowdRun
+      summary: One run and its tally so far
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, pattern: "^run_[0-9A-Za-z]{24}$" } }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CrowdRun" } } } }
+        "404": { $ref: "#/components/responses/Problem" }
+components:
+  responses:
+    Problem: { description: ProblemDetail with a code, content: { application/problem+json: { schema: { $ref: "public-api.yaml#/components/schemas/Problem" } } } }
+    Faults:
+      description: What is switched on now
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [quiet, loseNextEvent, repeatNextEvent, failNextPayout, overchargeNextCard, lostEvents]
+            properties:
+              quiet: { type: boolean, description: "the network does what it is asked, but nothing under /v1 is answered (each call is held 10 s, then 504 network-quiet) and its events are lost" }
+              loseNextEvent: { type: boolean }
+              repeatNextEvent: { type: boolean, description: "the next event is sent twice, under two ids" }
+              failNextPayout: { type: boolean }
+              overchargeNextCard: { type: boolean, description: the next charge that succeeds takes 1.00 more than asked }
+              lostEvents: { type: integer, description: waiting for lost-events/send }
+  schemas:
+    CrowdRun:
+      type: object
+      required: [id, kind, state, shop, people, startedAt, firstPaymentAt, endedAt, error, told, ledger]
+      properties:
+        id: { type: string }
+        kind: { type: string, enum: [lunch_rush, back_and_forth] }
+        state: { type: string, enum: [preparing, paying, finishing, done, failed], description: "preparing: opening and topping up customers. finishing: no new payments; waiting for answers to the last ones. failed: it couldn't prepare, or outside-world was restarted" }
+        shop: { type: [string, "null"] }
+        people: { type: array, items: { type: string }, description: of back_and_forth; empty for a rush }
+        startedAt: { type: string, format: date-time }
+        firstPaymentAt: { type: [string, "null"], format: date-time }
+        endedAt: { type: [string, "null"], format: date-time }
+        error: { type: [string, "null"], description: of a failed one }
+        told:
+          type: object
+          description: What the customers were told. payments = paid + refused + failed + waiting + givenUp.
+          required: [payments, paid, paidAmount, repeated, refused, failed, waiting, givenUp, retries]
+          properties:
+            payments: { type: integer, description: started }
+            paid: { type: integer, description: "answered 201, or 200 to a retry" }
+            paidAmount: { type: integer, format: int64 }
+            repeated: { type: integer, description: "of those paid: the first answer was lost, and the retry heard that it had been paid" }
+            refused: { type: integer, description: answered 4xx insufficient-funds }
+            failed: { type: integer, description: "any other 4xx; a bug" }
+            waiting: { type: integer, description: without an answer so far }
+            givenUp: { type: integer, description: no answer for 120 s }
+            retries: { type: integer, description: "calls sent again with their key, every 1 s" }
+        ledger:
+          description: What the wallet says moved, read through the public API when the run begins and whenever this is asked. null until the first payment.
+          oneOf:
+            - { type: "null" }
+            - type: object
+              required: [received, agrees]
+              properties:
+                received: { type: integer, format: int64, description: "lunch_rush: how much the shop's balance has grown. back_and_forth: how much the two balances together have changed, which must be 0" }
+                agrees: { type: boolean, description: "received = told.paidAmount for a rush, 0 for back and forth. While payments are under way it may be false" }

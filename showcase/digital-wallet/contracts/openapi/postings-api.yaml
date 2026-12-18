@@ -1,0 +1,93 @@
+openapi: 3.1.0
+info:
+  title: wallet-service, for funding-service
+  version: "1"
+  description: >
+    How money from and to the outside world is posted. Only funding-service's token opens these paths, and it opens no
+    others. The gateway never routes /internal. Nothing here takes X-User-Id: funding-service has checked whose request
+    it is.
+servers: [{ url: "http://localhost:31101" }]
+security: [{ callerToken: [] }]
+paths:
+  /internal/accounts/{userId}:
+    get:
+      x-service: wallet-service
+      operationId: accountOfUser
+      summary: The caller's own account, before a top-up or cash-out is recorded
+      description: 404 `not-found` when there is no such person; funding-service then answers its caller 401 `person-unknown`.
+      parameters: [{ name: userId, in: path, required: true, schema: { type: string, pattern: "^usr_[0-9A-Za-z]{24}$" } }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [accountId], properties: { accountId: { type: string, pattern: "^acc_[0-9A-Za-z]{24}$" } } } } } }
+        "404": { $ref: "#/components/responses/Problem" }
+  /internal/postings:
+    post:
+      x-service: wallet-service
+      operationId: post
+      summary: Post one step of a top-up or cash-out
+      description: >
+        One database transaction, final when it answers. 201 the first time, 200 with `replayed: true` for a repeat under
+        the same key. The key is the kind with hyphens, a colon and the reference: `top-up:tu_...`, `cash-out-given-back:co_...`. Keys are funding-service's own: no person's key can be one of them.
+        No answer, 503 or any other 5xx: send it again, it can't post twice.
+
+
+        Refusals are final for that request. 422 `insufficient-funds`, for a hold, with `balance`. 409
+        `movement-recorded`: this step, or the other outcome of this cash-out, was posted under another key. 409
+        `cash-out-not-held`: paid or given back without a hold of the same amount and account. 409 `cash-out-not-paid`:
+        returned without having been paid. 404 `not-found`: no such account. 422 `idempotency-key-reused`.
+      parameters:
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, minLength: 1, maxLength: 255 }, example: "cash-out-hold:co_0123456789abcdefABCDEFgh" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [kind, accountId, amount, reference]
+              properties:
+                kind: { type: string, enum: [top_up, cash_out_hold, cash_out_paid, cash_out_given_back, cash_out_returned] }
+                accountId: { type: string, description: whose top-up or cash-out it is; also for cash_out_paid, which touches no balance of theirs }
+                amount: { type: integer, format: int64, minimum: 1, maximum: 1000000 }
+                reference: { type: string, pattern: "^(tu|co)_[0-9A-Za-z]{24}$" }
+      responses:
+        "200": { $ref: "#/components/responses/Posted" }
+        "201": { $ref: "#/components/responses/Posted" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+  /internal/totals:
+    get:
+      x-service: wallet-service
+      operationId: totals
+      summary: What the ledger has booked with the outside world, read in one snapshot
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [toppedUp, onHold, paidOut]
+                properties:
+                  toppedUp: { type: integer, format: int64, description: "minus the balance of sys:funding" }
+                  onHold: { type: integer, format: int64, description: "the balance of sys:on-hold" }
+                  paidOut: { type: integer, format: int64, description: "the balance of sys:paid-out: paid and not returned" }
+components:
+  securitySchemes:
+    callerToken: { type: apiKey, in: header, name: X-Caller-Token, description: FUNDING_TO_WALLET_TOKEN }
+  responses:
+    Problem: { description: ProblemDetail with a code, content: { application/problem+json: { schema: { $ref: "public-api.yaml#/components/schemas/Problem" } } } }
+    Posted:
+      description: Posted, now (201) or before (200)
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [movementId, occurredAt, replayed, facts]
+            properties:
+              movementId: { type: string }
+              occurredAt: { type: string, format: date-time, description: when it was first posted }
+              replayed: { type: boolean }
+              facts: { $ref: "public-api.yaml#/components/schemas/Facts" }

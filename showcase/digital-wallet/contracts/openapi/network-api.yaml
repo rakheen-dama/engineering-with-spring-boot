@@ -1,0 +1,132 @@
+openapi: 3.1.0
+info:
+  title: The payment network (stand-in)
+  version: "1"
+  description: >
+    NOT Pennywell. A card processor and bank as funding-service sees them, played by outside-world. Shaped like Stripe's
+    API. Everything is kept in its database, so a restart forgets nothing.
+
+
+    What an answer means to the caller. 200 or 201: the object, as it is now. 422 `charge-refused` or `payout-refused`: a
+    clear no, promised for good: nothing was created under this key and nothing will be. Anything else, 504
+    `network-quiet`, other 4xx and 5xx and a timeout included, says nothing about what happened: ask for the reference.
+servers: [{ url: "http://localhost:31140" }]
+security: [{ callerToken: [] }]
+paths:
+  /v1/payment-methods:
+    post:
+      x-service: outside-world
+      operationId: createPaymentMethod
+      summary: Turn a one-time token into a card or bank that can be charged or paid
+      description: The same test token always gives the same payment method.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [token], properties: { token: { $ref: "public-api.yaml#/components/schemas/TestToken" } } } } }
+      responses:
+        "201":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, kind, brand, last4]
+                properties: { id: { type: string, pattern: "^npm_[a-z0-9_]{1,40}$" }, kind: { type: string, enum: [card, bank] }, brand: { type: string, examples: [Visa, Test Bank] }, last4: { type: string, pattern: "^[0-9]{4}$" } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "504": { $ref: "#/components/responses/Problem" }
+  /v1/charges:
+    post:
+      x-service: outside-world
+      operationId: charge
+      summary: Charge a card
+      description: >
+        Answers `processing`; about 2 s later it is `succeeded` or `failed`, and an event says so. The same key again
+        gives the same charge as it is now (200); with another body it is 422 `idempotency-key-reused`. 422
+        `charge-refused` for something that is no card here.
+      parameters: [{ $ref: "#/components/parameters/Key" }]
+      requestBody: { $ref: "#/components/requestBodies/Create" }
+      responses:
+        "200": { description: The one this key made, content: { application/json: { schema: { $ref: "#/components/schemas/Charge" } } } }
+        "201": { description: Accepted, content: { application/json: { schema: { $ref: "#/components/schemas/Charge" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "504": { $ref: "#/components/responses/Problem" }
+    get:
+      x-service: outside-world
+      operationId: charges
+      summary: The charge for a reference, or all charges, oldest first
+      description: "With `reference`: an empty list means the network has never heard of it. Without: a page after `after`."
+      parameters: [{ $ref: "#/components/parameters/Reference" }, { $ref: "#/components/parameters/After" }, { $ref: "#/components/parameters/PageSize" }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items, next], properties: { items: { type: array, items: { $ref: "#/components/schemas/Charge" } }, next: { $ref: "#/components/schemas/Next" } } } } } }
+        "504": { $ref: "#/components/responses/Problem" }
+  /v1/payouts:
+    post:
+      x-service: outside-world
+      operationId: payout
+      summary: Pay money to a bank account
+      description: >
+        Answers `processing`; about 2 s later it is `paid` or `failed`. A paid one can still come back: `returned`. Keys
+        as for charges. 422 `payout-refused` for something that is no bank here.
+      parameters: [{ $ref: "#/components/parameters/Key" }]
+      requestBody: { $ref: "#/components/requestBodies/Create" }
+      responses:
+        "200": { description: The one this key made, content: { application/json: { schema: { $ref: "#/components/schemas/Payout" } } } }
+        "201": { description: Accepted, content: { application/json: { schema: { $ref: "#/components/schemas/Payout" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "504": { $ref: "#/components/responses/Problem" }
+    get:
+      x-service: outside-world
+      operationId: payouts
+      summary: The payout for a reference, or all payouts, oldest first
+      parameters: [{ $ref: "#/components/parameters/Reference" }, { $ref: "#/components/parameters/After" }, { $ref: "#/components/parameters/PageSize" }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items, next], properties: { items: { type: array, items: { $ref: "#/components/schemas/Payout" } }, next: { $ref: "#/components/schemas/Next" } } } } } }
+        "504": { $ref: "#/components/responses/Problem" }
+components:
+  securitySchemes:
+    callerToken: { type: apiKey, in: header, name: X-Caller-Token, description: FUNDING_TO_NETWORK_TOKEN }
+  parameters:
+    Key: { name: Idempotency-Key, in: header, required: true, schema: { type: string, minLength: 1, maxLength: 255 }, description: the top-up's or cash-out's id }
+    Reference: { name: reference, in: query, schema: { type: string, maxLength: 64 } }
+    After: { name: after, in: query, schema: { type: string, maxLength: 64 }, description: the previous page's next }
+    PageSize: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+  requestBodies:
+    Create:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [amount, paymentMethod, reference]
+            properties:
+              amount: { type: integer, format: int64, minimum: 1 }
+              paymentMethod: { type: string, maxLength: 64, description: npm_... }
+              reference: { type: string, minLength: 1, maxLength: 64, description: ours; every answer and event repeats it }
+  responses:
+    Problem: { description: ProblemDetail with a code, content: { application/problem+json: { schema: { $ref: "public-api.yaml#/components/schemas/Problem" } } } }
+  schemas:
+    Next: { type: [string, "null"], description: null on the last page }
+    Charge:
+      type: object
+      required: [id, reference, amount, status, failureCode, createdAt, settledAt]
+      properties:
+        id: { type: string, pattern: "^ch_[0-9A-Za-z]{24}$" }
+        reference: { type: string }
+        amount: { type: integer, format: int64, description: "what was charged. Compare it: it can differ from what was asked" }
+        status: { type: string, enum: [processing, succeeded, failed] }
+        failureCode: { type: [string, "null"], enum: [card_declined, null] }
+        createdAt: { type: string, format: date-time }
+        settledAt: { type: [string, "null"], format: date-time }
+    Payout:
+      type: object
+      required: [id, reference, amount, status, failureCode, createdAt, settledAt]
+      properties:
+        id: { type: string, pattern: "^po_[0-9A-Za-z]{24}$" }
+        reference: { type: string }
+        amount: { type: integer, format: int64 }
+        status: { type: string, enum: [processing, paid, failed, returned] }
+        failureCode: { type: [string, "null"], enum: [account_closed, null], description: of a failed or returned one }
+        createdAt: { type: string, format: date-time }
+        settledAt: { type: [string, "null"], format: date-time }

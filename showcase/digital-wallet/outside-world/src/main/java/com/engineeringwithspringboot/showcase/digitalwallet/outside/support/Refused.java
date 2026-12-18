@@ -1,0 +1,71 @@
+package com.engineeringwithspringboot.showcase.digitalwallet.outside.support;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.springframework.http.HttpStatus;
+
+/**
+ * "No, and here is why": a request the rules turn down. Thrown inside the transaction, so whatever the request had
+ * already written rolls back with it. Answered as a ProblemDetail whose {@code code} clients act on
+ * (contracts/README.md, "Error codes"). It is an ordinary outcome, so it carries no stack trace.
+ */
+public class Refused extends RuntimeException {
+
+    public enum Code {
+        IDEMPOTENCY_KEY_REUSED(HttpStatus.UNPROCESSABLE_CONTENT, "Idempotency key reused"),
+        CHARGE_REFUSED(HttpStatus.UNPROCESSABLE_CONTENT, "Charge refused"),
+        PAYOUT_REFUSED(HttpStatus.UNPROCESSABLE_CONTENT, "Payout refused"),
+        PAYOUT_NOT_PAID(HttpStatus.CONFLICT, "Payout not paid"),
+        CROWD_BUSY(HttpStatus.CONFLICT, "The crowd is busy"),
+        PENNYWELL_UNAVAILABLE(HttpStatus.BAD_GATEWAY, "Pennywell unavailable"),
+        NETWORK_QUIET(HttpStatus.GATEWAY_TIMEOUT, "The network is quiet");
+
+        private final HttpStatus status;
+        private final String title;
+
+        Code(HttpStatus status, String title) {
+            this.status = status;
+            this.title = title;
+        }
+
+        public HttpStatus status() {
+            return status;
+        }
+
+        public String title() {
+            return title;
+        }
+
+        /** As the API says it, e.g. {@code idempotency-key-reused}. */
+        public String key() {
+            return name().toLowerCase().replace('_', '-');
+        }
+    }
+
+    private final Code code;
+    private final Map<String, Object> properties = new LinkedHashMap<>();
+
+    public Refused(Code code, String detail) {
+        super(detail, null, false, false);
+        this.code = code;
+    }
+
+    /** An extra field of the ProblemDetail. */
+    public Refused with(String name, Object value) {
+        properties.put(name, value);
+        return this;
+    }
+
+    public Refused because(Fact... facts) {
+        return with("facts", List.of(facts));
+    }
+
+    public Code code() {
+        return code;
+    }
+
+    public Map<String, Object> properties() {
+        return properties;
+    }
+}

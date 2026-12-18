@@ -1,0 +1,10 @@
+{
+  "movementId": "mv_3123456789abcdefABCDEFgh",
+  "kind": "cash_out_paid",
+  "userId": "usr_0123456789abcdefABCDEFgh",
+  "amount": 2000,
+  "payer": null,
+  "note": null,
+  "reference": "co_0123456789abcdefABCDEFgh",
+  "occurredAt": "2026-12-18T14:03:26.5Z"
+}

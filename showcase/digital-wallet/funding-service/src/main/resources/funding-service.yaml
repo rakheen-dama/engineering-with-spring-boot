@@ -1,0 +1,120 @@
+# funding-service: money in and out. Every value that differs between environments comes from an
+# environment variable (.env.example lists them); the defaults here are production's, except addresses, which are for
+# bootRun against `run.sh infra` on this machine. No secret has a default.
+server:
+  port: ${PORT:31102}
+  shutdown: graceful
+
+spring:
+  application:
+    name: funding-service
+  jackson:                                        # numbers are read as sent: 1.5 is not a whole number, and "12" is
+    deserialization:                               # not a number (no silent truncation); a field the request doesn't
+      accept-float-as-int: false                   # have is refused (a client's response records that should tolerate
+      fail-on-unknown-properties: true             # new fields say so: @JsonIgnoreProperties(ignoreUnknown = true))
+    mapper:
+      allow-coercion-of-scalars: false
+  threads:
+    virtual:
+      enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 25s
+  mvc:
+    problemdetails:
+      enabled: true                                # errors are RFC 9457 ProblemDetail
+  datasource:
+    url: ${FUNDING_DB_URL:jdbc:postgresql://localhost:31120/funding}
+    username: ${FUNDING_DB_USER:funding}
+    password: ${FUNDING_DB_PASSWORD}
+    hikari:
+      maximum-pool-size: ${FUNDING_DB_POOL:10}
+      connection-timeout: 1000                     # ms; then the request is answered 503. Short, because in an outage
+      validation-timeout: 1000                     # every request waits this long, holding its memory
+      # A stuck lock or query becomes a 503, not a request that hangs.
+      connection-init-sql: SET statement_timeout = '5s'; SET lock_timeout = '3s'
+      data-source-properties:
+        connectTimeout: 3                          # s
+        loginTimeout: 5                            # s; else the pool would allow a new connection 1 s in all
+        socketTimeout: 10                         # s; a server that vanished without closing the connection
+  flyway:
+    locations: classpath:db/funding                   # not db/migration: the end-to-end test shares one classpath
+
+management:
+  server:
+    port: ${MANAGEMENT_PORT:31152}   # actuator on its own port: probes and Prometheus, never on one the gateway forwards to
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db   # the database only
+  otlp:
+    metrics:
+      export:
+        enabled: false     # metrics are scraped from /actuator/prometheus; Jaeger takes traces only
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING:0.1}         # of the traces that start here; a caller's decision is followed
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTLP_TRACES_ENDPOINT:http://localhost:31131/v1/traces}
+
+logging:
+  level:                                           # else a stack trace at every probe while Postgres is away; what
+    org.springframework.boot.jdbc.health.DataSourceHealthIndicator: ERROR       # fails for it says so once
+  structured:
+    format:
+      console: ${LOG_FORMAT:ecs}                   # JSON lines with the trace id; LOG_FORMAT= for plain text
+
+springdoc:
+  api-docs:
+    enabled: ${API_DOCS_ENABLED:true}                # stated, not defaulted (springdoc warns otherwise)
+    path: /v3/api-docs
+  swagger-ui:
+    enabled: false                                 # the gateway serves one Swagger UI for every service
+
+funding:
+  wallet:
+    url: ${WALLET_URL:http://localhost:31101}
+    token: ${FUNDING_TO_WALLET_TOKEN}
+    connect-timeout: 1s
+    account-timeout: 1s                                    # who is calling: one try, before anything is recorded
+    posting-timeout: 8s                                    # longer than the wallet's own 5.5 s; tried twice, same key
+  network:
+    url: ${PAYMENT_NETWORK_URL:http://localhost:31140}
+    token: ${FUNDING_TO_NETWORK_TOKEN}
+    connect-timeout: 1s
+    link-timeout: 5s                                       # once
+    charge-timeout: 5s                                     # tried twice, same key
+    payout-timeout: 5s                                     # once: no answer means unknown, and the worker takes over
+    lookup-timeout: 2s                                     # once: the next round asks again
+  webhook:
+    secret: ${NETWORK_WEBHOOK_SECRET}
+    tolerance: 5m                                          # a signature older than this is refused
+    retention: 30d
+  settle:                                                  # the worker that finds out how top-ups and cash-outs ended
+    poll-interval: 1s
+    workers: 4
+    batch: 20
+    first-check: 30s                                       # after creation: longer than any live request (22 s)
+    check-base: 5s                                         # after an unanswered payout; doubled after each question
+    check-max: ${SETTLE_CHECK_MAX:1h}                      # compose: 1m
+    give-up-after: 12h                                     # then a person looks; networks keep a key at least 24 h
+  books:
+    interval: ${FUNDING_BOOKS_INTERVAL:10m}
+    page: 500                                              # charges and payouts read from the network at a time
+    recheck-after: 2s                                      # before a difference is called unexplained
+
+callers:                                                 # who may call this service (CallerRules says what)
+  gateway: ${GATEWAY_TO_FUNDING_TOKEN}
+
+api:
+  max-body-size: ${API_MAX_BODY_SIZE:64KB}           # larger request bodies are refused with 413 (BodyLimit)
+  max-concurrent-requests: ${API_MAX_CONCURRENT_REQUESTS:256}   # refused above it (503 busy); about 0.15 MB of heap each
