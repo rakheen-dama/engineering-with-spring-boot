@@ -98,8 +98,9 @@ export function useAttempt<B, A>(path: string, changed: () => void): Attempt<B, 
       const asking: State<B, A> = { ...last, asked, seen: false };
       // First into memory, where the second click and Send again find it; then, if the browser lets us, for a reload.
       set({ ...asking, phase: "sending" });
-      if (!keep(path, { key: last.key, asked })) {
-        asking.kept = false;
+      const saved = keep(path, { key: last.key, asked });
+      if (saved !== asking.kept) {
+        asking.kept = saved;
         set({ ...asking, phase: "sending" });
       }
       try {

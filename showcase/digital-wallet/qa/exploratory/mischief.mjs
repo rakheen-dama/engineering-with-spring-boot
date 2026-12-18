@@ -55,7 +55,7 @@ if (part("returns")) {
     const c = (await ada.cashOut(100)).json;
     ids.push(c.id);
     const payout = (await records(c.id)).payouts[0];
-    for (let r; (r = await http("POST", `/api/demo/network/payouts/${payout.id}/send-back`)).status !== 200;) await sleep(i * 10);
+    await until(`payout ${i + 1} can be sent back`, 30, async () => (await http("POST", `/api/demo/network/payouts/${payout.id}/send-back`)).status === 200, 5 + i * 10);
   }
   for (const id of ids) await until(`${id} returned`, 60, async () => (await ada.one("cash-outs", id)).status === "returned");
   check(ada.row().amount === 10_000 && ids.every((id) => kinds(id) === "hold > paid > returned"), "all six are back, through every step", `${ada.row().amount}; ${tally(ids.map(kinds))}`);

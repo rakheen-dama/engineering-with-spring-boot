@@ -3,10 +3,12 @@ package com.engineeringwithspringboot.showcase.digitalwallet.wallet.web;
 import io.micrometer.common.KeyValue;
 import io.micrometer.observation.ObservationFilter;
 import io.micrometer.observation.ObservationPredicate;
+import java.nio.charset.StandardCharsets;
 import java.util.regex.Pattern;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.server.observation.ServerRequestObservationContext;
+import org.springframework.web.util.UriUtils;
 
 /**
  * Keeps traces to work someone asked for. Without this, every run of a scheduled task and every health probe starts
@@ -22,11 +24,28 @@ class Observations {
     @Bean
     ObservationFilter noUserIds() {
         return context -> {
-            context.getHighCardinalityKeyValues().stream().filter(each -> USER_ID.matcher(each.getValue()).find()).toList()
-                    .forEach(each -> context.addHighCardinalityKeyValue(KeyValue.of(each.getKey(),
-                            USER_ID.matcher(each.getValue()).replaceAll("usr_..."))));
+            context.getHighCardinalityKeyValues().stream().toList().forEach(each -> {
+                var hidden = withoutUserIds(each.getValue());
+                if (!hidden.equals(each.getValue())) {
+                    context.addHighCardinalityKeyValue(KeyValue.of(each.getKey(), hidden));
+                }
+            });
             return context;
         };
+    }
+
+    /** Looks at the address as it reads when decoded: {@code usr%5F...} is the same id. */
+    static String withoutUserIds(String value) {
+        var decoded = value;
+        if (value.indexOf('%') >= 0) {
+            try {
+                decoded = UriUtils.decode(value, StandardCharsets.UTF_8);
+            } catch (IllegalArgumentException e) {
+                // not an encoding: look at it as it is
+            }
+        }
+        var id = USER_ID.matcher(decoded);
+        return id.find() ? id.replaceAll("usr_...") : value;
     }
 
     @Bean

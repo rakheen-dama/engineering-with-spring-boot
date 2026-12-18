@@ -114,7 +114,7 @@ funding:
     check-max: ${SETTLE_CHECK_MAX:1h}                      # compose: 1m
     give-up-after: 12h                                     # then a person looks; networks keep a key at least 24 h
   books:
-    first-after: 1m                                        # after a start: what we missed while we were away
+    first-after: ${FUNDING_BOOKS_FIRST_AFTER:1m}           # after a start: what we missed while we were away
     interval: ${FUNDING_BOOKS_INTERVAL:10m}
     page: 500                                              # charges and payouts read from the network at a time
     recheck-after: 2s                                      # before a difference is called unexplained

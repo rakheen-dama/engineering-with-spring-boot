@@ -52,7 +52,7 @@ class InboxTest extends NotificationTest {
         int pages = 0;
         do {
             var page = call(HttpMethod.GET, ada,
-                    "/api/notifications?limit=3" + "&cursor=" + (cursor == null ? "" : cursor)).getBody();
+                    "/api/notifications?limit=3" + (cursor == null ? "" : "&cursor=" + cursor)).getBody();
             seen.addAll(movements(page));
             assertThat(page.path("unread").asLong()).isEqualTo(7);
             cursor = page.path("nextCursor").isNull() ? null : page.path("nextCursor").asString();
@@ -61,6 +61,8 @@ class InboxTest extends NotificationTest {
 
         assertThat(pages).isEqualTo(3);
         assertThat(seen.reversed()).isEqualTo(all);
+        assertThat(movements(call(HttpMethod.GET, ada, "/api/notifications?limit=3&cursor=").getBody()))
+                .as("an empty cursor is none").isEqualTo(seen.subList(0, 3));
     }
 
     @ParameterizedTest
