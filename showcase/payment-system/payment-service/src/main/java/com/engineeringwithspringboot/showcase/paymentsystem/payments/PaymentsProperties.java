@@ -31,9 +31,11 @@ public record PaymentsProperties(String secretsKey, Vault vault, Duration abando
      * @param createTopics      declare the two topics at startup
      * @param registerConnector register the connector and keep it running (a background loop)
      * @param databaseHost      the database as Kafka Connect reaches it
+     * @param checkInterval     how often the connector is looked at (and a failed one restarted)
      */
     public record ChangeStream(boolean createTopics, boolean registerConnector, URI connectUrl, String connector,
                                String slot, String topicPrefix, int partitions, short topicReplicas, Duration heartbeat,
-                               String databaseHost, int databasePort, String databaseName, String databaseUser) {
+                               String databaseHost, int databasePort, String databaseName, String databaseUser,
+                               Duration checkInterval) {
     }
 }

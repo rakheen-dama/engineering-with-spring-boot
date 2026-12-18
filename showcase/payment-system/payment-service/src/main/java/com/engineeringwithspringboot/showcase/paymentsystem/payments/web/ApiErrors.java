@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.TypeMismatchException;
 import org.springframework.core.NestedRuntimeException;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpHeaders;
@@ -29,6 +30,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.filter.ServerHttpObservationFilter;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.exc.InvalidFormatException;
@@ -79,6 +81,15 @@ class ApiErrors extends ResponseEntityExceptionHandler {
             }
         }
         return invalid(ex, errors, headers, request);
+    }
+
+    /** A parameter of the wrong type, e.g. {@code limit=many}. Spring's own answer would repeat the value sent. */
+    @Override
+    protected ResponseEntity<Object> handleTypeMismatch(TypeMismatchException ex, HttpHeaders headers,
+            HttpStatusCode status, WebRequest request) {
+        var name = ex instanceof MethodArgumentTypeMismatchException argument ? argument.getName() : "parameter";
+        var message = ex.getRequiredType() == int.class ? "must be a whole number" : "has the wrong type";
+        return invalid(ex, List.of(new FieldProblem(name, message)), headers, request);
     }
 
     /** Unreadable bodies: too large (413), a field that isn't one or of the wrong type (named), or not JSON at all. */

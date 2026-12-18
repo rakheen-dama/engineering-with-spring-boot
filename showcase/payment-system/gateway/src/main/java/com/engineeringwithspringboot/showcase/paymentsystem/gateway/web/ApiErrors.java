@@ -34,10 +34,9 @@ import tools.jackson.databind.exc.UnrecognizedPropertyException;
 /**
  * Errors are ProblemDetail (RFC 9457), each with a {@code code} (contracts/README.md, "Error codes"). Bad input is 400
  * {@code invalid-request} with an {@code errors} list of {@code {field, message}}, and the detail repeats it in one
- * line. A refusal by the rules ({@link Refused}) carries its own code. A body over the size limit ({@link BodyLimit})
- * is 413. A 5xx marks the request's span as failed. Anything else is a 500 without its internals. This is for the
- * gateway's own endpoints; what a service answered passes through unchanged, and one that didn't answer is
- * {@link UpstreamErrors}'.
+ * line. A refusal by the rules ({@link Refused}) carries its own code. A 5xx marks the request's span as failed. Anything
+ * else is a 500 without its internals. This is for the gateway's own endpoints; what a service answered passes through
+ * unchanged, and one that didn't answer is {@link UpstreamErrors}'.
  * <p>
  * A message names the field and what was expected, never the value that was sent: it may be what a customer typed.
  */
@@ -78,13 +77,10 @@ class ApiErrors extends ResponseEntityExceptionHandler {
         return invalid(ex, errors, headers, request);
     }
 
-    /** Unreadable bodies: too large (413), a field that isn't one or of the wrong type (named), or not JSON at all. */
+    /** Unreadable bodies: a field that isn't one or of the wrong type (named), or not JSON at all. */
     @Override
     protected ResponseEntity<Object> handleHttpMessageNotReadable(HttpMessageNotReadableException ex,
             HttpHeaders headers, HttpStatusCode status, WebRequest request) {
-        if (BodyLimit.exceeded(ex)) {
-            return handleExceptionInternal(ex, BodyLimit.problem(), headers, HttpStatus.CONTENT_TOO_LARGE, request);
-        }
         for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
             if (cause instanceof MismatchedInputException mismatch && !mismatch.getPath().isEmpty()) {
                 return invalid(ex, List.of(new FieldProblem(path(mismatch), message(mismatch))), headers, request);
@@ -136,6 +132,10 @@ class ApiErrors extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     ProblemDetail unexpected(Exception e, HttpServletRequest request) {
+        var refusal = SessionStoreErrors.refusal(e);
+        if (refusal != null) {
+            return refused(refusal);
+        }
         failed(e, request);
         log.error("unexpected error", e);
         return problem(HttpStatus.INTERNAL_SERVER_ERROR, "unexpected", "unexpected error; see the logs");

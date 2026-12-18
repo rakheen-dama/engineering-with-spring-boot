@@ -22,6 +22,7 @@ import org.testcontainers.utility.MountableFile;
         "spring.config.name=payment-service", "management.server.port=0", "management.tracing.export.enabled=false",
         "LOG_FORMAT=", "PAYMENTS_DB_PASSWORD=" + SmokeTest.PASSWORD,
         "GATEWAY_TO_PAYMENTS_TOKEN=test-token-gateway_to_payments_token",
+        "PAYMENTS_CREATE_TOPICS=false", "PAYMENTS_REGISTER_CONNECTOR=false",
         "PAYMENTS_SECRETS_KEY=0123456789abcdef0123456789abcdef",
         "PAYMENTS_TO_VAULT_TOKEN=test-token-payments_to_vault_token",
         "RECONCILIATION_TO_PAYMENTS_TOKEN=test-token-reconciliation_to_payments_token"})

@@ -18,9 +18,12 @@ dependencies {
     testImplementation("org.testcontainers:testcontainers-postgresql")
     testImplementation("org.testcontainers:testcontainers-kafka")
     testImplementation("org.awaitility:awaitility")
+    testImplementation("io.opentelemetry:opentelemetry-sdk-testing")   // spans kept in memory
 }
 
 tasks.withType<Test>().configureEach {
     // The tests run compose's database init script: the real users, with their real rights.
     inputs.dir("../postgres").withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("postgresInit")
+    // The recorded changes and the signature's worked example.
+    inputs.dir("../contracts").withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("contracts")
 }

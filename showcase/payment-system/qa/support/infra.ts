@@ -15,10 +15,10 @@ export function service(app: string, name: string) {
   const container = `showcase-${app}-${name}-1`;
   const namespace = `showcase-${app}`;
   return {
-    /** Stops it cleanly (SIGTERM, graceful shutdown). */
-    stop() {
+    /** Stops it cleanly (SIGTERM, graceful shutdown). The services take up to 20 s; docker's own 10 s would cut them off. */
+    stop(graceSeconds = 30) {
       if (env === "k3d") run("kubectl", ["--context", context, "-n", namespace, "scale", `deployment/${name}`, "--replicas=0"]);
-      else run("docker", ["stop", container]);
+      else run("docker", ["stop", "-t", String(graceSeconds), container]);
     },
     /** Kills it without warning (SIGKILL): no graceful shutdown, in-flight work is lost. */
     kill() {

@@ -20,7 +20,7 @@ import org.testcontainers.utility.MountableFile;
 @Testcontainers
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "spring.config.name=webhook-service", "management.server.port=0", "management.tracing.export.enabled=false",
-        "LOG_FORMAT=", "WEBHOOKS_DB_PASSWORD=" + SmokeTest.PASSWORD,
+        "LOG_FORMAT=", "spring.kafka.listener.auto-startup=false", "WEBHOOKS_DB_PASSWORD=" + SmokeTest.PASSWORD,
         "GATEWAY_TO_WEBHOOKS_TOKEN=test-token-gateway_to_webhooks_token",
         "WEBHOOKS_SECRETS_KEY=0123456789abcdef0123456789abcdef"})
 class SmokeTest {

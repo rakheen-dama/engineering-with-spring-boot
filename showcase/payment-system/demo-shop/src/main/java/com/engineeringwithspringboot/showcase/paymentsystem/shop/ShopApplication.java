@@ -3,6 +3,7 @@ package com.engineeringwithspringboot.showcase.paymentsystem.shop;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
 /**
  * NOT part of Copperbell: a stand-in for a customer of ours, the shop Demo Mugs. A checkout page with Copperbell's card
@@ -11,6 +12,7 @@ import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
  */
 @SpringBootApplication
 @ConfigurationPropertiesScan
+@EnableScheduling
 public class ShopApplication {
 
     /** The config file's name: the services share a classpath in the end-to-end test. */

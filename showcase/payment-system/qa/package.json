@@ -7,6 +7,9 @@
   },
   "scripts": {
     "test": "playwright test",
+    "checks": "playwright test -c checks/playwright.config.ts",
+    "screens": "playwright test -c screens/playwright.config.ts",
+    "typecheck": "tsc --noEmit -p .",
     "report": "playwright show-report"
   },
   "devDependencies": {

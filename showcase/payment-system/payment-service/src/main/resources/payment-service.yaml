@@ -38,6 +38,9 @@ spring:
     locations: classpath:db/payments                 # not db/migration: the end-to-end test shares one classpath
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:31122}   # only to declare the change stream's topics
+    admin:
+      auto-create: false                           # StreamTopics does it in the background: a start never waits for Kafka
+      operation-timeout: 10s
 
 management:
   server:
@@ -52,7 +55,7 @@ management:
         enabled: true
       group:
         readiness:
-          include: readinessState,db
+          include: readinessState,db,changeStreamStart   # the last: UP for good once the change stream has started once
   otlp:
     metrics:
       export:
@@ -102,6 +105,7 @@ payments:
     partitions: 3
     topic-replicas: ${KAFKA_REPLICATION_FACTOR:1}
     heartbeat: 10s
+    check-interval: 5s                                     # the dashboard's view of the connector is at most this old
     database-host: ${PAYMENTS_CDC_DATABASE_HOST:postgres}  # the database as Kafka Connect reaches it
     database-port: ${PAYMENTS_CDC_DATABASE_PORT:5432}
     database-name: ${PAYMENTS_CDC_DATABASE_NAME:payments}

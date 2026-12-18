@@ -3,7 +3,7 @@
 # bootRun against `run.sh infra` on this machine. No secret has a default.
 server:
   port: ${PORT:31141}
-  shutdown: graceful
+  shutdown: immediate                             # a held answer must not keep a stopping stand-in alive
 
 spring:
   application:

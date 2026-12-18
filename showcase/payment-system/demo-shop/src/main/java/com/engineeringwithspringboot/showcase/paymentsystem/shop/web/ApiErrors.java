@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.TypeMismatchException;
 import org.springframework.core.NestedRuntimeException;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpHeaders;
@@ -79,6 +80,13 @@ class ApiErrors extends ResponseEntityExceptionHandler {
             }
         }
         return invalid(ex, errors, headers, request);
+    }
+
+    /** A path variable or a parameter of the wrong type. Spring's own answer would quote the value. */
+    @Override
+    protected ResponseEntity<Object> handleTypeMismatch(TypeMismatchException ex, HttpHeaders headers,
+            HttpStatusCode status, WebRequest request) {
+        return invalid(ex, List.of(new FieldProblem(ex.getPropertyName(), "has the wrong type")), headers, request);
     }
 
     /** Unreadable bodies: too large (413), a field that isn't one or of the wrong type (named), or not JSON at all. */

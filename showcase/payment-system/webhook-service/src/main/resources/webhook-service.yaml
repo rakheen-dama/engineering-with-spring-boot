@@ -102,7 +102,8 @@ webhooks:
   retry-cap: ${WEBHOOKS_RETRY_CAP:6h}
   lease: ${WEBHOOKS_LEASE:30s}                             # longer than any attempt can take
   poll-interval: 250ms
-  workers: 16
+  workers: 64                                              # attempts at once, on virtual threads
+  max-per-endpoint: 3                                      # 10 endpoints x 3 < 64: no merchant can take them all
   retention: ${WEBHOOKS_RETENTION:30d}
 
 callers:                                                 # who may call this service (CallerRules says what)

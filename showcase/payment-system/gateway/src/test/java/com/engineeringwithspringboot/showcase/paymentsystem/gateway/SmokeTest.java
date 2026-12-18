@@ -57,10 +57,11 @@ class SmokeTest {
         assertThat(meta.getBody()).contains("\"app\":\"payment-system\"").contains("\"demo\":false");
         assertThat(meta.getHeaders().getFirst("X-Trace-Id")).matches("[0-9a-f]{32}");
 
-        for (var path : new String[] {"/api/payments", "/v1/payment-intents", "/api/operator/ledger"}) {
+        for (var path : new String[] {"/api/payments", "/api/operator/ledger", "/v1/payment-intents"}) {
             var refused = get(port, path);
             assertThat(refused.getStatusCode().value()).as(path).isEqualTo(401);
-            assertThat(refused.getBody()).as(path).contains("\"code\":\"not-signed-in\"");
+            assertThat(refused.getBody()).as(path).contains(
+                    path.startsWith("/v1") ? "\"code\":\"signature-missing\"" : "\"code\":\"not-signed-in\"");
         }
 
         var unreachable = get(port, "/api/docs/payment-service");

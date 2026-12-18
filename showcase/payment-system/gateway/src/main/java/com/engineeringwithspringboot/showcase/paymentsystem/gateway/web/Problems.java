@@ -1,5 +1,6 @@
 package com.engineeringwithspringboot.showcase.paymentsystem.gateway.web;
 
+import com.engineeringwithspringboot.showcase.paymentsystem.gateway.support.Refused;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -12,12 +13,29 @@ public final class Problems {
     private Problems() {
     }
 
+    public static void write(HttpServletResponse response, Refused refusal) throws IOException {
+        write(response, refusal.code().status(), refusal.code().title(), refusal.code().key(), refusal.getMessage());
+    }
+
     public static void write(HttpServletResponse response, HttpStatus status, String code, String detail)
             throws IOException {
-        response.setStatus(status.value());
+        write(response, status, status.getReasonPhrase(), code, detail);
+    }
+
+    private static void write(HttpServletResponse response, HttpStatus status, String title, String code, String detail)
+            throws IOException {
+        writeJson(response, status.value(), "{\"type\":\"about:blank\",\"title\":\"" + title + "\",\"status\":"
+                + status.value() + ",\"detail\":\"" + detail + "\",\"code\":\"" + code + "\"}");
+    }
+
+    /** Replaces whatever was about to be sent, an upstream's length included. */
+    static void writeJson(HttpServletResponse response, int status, String problem) throws IOException {
+        var body = problem.getBytes(StandardCharsets.UTF_8);
+        response.resetBuffer();
+        response.setStatus(status);
         response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
-        response.getWriter().write("{\"type\":\"about:blank\",\"title\":\"" + status.getReasonPhrase() + "\",\"status\":"
-                + status.value() + ",\"detail\":\"" + detail + "\",\"code\":\"" + code + "\"}");
+        response.setContentLength(body.length);
+        response.getOutputStream().write(body);
     }
 }

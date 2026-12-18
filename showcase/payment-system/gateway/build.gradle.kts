@@ -17,3 +17,7 @@ dependencies {
     testImplementation("org.testcontainers:testcontainers")
     testImplementation("org.awaitility:awaitility")
 }
+
+tasks.withType<Test>().configureEach {
+    inputs.dir("../contracts/vectors")   // read from the folder, not the classpath
+}

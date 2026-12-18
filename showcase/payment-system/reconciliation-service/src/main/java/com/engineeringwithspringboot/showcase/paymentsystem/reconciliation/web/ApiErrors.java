@@ -6,6 +6,7 @@ import com.engineeringwithspringboot.showcase.paymentsystem.reconciliation.suppo
 import com.engineeringwithspringboot.showcase.paymentsystem.reconciliation.support.Refused;
 import io.micrometer.tracing.Tracer;
 import jakarta.servlet.http.HttpServletRequest;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -223,6 +224,9 @@ class ApiErrors extends ResponseEntityExceptionHandler {
         }
         if (type == Boolean.class || type == boolean.class) {
             return "must be true or false";
+        }
+        if (type == LocalDate.class) {
+            return "must be a date like 2026-12-31";
         }
         if (type.isEnum() || type == String.class) {
             return "must be a string";

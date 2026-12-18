@@ -34,6 +34,7 @@ spring:
       data-source-properties:
         connectTimeout: 3                          # s
         socketTimeout: 10                          # s; a server that vanished without closing the connection
+        logServerErrorDetail: false                # an error's detail quotes the row it was about
   flyway:
     locations: classpath:db/reconciliation                 # not db/migration: the end-to-end test shares one classpath
   kafka:
@@ -45,6 +46,7 @@ spring:
       properties:
         session.timeout.ms: 10000                  # an instance that was killed holds its partitions this long
         heartbeat.interval.ms: 3000
+        allow.auto.create.topics: false            # payment-service declares them
         metadata.max.age.ms: 5000                  # notice a topic created after this consumer within seconds
     listener:
       concurrency: 3                               # one per partition

@@ -12,10 +12,11 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param webhookUrl          the shop's webhook receiver as Copperbell reaches it
  * @param timeout             the deadline of a whole call to Copperbell
  * @param signatureTolerance  how old a webhook's signature may be
+ * @param registrationRetry   how often registering the webhook endpoint is tried until it works
  * @param price               of one mug, in minor units of {@code currency}
  */
 @ConfigurationProperties("shop")
 public record ShopProperties(String publishableKey, String secretKey, URI copperbellUrl, URI copperbellPublicUrl,
                              URI webhookUrl, Duration connectTimeout, Duration timeout, Duration signatureTolerance,
-                             long price, String currency) {
+                             Duration registrationRetry, long price, String currency) {
 }

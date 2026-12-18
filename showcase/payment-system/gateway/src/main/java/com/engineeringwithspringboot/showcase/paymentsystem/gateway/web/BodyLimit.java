@@ -7,132 +7,119 @@ import jakarta.servlet.ServletInputStream;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
+import java.io.BufferedReader;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
-import org.springframework.http.ProblemDetail;
 import org.springframework.stereotype.Component;
 import org.springframework.util.unit.DataSize;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * Bounds request bodies ({@code api.max-body-size}, 64 KB by default): every body the API takes is small JSON,
- * and without a bound any client could make it parse megabytes. A declared {@code Content-Length} over the limit is
- * refused at once with 413; a body without one (chunked) is counted as it is read, and reading past the limit fails
- * with {@link TooLarge}, which {@code ApiErrors} answers with the same 413.
+ * The one place that reads request bodies off the wire: at most {@code api.max-body-size} (64 KB), whole, before
+ * anything else. A larger one is a 413, whether it said its length or came in chunks. Everything after works on the
+ * same bytes in memory: {@link #body} is what a signature covers, and what the routes forward.
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 4)
-class BodyLimit extends OncePerRequestFilter {
+public class BodyLimit extends OncePerRequestFilter {
 
-    /** Reading a body went past the limit. */
-    static final class TooLarge extends IOException {
-        TooLarge(long limit) {
-            super("request body larger than " + limit + " bytes");
-        }
-    }
+    private static final String BODY = BodyLimit.class.getName() + ".body";
 
-    private final long limit;
+    private final int limit;
 
     BodyLimit(@Value("${api.max-body-size:64KB}") DataSize limit) {
-        this.limit = limit.toBytes();
+        this.limit = Math.toIntExact(limit.toBytes());
     }
 
-    static boolean exceeded(Throwable e) {
-        for (var cause = e; cause != null; cause = cause.getCause()) {
-            if (cause instanceof TooLarge) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    static ProblemDetail problem() {
-        var problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONTENT_TOO_LARGE, "the request body is too large");
-        problem.setTitle("Content Too Large");
-        problem.setProperty("code", "body-too-large");
-        return problem;
+    /** The bytes of this request's body; none when it has none. */
+    public static byte[] body(HttpServletRequest request) {
+        return (byte[]) request.getAttribute(BODY);
     }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        long declared = request.getContentLengthLong();
-        if (declared > limit) {
-            response.setStatus(HttpStatus.CONTENT_TOO_LARGE.value());
-            response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
-            response.setCharacterEncoding(StandardCharsets.UTF_8.name());
-            response.getWriter().write("{\"type\":\"about:blank\",\"title\":\"Content Too Large\",\"status\":413,"
-                    + "\"detail\":\"the request body is too large (at most " + limit + " bytes)\",\"code\":\"body-too-large\"}");
+        if (request.getContentLengthLong() > limit) {
+            tooLarge(response);
             return;
         }
-        chain.doFilter(declared >= 0 ? request : new Counted(request, limit), response);
+        byte[] body;
+        try {
+            body = request.getInputStream().readNBytes(limit + 1);
+        } catch (IOException e) {
+            Problems.write(response, HttpStatus.BAD_REQUEST, "invalid-request", "the request body broke off");
+            return;
+        }
+        if (body.length > limit) {
+            tooLarge(response);
+            return;
+        }
+        request.setAttribute(BODY, body);
+        chain.doFilter(new Buffered(request, body), response);
     }
 
-    /** A request whose body fails with {@link TooLarge} once more than {@code limit} bytes have been read. */
-    private static final class Counted extends HttpServletRequestWrapper {
+    private void tooLarge(HttpServletResponse response) throws IOException {
+        Problems.write(response, HttpStatus.CONTENT_TOO_LARGE, "body-too-large",
+                "the request body is too large (at most " + limit + " bytes)");
+    }
 
-        private final long limit;
-        private ServletInputStream counted;
+    private static final class Buffered extends HttpServletRequestWrapper {
 
-        Counted(HttpServletRequest request, long limit) {
+        private final ServletInputStream in;
+
+        Buffered(HttpServletRequest request, byte[] body) {
             super(request);
-            this.limit = limit;
+            this.in = new InMemory(body);
         }
 
         @Override
-        public ServletInputStream getInputStream() throws IOException {
-            if (counted == null) {
-                var in = super.getInputStream();
-                counted = new ServletInputStream() {
-                    private long read;
+        public ServletInputStream getInputStream() {
+            return in;
+        }
 
-                    @Override
-                    public int read() throws IOException {
-                        int b = in.read();
-                        if (b >= 0) {
-                            count(1);
-                        }
-                        return b;
-                    }
+        @Override
+        public BufferedReader getReader() {
+            return new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
+        }
+    }
 
-                    @Override
-                    public int read(byte[] buffer, int offset, int length) throws IOException {
-                        int n = in.read(buffer, offset, length);
-                        if (n > 0) {
-                            count(n);
-                        }
-                        return n;
-                    }
+    private static final class InMemory extends ServletInputStream {
 
-                    private void count(int n) throws TooLarge {
-                        read += n;
-                        if (read > limit) {
-                            throw new TooLarge(limit);
-                        }
-                    }
+        private final ByteArrayInputStream bytes;
 
-                    @Override
-                    public boolean isFinished() {
-                        return in.isFinished();
-                    }
+        InMemory(byte[] body) {
+            this.bytes = new ByteArrayInputStream(body);
+        }
 
-                    @Override
-                    public boolean isReady() {
-                        return in.isReady();
-                    }
+        @Override
+        public int read() {
+            return bytes.read();
+        }
 
-                    @Override
-                    public void setReadListener(ReadListener listener) {
-                        in.setReadListener(listener);
-                    }
-                };
-            }
-            return counted;
+        @Override
+        public int read(byte[] buffer, int offset, int length) {
+            return bytes.read(buffer, offset, length);
+        }
+
+        @Override
+        public boolean isFinished() {
+            return bytes.available() == 0;
+        }
+
+        @Override
+        public boolean isReady() {
+            return true;
+        }
+
+        @Override
+        public void setReadListener(ReadListener listener) {
+            throw new UnsupportedOperationException();
         }
     }
 }

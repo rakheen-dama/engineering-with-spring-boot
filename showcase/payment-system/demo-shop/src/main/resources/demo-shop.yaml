@@ -22,6 +22,9 @@ spring:
   mvc:
     problemdetails:
       enabled: true                                # errors are RFC 9457 ProblemDetail
+  web:
+    resources:
+      add-mappings: false                          # the page is all there is to see: no static/ folders, no webjars
   datasource:
     url: ${SHOP_DB_URL:jdbc:postgresql://localhost:31120/shop}
     username: ${SHOP_DB_USER:shop}
@@ -85,6 +88,7 @@ shop:
   connect-timeout: 2s
   timeout: 20s                                             # longer than Copperbell's own 15 s at the gateway
   signature-tolerance: 5m
+  registration-retry: ${SHOP_REGISTRATION_RETRY:2s}         # until Copperbell is up and the webhook endpoint registered
   price: 2499
   currency: usd
 

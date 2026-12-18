@@ -21,4 +21,5 @@ dependencies {
 tasks.withType<Test>().configureEach {
     // The tests run compose's database init script: the real users, with their real rights.
     inputs.dir("../postgres").withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("postgresInit")
+    inputs.dir("../contracts/events").withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("recordedEvents")
 }

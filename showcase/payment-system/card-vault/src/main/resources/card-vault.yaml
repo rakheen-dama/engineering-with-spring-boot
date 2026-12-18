@@ -86,6 +86,7 @@ vault:
   shop-origins: ${VAULT_SHOP_ORIGINS:http://127.0.0.1:31140}   # pages that may embed the card fields
   token-ttl: ${VAULT_TOKEN_TTL:15m}                        # an unused card is erased, and a ciphertext refused, after this
   token-retention: ${VAULT_TOKEN_RETENTION:90d}            # rows without a number
+  sweep-interval: ${VAULT_SWEEP_INTERVAL:5s}               # how often numbers left behind are erased
 
 callers:                                                 # who may call this service (CallerRules says what)
   gateway: ${GATEWAY_TO_VAULT_TOKEN}

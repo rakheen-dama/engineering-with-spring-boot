@@ -29,6 +29,8 @@ spring:
   mvc:
     problemdetails:
       enabled: true                                # errors are RFC 9457 ProblemDetail
+    publish-request-handled-events: false          # nobody listens, and each one reads the session: open paths would
+                                                   # need Redis, and an answer already sent could still fail
   http:
     clients:                                       # every routed call; none is retried at the edge
       connect-timeout: 1s
@@ -42,6 +44,12 @@ spring:
         enabled: ${REDIS_SSL:false}
       timeout: 1s
       connect-timeout: 1s
+  cloud:
+    gateway:
+      server:
+        webmvc:
+          form-filter:                             # it rebuilds form bodies; nothing here takes forms, and BodyLimit
+            enabled: false                         # already holds the body as it was sent
   session:
     timeout: ${SESSION_TTL:8h}                     # without use
     data:
@@ -100,7 +108,7 @@ gateway:
   signature-window: ${SIGNATURE_WINDOW:5m}           # as AWS's scheme: how old a signed request may be
   credentials:                                       # merchants' signing keys, looked up at payment-service
     timeout: 500ms
-    cache-ttl: ${CREDENTIALS_CACHE_TTL:30s}
+    cache-ttl: ${CREDENTIALS_CACHE_TTL:30s}          # a disabled or rotated key stops working within this time
   services:                                          # health-url: its actuator, on a port no route reaches
     payment-service:
       url: ${PAYMENTS_URL:http://localhost:31101}
