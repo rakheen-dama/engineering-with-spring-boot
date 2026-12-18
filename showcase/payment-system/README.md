@@ -190,7 +190,8 @@ user journeys are Playwright specs in [`qa/`](qa/README.md), from [ACCEPTANCE.md
 - Plain HTTP between services, and encryption keys in the environment rather than an HSM or a KMS.
 - Redis keeps nothing on disk. A restart signs everyone out, and a captured request could be replayed until
   it is 5 minutes old; a charge with its idempotency key still can't happen twice.
-- Browsers keep cookies per host, not per port. Any other server on `localhost` that you visit while signed in is sent the
+- Browsers keep cookies per host, not per port ([RFC 6265](https://www.rfc-editor.org/rfc/rfc6265.html#section-8.5), sections
+  8.5 and 8.6). Any other server on `localhost` that you visit while signed in is sent the
   dashboard's session cookie, and could act with it until you sign out. Its page can't make changes by itself (it can't send the
   CSRF header), but it can plant cookies: its own session, so that the dashboard shows somebody else's account until you sign in
   again, or a wrong `XSRF-TOKEN`, so that every change, the sign-out too, is refused until you clear the cookies. So run

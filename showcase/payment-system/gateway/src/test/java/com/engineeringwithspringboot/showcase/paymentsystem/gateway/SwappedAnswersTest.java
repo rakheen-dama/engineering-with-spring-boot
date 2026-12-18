@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.LongAdder;
@@ -110,7 +111,7 @@ class SwappedAnswersTest extends EdgeTest {
             count(counts, "guess " + answer.statusCode());
         }, this::whose);
 
-        assertThat(counts.getOrDefault("guess 401", new LongAdder()).sum()).isLessThanOrEqualTo(10);
+        assertThat(counts.getOrDefault("guess 401", new LongAdder()).sum()).as("guesses that were looked at").isBetween(1L, 10L);
     }
 
     private static void rest() {
@@ -126,24 +127,33 @@ class SwappedAnswersTest extends EdgeTest {
     }
 
     /** Thirty at once for some seconds, and ten who do something else. */
-    private void during(int seconds, Runnable besides, Call call) {
+    private void during(int seconds, Runnable besides, Call call) throws Exception {
         var until = System.nanoTime() + seconds * 1_000_000_000L;
+        var work = new ArrayList<Future<?>>();
         try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
             for (int w = 0; w < 30; w++) {
                 int who = w % 3;
-                workers.submit(() -> {
+                work.add(workers.submit(() -> {
                     while (System.nanoTime() < until) {
                         call.as(signedIn.get(who), names.get(who));
                     }
-                });
+                }));
             }
             for (int w = 0; w < 10; w++) {
-                workers.submit(() -> {
+                work.add(workers.submit(() -> {
                     while (System.nanoTime() < until) {
                         besides.run();
                     }
-                });
+                }));
             }
+        }
+        allWentThrough(work);
+    }
+
+    /** A worker that broke off would count nothing, and what nobody counted can't be wrong. */
+    private static void allWentThrough(List<Future<?>> work) throws Exception {
+        for (var each : work) {
+            each.get();
         }
     }
 
@@ -188,15 +198,17 @@ class SwappedAnswersTest extends EdgeTest {
         }
         var docker = OWN.getDockerClient();
         docker.pauseContainerCmd(OWN.getContainerId()).exec();
+        var work = new ArrayList<Future<?>>();
         try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
             for (int i = 0; i < 5; i++) {
                 int who = i % 3;
-                workers.submit(() -> whose(signedIn.get(who), names.get(who)));
+                work.add(workers.submit(() -> whose(signedIn.get(who), names.get(who))));
             }
         } finally {
             armed.set(true);
             docker.unpauseContainerCmd(OWN.getContainerId()).exec();
         }
+        allWentThrough(work);
         for (int i = 0, before = -1; i < 100 && (before <= 0 || before != lost.get()); i++) {   // all five, whole
             before = lost.get();
             Thread.sleep(50);
