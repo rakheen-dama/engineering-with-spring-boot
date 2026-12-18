@@ -53,3 +53,9 @@ http://{{ .name }}:{{ (index .root.Values.services .name).port }}
 {{- define "contention.managementUrl" -}}
 http://{{ .name }}:{{ (index .root.Values.services .name).managementPort }}
 {{- end -}}
+
+{{/* A NetworkPolicy peer list that must not be empty: Kubernetes reads an empty "to" as "anywhere". */}}
+{{- define "contention.peers" -}}
+{{- if not .peers }}{{ fail (printf "networkPolicy.%s is empty, which would allow every destination: list its peers, or set networkPolicy.enabled=false" .name) }}{{ end -}}
+{{- toYaml .peers -}}
+{{- end }}

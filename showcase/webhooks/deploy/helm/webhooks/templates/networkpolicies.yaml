@@ -46,7 +46,7 @@ spec:
           podSelector: { matchLabels: { k8s-app: kube-dns } }
       ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
     - to:                                # traces
-        {{- toYaml $np.otlp | nindent 8 }}
+        {{- include "webhooks.peers" (dict "name" "otlp" "peers" $np.otlp) | nindent 8 }}
       ports: [{ port: 4318 }]
     {{- if eq $name "gateway" }}
     - to:
@@ -59,12 +59,12 @@ spec:
     {{- end }}
     {{- if $svc.database }}
     - to:
-        {{- toYaml $np.postgres | nindent 8 }}
+        {{- include "webhooks.peers" (dict "name" "postgres" "peers" $np.postgres) | nindent 8 }}
       ports: [{ port: {{ $root.Values.database.port }} }]
     {{- end }}
     {{- if $svc.kafka }}
     - to:
-        {{- toYaml $np.kafka | nindent 8 }}
+        {{- include "webhooks.peers" (dict "name" "kafka" "peers" $np.kafka) | nindent 8 }}
       ports: [{ port: {{ $root.Values.kafka.port }} }]
     {{- end }}
     {{- if $svc.internetEgress }}
