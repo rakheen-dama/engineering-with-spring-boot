@@ -6,8 +6,13 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 one() { docker compose -p showcase-scaling-reads -f compose.yaml --env-file .env "$@"; }
 two() { docker compose -p showcase-scaling-reads -f compose.yaml -f compose.two.yaml --env-file .env "$@"; }
 case "${1:-}" in
-    up) one up -d --wait postgres           # after a freeze it counts as unhealthy until its next check
-        two up -d app-2 front visitors
+    up) # After a freeze Postgres counts as unhealthy until its next check, and compose won't start anything behind it.
+        for _ in $(seq 60); do
+            [ "$(docker inspect -f '{{.State.Health.Status}}' showcase-scaling-reads-postgres-1)" = healthy ] && break
+            sleep 1
+        done
+        two up -d --force-recreate app-2 front      # stopped ones still point to a network `run.sh down` has removed
+        two up -d visitors
         for _ in $(seq 120); do
             curl -fs --max-time 2 http://localhost:31152/actuator/health/readiness >/dev/null \
                 && curl -fs --max-time 4 http://localhost:31140/api/system/health | grep -q '"status":"UP"' && { echo "both are up: http://localhost:31140"; exit 0; }

@@ -60,8 +60,12 @@ class ProductsController {
     record Product(ProductPage product, Served served, List<Fact> facts) {
     }
 
-    /** At least one letter, digit, sign or symbol: not only blanks that nobody can see. */
-    private static final String SOMETHING_TO_READ = "(?s).*[\\p{L}\\p{N}\\p{P}\\p{S}].*|\\s*";
+    /**
+     * At least one letter, digit, sign or symbol that people can see. A few that Unicode counts among them are blank: the
+     * fillers of the Korean script, and the Braille pattern without dots.
+     */
+    private static final String SOMETHING_TO_READ =
+            "(?s).*[\\p{L}\\p{N}\\p{P}\\p{S}&&[^\\u115F\\u1160\\u3164\\uFFA0\\u2800]].*|\\s*";
     private static final String NOTHING_TO_READ = "must have something to read in it";
 
     record NewProduct(

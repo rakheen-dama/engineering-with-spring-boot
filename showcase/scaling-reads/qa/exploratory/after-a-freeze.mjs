@@ -31,7 +31,10 @@ for (const name of asked.length ? asked : Object.keys(troubles)) {
   await cacheInUse();
   const oom = [...docker("logs", "--since", "60s", "showcase-scaling-reads-app-1").matchAll(/"type":"io.netty.util.internal.OutOfDirectMemoryError"/g)].length;
   const r = spawnSync("node", ["exploratory/cached-crowd.mjs", "8", "100,300"], { encoding: "utf8" });
-  if (r.status) process.exitCode = 1;
+  const finished = r.status === 0;                     // null: it was killed, or never ran
+  const tried = !name.includes("writer") || writes > 0;
+  if (!finished || !tried) process.exitCode = 1;
   console.log(`== ${name} (${writes} changes, ${oom} OutOfDirectMemoryError), then a crowd on cached pages\n${r.stdout.trim().split("\n").map((l) => `   ${l.slice(0, 420)}`).join("\n")}${r.stderr.slice(0, 300)}`);
+  console.log(`${finished && tried ? "ok  " : "FAIL"} ${name}: the crowd's check ended with ${r.status ?? r.signal ?? r.error}${tried ? "" : ", but no change was made"}`);
 }
 process.exit();

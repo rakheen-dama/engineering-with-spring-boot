@@ -27,6 +27,27 @@ test("older reviews are open, others arrive: none disappears from the list", asy
   expect(missing).toEqual([]);
 });
 
+test("older reviews are on their way while more arrive than the page shows: no gap, and nothing left out", async ({ page, request }) => {
+  const api = new Api(request), product = await newProduct(api, "ui-late-gap");
+  for (let i = 1; i <= 12; i++) await review(api, product, `early-${i}`);
+  await openProduct(page, product, "alice");
+  let letGo = () => {};
+  const held = new Promise<void>((r) => (letGo = r));
+  let arrived = false;
+  await page.route("**/reviews?before=*", async (route) => { if (!arrived) { arrived = true; const answer = await route.fetch(); await held; await route.fulfill({ response: answer }); } else await route.continue(); });
+  await page.getByTestId("older-reviews").click();
+  await expect.poll(() => arrived).toBe(true);
+  for (let i = 1; i <= 8; i++) await review(api, product, `late-${i}`);
+  await expect(page.locator('[data-testid=review][data-shopper="late-8"]')).toBeVisible();
+  letGo();
+  await page.waitForTimeout(500);       // the late answer is in, and must change nothing
+  const button = page.getByTestId("older-reviews");
+  for (let i = 0; i < 4 && (await button.count()) > 0; i++) { const n = await page.getByTestId("review").count(); await button.click(); await expect.poll(() => page.getByTestId("review").count()).toBeGreaterThan(n); }
+  const shown = await page.getByTestId("review").evaluateAll((all) => all.map((r) => r.getAttribute("data-shopper")));
+  console.log(`  shown ${shown.length} of 20`);
+  expect(shown).toEqual([...Array.from({ length: 8 }, (_, i) => `late-${8 - i}`), ...Array.from({ length: 12 }, (_, i) => `early-${12 - i}`)]);
+});
+
 test("the name is switched while a review is on its way", async ({ page, request }) => {
   const errors = watch(page), api = new Api(request), product = await newProduct(api, "ui-switch");
   await openProduct(page, product, "alice");

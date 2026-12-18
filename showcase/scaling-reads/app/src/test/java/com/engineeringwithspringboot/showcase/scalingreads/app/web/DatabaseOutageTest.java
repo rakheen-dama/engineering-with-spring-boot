@@ -7,8 +7,11 @@ import com.engineeringwithspringboot.showcase.scalingreads.app.Instance;
 import com.engineeringwithspringboot.showcase.scalingreads.app.Stores;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -34,6 +37,46 @@ class DatabaseOutageTest {
     static void stop() {
         app.close();
         stores.stop();
+    }
+
+    /**
+     * The pool checks a connection that has been idle, and finds out about the freeze. One that was busy a moment ago it
+     * hands out as it is, so the change itself is sent into the silence, and only the silent socket's limit ends it. It is
+     * 5 s here instead of 3, so that any other limit would be seen: a query timeout of the driver's once made this 12 s. It
+     * asks the same frozen server to cancel, and waits for that.
+     */
+    @Test
+    void aChangeSentIntoAFrozenDatabaseIsEndedByTheSocketsLimit() throws Exception {
+        var socketLimit = Map.<String, Object>of("spring.datasource.hikari.data-source-properties.socketTimeout", 5);
+        try (var slow = Instance.start(stores, "app-2", socketLimit); var writers = Executors.newVirtualThreadPerTaskExecutor()) {
+            var other = new Http(slow);
+            long product = slow.shop().product("10.00");
+            var busy = new AtomicBoolean(true);
+            var answers = new ArrayList<Future<Http.Answer>>();
+            for (int i = 0; i < 4; i++) {
+                var path = "/api/products/" + product + "/reviews/shopper-" + i;
+                answers.add(writers.submit(() -> {                  // without a pause, until one gets no answer
+                    while (true) {
+                        var answer = other.put(path, "{\"rating\":4,\"comment\":\"\"}");
+                        if (answer.status() == 503 || !busy.get()) {
+                            return answer;
+                        }
+                    }
+                }));
+            }
+            await().atMost(Duration.ofSeconds(5)).until(() -> slow.read(product).page().reviews() == 4);
+            stores.pause(stores.postgres);
+            try {
+                for (var answer : answers) {
+                    assertThat(answer.get(30, TimeUnit.SECONDS).status()).isEqualTo(503);
+                    assertThat(answer.get().took()).isLessThan(Duration.ofSeconds(8));
+                }
+            } finally {
+                busy.set(false);
+                stores.unpause(stores.postgres);
+            }
+            await().atMost(Duration.ofSeconds(30)).ignoreExceptions().until(() -> http.probe("readiness") == 200 && other.probe("readiness") == 200);
+        }
     }
 
     @Test

@@ -29,12 +29,12 @@ for (const [m, path] of [["POST", `/api/products/${p}`], ["DELETE", `/api/produc
 
 console.log("== bodies");
 const price = (v) => raw("PUT", `/api/products/${p}/price`, `{"price":${v}}`);
-for (const v of ["0", "0.001", "-1", "100000", "99999.995", "1.999", "\"5\"", "null", "true", "[5]", "{}", "NaN", "1e400", "1e-400", "1e2147483647", "1e-2147483648", "9".repeat(900), "9".repeat(2000), "0." + "0".repeat(900) + "1"]) show(refused(await price(v)), `price ${v.slice(0, 20)}${v.length > 20 ? `… (${v.length})` : ""}`, await price(v));
+for (const v of ["0", "0.001", "-1", "100000", "99999.995", "1.999", "\"5\"", "null", "true", "[5]", "{}", "NaN", "1e400", "1e-400", "1e2147483647", "1e-2147483648", "9".repeat(900), "9".repeat(2000), "0." + "0".repeat(900) + "1"]) { const a = await price(v); show(refused(a), `price ${v.slice(0, 20)}${v.length > 20 ? `… (${v.length})` : ""}`, a); }
 for (const v of ["0.01", "99999.99", "1e1", "12.340", "5"]) { const a = await price(v); show(a.status === 200 || refused(a), `price ${v}`, a, `now ${sql(`SELECT price FROM products WHERE id = ${p}`)}`); }
 const review = (body, h) => raw("PUT", `/api/products/${p}/reviews/odd`, body, h);
 for (const [what, body, h] of [["no body", undefined], ["empty", ""], ["not JSON", "{"], ["an array", "[]"], ["null", "null"], ["rating 0", `{"rating":0,"comment":""}`], ["rating 6", `{"rating":6,"comment":""}`], ["rating 4.5", `{"rating":4.5,"comment":""}`], ["rating '4'", `{"rating":"4","comment":""}`],
   ["rating 1e20", `{"rating":1e20,"comment":""}`], ["no comment", `{"rating":4}`], ["comment 1", `{"rating":4,"comment":1}`], ["1,001 characters", JSON.stringify({ rating: 4, comment: "x".repeat(1001) })], ["NUL", `{"rating":4,"comment":"a\\u0000b"}`], ["XML", "<a/>", { "Content-Type": "application/xml" }], ["no type", `{"rating":4,"comment":""}`, {}], ["70 KB", JSON.stringify({ rating: 4, comment: "x".repeat(70_000) })],
-  ["70 KB, chunked", JSON.stringify({ rating: 4, comment: "x".repeat(70_000) }), { "Content-Type": "application/json", "Transfer-Encoding": "chunked" }], ["deep", "[".repeat(30_000)], ["invalid UTF-8", Buffer.from([0x7b, 0x22, 0x72, 0xff, 0x22, 0x3a, 0x31, 0x7d])]]) show(refused(await review(body, h)), what, await review(body, h));
+  ["70 KB, chunked", JSON.stringify({ rating: 4, comment: "x".repeat(70_000) }), { "Content-Type": "application/json", "Transfer-Encoding": "chunked" }], ["deep", "[".repeat(30_000)], ["invalid UTF-8", Buffer.from([0x7b, 0x22, 0x72, 0xff, 0x22, 0x3a, 0x31, 0x7d])]]) { const a = await review(body, h); show(refused(a), what, a); }
 
 console.log("== texts: what is stored is what was sent, or it is refused");
 const kept = async (what, comment) => {
@@ -50,7 +50,7 @@ await kept("newlines", JSON.stringify({ rating: 4, comment: "a\r\n\nb\tc" }));
 await kept("half a character", `{"rating":4,"comment":"a\\ud800b"}`);
 await kept("right-to-left override", JSON.stringify({ rating: 4, comment: "a\u202eb" }));
 const add = async (what, o) => { const a = await raw("POST", "/api/products", JSON.stringify({ sku: `ODD-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`, name: "n", description: "d", price: 5, category: "pots", ...o })); return [what, a]; };
-for (const [what, a] of [await add("a name of U+2003 only", { name: "\u2003" }), await add("a name of U+200B only", { name: "\u200b" }), await add("a description of U+3000 only", { description: "\u3000" }), await add("a name with U+202E", { name: "Pot \u202eevil" })]) show(refused(a), what, a, JSON.stringify(a.json?.product?.name));
+for (const [what, a] of [await add("a name of U+2003 only", { name: "\u2003" }), await add("a name of U+200B only", { name: "\u200b" }), await add("a name of U+3164 only", { name: "\u3164" }), await add("a name of U+FFA0 only", { name: "\uffa0" }), await add("a description of U+3164 only", { description: "\u3164\u3164" }), await add("a description of U+3000 only", { description: "\u3000" }), await add("a name with U+202E", { name: "Pot \u202eevil" })]) show(refused(a), what, a, JSON.stringify(a.json?.product?.name));
 for (const [what, a] of [await add("name of 201", { name: "x".repeat(201) }), await add("description of 2,001", { description: "x".repeat(2001) }), await add("SKU of 41", { sku: "x".repeat(41) }), await add("SKU with a blank", { sku: "a b" }), await add("category that isn't", { category: "boats" }), await add("category null", { category: null })]) show(refused(a), what, a);
 const sku = `TWICE-${Date.now()}`;
 const twenty = await Promise.all(Array.from({ length: 20 }, () => add("", { sku })));

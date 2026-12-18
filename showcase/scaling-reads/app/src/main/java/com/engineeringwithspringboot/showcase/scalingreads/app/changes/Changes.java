@@ -31,8 +31,6 @@ public class Changes {
 
     private static final Logger log = LoggerFactory.getLogger(Changes.class);
 
-    private static final int LONGEST = 3;        // s, for the statements of a change together; each has its own 2 s
-
     /** @param marked every copy is marked; false: the change may take a few seconds to show everywhere */
     public record Saved<T>(T value, long version, boolean marked) {
     }
@@ -50,7 +48,6 @@ public class Changes {
             Copies copies) {
         this.jdbc = jdbc;
         this.transaction = new TransactionTemplate(transactions);
-        this.transaction.setTimeout(LONGEST);
         this.database = database;
         this.refreshes = refreshes;
         this.copies = copies;

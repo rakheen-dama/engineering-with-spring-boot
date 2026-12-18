@@ -79,6 +79,9 @@ class ApiTest {
             "name":"a\\ud800b"        | name        | must not contain half a character
             "name":"a\\u202eb"        | name        | must not contain characters that turn the text around
             "name":"\\u200b"          | name        | must have something to read in it
+            "name":"\\u3164"          | name        | must have something to read in it
+            "name":"\\uffa0\\u115f"    | name        | must have something to read in it
+            "description":"\\u3164"   | description | must have something to read in it
             "sku":"a b"               | sku         | must be 1 to 40 letters, digits, _ or -
             """)
     void refusesProductsThatMakeNoSense(String wrong, String field, String message) throws Exception {

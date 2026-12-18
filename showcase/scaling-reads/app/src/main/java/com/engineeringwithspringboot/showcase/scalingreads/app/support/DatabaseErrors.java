@@ -5,7 +5,6 @@ import java.sql.SQLTransientConnectionException;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.transaction.TransactionSystemException;
-import org.springframework.transaction.TransactionTimedOutException;
 
 /** What a database error means to a caller, read from its SQLSTATE however Spring wrapped it. */
 public final class DatabaseErrors {
@@ -18,11 +17,6 @@ public final class DatabaseErrors {
 
     /** The database answered, but not in time: a lock or a statement took longer than its timeout. */
     public static boolean tooSlow(Throwable error) {
-        for (Throwable cause = error; cause != null; cause = cause.getCause()) {
-            if (cause instanceof TransactionTimedOutException) {
-                return true;
-            }
-        }
         var state = sqlState(error);
         return state.equals(LOCK_NOT_AVAILABLE) || state.equals(QUERY_CANCELED);
     }

@@ -1,5 +1,39 @@
 # QA summary: scaling-reads (Thistlewick)
 
+## Review round: checks that could say "ok" for nothing
+
+**Run:** 2026-12-18, local, 17:14–18:36 UTC, after a fresh `run.sh reset`, done by the builder. **8 of 8 journeys pass (3.4 min).** CodeRabbit read run 2's
+changes and found nothing in the cache itself, but showed that several of the scripts behind "B1 and B2 are gone" could pass without
+having shown anything. All nine points were true. The scripts were corrected and everything that rests on them was run again:
+
+| Script | What it let pass | With the corrected script |
+|---|---|---|
+| `after-a-freeze.mjs` | a crowd check that was killed; "writers" who changed nothing | six troubles four times each, up to 133,207 changes in a freeze: 24 of 24, 0 foreign pages, 0 needless queries |
+| `cached-crowd.mjs` | people who got no page; pages that weren't cached beforehand | 50 to 500 people, 12 times each: 18,600 reads, all from the cache, 0 queries |
+| `race.mjs` (used by three scripts) | an older page at the very instance that made the change; a race in which nothing was read or changed | 44 races, 1.9 million reads: 0 older pages at that instance, 0 older than a confirmed change anywhere |
+| `two-staleness.mjs asleep` | products nobody had asked for, or none at all; it could leave app-2 frozen | 0 of 90 old pages in all six parts, **but that shows little:** see below |
+| `inputs.mjs` | judged one answer and printed another | 142 of 142, with the new cases |
+| `after-a-start.mjs` | nothing, but it could wait for ever | 4 starts: a change was "everywhere" within 91 ms of the first answer, and the read after it found Redis in use |
+
+**Looking back:** in all 54 earlier races the number of older pages at the instance that made the change was printed, and it was 0 every time. So this was
+a gap in the verdict, not a hidden finding about the app.
+
+**`asleep` never reached the rule it was meant to show.** The script now prints how many late pages Redis refused: none, in all six parts. On waking,
+some command to Redis that was under way has timed out, and the gate is closed before app-2 can store anything. So a new part, `caught`, stops
+app-2 with the old pages already waiting in its socket. With the 6 s limit switched off (a build for this check only) **14 of 14** products showed the
+old page at the other instance; with it, three times, all 14 were refused and 0 showed it.
+
+**A mistake of the fix round, found here.** m8 had been given a limit of 3 s for a change's statements together. It didn't help with m8, and with
+Postgres frozen it made the slowest change take **12 s** instead of 3: the limit becomes a query timeout of the JDBC driver, which asks the same
+frozen server to cancel and waits up to 10 s for that. `outages.mjs` printed the 12 s and said "ok". The limit is gone, a test shows the difference
+(13.0 s before), the script now fails beyond what the README promises, and the slowest change in a freeze is 3.0 s again.
+
+**Two findings in the app,** each with a test that failed first: a product's name or description could consist of letters that nobody can see (U+3164, U+FFA0
+and a few more); and older reviews that arrived after the list had begun anew were added to it all the same, which left a gap (12 of 20 reviews shown).
+
+The journeys, `outages.mjs`, the fourth round of freezes and everything with two instances ran on the final build; the rest on the one before, which differs
+only in the limit that was taken out. Another project's tests kept the machine busy in between (load up to 69 on 10 CPUs). No check failed for that.
+
 ## Run 2: local, after the fix round
 
 **Run:** 2026-12-18, local (Docker Compose), 16:02–16:51 UTC, after a fresh `run.sh reset`. Done by the builder, who also made the
@@ -14,7 +48,7 @@ fixes: not an independent run. **8 of 8 journeys pass in one run (3.4 min), and 
 | m3 `0x10`, m4 strange addresses, m5 360 px | fixed | `mischief.spec.ts` |
 | m6 why Redis counts as away | fixed | the log names the cause, e.g. `RedisCommandTimeoutException: Command timed out after 200 millisecond(s)` |
 | m7 stack traces of broken changes | fixed | one line by `ApiErrors` instead |
-| m8 a change that takes 10 s | **open** | its statements share 3 s now, but getting a connection, the commit and deleting the note have limits of their own: 9.6 s in this run, with Postgres at 3% of a CPU. Every refusal was honest (README, known limits) |
+| m8 a change that takes 10 s | **open** | a limit for all its statements together was tried and taken out again (see the review round); each step has its own limit and they add up: 9.6 s in this run, with Postgres at 3% of a CPU. Every refusal was honest (README, known limits) |
 
 **B1, the cause.** The marks that piled up used the 10 MB of direct memory, but the mix-up happened on the other side: the client
 (Lettuce's `CommandHandler.channelRead`) then had no memory to read an answer *into*, dropped the bytes it held, failed one

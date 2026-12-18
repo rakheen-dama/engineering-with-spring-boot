@@ -85,10 +85,13 @@ export async function race({ label, products = 4, writers = 2, readers = 5, writ
     const there = new Set(sql(`SELECT shopper FROM reviews WHERE product_id = ${p.id}`).split("\n"));
     for (const s of p.reviews.keys()) if (!there.has(s)) wrong.push({ product: p.id, lost: s });
   }
-  const ok = !tally.old.length && !wrongProduct.length && !wrong.length && !tally.wrongPrice && soft.longest <= 3;
+  // Nothing read or nothing changed shows nothing. At the instance that made a change nobody may miss it, whatever its answer said.
+  const tried = tally.reads["200"] > 0 && (tally.writes.everywhere ?? 0) + (tally.writes["in a few s"] ?? 0) > 0;
+  const ok = tried && !tally.old.length && !wrongProduct.length && !wrong.length && !tally.wrongPrice && soft.longest <= 3 && soft.sameInstance === 0;
   console.log(`${ok ? "ok  " : "FAIL"} ${label}: reads ${JSON.stringify(tally.reads)} ${JSON.stringify(tally.from)}; writes ${JSON.stringify(tally.writes)}; slowest read ${Math.round(tally.slowestRead)} ms, write ${Math.round(tally.slowestWrite)} ms`);
   console.log(`     older than confirmed: ${tally.old.length}${tally.old.length ? ` ${JSON.stringify(tally.old.slice(0, 3))} … longest after ${Math.max(...tally.old.map((o) => o.sAfter))} s` : ""}; "in a few s": ${soft.count} older reads, the last ${soft.longest.toFixed(2)} s after (${soft.over3} after more than 3 s), ${soft.sameInstance} at the instance that made it${soft.sameInstance ? `, the last ${soft.sameLongest.toFixed(2)} s after ${JSON.stringify(soft.sameFrom)}` : ""}; books ${wrong.length ? JSON.stringify(wrong).slice(0, 600) : "agree"}`);
   if (wrongProduct.length) console.log(`     ANOTHER PRODUCT'S PAGE: ${wrongProduct.length} times, e.g. ${JSON.stringify(wrongProduct.slice(0, 3))}`);
+  if (!tried) console.log("     NOTHING WAS SHOWN: no page was read, or no change was made");
   if (!ok) process.exitCode = 1;
   return { ...tally, soft, wrong, ok, shop };
 }

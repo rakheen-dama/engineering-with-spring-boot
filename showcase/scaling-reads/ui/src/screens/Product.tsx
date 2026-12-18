@@ -27,6 +27,7 @@ function OneProduct({ id }: { id: string }) {
   const [older, setOlder] = useState<Review[]>([]);
   const [more, setMore] = useState(true);
   const before = useRef<ProductPage | null>(null);
+  const listing = useRef(0); // goes up when the older reviews are asked for from the start again
   const [fresh, setFresh] = useState<{ price: boolean; reviews: Set<string> }>({ price: false, reviews: new Set() });
 
   async function load(background: boolean) {
@@ -45,6 +46,7 @@ function OneProduct({ id }: { id: string }) {
           // is a gap between the two: then the older ones are asked for again.
           if (now.newest.some((r) => known.has(r.id))) setOlder((o) => (o.length ? merged(was.newest, o) : o));
           else {
+            listing.current++;
             setOlder([]);
             setMore(true);
           }
@@ -80,8 +82,10 @@ function OneProduct({ id }: { id: string }) {
     const last = shown[shown.length - 1];
     if (!last || olderInFlight.current) return; // a double click must not ask twice
     olderInFlight.current = true;
+    const asked = listing.current;
     try {
       const answer = await get<{ reviews: Review[]; more: boolean }>(`/api/products/${id}/reviews?before=${last.id}`);
+      if (asked !== listing.current) return; // it continues a list that isn't shown any more
       setOlder((o) => merged(o, answer.reviews));
       setMore(answer.more);
     } catch (e) {

@@ -42,7 +42,8 @@ const parts = {
     for (const [what, away, back] of [["killed", () => container("kill", "postgres"), () => container("start", "postgres")], ["frozen", () => container("pause", "postgres"), () => container("unpause", "postgres")]]) {
       await up();
       const r = await race({ label: `Postgres ${what} for 12 s`, products: 6, writers: 2, readers: 5, writePause: 40, readPause: 10, during: async () => { await pause(1_500); away(); await pause(12_000); back(); await up(); await pause(2_000); } });
-      report([["  nothing but the page, busy or database-unavailable", [...Object.keys(r.reads), ...Object.keys(r.writes)].every((k) => /^(200|everywhere|in a few s|503 (busy|database-unavailable))$/.test(k)), "see above"]]);
+      report([["  nothing but the page, busy or database-unavailable", [...Object.keys(r.reads), ...Object.keys(r.writes)].every((k) => /^(200|everywhere|in a few s|503 (busy|database-unavailable))$/.test(k)), "see above"],
+        ["  nobody waited longer than promised: a page 5 s, a change 4 s", r.slowestRead <= 5_000 && r.slowestWrite <= 4_200, `${Math.round(r.slowestRead)} ms, ${Math.round(r.slowestWrite)} ms`]]);
     }
   },
   async slow() {
