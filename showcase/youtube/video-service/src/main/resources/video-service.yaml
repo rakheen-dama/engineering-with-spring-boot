@@ -1,0 +1,119 @@
+# video-service: clips, uploads and positions. Every value that differs between environments comes from an
+# environment variable (.env.example lists them); the defaults here are production's, except addresses, which are for
+# bootRun against `run.sh infra` on this machine. No secret has a default.
+server:
+  port: ${PORT:31101}
+  shutdown: graceful
+
+spring:
+  application:
+    name: video-service
+  jackson:                                        # numbers are read as sent: 1.5 is not a whole number, and "12" is
+    deserialization:                               # not a number (no silent truncation); a field the request doesn't
+      accept-float-as-int: false                   # have is refused (a client's response records that should tolerate
+      fail-on-unknown-properties: true             # new fields say so: @JsonIgnoreProperties(ignoreUnknown = true))
+    mapper:
+      allow-coercion-of-scalars: false
+  threads:
+    virtual:
+      enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  mvc:
+    problemdetails:
+      enabled: true                                # errors are RFC 9457 ProblemDetail
+  datasource:
+    url: ${VIDEO_DB_URL:jdbc:postgresql://localhost:31120/videos}
+    username: ${VIDEO_DB_USER:videos}
+    password: ${VIDEO_DB_PASSWORD}
+    hikari:
+      maximum-pool-size: ${VIDEO_DB_POOL:10}
+      connection-timeout: 1000                     # ms; then the request is answered 503. Short, because in an outage
+      validation-timeout: 1000                     # every request waits this long, holding its memory
+      # A stuck lock or query becomes a 503, not a request that hangs.
+      connection-init-sql: SET statement_timeout = '3s'; SET lock_timeout = '1500ms'
+      data-source-properties:
+        connectTimeout: 3                          # s
+        loginTimeout: 5                            # s; else the pool would allow a new connection 1 s in all
+        socketTimeout: 10                         # s; a server that vanished without closing the connection
+        logServerErrorDetail: false                # it quotes the row
+  flyway:
+    locations: classpath:db/videos                   # not db/migration: the end-to-end test shares one classpath
+  data:
+    redis:                                           # clip details and positions; clips play without it
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:31121}
+      password: ${REDIS_PASSWORD}
+      timeout: 500ms
+      connect-timeout: 500ms
+
+management:
+  server:
+    port: ${MANAGEMENT_PORT:31151}   # actuator on its own port: probes and Prometheus, never on one the gateway forwards to
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db   # the database only: without Redis or storage, clips still play
+  otlp:
+    metrics:
+      export:
+        enabled: false     # metrics are scraped from /actuator/prometheus; Jaeger takes traces only
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING:0.1}         # of the traces that start here; a caller's decision is followed
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTLP_TRACES_ENDPOINT:http://localhost:31131/v1/traces}
+
+logging:
+  level:                                           # else a stack trace at every probe while Postgres is away; what
+    org.springframework.boot.jdbc.health.DataSourceHealthIndicator: ERROR       # fails for it says so once
+    # A broken connection gives each of these a stack trace of its own, beside the one line that ApiErrors or a job
+    # writes about what they threw.
+    org.springframework.transaction.interceptor.TransactionInterceptor: "OFF"
+    org.springframework.transaction.support.TransactionTemplate: "OFF"
+    org.springframework.jdbc.support.JdbcTransactionManager: "OFF"
+    com.zaxxer.hikari.pool.ProxyConnection: ERROR
+  structured:
+    format:
+      console: ${LOG_FORMAT:ecs}                   # JSON lines with the trace id; LOG_FORMAT= for plain text
+
+springdoc:
+  api-docs:
+    enabled: ${API_DOCS_ENABLED:true}                # stated, not defaulted (springdoc warns otherwise)
+    path: /v3/api-docs
+  paths-to-exclude: /internal/**                 # calls between services: nobody else's business
+  swagger-ui:
+    enabled: false                                 # the gateway serves one Swagger UI for every service
+
+video:
+  storage:
+    endpoint: ${STORAGE_URL:http://localhost:31141}
+    region: ${STORAGE_REGION:us-east-1}
+    bucket: ${STORAGE_BUCKET:clips}
+    access-key: ${VIDEO_STORAGE_KEY:video-service}   # uploads/ only (storage-setup/setup.sh)
+    secret-key: ${VIDEO_STORAGE_SECRET}
+  upload:
+    base-url: ${UPLOAD_BASE_URL:http://localhost:31123}   # storage as a maker's browser reaches it: the signatures cover it
+    max-file-size: ${MAX_FILE_SIZE:5GB}
+    max-clip-length: ${MAX_CLIP_LENGTH:60m}          # only to say it before anything is sent; processing-service enforces it
+  watch:
+    base-url: ${WATCH_BASE_URL:http://localhost:31140}    # the edge as a learner's browser reaches it
+    secret: ${EDGE_SECRET}                           # shared with the edge (contracts/edge.md)
+
+callers:                                                 # who may call this service (CallerRules says what)
+  gateway: ${GATEWAY_TO_VIDEO_TOKEN}
+  processing-service: ${PROCESSING_TO_VIDEO_TOKEN}
+
+api:
+  max-body-size: ${API_MAX_BODY_SIZE:64KB}           # larger request bodies are refused with 413 (BodyLimit)
+  max-concurrent-requests: ${API_MAX_CONCURRENT_REQUESTS:100}   # refused above it (503 busy); about 0.15 MB of heap each

@@ -1,0 +1,11 @@
+# Added by `./run.sh infra` only: services started with bootRun run on this machine, so storage needs a published port and
+# the event relay has to reach this machine. `./run.sh up` recreates both without it.
+services:
+  rustfs:
+    networks: [media, ports]
+    ports:
+      - "127.0.0.1:31141:9000"     # +41: storage's S3 API
+  storage-events:
+    environment:
+      PROCESSING_ADDRESS: host.docker.internal:31102
+    networks: [media, ports]

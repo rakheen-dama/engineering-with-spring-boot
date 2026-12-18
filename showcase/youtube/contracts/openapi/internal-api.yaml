@@ -1,0 +1,106 @@
+openapi: 3.1.0
+info:
+  title: Benchreel internal API
+  version: "1"
+  description: >
+    Calls between the parts, never routed by the gateway and not in the public API docs. x-service is who answers, x-caller who
+    may ask: processing-service shows X-Caller-Token, storage shows Authorization: Bearer. Every call to video-service may be
+    made again: Temporal repeats them for up to 24 h. 503 (`busy`, `database-unavailable`), 5xx and no answer mean "again
+    later"; any other error is a bug, and the run fails.
+servers: [{ url: "http://video-service:31101" }]
+paths:
+  /internal/clips/{id}/start:
+    post:
+      x-service: video-service
+      x-caller: processing-service
+      operationId: mayIStart
+      summary: May I process this clip? Yes also sets it to `processing`
+      description: >
+        The first step of every run. No request body. Yes for a clip that is `finishing`, `uploaded` or `processing` (an event
+        proves that the file is there, so `finishing` is over). No, with a reason, for everything else, 200 all the same: the run
+        ends without doing anything.
+      parameters: [{ $ref: "#/components/parameters/ClipId" }]
+      responses:
+        "200":
+          description: The answer
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: object
+                    required: [start, owner, sizeBytes, uploadedAt]
+                    properties:
+                      start: { const: true }
+                      owner: { type: string, description: "the maker's id: whom the steps may be shown to" }
+                      sizeBytes: { type: integer, format: int64 }
+                      uploadedAt: { type: string, format: date-time }
+                  - type: object
+                    required: [start, reason]
+                    properties:
+                      start: { const: false }
+                      reason: { type: string, enum: [already-published, already-refused, not-uploaded, unknown-clip], description: "unknown-clip also when it was discarded" }
+  /internal/clips/{id}/published:
+    put:
+      x-service: video-service
+      x-caller: processing-service
+      operationId: published
+      summary: Every file is in place; the clip is `ready`
+      description: >
+        The body is schemas/published.schema.json. 204; a clip that is ready already stays exactly as it is, 204 too. 409 `clip-not-processing` when
+        it is `refused`, `unfinished` or discarded, 404 when nobody knows it. 400 for a path that isn't plain.
+      parameters: [{ $ref: "#/components/parameters/ClipId" }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object } } } }
+      responses:
+        "204": { description: Ready }
+        "400": { description: "`invalid-request`" }
+        "404": { description: "`not-found`" }
+        "409": { description: "`clip-not-processing`" }
+  /internal/clips/{id}/refused:
+    put:
+      x-service: video-service
+      x-caller: processing-service
+      operationId: refused
+      summary: This file won't become a clip
+      description: 204; a clip that is refused already stays as it is, 204 too. 409 `clip-ready` when it is published.
+      parameters: [{ $ref: "#/components/parameters/ClipId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason, text, processing]
+              properties:
+                reason: { type: string, enum: [not-a-video, no-picture, too-long, picture-too-large, too-demanding, damaged, gave-up] }
+                text: { type: string, maxLength: 200, description: "README.md, \"Why a file is refused\"" }
+                processing: { type: object, description: "`Processing` in public-api.yaml, state `finished`" }
+      responses:
+        "204": { description: Refused }
+        "404": { description: "`not-found`" }
+        "409": { description: "`clip-ready`" }
+  /internal/clips/waiting:
+    get:
+      x-service: video-service
+      x-caller: processing-service
+      operationId: waiting
+      summary: Clips nobody seems to be working on
+      description: >
+        Asked every 30 s. `uploaded` or `processing` and unchanged for over a minute, the longest first, at most 100. Each is
+        started exactly as an event would; a run that is under way refuses that, and nothing happens.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { type: object, required: [clipId, uploadedAt], properties: { clipId: { type: string, format: uuid }, uploadedAt: { type: string, format: date-time } } } } } } } } }
+  /storage-events:
+    post:
+      x-service: processing-service
+      x-caller: storage
+      operationId: storageEvent
+      summary: Storage has a new file
+      description: The body is schemas/storage-event.schema.json; storage.md, "Events", says what each answer makes storage do.
+      requestBody: { required: true, content: { application/json: { schema: { type: object } } } }
+      responses:
+        "204": { description: "Started, or nothing to start: it runs already, has run, isn't an upload, or can't be read" }
+        "401": { description: "`caller-unknown`: not storage's token" }
+        "503": { description: "`temporal-unavailable`, after 3 s at most; `busy`" }
+components:
+  parameters:
+    ClipId: { name: id, in: path, required: true, schema: { type: string, format: uuid } }

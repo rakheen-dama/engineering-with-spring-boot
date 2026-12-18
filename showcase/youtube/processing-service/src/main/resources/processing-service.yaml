@@ -1,0 +1,95 @@
+# processing-service: from an uploaded file to a clip that plays. Every value that differs between environments comes from an
+# environment variable (.env.example lists them); the defaults here are production's, except addresses, which are for
+# bootRun against `run.sh infra` on this machine. No secret has a default.
+server:
+  port: ${PORT:31102}
+  shutdown: graceful
+
+spring:
+  application:
+    name: processing-service
+  jackson:                                        # numbers are read as sent: 1.5 is not a whole number, and "12" is
+    deserialization:                               # not a number (no silent truncation); a field the request doesn't
+      accept-float-as-int: false                   # have is refused (a client's response records that should tolerate
+      fail-on-unknown-properties: true             # new fields say so: @JsonIgnoreProperties(ignoreUnknown = true))
+    mapper:
+      allow-coercion-of-scalars: false
+  threads:
+    virtual:
+      enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  mvc:
+    problemdetails:
+      enabled: true                                # errors are RFC 9457 ProblemDetail
+
+management:
+  server:
+    port: ${MANAGEMENT_PORT:31152}   # actuator on its own port: probes and Prometheus, never on one the gateway forwards to
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState   # and Temporal: without it nothing can be processed
+  otlp:
+    metrics:
+      export:
+        enabled: false     # metrics are scraped from /actuator/prometheus; Jaeger takes traces only
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING:0.1}         # of the traces that start here; a caller's decision is followed
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTLP_TRACES_ENDPOINT:http://localhost:31131/v1/traces}
+
+logging:
+  structured:
+    format:
+      console: ${LOG_FORMAT:ecs}                   # JSON lines with the trace id; LOG_FORMAT= for plain text
+
+springdoc:
+  api-docs:
+    enabled: ${API_DOCS_ENABLED:true}                # stated, not defaulted (springdoc warns otherwise)
+    path: /v3/api-docs
+  paths-to-exclude: /storage-events              # storage's, nobody else's business
+  swagger-ui:
+    enabled: false                                 # the gateway serves one Swagger UI for every service
+
+processing:
+  temporal:
+    address: ${TEMPORAL_ADDRESS:localhost:31126}
+    namespace: ${TEMPORAL_NAMESPACE:default}
+    transcode-slots: ${TRANSCODE_SLOTS:3}            # ffmpeg processes at once: as many as there are CPUs
+    retry-pause-max: ${RETRY_PAUSE_MAX:5m}           # the longest wait between two tries while something is away
+  storage:
+    endpoint: ${STORAGE_URL:http://localhost:31141}
+    region: ${STORAGE_REGION:us-east-1}
+    bucket: ${STORAGE_BUCKET:clips}
+    access-key: ${PROCESSING_STORAGE_KEY:processing-service}   # reads uploads/, writes work/ and media/
+    secret-key: ${PROCESSING_STORAGE_SECRET}
+  video-service:
+    url: ${VIDEO_URL:http://localhost:31101}
+    token: ${PROCESSING_TO_VIDEO_TOKEN}
+  media:
+    work-dir: ${WORK_DIR:${java.io.tmpdir}/benchreel-work}     # emptied at every start: one per instance
+    max-clip-length: ${MAX_CLIP_LENGTH:60m}
+    ffmpeg: ${FFMPEG:ffmpeg}
+    ffprobe: ${FFPROBE:ffprobe}
+    prlimit: ${PRLIMIT:prlimit}                      # this and choom exist on Linux only
+    choom: ${CHOOM:choom}
+
+callers:                                                 # who may call this service (CallerRules says what)
+  gateway: ${GATEWAY_TO_PROCESSING_TOKEN}
+  storage: ${STORAGE_EVENTS_TOKEN}                         # in Authorization: Bearer
+
+api:
+  max-body-size: ${API_MAX_BODY_SIZE:64KB}           # larger request bodies are refused with 413 (BodyLimit)
+  max-concurrent-requests: ${API_MAX_CONCURRENT_REQUESTS:100}   # refused above it (503 busy); about 0.15 MB of heap each

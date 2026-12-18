@@ -1,0 +1,590 @@
+openapi: 3.1.0
+info:
+  title: Benchreel public API
+  version: "1"
+  description: >
+    What the UI and QA call, at the gateway. The gateway looks at X-Acting-As, then forwards the path unchanged to the
+    service named by x-service, with X-Caller-Token and X-User-Id. x-role says who may call it: person (anybody who is
+    somebody), maker (the service answers a learner 403 `makers-only`), or anyone. Without a valid X-Acting-As a call that
+    needs one is 401 `not-signed-in`; an id nobody has is 401 `person-unknown`. Another maker's upload, or a clip that isn't
+    ready and isn't yours, is 404 `not-found`, as if it weren't there. Times are UTC, ISO 8601; seconds are numbers with a
+    fraction. Lists are newest first and take `limit` (1 to 50, default 12) and `cursor` (opaque, from the previous page's
+    nextCursor). Every answer that came through the gateway has X-Trace-Id. Any operation may also answer 503 (`busy`,
+    `database-unavailable`), 502 `upstream-unavailable` and 504 `upstream-timeout`; README.md lists every code.
+servers: [{ url: "http://localhost:31100" }]
+security: [{ actingAs: [] }]
+paths:
+  /api/meta:
+    get:
+      x-service: gateway
+      x-role: anyone
+      security: []
+      operationId: meta
+      summary: What this is, and where its traces and runs are
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [app, name, environment, jaegerUrl, temporalUrl, lessonUrl, apiDocs, people]
+                properties:
+                  app: { const: youtube }
+                  name: { const: Benchreel }
+                  environment: { type: string }
+                  jaegerUrl: { type: string, description: "a trace is at <jaegerUrl>/trace/<X-Trace-Id>" }
+                  temporalUrl: { type: string, description: "a run is at <temporalUrl>/<workflowId>" }
+                  lessonUrl: { type: string }
+                  apiDocs: { type: string }
+                  people: { type: boolean, description: "false: the switcher is off, X-Acting-As is not believed, and every call that needs somebody is 401" }
+  /api/system/health:
+    get:
+      x-service: gateway
+      x-role: anyone
+      security: []
+      operationId: health
+      summary: Whether every service is ready; always 200
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, services]
+                properties:
+                  status: { type: string, enum: [UP, DEGRADED] }
+                  services: { type: object, additionalProperties: { type: string, enum: [UP, DOWN] }, description: "gateway, video-service, processing-service" }
+
+  # ── People ──
+  /api/people:
+    get:
+      x-service: video-service
+      x-role: anyone
+      security: []
+      operationId: people
+      summary: The switcher's list
+      description: Only with the switcher on (else 401 `not-signed-in`). Makers first, then by name.
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/Person" } } } } } } }
+        "401": { $ref: "#/components/responses/Problem" }
+
+  # ── Watching ──
+  /api/shelf:
+    get:
+      x-service: video-service
+      x-role: person
+      operationId: shelf
+      summary: The benches that have ready clips, each with its newest 12
+      description: The bench with the newest clip first. Looking at the shelf starts no viewing.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [benches]
+                properties:
+                  benches:
+                    type: array
+                    items:
+                      type: object
+                      required: [bench, clips, nextCursor]
+                      properties:
+                        bench: { $ref: "#/components/schemas/Bench" }
+                        clips: { type: array, items: { $ref: "#/components/schemas/ClipCard" } }
+                        nextCursor: { type: [string, "null"], description: "for /api/benches/{bench}/clips" }
+  /api/benches/{bench}/clips:
+    get:
+      x-service: video-service
+      x-role: person
+      operationId: benchClips
+      summary: One bench's ready clips, in pages
+      parameters:
+        - { name: bench, in: path, required: true, schema: { type: string, pattern: "^[a-z0-9-]{1,40}$" } }
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items, nextCursor], properties: { items: { type: array, items: { $ref: "#/components/schemas/ClipCard" } }, nextCursor: { type: [string, "null"] } } } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /api/positions:
+    get:
+      x-service: video-service
+      x-role: person
+      operationId: positions
+      summary: Where the caller left off (positions.md)
+      description: >
+        The caller's clips whose saved position is worth picking up, the one reported last first, at most 12. Without Redis
+        it answers from Postgres and says so with the fact `position-from-postgres`.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, facts]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [clip, position, reportedAt]
+                      properties:
+                        clip: { $ref: "#/components/schemas/ClipCard" }
+                        position: { type: number, description: seconds }
+                        reportedAt: { type: string, format: date-time }
+                  facts: { $ref: "#/components/schemas/Facts" }
+  /api/clips/{id}:
+    get:
+      x-service: video-service
+      x-role: person
+      operationId: clip
+      summary: One clip
+      description: Ready clips for everybody, the others for their maker only. Starts no viewing.
+      parameters: [{ $ref: "#/components/parameters/ClipId" }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Clip" } } } }
+        "404": { $ref: "#/components/responses/Problem" }
+  /api/clips/{id}/watch:
+    get:
+      x-service: video-service
+      x-role: person
+      operationId: watch
+      summary: A signed address to play it from, valid 6 hours
+      description: >
+        Asked when the clip is opened, and again when the edge answers 403 or 410. Starts no viewing. Ready clips only, also
+        for their maker. Needs neither storage nor Redis.
+      parameters: [{ $ref: "#/components/parameters/ClipId" }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [playlistUrl, expiresAt, lengthSeconds, sound, qualities]
+                properties:
+                  playlistUrl: { type: string, format: uri, description: "the playlist that lists all qualities, at the edge (edge.md). A permission: never logged or shown" }
+                  expiresAt: { type: string, format: date-time }
+                  lengthSeconds: { type: number }
+                  sound: { type: boolean, description: "false: the source had none" }
+                  qualities: { type: array, minItems: 1, description: the largest first, items: { $ref: "#/components/schemas/Quality" } }
+        "404": { $ref: "#/components/responses/Problem" }
+  /api/clips/{id}/viewings:
+    post:
+      x-service: video-service
+      x-role: person
+      operationId: startViewing
+      summary: A new viewing, and where to start (positions.md)
+      description: >
+        Once each time the caller opens a clip. No request body. It changes nothing about the saved position: only a report
+        does. 503 `database-unavailable` when there is no number to give; the page then plays from the start, says that the
+        position isn't being saved, and asks again every 10 s.
+      parameters: [{ $ref: "#/components/parameters/ClipId" }]
+      responses:
+        "201":
+          description: Started
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [viewing, startAt, facts]
+                properties:
+                  viewing: { type: integer, format: int64, minimum: 1, description: "larger than every one before it, whoever it was for" }
+                  startAt: { type: number, description: "the saved position if it is worth picking up, else 0" }
+                  facts: { $ref: "#/components/schemas/Facts" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+  /api/clips/{id}/position:
+    put:
+      x-service: video-service
+      x-role: person
+      operationId: reportPosition
+      summary: Where the caller is now (positions.md)
+      description: >
+        Every 5 s while playing, and at every pause, jump and end. 503 `positions-unavailable` without Redis: nothing was
+        saved, and the next report is the retry.
+      parameters: [{ $ref: "#/components/parameters/ClipId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [viewing, order, position]
+              properties:
+                viewing: { type: integer, format: int64, minimum: 1, maximum: 9007199254740991 }
+                order: { type: integer, format: int64, minimum: 1, maximum: 9007199254740991, description: "1 for a viewing's first report, then one more for each" }
+                position: { type: number, minimum: 0, description: "seconds; past the clip's end it is cut to its length" }
+      responses:
+        "200":
+          description: Heard
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [result, position, facts]
+                properties:
+                  result: { type: string, enum: [saved, late, superseded], description: "late: a later report of this viewing was here first. superseded: a newer viewing has reported" }
+                  position: { type: number, description: "the position that counts now: this one if saved, else the one that stays" }
+                  facts: { $ref: "#/components/schemas/Facts" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  # ── The bench ──
+  /api/bench/clips:
+    get:
+      x-service: video-service
+      x-role: maker
+      operationId: ownClips
+      summary: The caller's own clips, whatever their status
+      description: Without discarded ones.
+      parameters: [{ $ref: "#/components/parameters/Limit" }, { $ref: "#/components/parameters/Cursor" }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items, nextCursor], properties: { items: { type: array, items: { $ref: "#/components/schemas/Clip" } }, nextCursor: { type: [string, "null"] } } } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+  /api/clips/{id}/steps:
+    get:
+      x-service: processing-service
+      x-role: maker
+      operationId: steps
+      summary: How far processing is, live
+      description: >
+        For the clip's maker, while the clip is `uploaded` or `processing`; once it is `ready` or `refused`, the same object is
+        on the clip (`processing`) and this one isn't asked any more. 404 `not-found`: there is no run (yet), or it isn't the
+        caller's; the page then says what the clip's status says. 503 `temporal-unavailable`, 502 or 504 when processing isn't
+        answering: the page keeps what it showed and says so.
+      parameters: [{ $ref: "#/components/parameters/ClipId" }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Processing"
+                  - type: object
+                    required: [trouble, facts]
+                    properties:
+                      trouble:
+                        type: [object, "null"]
+                        description: what it is waiting for, if something is away
+                        required: [what, since]
+                        properties:
+                          what: { type: string, enum: [storage, video-service] }
+                          since: { type: string, format: date-time }
+                          nextTryAt: { type: [string, "null"], format: date-time }
+                      facts: { $ref: "#/components/schemas/Facts" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  # ── Uploading ──
+  /api/uploads:
+    get:
+      x-service: video-service
+      x-role: maker
+      operationId: uploads
+      summary: The limits, and the caller's unfinished uploads
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [limits, items]
+                properties:
+                  limits:
+                    type: object
+                    required: [fileBytes, clipSeconds, unfinished, width, height]
+                    properties:
+                      fileBytes: { type: integer, format: int64 }
+                      clipSeconds: { type: integer }
+                      unfinished: { const: 3 }
+                      width: { const: 1920, description: in either orientation }
+                      height: { const: 1080 }
+                  items: { type: array, description: "status `unfinished`, newest first", items: { $ref: "#/components/schemas/Clip" } }
+        "403": { $ref: "#/components/responses/Problem" }
+    post:
+      x-service: video-service
+      x-role: maker
+      operationId: openUpload
+      summary: Announce a file
+      description: >
+        400 `invalid-request` naming the field: a file over the limit is `sizeBytes` "at most 500 MB". 409
+        `too-many-unfinished` with three already. 503 `storage-unavailable` within 8 s: nothing was created, and nothing shows
+        up on the bench. An answer that got lost leaves an unfinished upload, which can be continued or discarded.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [title, summary, sizeBytes, fingerprint]
+              properties:
+                title: { type: string, minLength: 1, maxLength: 100, description: not only blanks }
+                summary: { type: string, maxLength: 200, description: "what you'll learn, in one line; may be empty" }
+                sizeBytes: { type: integer, format: int64, minimum: 1 }
+                fingerprint: { $ref: "#/components/schemas/Fingerprint" }
+      responses:
+        "201": { description: Opened, content: { application/json: { schema: { $ref: "#/components/schemas/Upload" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+  /api/uploads/{id}:
+    get:
+      x-service: video-service
+      x-role: maker
+      operationId: upload
+      summary: What storage has of it
+      description: >
+        Asks storage itself, so a part whose report got lost counts. 409 `upload-finished` once it was finished. 503
+        `storage-unavailable`.
+      parameters: [{ $ref: "#/components/parameters/ClipId" }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Upload" } } } }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+    delete:
+      x-service: video-service
+      x-role: maker
+      operationId: discardUpload
+      summary: Discard it
+      description: 204 also the second time. 409 `upload-finished` once it was finished. Storage's parts go later if storage is away now.
+      parameters: [{ $ref: "#/components/parameters/ClipId" }]
+      responses:
+        "204": { description: Gone }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /api/uploads/{id}/addresses:
+    post:
+      x-service: video-service
+      x-role: maker
+      operationId: uploadAddresses
+      summary: Where to send parts, one signed address each, valid 1 hour
+      description: >
+        409 `different-file` when the fingerprint isn't the announced one, `upload-finished` once it was finished. Needs no
+        storage. An address may be asked for again, also for a part that is stored: sending a part again replaces it.
+      parameters: [{ $ref: "#/components/parameters/ClipId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [fingerprint, parts]
+              properties:
+                fingerprint: { $ref: "#/components/schemas/Fingerprint" }
+                parts: { type: array, minItems: 1, maxItems: 20, uniqueItems: true, items: { type: integer, minimum: 1 }, description: "each at most the upload's number of parts" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, expiresAt]
+                properties:
+                  items: { type: array, description: in the order asked for, items: { type: object, required: [part, url], properties: { part: { type: integer }, url: { type: string, format: uri, description: "PUT the part's bytes here, nothing else (storage.md). A permission: never logged or shown" } } } }
+                  expiresAt: { type: string, format: date-time }
+        "400": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /api/uploads/{id}/parts/{part}:
+    put:
+      x-service: video-service
+      x-role: maker
+      operationId: reportPart
+      summary: This part has arrived
+      description: >
+        Checked against storage. 409 `part-not-stored`: storage hasn't got it, or with another ETag or size; send the part again. A
+        report that fails for another reason isn't worth a retry: finishing looks at storage, not at reports.
+      parameters:
+        - { $ref: "#/components/parameters/ClipId" }
+        - { name: part, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [etag], properties: { etag: { type: string, maxLength: 100, description: "as storage answered it, with or without the quotes" } } } } }
+      responses:
+        "200": { description: Noted, content: { application/json: { schema: { type: object, required: [part, stored, parts], properties: { part: { type: integer }, stored: { type: integer, description: parts reported so far }, parts: { type: integer } } } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+  /api/uploads/{id}/finish:
+    post:
+      x-service: video-service
+      x-role: maker
+      operationId: finishUpload
+      summary: That was all of it
+      description: >
+        No request body. 202 the first time and every time after it, whatever has become of the clip since. 409
+        `parts-missing` with `missing` (storage hasn't got them, or in the wrong size): nothing changed. 503
+        `storage-unavailable` when storage couldn't be asked: nothing changed. Once storage has been told to put the file together the
+        answer is 202 after 8 s at the latest, with status `finishing` if it isn't done by then.
+      parameters: [{ $ref: "#/components/parameters/ClipId" }]
+      responses:
+        "202": { description: Finished, content: { application/json: { schema: { type: object, required: [clipId, status, facts], properties: { clipId: { type: string, format: uuid }, status: { $ref: "#/components/schemas/Status" }, facts: { $ref: "#/components/schemas/Facts" } } } } } }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+
+components:
+  securitySchemes:
+    actingAs: { type: apiKey, in: header, name: X-Acting-As, description: "a person's id, e.g. mara. The switcher, a stand-in for a sign-in" }
+  parameters:
+    ClipId: { name: id, in: path, required: true, schema: { type: string, format: uuid, description: lower case } }
+    Limit: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 12 } }
+    Cursor: { name: cursor, in: query, schema: { type: string, maxLength: 200 } }
+  responses:
+    Problem:
+      description: "An error (RFC 9457): README.md, \"Error codes\""
+      content:
+        application/problem+json:
+          schema:
+            type: object
+            required: [title, status, detail, code]
+            properties:
+              type: { type: string, description: "about:blank, or not there" }
+              title: { type: string }
+              status: { type: integer }
+              detail: { type: string }
+              code: { type: string }
+              errors: { type: array, items: { type: object, required: [field, message], properties: { field: { type: string }, message: { type: string } } } }
+              service: { type: string, description: "502, 504 and the gateway's 503: who it was" }
+              missing: { type: array, items: { type: integer }, description: "parts-missing: their numbers" }
+  schemas:
+    Person:
+      type: object
+      required: [id, name, role, bench]
+      properties:
+        id: { type: string, pattern: "^[a-z]{2,20}$" }
+        name: { type: string }
+        role: { type: string, enum: [maker, learner] }
+        bench: { oneOf: [{ $ref: "#/components/schemas/Bench" }, { type: "null" }], description: a maker's }
+    Bench:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string }
+        name: { type: string }
+    ClipCard:
+      type: object
+      required: [id, title, summary, bench, lengthSeconds, stillUrl, readyAt]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        summary: { type: string }
+        bench: { $ref: "#/components/schemas/Bench" }
+        lengthSeconds: { type: number }
+        stillUrl: { type: string, format: uri, description: "a picture of it, at the edge, signed like the playlist: valid 6 hours" }
+        readyAt: { type: string, format: date-time }
+    Status:
+      type: string
+      enum: [unfinished, finishing, uploaded, processing, ready, refused]
+      description: README.md, "A clip's status"
+    Clip:
+      type: object
+      required: [id, title, summary, bench, status, sizeBytes, createdAt, uploadedAt, readyAt, lengthSeconds, stillUrl, upload, refusal, processing, version, facts]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        summary: { type: string }
+        bench: { $ref: "#/components/schemas/Bench" }
+        status: { $ref: "#/components/schemas/Status" }
+        sizeBytes: { type: [integer, "null"], format: int64, description: "the source file's; null unless the caller made it" }
+        createdAt: { type: string, format: date-time }
+        uploadedAt: { type: [string, "null"], format: date-time }
+        readyAt: { type: [string, "null"], format: date-time }
+        lengthSeconds: { type: [number, "null"], description: once ready }
+        stillUrl: { type: [string, "null"], format: uri, description: once ready }
+        upload:
+          type: [object, "null"]
+          description: while `unfinished`; as reported, storage isn't asked
+          required: [parts, stored]
+          properties: { parts: { type: integer }, stored: { type: integer } }
+        refusal:
+          type: [object, "null"]
+          description: when `refused`
+          required: [reason, text]
+          properties:
+            reason: { $ref: "#/components/schemas/RefusalReason" }
+            text: { type: string, description: ready to show }
+        processing: { oneOf: [{ $ref: "#/components/schemas/Processing" }, { type: "null" }], description: "once `ready` or `refused`, for its maker only: how it went" }
+        version: { type: integer, description: one more with every change }
+        facts: { $ref: "#/components/schemas/Facts" }
+    RefusalReason:
+      type: string
+      enum: [not-a-video, no-picture, too-long, picture-too-large, too-demanding, damaged, gave-up]
+    Processing:
+      type: object
+      description: One run. The same object live (steps) and afterwards (on the clip).
+      required: [workflowId, state, steps, pieces, qualities]
+      properties:
+        workflowId: { type: string, description: "process-<clip id>" }
+        state: { type: string, enum: [running, finished] }
+        steps:
+          type: array
+          minItems: 5
+          maxItems: 5
+          description: always these five, in this order
+          items:
+            type: object
+            required: [step, state, startedAt, endedAt]
+            properties:
+              step: { type: string, enum: [uploaded, checked, cut, transcoded, published] }
+              state: { type: string, enum: [waiting, running, done, failed], description: "failed: the clip was refused here, and the steps after it stay waiting" }
+              startedAt: { type: [string, "null"], format: date-time, description: "null for `uploaded`" }
+              endedAt: { type: [string, "null"], format: date-time, description: "`uploaded`: when storage had the whole file" }
+        pieces:
+          type: [object, "null"]
+          description: null until the clip is cut
+          required: [total, done, tries]
+          properties:
+            total: { type: integer, description: "pieces x qualities" }
+            done: { type: integer }
+            tries: { type: integer, description: "of transcoding a piece, started so far: equal to total when nothing was done twice" }
+        qualities:
+          type: array
+          description: the largest first; empty until the clip is cut
+          items:
+            type: object
+            required: [name, pieces]
+            properties:
+              name: { $ref: "#/components/schemas/QualityName" }
+              pieces: { type: array, description: in order, items: { type: object, required: [state, tries], properties: { state: { type: string, enum: [waiting, running, done] }, tries: { type: integer, minimum: 0 } } } }
+    QualityName: { type: string, enum: [720p, 480p, 240p] }
+    Quality:
+      type: object
+      required: [name, width, height, bitsPerSecond]
+      properties:
+        name: { $ref: "#/components/schemas/QualityName" }
+        width: { type: integer }
+        height: { type: integer }
+        bitsPerSecond: { type: integer, description: "at its most, with sound: the playlist's BANDWIDTH" }
+    Upload:
+      type: object
+      required: [clipId, title, summary, sizeBytes, fingerprint, partBytes, parts, stored, missing]
+      properties:
+        clipId: { type: string, format: uuid }
+        title: { type: string }
+        summary: { type: string }
+        sizeBytes: { type: integer, format: int64 }
+        fingerprint: { $ref: "#/components/schemas/Fingerprint" }
+        partBytes: { const: 5242880, description: every part but the last }
+        parts: { type: integer }
+        stored: { type: array, items: { type: integer }, description: "part numbers storage has in full, ascending" }
+        missing: { type: array, items: { type: integer }, description: the others }
+    Fingerprint: { type: string, pattern: "^[0-9a-f]{64}$", description: "storage.md, \"The fingerprint\"" }
+    Facts: { type: array, items: { type: object, required: [key, text], properties: { key: { type: string }, text: { type: string } } }, description: "README.md, \"Facts\"" }

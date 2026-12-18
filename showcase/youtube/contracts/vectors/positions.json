@@ -1,0 +1,277 @@
+{
+ "description": "Reports for one person and one 90 s clip, in the order they arrive. `stored` is what is there before the first (viewing, order, position), or null. Each case holds whether Redis has the position, or only Postgres.",
+ "lengthSeconds": 90,
+ "cases": [
+  {
+   "name": "the first report ever",
+   "stored": null,
+   "reports": [
+    {
+     "viewing": 1,
+     "order": 1,
+     "position": 5,
+     "result": "saved",
+     "positionAfter": 5
+    }
+   ]
+  },
+  {
+   "name": "one after the other",
+   "stored": null,
+   "reports": [
+    {
+     "viewing": 1,
+     "order": 1,
+     "position": 5,
+     "result": "saved",
+     "positionAfter": 5
+    },
+    {
+     "viewing": 1,
+     "order": 2,
+     "position": 10,
+     "result": "saved",
+     "positionAfter": 10
+    }
+   ]
+  },
+  {
+   "name": "a late one doesn't move you back",
+   "stored": null,
+   "reports": [
+    {
+     "viewing": 1,
+     "order": 1,
+     "position": 5,
+     "result": "saved",
+     "positionAfter": 5
+    },
+    {
+     "viewing": 1,
+     "order": 3,
+     "position": 15,
+     "result": "saved",
+     "positionAfter": 15
+    },
+    {
+     "viewing": 1,
+     "order": 2,
+     "position": 10,
+     "result": "late",
+     "positionAfter": 15
+    }
+   ]
+  },
+  {
+   "name": "the same one twice",
+   "stored": [
+    1,
+    4,
+    20
+   ],
+   "reports": [
+    {
+     "viewing": 1,
+     "order": 4,
+     "position": 20,
+     "result": "late",
+     "positionAfter": 20
+    }
+   ]
+  },
+  {
+   "name": "jumping back counts",
+   "stored": [
+    2,
+    7,
+    71
+   ],
+   "reports": [
+    {
+     "viewing": 2,
+     "order": 8,
+     "position": 20,
+     "result": "saved",
+     "positionAfter": 20
+    },
+    {
+     "viewing": 2,
+     "order": 9,
+     "position": 26,
+     "result": "saved",
+     "positionAfter": 26
+    }
+   ]
+  },
+  {
+   "name": "another device takes over, and the first one is told",
+   "stored": [
+    1,
+    6,
+    48
+   ],
+   "reports": [
+    {
+     "viewing": 2,
+     "order": 1,
+     "position": 65,
+     "result": "saved",
+     "positionAfter": 65
+    },
+    {
+     "viewing": 1,
+     "order": 7,
+     "position": 50,
+     "result": "superseded",
+     "positionAfter": 65
+    },
+    {
+     "viewing": 2,
+     "order": 2,
+     "position": 71,
+     "result": "saved",
+     "positionAfter": 71
+    }
+   ]
+  },
+  {
+   "name": "a newer viewing wins with its first report, however many the old one made",
+   "stored": [
+    1,
+    900,
+    80
+   ],
+   "reports": [
+    {
+     "viewing": 2,
+     "order": 1,
+     "position": 3,
+     "result": "saved",
+     "positionAfter": 3
+    }
+   ]
+  },
+  {
+   "name": "opened elsewhere but not played: nothing was reported, so nothing changes",
+   "stored": [
+    1,
+    6,
+    48
+   ],
+   "reports": [
+    {
+     "viewing": 1,
+     "order": 7,
+     "position": 53,
+     "result": "saved",
+     "positionAfter": 53
+    }
+   ]
+  },
+  {
+   "name": "reports of two viewings cross",
+   "stored": null,
+   "reports": [
+    {
+     "viewing": 12,
+     "order": 1,
+     "position": 30,
+     "result": "saved",
+     "positionAfter": 30
+    },
+    {
+     "viewing": 11,
+     "order": 40,
+     "position": 60,
+     "result": "superseded",
+     "positionAfter": 30
+    }
+   ]
+  },
+  {
+   "name": "past the end is the end",
+   "stored": [
+    3,
+    1,
+    80
+   ],
+   "reports": [
+    {
+     "viewing": 3,
+     "order": 2,
+     "position": 95.5,
+     "result": "saved",
+     "positionAfter": 90
+    }
+   ]
+  },
+  {
+   "name": "numbers are compared as numbers",
+   "stored": [
+    9,
+    10,
+    40
+   ],
+   "reports": [
+    {
+     "viewing": 10,
+     "order": 1,
+     "position": 41,
+     "result": "saved",
+     "positionAfter": 41
+    },
+    {
+     "viewing": 9,
+     "order": 11,
+     "position": 42,
+     "result": "superseded",
+     "positionAfter": 41
+    },
+    {
+     "viewing": 10,
+     "order": 9,
+     "position": 43,
+     "result": "saved",
+     "positionAfter": 43
+    },
+    {
+     "viewing": 10,
+     "order": 10,
+     "position": 44,
+     "result": "saved",
+     "positionAfter": 44
+    }
+   ]
+  }
+ ],
+ "startAt": [
+  {
+   "stored": null,
+   "startAt": 0
+  },
+  {
+   "stored": 2.9,
+   "startAt": 0
+  },
+  {
+   "stored": 3,
+   "startAt": 3
+  },
+  {
+   "stored": 48.2,
+   "startAt": 48.2
+  },
+  {
+   "stored": 85,
+   "startAt": 85
+  },
+  {
+   "stored": 85.1,
+   "startAt": 0
+  },
+  {
+   "stored": 90,
+   "startAt": 0
+  }
+ ]
+}
