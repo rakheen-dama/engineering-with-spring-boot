@@ -47,6 +47,15 @@ public class Commands {
         this.properties = properties;
     }
 
+    /**
+     * The line an app's start script prints, exactly, right before it first changes that app's own containers or
+     * releases ({@code templates/run.sh}, {@code deploy/k3d.sh}; the contract is in {@code showcase/CLAUDE.md}). A start
+     * that fails without it left whatever was running before untouched.
+     */
+    public static String deployMarker(String id, Env env) {
+        return "showcase:deploy-begins " + id + " " + env.key();
+    }
+
     // ── actions ──────────────────────────────────────────────────────────────
 
     /** {@code run.sh <verb>} or {@code deploy/k3d.sh <verb>}; flags only for {@code up}. */

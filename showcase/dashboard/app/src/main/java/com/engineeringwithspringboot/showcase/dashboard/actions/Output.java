@@ -78,6 +78,11 @@ public final class Output {
         listeners.remove(listener);
     }
 
+    /** How many viewers follow it live. */
+    public int followers() {
+        return listeners.size();
+    }
+
     public synchronized Snapshot snapshot() {
         var copy = new ArrayList<Line>(lines.size() + 1);
         if (dropped > 0) {

@@ -40,22 +40,19 @@ require() {
 
 # Other showcase apps running, one per line: "local <project>" or "k3d <namespace>/<release>". A listing that fails,
 # or answers something unreadable, stops the script: "can't tell" must never read as "nothing runs" (that is how two
-# apps would end up running). Whether anything can run on k3d is k3d's own answer: no k3d, or no running cluster
-# `showcase`, means nothing runs there; a running cluster must be listed by helm.
+# apps would end up running). Whether the k3d cluster `showcase` runs is asked of Docker, by the label k3d puts on its
+# containers, so the answer doesn't depend on k3d being on the PATH; a running cluster must then be listed by helm.
 others_running() {
-    local projects clusters on releases
+    local projects nodes releases
     projects="$(docker compose ls --format json)" || die "can't tell which showcase app runs: docker compose ls failed"
     python3 -c 'import json,sys
 for p in json.loads(sys.argv[2]):
     if p["Name"].startswith("showcase-") and p["Name"] != sys.argv[1] and "running" in p["Status"]:
         print("local", p["Name"])' "$PROJECT" "$projects" \
         || die "can't tell which showcase app runs: docker compose ls answered something unexpected"
-    command -v k3d >/dev/null || return 0
-    clusters="$(k3d cluster list -o json)" || die "can't tell whether the k3d cluster runs: k3d cluster list failed"
-    on="$(python3 -c 'import json,sys
-print("yes" if any(c["name"] == "showcase" and c.get("serversRunning", 0) > 0 for c in json.loads(sys.argv[1])) else "no")' \
-        "$clusters")" || die "can't tell whether the k3d cluster runs: k3d cluster list answered something unexpected"
-    [ "$on" = yes ] || return 0
+    nodes="$(docker ps -q --filter label=k3d.cluster=showcase)" \
+        || die "can't tell whether the k3d cluster runs: docker ps failed"
+    [ -n "$nodes" ] || return 0
     command -v helm >/dev/null || die "the k3d cluster showcase runs, but helm is not installed: can't tell what runs on it"
     releases="$(helm list -A --kube-context "$K3D_CONTEXT" -o json)" \
         || die "can't tell which showcase app runs on $K3D_CONTEXT: helm list failed"
@@ -145,6 +142,9 @@ cmd_up() {
     ensure_env
     $build && build_images
     say "Starting $PROJECT"
+    # The deploy marker, alone on its line: from here on this app's containers change. The dashboard reads it: a start
+    # that fails before it leaves an app that was already running alone (showcase/CLAUDE.md, "templates/run.sh").
+    echo "showcase:deploy-begins $APP_ID local"
     compose up -d --wait --wait-timeout 180
     wait_healthy
     print_urls

@@ -5,6 +5,7 @@ import com.engineeringwithspringboot.showcase.dashboard.DashboardProperties;
 import com.engineeringwithspringboot.showcase.dashboard.catalog.ShowcaseRoot;
 import com.engineeringwithspringboot.showcase.dashboard.exec.Command;
 import com.engineeringwithspringboot.showcase.dashboard.exec.CommandLog;
+import com.engineeringwithspringboot.showcase.dashboard.exec.Commands;
 import com.engineeringwithspringboot.showcase.dashboard.exec.Env;
 import com.engineeringwithspringboot.showcase.dashboard.exec.ProcessRunner;
 import java.util.ArrayDeque;
@@ -13,6 +14,7 @@ import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 import jakarta.annotation.PreDestroy;
@@ -24,18 +26,24 @@ import org.springframework.stereotype.Component;
 /**
  * Runs actions, one at a time. A request that arrives while one runs is refused (409, naming it) before anything is
  * checked or executed. A start that fails, times out or is cancelled is cleaned up in the same action: the last 200
- * lines of the app's logs go into its output, then the app's {@code down} runs, so nothing is left half-running.
+ * lines of the app's logs go into its output, then the app's {@code down} runs, so nothing is left half-running. The
+ * one exception: the app was already running there and the start ended before its script's deploy marker
+ * ({@link Commands#deployMarker}), so it changed nothing, and the running app is left alone.
  */
 @Component
 public class Actions {
 
     private static final Logger log = LoggerFactory.getLogger(Actions.class);
 
-    /** What to run: the command and, for a start, the cleanup that follows a failure. */
-    public record Plan(String app, Env env, String verb, Command main, Command cleanupLogs, Command cleanupDown) {
+    /**
+     * What to run: the command and, for a start, the cleanup that follows a failure. {@code alreadyRunning}: the app was
+     * running in this environment when the start was accepted.
+     */
+    public record Plan(String app, Env env, String verb, Command main, Command cleanupLogs, Command cleanupDown,
+                       boolean alreadyRunning) {
 
         public static Plan of(String app, Env env, String verb, Command main) {
-            return new Plan(app, env, verb, main, null, null);
+            return new Plan(app, env, verb, main, null, null, false);
         }
     }
 
@@ -89,7 +97,14 @@ public class Actions {
         Action.Cleanup cleanup = null;
         try {
             var main = plan.main();
-            var outcome = phase(main, action.output::append, action.control);
+            var deploying = new AtomicBoolean();
+            var marker = plan.alreadyRunning() ? Commands.deployMarker(plan.app(), plan.env()) : null;
+            var outcome = phase(main, line -> {
+                if (line.equals(marker)) {
+                    deploying.set(true);
+                }
+                action.output.append(line);
+            }, action.control);
             if (outcome == null) {
                 return;     // the dashboard was stopping before it began (state stays failed)
             }
@@ -99,7 +114,12 @@ public class Actions {
                     : outcome.succeeded() ? Action.State.SUCCEEDED : Action.State.FAILED;
             exitCode = outcome.exitCode();
             if (!outcome.succeeded() && plan.cleanupDown() != null && !stopping()) {
-                cleanup = cleanup(action, plan, state, runs);
+                if (plan.alreadyRunning() && !deploying.get()) {
+                    action.output.append("── no cleanup: " + plan.app() + " (" + plan.env().key() + ") was already running, "
+                            + "and this start ended before it changed it ──");
+                } else {
+                    cleanup = cleanup(action, plan, state, runs);
+                }
             }
         } catch (RuntimeException e) {
             log.error("action {} failed to run", action.id, e);
@@ -225,7 +245,10 @@ public class Actions {
         if (state != Action.State.RUNNING) {
             throw new ApiException(HttpStatus.CONFLICT, "action " + action.id + " has already ended (" + state.key() + ")");
         }
+        if (!runner.cancel(action.control)) {
+            throw new ApiException(HttpStatus.CONFLICT, "action " + action.id + " can't be cancelled any more: its "
+                    + "command is over and what follows it (the cleanup) runs to its end");
+        }
         action.output.append("── cancel requested: stopping " + action.command + " and everything it started ──");
-        runner.cancel(action.control);
     }
 }

@@ -1,7 +1,9 @@
 package com.engineeringwithspringboot.showcase.dashboard.actions;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.engineeringwithspringboot.showcase.dashboard.ApiException;
 import com.engineeringwithspringboot.showcase.dashboard.FakeShowcase;
 import com.engineeringwithspringboot.showcase.dashboard.catalog.ShowcaseRoot;
 import com.engineeringwithspringboot.showcase.dashboard.exec.Command;
@@ -13,6 +15,8 @@ import java.nio.file.Files;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 
 class ActionsTest {
@@ -84,7 +88,7 @@ class ActionsTest {
                 sleep 300
                 """);
         var down = script("down.sh", "touch %1$s/down-ran\n");
-        var action = actions.start(() -> new Actions.Plan("webhooks", Env.LOCAL, "start", main, logs, down));
+        var action = actions.start(() -> new Actions.Plan("webhooks", Env.LOCAL, "start", main, logs, down, false));
         var logsChild = pid("logs-child.pid");
         var logsParent = pid("logs.pid");
 
@@ -94,6 +98,43 @@ class ActionsTest {
         assertThat(alive(logsParent)).as("the cleanup command").isFalse();
         assertThat(action.state()).isNotEqualTo(Action.State.RUNNING);
         assertThat(fake.state.resolve("down-ran")).as("no phase after the shutdown").doesNotExist();
+    }
+
+    /** The main command is over and its cleanup runs: a cancel now is refused, and the cleanup runs to its end. */
+    @Test
+    void aCancelDuringTheCleanupIsRefusedAndChangesNothing() throws Exception {
+        var gate = fake.state.resolve("gate");
+        assertThat(new ProcessBuilder("mkfifo", gate.toString()).start().waitFor()).isZero();
+        var main = script("failing-up.sh", "exit 1\n");
+        var logs = script("gated-logs.sh", "echo in the cleanup\nread -r _ < %1$s/gate\n");
+        var down = script("down.sh", "touch %1$s/down-ran\n");
+        var inCleanup = new CountDownLatch(1);
+        var over = new CountDownLatch(1);
+        var action = actions.start(() -> new Actions.Plan("webhooks", Env.LOCAL, "start", main, logs, down, false));
+        var sofar = action.output().follow(new Output.Listener() {
+            @Override
+            public void line(Output.Line line) {
+                if (line.text().equals("in the cleanup")) {
+                    inCleanup.countDown();
+                }
+            }
+
+            @Override
+            public void end() {
+                over.countDown();
+            }
+        });
+        if (sofar.lines().stream().noneMatch(l -> l.text().equals("in the cleanup"))) {
+            assertThat(inCleanup.await(20, TimeUnit.SECONDS)).isTrue();
+        }
+
+        assertThatThrownBy(() -> actions.cancel(action)).isInstanceOf(ApiException.class)
+                .hasMessageContaining("can't be cancelled any more");
+        Files.writeString(gate, "go\n");
+
+        assertThat(over.await(20, TimeUnit.SECONDS)).isTrue();
+        assertThat(action.state()).isEqualTo(Action.State.FAILED);
+        assertThat(fake.state.resolve("down-ran")).exists();
     }
 
     /** Keys are the same on every host (a Turkish default locale lower-cases I to a dotless ı). */

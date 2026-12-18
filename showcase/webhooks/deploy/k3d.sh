@@ -89,6 +89,9 @@ cmd_up() {
     for s in $SERVICES; do images+=("showcase-$APP/$s:latest"); done
     k3d image import -c showcase "${images[@]}" >/dev/null
 
+    # The deploy marker, alone on its line: from here on this app's releases change (showcase/CLAUDE.md,
+    # "templates/run.sh"). The dashboard reads it: a start that fails before it leaves a running app alone.
+    echo "showcase:deploy-begins $APP k3d"
     say "Data stores (webhooks-data: CloudNativePG, Strimzi)"
     hm upgrade --install webhooks-data "$HERE/helm/webhooks-data" -n "$NS" --create-namespace >/dev/null
     kc -n "$NS" wait --for=condition=Ready cluster.postgresql.cnpg.io/webhooks-pg --timeout=300s >/dev/null
@@ -125,10 +128,18 @@ cmd_down() {
     uninstall webhooks || failed=true          # both are tried, whatever the first one did
     # Topics first, while Kafka still runs: Strimzi's topic operator finalizes a KafkaTopic by deleting the topic in
     # Kafka, so a topic deleted together with its cluster stays Terminating for good (and the uninstall times out).
-    # If that fails, webhooks-data stays installed (Kafka with it), so running down again can still finish the job.
-    if kc -n "$NS" get kafka webhooks >/dev/null 2>&1 \
-            && ! kc -n "$NS" delete kafkatopic --all --wait --timeout=120s >/dev/null; then
-        die "down did not finish: the KafkaTopics are not deleted yet; webhooks-data was kept so ./k3d.sh down can be run again"
+    # If that fails, or kubectl can't say whether Kafka is there, webhooks-data stays installed (Kafka with it), so
+    # running down again can still finish the job. Absent means an answer that says so: --ignore-not-found exits 0 with
+    # nothing printed for a missing Kafka, namespace or resource type (the Strimzi CRD, asked about first).
+    local kept="webhooks-data was kept so ./k3d.sh down can be run again" kafka
+    kafka="$(kc get crd kafkas.kafka.strimzi.io --ignore-not-found -o name)" \
+        || die "down did not finish: can't tell whether Kafka is installed (kubectl failed); $kept"
+    if [ -n "$kafka" ]; then
+        kafka="$(kc -n "$NS" get kafkas.kafka.strimzi.io webhooks --ignore-not-found -o name)" \
+            || die "down did not finish: can't tell whether Kafka is installed (kubectl failed); $kept"
+    fi
+    if [ -n "$kafka" ] && ! kc -n "$NS" delete kafkatopic --all --wait --timeout=120s >/dev/null; then
+        die "down did not finish: the KafkaTopics are not deleted yet; $kept"
     fi
     uninstall webhooks-data || failed=true
     $failed && die "down did not finish: the releases above are still installed"

@@ -1,6 +1,7 @@
 package com.engineeringwithspringboot.showcase.dashboard.web;
 
 import com.engineeringwithspringboot.showcase.dashboard.ApiException;
+import com.engineeringwithspringboot.showcase.dashboard.actions.Action;
 import com.engineeringwithspringboot.showcase.dashboard.actions.Actions;
 import com.engineeringwithspringboot.showcase.dashboard.actions.Output;
 import com.engineeringwithspringboot.showcase.dashboard.catalog.Catalog;
@@ -17,6 +18,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Supplier;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -34,8 +36,9 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
  *
  * <p>Each viewer has a bounded queue ({@value #QUEUE_CAP} lines). A viewer that falls that far behind is disconnected
  * (its stream completes without an {@code end} event; the page then shows the action as the dashboard has it, output
- * included) rather than holding memory or slowing the action: lines are offered, never waited for. A log tail that
- * overflows has its process stopped too.
+ * included) rather than holding memory or slowing the action: lines are offered, never waited for. The side that
+ * produces the lines does the disconnecting (it unsubscribes the viewer, or stops the tail's process), because the
+ * sender may be stuck in a write to a browser that stopped reading.
  */
 @RestController
 @RequestMapping("/api")
@@ -70,6 +73,11 @@ class StreamController {
     SseEmitter action(@PathVariable String id) {
         var action = actions.find(id).orElseThrow(() -> ApiException.notFound("no action " + id));
         var emitter = new SseEmitter(0L);
+        follow(id, action.output(), () -> action.view(false), emitter);
+        return emitter;
+    }
+
+    static void follow(String id, Output output, Supplier<Action.View> view, SseEmitter emitter) {
         var queue = new LinkedBlockingQueue<Object>(QUEUE_CAP);
         var overflow = new AtomicBoolean();
         var listener = new Output.Listener() {
@@ -77,6 +85,7 @@ class StreamController {
             public void line(Output.Line line) {
                 if (!queue.offer(line)) {
                     overflow.set(true);
+                    output.unfollow(this);      // here, not by the sender: it may be stuck in a write
                 }
             }
 
@@ -87,7 +96,7 @@ class StreamController {
                 }
             }
         };
-        var snapshot = action.output().follow(listener);
+        var snapshot = output.follow(listener);
         Thread.ofVirtual().name("sse-action-" + id).start(() -> {
             try {
                 long last = -1;
@@ -115,16 +124,15 @@ class StreamController {
                         }
                     }
                 }
-                var view = action.view(false);
-                send(emitter, "end", new EndEvent(view.state().key(), view.exitCode(), view.durationMs()));
+                var end = view.get();
+                send(emitter, "end", new EndEvent(end.state().key(), end.exitCode(), end.durationMs()));
                 emitter.complete();
             } catch (IOException | IllegalStateException e) {
                 emitter.completeWithError(e);
             } finally {
-                action.output().unfollow(listener);
+                output.unfollow(listener);
             }
         });
-        return emitter;
     }
 
     /** Follows the app's logs: {@code docker compose logs -f} locally, {@code kubectl logs -f} on k3d. */

@@ -1,7 +1,7 @@
 package com.engineeringwithspringboot.showcase.dashboard.exec;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.engineeringwithspringboot.showcase.dashboard.FakeShowcase;
 import java.nio.file.Files;
@@ -11,6 +11,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 class ProcessRunnerTest {
 
@@ -80,9 +82,6 @@ class ProcessRunnerTest {
     /** A helper the script backgrounds from a subshell is reparented at once: it is no descendant, but still stopped. */
     @Test
     void aReparentedHelperIsStoppedToo() throws Exception {
-        // the process group needs perl and an external kill: a prerequisite run.sh checks (README)
-        var executables = new Executables(fake.properties());
-        assumeTrue(executables.has("perl") && executables.has("kill"), "perl and kill are on the PATH");
         var command = script("orphaner.sh", """
                 ( sleep 300 & echo $! > %1$s/orphan.pid )
                 echo started
@@ -116,6 +115,68 @@ class ProcessRunnerTest {
 
         assertThat(result[0].cancelled()).isTrue();
         assertThat(alive(stubborn)).as("the child that ignores SIGTERM, when the run returns").isFalse();
+    }
+
+    /** Without perl, or without an external kill, no command could be contained: there is no runner, so no dashboard. */
+    @ParameterizedTest
+    @CsvSource({"perl, kill", "kill, perl"})
+    void itRefusesToExistWithoutEachToolTheProcessGroupNeeds(String missing, String present) throws Exception {
+        var tools = Files.createDirectories(fake.base.resolve("only-" + present));
+        Files.createSymbolicLink(tools.resolve(present), new Executables(fake.properties()).resolve(present));
+        var executables = new Executables(fake.properties(), tools.toString());
+
+        assertThatThrownBy(() -> new ProcessRunner(executables, fake.properties()))
+                .isInstanceOf(IllegalStateException.class).hasMessageStartingWith(missing + " is not on the PATH");
+    }
+
+    /** A signal kill couldn't deliver is not taken for success: the command's output says what isn't confirmed. */
+    @Test
+    void aFailedGroupSignalIsReported() throws Exception {
+        script("bin/kill", "echo 'kill: Operation not permitted'; exit 1\n", Duration.ZERO);
+        var broken = new ProcessRunner(new Executables(fake.properties()), fake.properties());
+        var lines = Collections.synchronizedList(new ArrayList<String>());
+        var control = new ProcessRunner.Control();
+        var outcome = broken.stream(script("waits.sh", "echo started\nsleep 300\n", Duration.ofMinutes(5)), line -> {
+            lines.add(line);
+            if (line.equals("started")) {
+                broken.cancel(control);
+            }
+        }, control);
+
+        assertThat(outcome.cancelled()).isTrue();
+        assertThat(lines).last().asString().startsWith("could not confirm that everything this command started is stopped")
+                .contains("Operation not permitted");
+    }
+
+    /**
+     * The outcome and the control close in one step. A cancel from the last line of output comes before it: it counts,
+     * and is waited for. One after it is refused: the command's leftover is not touched while the cleanup runs.
+     */
+    @Test
+    void aCancelCountsOnlyUntilTheOutcomeIsDecided() throws Exception {
+        var early = new ProcessRunner.Control();
+        var accepted = new boolean[1];
+        var outcome = runner.stream(script("ends.sh", "echo last\n", Duration.ofMinutes(1)),
+                line -> accepted[0] = runner.cancel(early), early);
+        assertThat(accepted[0]).isTrue();
+        assertThat(outcome.cancelled()).isTrue();
+
+        var late = new ProcessRunner.Control();
+        var failed = runner.stream(script("leaves.sh", """
+                sleep 300 >/dev/null 2>&1 &
+                echo $! > %1$s/leftover.pid
+                exit 1
+                """, Duration.ofMinutes(1)), l -> { }, late);
+        var leftover = ProcessHandle.of(pid("leftover.pid")).orElseThrow();
+        try {
+            assertThat(failed.cancelled()).isFalse();
+            assertThat(runner.cancel(late)).isFalse();
+            runner.stopNow(late);
+            assertThat(late.cancelled()).isFalse();
+            assertThat(leftover.isAlive()).isTrue();
+        } finally {
+            leftover.destroyForcibly();
+        }
     }
 
     @Test

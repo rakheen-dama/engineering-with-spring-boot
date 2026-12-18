@@ -45,7 +45,11 @@ a React UI and a deployment plan. The lesson modules are the *story*; the showca
   `reset`, `infra`). An app's `run.sh` sets `APP_ID`, `APP_DIR`, `IMAGES`, `HEALTH_URL`, `INFRA`, `URLS`,
   `SECRET_VARS` and sources it (see `webhooks/run.sh`). It counts as running: a compose project `showcase-*`, or a
   Helm release in a namespace `showcase-*` on the `k3d-showcase` context. A listing that fails stops `up` ("can't
-  tell" never reads as "nothing runs"); a failing `helm list` is ignored only when k3d reports the cluster stopped.
+  tell" never reads as "nothing runs"). Whether the cluster runs is asked of Docker (containers labelled
+  `k3d.cluster=showcase`), so k3d needn't be on the PATH; a running cluster must then be listed by helm.
+  **Deploy marker:** right before its first change to this app's own containers or releases, `up` prints
+  `showcase:deploy-begins <id> local` (`... k3d` in `deploy/k3d.sh`) alone on a line; every app's scripts must. The
+  dashboard cleans up a failed start with `down`, except when the app already ran there and the marker never came.
   `up` generates `.env` from `.env.example` with random secrets on the first run, and refuses when the project's
   volumes already exist without their `.env` (they keep the old passwords): copy that `.env`, or `reset`.
 - **`templates/qa/`**: the Playwright project (one worker, no retries; screenshots and video for every test;

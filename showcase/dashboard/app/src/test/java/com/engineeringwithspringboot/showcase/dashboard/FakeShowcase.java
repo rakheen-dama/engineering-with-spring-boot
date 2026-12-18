@@ -108,6 +108,8 @@ public final class FakeShowcase {
                   up)
                     echo "starting %2$s (%4$s)"
                     while [ -f $S/slow ]; do sleep 0.05; done
+                    if [ -f $S/fail-build ]; then echo "BUILD FAILED"; exit 1; fi
+                    echo "showcase:deploy-begins %2$s %4$s"
                     if [ -f $S/fail-up ]; then echo "Error: Bind for 127.0.0.1:31120 failed: port is already allocated"; exit 1; fi
                     others=$(ls $S | grep -E '^(local|k3d)-' | grep -vx 'k3d-running' | grep -vx '%4$s-%2$s' || true)
                     if [ -n "$others" ]; then

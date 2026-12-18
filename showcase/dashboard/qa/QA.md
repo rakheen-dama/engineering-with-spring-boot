@@ -1,10 +1,18 @@
 # QA summary: dashboard
 
-**Latest run:** 2026-12-18 01:11–01:15 UTC, local, after the second review round on #64
-([report](reports/2026-12-18-0311-local/)). **6 of 6 journeys pass** (D1–D6, 3.6 min); `deploy/k3d.sh up` then `down`
-outside the dashboard leaves the namespace empty; nothing is left running.
+**Latest run:** 2026-12-18 01:46–01:50 UTC, local, after the third review round on #64
+([report](reports/2026-12-18-0346-local/)). **6 of 6 journeys pass** (D1–D6, 3.3 min); nothing is left running.
+
+## Third review round (PR #64)
+
+Six items, one line each in the commit message. Checked on the real machine as well as by tests: with webhooks running
+locally, a Start with "Rebuild images" was cancelled while the images were building; the action ended `cancelled`
+without a cleanup, and the same containers kept running, healthy.
 
 ## Second review round (PR #64)
+
+**Run:** 2026-12-18 01:11–01:15 UTC, local ([report](reports/2026-12-18-0311-local/)): 6 of 6 journeys passed (3.6 min);
+`deploy/k3d.sh up` then `down` outside the dashboard left the namespace empty.
 
 Nine new comments and four follow-ups, all fixed; one line each in the commit message. Checked beyond the tests:
 `k3d.sh down` against stand-in helm/kubectl (a release that isn't installed counts as done; any other helm error

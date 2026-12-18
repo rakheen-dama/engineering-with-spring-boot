@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
@@ -22,12 +23,17 @@ public class Executables {
     private final List<Path> path;
     private final String pathValue;
 
+    @Autowired
     public Executables(DashboardProperties properties) {
+        this(properties, System.getenv("PATH"));
+    }
+
+    /** With a given PATH in place of the inherited one: tests leave a tool out. */
+    public Executables(DashboardProperties properties, String inherited) {
         var dirs = new ArrayList<String>();
         if (!properties.pathPrepend().isBlank()) {
             dirs.addAll(List.of(properties.pathPrepend().split(File.pathSeparator)));
         }
-        var inherited = System.getenv("PATH");
         if (inherited != null) {
             dirs.addAll(List.of(inherited.split(File.pathSeparator)));
         }

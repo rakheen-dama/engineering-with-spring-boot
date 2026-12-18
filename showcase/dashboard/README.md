@@ -15,7 +15,8 @@ showcase/dashboard/run.sh logs
 It needs Java 25 and the tools the apps use (docker, and for k3d: k3d, helm, kubectl) on the PATH of the shell you
 start it from: every command it runs inherits that environment. It also needs `lsof` (port checks), and `perl` and an
 external `kill` (every command runs in a process group of its own, so Cancel, a timeout or a shutdown also stops what it
-left behind); macOS and most Linux distributions ship all three, and `run.sh up` refuses without them.
+left behind); macOS and most Linux distributions ship all three. `run.sh up` refuses without them, and the dashboard
+itself won't start without `perl` and `kill`, however it is launched.
 
 ## What it shows
 
@@ -49,8 +50,8 @@ It runs commands on this machine, so the threat is a web page elsewhere making i
 | Framing, injected scripts | `X-Frame-Options: DENY`, `Content-Security-Policy` with scripts from the dashboard only (styles may be inline: Radix's dialogs inject one), `nosniff`, no referrer. | `securityHeadersOnEveryAnswer` |
 | One action at a time | One lock: an action requested while one runs gets 409 naming it, before anything is checked or run. | `oneActionAtATime` |
 | One app at a time | A start while another app runs is 409 unless `replace` (the UI asks first; replace becomes the script's own `--replace`, which refuses without it too). Two apps running (started outside) is shown as a violation with Stop buttons. | `anotherAppRunningMeansConfirmFirstThenReplace`, `twoAppsRunningAtOnceIsShownAsAViolation` |
-| Bounded commands | A timeout per command (up: 15 min local, 25 min k3d; down 5 min; probes 10 s). On timeout or Cancel the whole process tree gets SIGTERM, then SIGKILL after 10 s. Output is capped at 2 MB per action, lines at 8 KB. | `ProcessRunnerTest`, `cancelStopsTheStartAndCleansUp`, `OutputTest` |
-| Nothing half-running | A start that fails, times out or is cancelled captures the last 200 log lines into its output, then runs the app's `down`, in the same action. | `aStartThatFailsIsCleanedUpInTheSameAction` |
+| Bounded commands | A timeout per command (up: 15 min local, 25 min k3d; down 5 min; probes 10 s). On timeout or Cancel the command's process group gets SIGTERM, then SIGKILL after 10 s; a stop that can't be confirmed is reported. Output is capped at 2 MB per action, lines at 8 KB. | `ProcessRunnerTest`, `cancelStopsTheStartAndCleansUp`, `OutputTest` |
+| Nothing half-running | A start that fails, times out or is cancelled captures the last 200 log lines into its output, then runs the app's `down`, in the same action. Only an app that already ran there is left alone, and only if the start ended before its script printed the deploy marker (`showcase/CLAUDE.md`). | `aStartThatFailsIsCleanedUpInTheSameAction`, `aStartThatFailsBeforeItDeploysLeavesTheRunningAppAlone`, `AppScriptsTest` |
 
 ## Why it runs on the host
 

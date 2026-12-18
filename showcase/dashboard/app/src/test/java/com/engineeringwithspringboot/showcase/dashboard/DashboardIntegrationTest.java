@@ -58,7 +58,7 @@ class DashboardIntegrationTest {
     @BeforeEach
     void nothingRuns() throws Exception {
         awaitIdle();
-        for (var f : List.of("local-webhooks", "local-other", "k3d-webhooks", "k3d-running", "fail-up", "slow",
+        for (var f : List.of("local-webhooks", "local-other", "k3d-webhooks", "k3d-running", "fail-build", "fail-up", "slow",
                 "docker-down", "compose-ls-fails", "helm-fails", "scripts.log")) {
             fake.set(f, false);
         }
@@ -148,6 +148,62 @@ class DashboardIntegrationTest {
                 "$ showcase/webhooks/run.sh down",
                 "stopped webhooks");
         assertThat(fake.log("scripts.log")).containsExactly("webhooks/run.sh up --no-build", "webhooks/run.sh down");
+    }
+
+    /** A start of an app that already runs there, failing while it still builds: the running app is left alone. */
+    @Test
+    void aStartThatFailsBeforeItDeploysLeavesTheRunningAppAlone() throws Exception {
+        for (var env : List.of("local", "k3d")) {
+            fake.set("scripts.log", false);
+            fake.set("k3d-running", env.equals("k3d"));
+            fake.set(env + "-webhooks", true);
+            fake.set("fail-build", true);
+            var started = post("/api/apps/webhooks/start", Map.of("env", env, "replace", false, "build", true));
+            var action = awaitAction(read(started).path("actionId").asString());
+
+            assertThat(action.path("state").asString()).as(env).isEqualTo("failed");
+            assertThat(action.path("cleanup").isNull()).as(env).isTrue();
+            assertThat(texts(action.path("output"))).as(env).anyMatch(l -> l.startsWith("── no cleanup: webhooks (" + env + ")"));
+            assertThat(fake.log("scripts.log")).as(env).hasSize(1).first().asString().endsWith(" up");
+            assertThat(fake.has(env + "-webhooks")).as(env).isTrue();
+            fake.set(env + "-webhooks", false);
+        }
+    }
+
+    @Test
+    void aStartCancelledBeforeItDeploysLeavesTheRunningAppAlone() throws Exception {
+        fake.set("local-webhooks", true);
+        fake.set("slow", true);
+        var id = read(post("/api/apps/webhooks/start", Map.of("env", "local", "replace", false, "build", true)))
+                .path("actionId").asString();
+        eventually(() -> fake.log("scripts.log").contains("webhooks/run.sh up"), "the start to begin");
+        assertThat(post("/api/actions/" + id + "/cancel", Map.of()).statusCode()).isEqualTo(202);
+
+        assertThat(awaitAction(id).path("state").asString()).isEqualTo("cancelled");
+        assertThat(fake.log("scripts.log")).containsExactly("webhooks/run.sh up");
+        assertThat(fake.has("local-webhooks")).isTrue();
+    }
+
+    /** Once the script has begun to change the app, a failure is cleaned up, running before or not. */
+    @Test
+    void aStartThatFailsAfterItBeganToDeployIsCleanedUpEvenIfTheAppRanBefore() throws Exception {
+        fake.set("local-webhooks", true);
+        fake.set("fail-up", true);
+        var started = post("/api/apps/webhooks/start", Map.of("env", "local", "replace", false, "build", true));
+        var action = awaitAction(read(started).path("actionId").asString());
+
+        assertThat(action.path("cleanup").path("exitCode").asInt()).isZero();
+        assertThat(fake.log("scripts.log")).containsExactly("webhooks/run.sh up", "webhooks/run.sh down");
+    }
+
+    /** Not running before: every failed start is cleaned up, one that never reached the deployment too. */
+    @Test
+    void aFailedBuildOfAnAppThatDidNotRunIsCleanedUpAsBefore() throws Exception {
+        fake.set("fail-build", true);
+        var started = post("/api/apps/webhooks/start", Map.of("env", "local", "replace", false, "build", true));
+        awaitAction(read(started).path("actionId").asString());
+
+        assertThat(fake.log("scripts.log")).containsExactly("webhooks/run.sh up", "webhooks/run.sh down");
     }
 
     @Test

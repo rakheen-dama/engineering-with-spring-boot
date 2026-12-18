@@ -128,16 +128,16 @@ class ApiController {
         var env = env(request.env());
         var action = actions.start(() -> {
             var command = commands.app(requireApp(id), env, Commands.Verb.UP, request.replace(), request.build());
-            var others = state.runningNow().stream()
-                    .filter(w -> !(w.id().equals(id) && w.env() == env))
-                    .toList();
+            var here = new StateService.Where(id, env);
+            var now = state.runningNow();
+            var others = now.stream().filter(w -> !w.equals(here)).toList();
             if (!others.isEmpty() && !request.replace()) {
                 throw new ApiException(HttpStatus.CONFLICT, "another showcase app is running: "
                         + String.join(", ", StateService.describe(others)) + ". Starting " + id + " stops it first: "
                         + "send replace=true to confirm", Map.of("running", StateService.describe(others)));
             }
             return new Actions.Plan(id, env, "start", command, commands.cleanupLogs(id, env),
-                    commands.app(id, env, Commands.Verb.DOWN, false, false));
+                    commands.app(id, env, Commands.Verb.DOWN, false, false), now.contains(here));
         });
         state.invalidate();
         return ResponseEntity.accepted().body(new Accepted(action.id()));

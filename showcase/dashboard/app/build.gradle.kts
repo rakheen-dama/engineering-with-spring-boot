@@ -22,6 +22,9 @@ tasks.named("bootBuildImage") {
 tasks.named<Test>("test") {
     // CatalogTest reads the real catalogue; declared so the build cache reruns it when the catalogue changes.
     inputs.file("../../catalog.yaml").withPropertyName("catalog").withPathSensitivity(PathSensitivity.RELATIVE)
+    // AppScriptsTest runs the real start scripts against stand-in tools.
+    inputs.files("../../templates/run.sh", "../../webhooks/deploy/k3d.sh").withPropertyName("appScripts")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
     // The JDK HttpClient may only send a Host header (k3d health: 127.0.0.1:38080 with Host: <id>.localhost) when
     // this is set before its first use; DashboardApplication.main sets it too.
     systemProperty("jdk.httpclient.allowRestrictedHeaders", "host")
