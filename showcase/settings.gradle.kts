@@ -50,6 +50,12 @@ include(
     ":contention:crowd",
 )
 
+// scaling-reads: Thistlewick, a garden shop's catalogue, plus the demo visitors that read it.
+include(
+    ":scaling-reads:app",
+    ":scaling-reads:visitors",
+)
+
 // payment-system: Copperbell, a card processor, plus two stand-ins (the card network and a demo shop).
 include(
     ":payment-system:gateway",
