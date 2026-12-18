@@ -9,7 +9,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties("processing")
 public record ProcessingProperties(Temporal temporal, Storage storage, VideoService videoService, Media media) {
 
-    public record Temporal(String address, String namespace, int transcodeSlots, Duration retryPauseMax) {
+    public record Temporal(String address, String namespace, int transcodeSlots, Duration retryPauseMax,
+                           Duration giveUpAfter) {
     }
 
     public record Storage(URI endpoint, String region, String bucket, String accessKey, String secretKey) {
@@ -20,7 +21,7 @@ public record ProcessingProperties(Temporal temporal, Storage storage, VideoServ
         }
     }
 
-    public record VideoService(URI url, String token) {
+    public record VideoService(URI url, String token, Duration askEvery) {
 
         @Override
         public String toString() {

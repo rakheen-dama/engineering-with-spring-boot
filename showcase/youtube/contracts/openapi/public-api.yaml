@@ -320,7 +320,16 @@ paths:
       description: >
         400 `invalid-request` naming the field: a file over the limit is `sizeBytes` "at most 500 MB". 409
         `too-many-unfinished` with three already. 503 `storage-unavailable` within 8 s: nothing was created, and nothing shows
-        up on the bench. An answer that got lost leaves an unfinished upload, which can be continued or discarded.
+        up on the bench. With `Idempotency-Key` the request can be repeated: browsers do that by themselves when a connection breaks. The same
+        maker and key get 201 with the upload opened the first time, as it is now, and it counts once towards the three; also when both arrive at
+        once. With another file, title or summary under the same key: 400 naming `Idempotency-Key`. That upload finished since: 409 `upload-finished`;
+        discarded: 404. After a 503 the key is free again. Without the header every request opens an upload.
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: one per press of the button, e.g. a random UUID
+          schema: { type: string, pattern: "^[A-Za-z0-9_-]{8,64}$" }
       requestBody:
         required: true
         content:
@@ -338,6 +347,7 @@ paths:
         "201": { description: Opened, content: { application/json: { schema: { $ref: "#/components/schemas/Upload" } } } }
         "400": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
         "503": { $ref: "#/components/responses/Problem" }
   /api/uploads/{id}:

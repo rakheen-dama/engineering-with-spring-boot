@@ -23,5 +23,6 @@ export default defineConfig({
   build: {
     outDir: "dist",
     emptyOutDir: true,
+    chunkSizeWarningLimit: 1100, // half of it is hls.js, which has to be there when the network is bad
   },
 });

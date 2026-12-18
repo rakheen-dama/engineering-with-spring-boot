@@ -18,7 +18,7 @@ import org.springframework.web.servlet.function.ServerRequest;
 
 /**
  * How many of the gateway's places one service may hold at once ({@code api.max-requests-per-service}). One that has
- * stopped answering holds each of its callers for 25 s; without a share of its own it would soon hold every place there is
+ * stopped answering holds each of its callers for 10 s; without a share of its own it would soon hold every place there is
  * ({@code RequestLimit}), and callers of the others would be refused. One too many is 503 {@code busy}, and the service
  * never hears of it. A place comes back when the answer is through, not when it begins.
  */

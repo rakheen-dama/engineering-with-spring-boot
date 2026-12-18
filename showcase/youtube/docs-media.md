@@ -91,7 +91,7 @@ with `spaced.mkv` instead of `whole.mkv`.
 ```
 ffmpeg … OPEN -copyts -i whole.mkv -map 0:v:0 \
   -vf "scale=w='if(gte(iw,ih),min(iw,1280),min(iw,720))':h='if(gte(iw,ih),min(ih,720),min(ih,1280))':force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuv420p" \
-  -fps_mode passthrough -c:v libx264 -preset ultrafast -crf 16 -threads 1 -force_key_frames "expr:gte(t,n_forced*4)" \
+  -fps_mode passthrough -c:v libx264 -preset ultrafast -crf 16 -maxrate 20M -bufsize 20M -threads 1 -force_key_frames "expr:gte(t,n_forced*4)" \
   -avoid_negative_ts disabled -f matroska spaced.mkv
 ```
 
@@ -226,7 +226,7 @@ and reported an error at each start.
 
 ## Risk 2: times, memory, limits
 
-Image with `--cpus 3 -m 1536m --read-only --cap-drop ALL --security-opt no-new-privileges`, no network, the limits above, three tasks at once,
+Image with `--cpus 3 -m 1536m --read-only --cap-drop ALL --security-opt no-new-privileges`, no network, limits on (`--data` 500 MB, `--cpu` 120, `--fsize` 1 GB, 64 files), three tasks at once,
 work folder on a Docker volume, no JVM beside it. No build ran beside it, but the compose infra was up (idle) and the laptop wasn't empty.
 
 | Clip | Runs | Check and cut | Sound, still, pieces | In all (lowest–highest) | Plan **[estimate]** |
@@ -259,12 +259,13 @@ file cache; nothing was killed.
   never touched: the smallest limits that worked were 412 to 613 MB. Use **`--data`**, which counts private writable memory: the
   smallest that worked was 233 MB for 1080p. **500 MB** leaves room for the worst case above; 350 also passed.
 - `--fsize`: ends the process (signal 25). "2 × the source" is wrong for tiny sources: a simple picture can grow. Use the larger of 64 MB and 2 × the source
-  while cutting (1 GB for 3b), 20 MB for a piece (the largest here was under 2).
+  while cutting, 20 MB for a piece (the largest here was under 2). For 3b 64 MB + 3 MB for each second of the clip, with its rate capped at
+  20 Mbit/s (added while building: without the cap ten minutes of 1080p60 came to about 1 GB, and noisy ones would need 3 to 4 **[estimate]**).
 - `--cpu`: ends it (signal 9). 60 s for a piece and for the sound of 10 minutes (more for 60 minutes: sound took 2.4 s of CPU for 90 s); largest seen 4.2 s. For 3b 60 s + 2 × the clip's length.
 - `--nofile=64` is plenty (8 worked). The environment was empty, `oom_score_adj` 1000.
 - **Time limit for 3b:** 30 s + the clip's length; 2 minutes are too few for 10 minutes of 1080p60 HEVC (about 250 s **[estimate]**).
 
-**Hostile files** (the check's command, under `strace`, with a listener called `video-service` on the same network):
+**Hostile files** (the check's command with `--data` 350 MB, `--cpu` 60, `--fsize` 100 MB, under `strace`, with a listener called `video-service` on the same network):
 
 | File, named `.mp4` | Refused as | Time | Opened besides itself | Network |
 |---|---|---|---|---|
@@ -308,7 +309,7 @@ clock, never less than 9.1 s ahead.
 
 A 480p piece takes 4.3 s at 1.2 Mbit/s and a 240p piece 1.7 s; at 20 Mbit/s 0.6 s (720p), 0.2 s (480p).
 
-**Clip A must be hard to compress,** or 480p fits into 1.2 Mbit/s and the player rightly stays there (the plain test pattern needs only 0.7). This made it:
+**Clip A must be hard to compress,** or 480p fits into 1.2 Mbit/s and the player rightly stays there (the plain test pattern needs only 0.7). Make it with:
 
 ```
 ffmpeg -f lavfi -i testsrc2=s=1280x720:r=25:d=90 -f lavfi -i sine=frequency=440:sample_rate=48000:duration=90 \
@@ -316,7 +317,7 @@ ffmpeg -f lavfi -i testsrc2=s=1280x720:r=25:d=90 -f lavfi -i sine=frequency=440:
   -g 50 -keyint_min 50 -sc_threshold 0 -c:a aac -b:a 160k -shortest clip-a.mp4
 ```
 
-(The measured one also had the flash, the beep and the frame number.) It must come out with 480p's `BANDWIDTH` above 1.2 million; check that in the test.
+(Run as written: 720p 3.11, 480p 1.40, 240p 0.55 Mbit/s, 69 tasks. The clip A in the J3 table had a flash, a beep and a frame number as well: 2.97, 1.35, 0.54.) It must come out with 480p's `BANDWIDTH` above 1.2 million; check that in the test.
 
 ## Corrections to the plan
 
@@ -337,4 +338,5 @@ ffmpeg -f lavfi -i testsrc2=s=1280x720:r=25:d=90 -f lavfi -i sine=frequency=440:
 | J8.1: "a picture of 4000×3000" | a JPEG is "not a video"; only a **video** of that size is "too large" | make the test file a video |
 | J8.1: "each with its own reason" | text and playlist both are "not a video we can read" | three reasons for four files |
 
-**Not tested:** Safari and Firefox, HDR, a mirrored front-camera flag (treated as rotation only), clips of 60 minutes, everything with storage and the JVM running.
+**Not measured:** step 3b with its 20 Mbit/s cap on a whole 10-minute clip (36 s were tried). `--cpu` and `--fsize` together were checked while building; the bandwidth
+limit through the real edge. **Not tested:** Safari and Firefox, HDR, a mirrored front-camera flag (treated as rotation only), clips of 60 minutes, everything with storage and the JVM running.

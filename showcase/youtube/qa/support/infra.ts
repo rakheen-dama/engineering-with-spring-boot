@@ -1,7 +1,8 @@
 import { execFileSync } from "node:child_process";
+import { PROJECT } from "./env";
 
 // Failure injection from outside the app (showcase/CLAUDE.md: no demo hooks in main code). Locally a service is a
-// compose container (showcase-<app>-<service>-1); on k3d it is a Deployment in namespace showcase-<app>.
+// compose container (<PROJECT>-<service>-1); on k3d it is a Deployment in namespace <PROJECT>.
 
 const env = process.env.QA_ENV ?? "local";
 // On k3d every kubectl call names the cluster's context, never the current one (showcase/k3d).
@@ -11,9 +12,9 @@ function run(cmd: string, args: string[]) {
   return execFileSync(cmd, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 }
 
-export function service(app: string, name: string) {
-  const container = `showcase-${app}-${name}-1`;
-  const namespace = `showcase-${app}`;
+export function service(name: string) {
+  const container = `${PROJECT}-${name}-1`;
+  const namespace = PROJECT;
   return {
     /** Stops it cleanly (SIGTERM, graceful shutdown). */
     stop() {

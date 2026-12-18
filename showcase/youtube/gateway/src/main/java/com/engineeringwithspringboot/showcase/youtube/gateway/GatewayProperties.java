@@ -1,7 +1,6 @@
 package com.engineeringwithspringboot.showcase.youtube.gateway;
 
 import java.net.URI;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -19,10 +18,10 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  */
 @ConfigurationProperties("gateway")
 public record GatewayProperties(Map<String, Service> services, boolean people, String environment, String jaegerUrl,
-                                String temporalUrl, String lessonUrl, String uploadBaseUrl, String watchBaseUrl) {
+                                String temporalUrl, String lessonUrl, URI uploadBaseUrl, URI watchBaseUrl) {
 
     public GatewayProperties {
-        var tokens = services.values().stream().filter(Service::present).map(Service::token).toList();
+        var tokens = services.values().stream().map(Service::token).toList();
         if (Set.copyOf(tokens).size() < tokens.size()) {
             throw new IllegalStateException("two services have the same caller token, so each could call the other as us");
         }
@@ -33,30 +32,11 @@ public record GatewayProperties(Map<String, Service> services, boolean people, S
      * @param healthUrl where its actuator is (a port of its own, which no route reaches)
      * @param token     this gateway's caller token there
      */
-    public record Service(String url, URI healthUrl, String token) {
-
-        public boolean present() {
-            return url != null && !url.isBlank();
-        }
-
-        public URI uri() {
-            return URI.create(url.trim());
-        }
+    public record Service(URI url, URI healthUrl, String token) {
 
         @Override
         public String toString() {
             return "Service[" + url + "]";
         }
-    }
-
-    /** The services that are there. */
-    public Map<String, Service> present() {
-        var present = new LinkedHashMap<String, Service>();
-        services.forEach((name, service) -> {
-            if (service.present()) {
-                present.put(name, service);
-            }
-        });
-        return present;
     }
 }

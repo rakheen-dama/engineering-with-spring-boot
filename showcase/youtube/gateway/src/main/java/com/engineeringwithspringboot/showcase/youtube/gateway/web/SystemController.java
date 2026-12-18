@@ -60,7 +60,7 @@ class SystemController {
         result.put("gateway", readiness != null && Status.UP.equals(readiness.getStatus()) ? "UP" : "DOWN");
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
             var checks = new LinkedHashMap<String, CompletableFuture<String>>();
-            properties.present().forEach((name, service) ->
+            properties.services().forEach((name, service) ->
                     checks.put(name, CompletableFuture.supplyAsync(() -> ready(service), executor)));
             checks.forEach((name, check) -> result.put(name, check.join()));
         }

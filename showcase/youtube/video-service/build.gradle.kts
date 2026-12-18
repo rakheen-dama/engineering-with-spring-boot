@@ -13,6 +13,7 @@ dependencies {
     implementation("org.postgresql:postgresql")              // PSQLException names the constraint that refused
     implementation(platform(libs.aws.bom))
     implementation("software.amazon.awssdk:s3")
+    implementation("software.amazon.awssdk:apache5-client")  // its timeouts and pool are set in Storage
 
     testImplementation("org.testcontainers:testcontainers-postgresql")
     testImplementation("org.awaitility:awaitility")

@@ -8,7 +8,6 @@ import java.net.SocketTimeoutException;
 import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpTimeoutException;
 import org.apache.catalina.connector.ClientAbortException;
-import org.apache.tomcat.util.http.InvalidParameterException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.cloud.gateway.server.mvc.common.MvcUtils;
@@ -22,14 +21,17 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * When the service behind a route doesn't answer, the gateway says so as a ProblemDetail naming the service: 504
- * {@code upstream-timeout} when it was too slow, 502 {@code upstream-unavailable} when it couldn't be reached or broke
- * off. Without this it would be a bare 500, as if the gateway itself were broken. Once part of the answer has gone out it
- * is too late for that: the connection is closed, so that half an answer can't be taken for a whole one.
+ * {@code upstream-timeout} when it was too slow, 502 {@code upstream-unavailable} when it couldn't be reached, broke off or
+ * answered something that can't be read. Without this it would be a bare 500, as if the gateway itself were broken. Once
+ * part of the answer has gone out it is too late for that: the connection is closed, so that half an answer can't be taken
+ * for a whole one.
  */
 @Component
-class UpstreamErrors implements HandlerExceptionResolver, Ordered {
+public class UpstreamErrors implements HandlerExceptionResolver, Ordered {
 
     private static final Logger log = LoggerFactory.getLogger(UpstreamErrors.class);
+
+    private static final String ASKED = UpstreamErrors.class.getName() + ".asked";
 
     private final JsonMapper json;
 
@@ -37,12 +39,17 @@ class UpstreamErrors implements HandlerExceptionResolver, Ordered {
         this.json = json;
     }
 
+    /** The request is about to go out: whatever goes wrong from here on is the service's doing. */
+    public static void asking(HttpServletRequest request) {
+        request.setAttribute(ASKED, true);
+    }
+
     @Override
     public ModelAndView resolveException(HttpServletRequest request, HttpServletResponse response, Object handler,
                                          Exception ex) {
         var routeId = request.getAttribute(MvcUtils.GATEWAY_ROUTE_ID_ATTR);
-        if (routeId == null || !causedBy(ex, IOException.class) || causedBy(ex, InvalidParameterException.class)) {
-            return null;                 // the last: a query nobody can decode, which is the client's mistake
+        if (routeId == null || request.getAttribute(ASKED) == null) {
+            return null;
         }
         if (causedBy(ex, ClientAbortException.class)) {
             return new ModelAndView();   // the client has gone

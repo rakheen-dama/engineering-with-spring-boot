@@ -23,6 +23,7 @@ public class Refused extends RuntimeException {
         UPLOAD_FINISHED(HttpStatus.CONFLICT, "Upload already finished"),
         CLIP_READY(HttpStatus.CONFLICT, "Clip already published"),
         CLIP_NOT_PROCESSING(HttpStatus.CONFLICT, "Clip is not being processed"),
+        BUSY(HttpStatus.SERVICE_UNAVAILABLE, "Busy"),
         STORAGE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "Storage unavailable"),
         POSITIONS_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "Positions unavailable");
 

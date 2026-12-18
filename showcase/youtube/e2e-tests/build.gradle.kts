@@ -41,15 +41,15 @@ val contractsTestTask = tasks.register<Test>("contractsTest") {
     classpath = contractsTest.runtimeClasspath
     useJUnitPlatform()
     inputs.dir("../contracts").withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("contracts")
-    // It compares the tables of error codes, caller tokens and routes with the services' sources and config.
-    inputs.files(fileTree("..") { include("*/src/main/java/**/*.java", "*/src/main/resources/*.yaml", ".env.example", "run.sh") })
+    // It compares the tables of error codes, caller tokens and routes with the services' sources and config, and with compose.yaml.
+    inputs.files(fileTree("..") { include("*/src/main/java/**/*.java", "*/src/main/resources/*.yaml", ".env.example", "run.sh", "compose.yaml") })
         .withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("serviceSources")
 }
 tasks.named("check") { dependsOn(contractsTestTask) }
 
 tasks.named<Test>("test") {
-    // The end-to-end test runs compose's own files.
-    for (dir in listOf("postgres", "storage-setup", "storage-events", "edge")) {
+    // The end-to-end test runs compose's own files, needs Docker, and ffmpeg on the PATH.
+    for (dir in listOf("postgres", "storage-setup", "storage-events", "edge", "contracts")) {
         inputs.dir("../$dir").withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName(dir)
     }
     maxHeapSize = "1536m"

@@ -49,14 +49,12 @@ class Routes {
         add("video-service", "uploads", PERSON, path("/api/uploads", "/api/uploads/{id}", "/api/uploads/{id}/addresses",
                 "/api/uploads/{id}/parts/{part}", "/api/uploads/{id}/finish"));
 
-        properties.present().keySet().forEach(this::addDocs);
+        properties.services().keySet().forEach(this::addDocs);
         return routes.stream().reduce(RouterFunction::and).orElseThrow();
     }
 
     private void add(String service, String what, Access access, RequestPredicate paths) {
-        if (properties.present().containsKey(service)) {
-            routes.add(to(service, what, access, paths).build());
-        }
+        routes.add(to(service, what, access, paths).build());
     }
 
     private void addDocs(String service) {
@@ -68,6 +66,6 @@ class Routes {
         return route(service + ":" + what).route(paths, http())
                 .before(OutboundHeaders.onlyFor(access, switcher))
                 .before(share.of(service))
-                .before(uri(properties.services().get(service).uri()));
+                .before(uri(properties.services().get(service).url()));
     }
 }

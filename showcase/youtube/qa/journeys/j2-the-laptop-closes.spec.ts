@@ -1,0 +1,87 @@
+import { DOOR_URL } from "../support/env";
+import { fortyMegabytes } from "../support/files";
+import { expect, test } from "../support/fixtures";
+import { edgeLog, reportedParts, resultOf, theOnlyRun } from "../support/stack";
+import { within } from "../support/wait";
+
+// ACCEPTANCE.md J2. The laptop closes halfway through an upload.
+
+test("J2 the laptop closes halfway through an upload", async ({ journey }) => {
+  const { mara, tomas } = journey;
+  const { right, other } = await fortyMegabytes();
+  const address = { fingerprint: right.fingerprint, parts: [5] };
+  let id = "";
+
+  await test.step("1. four of eight parts arrive, the report of the fourth is lost, the laptop closes", async () => {
+    const laptop = await journey.device("Mara");
+    // Parts 5 to 8 are on their way and never get there; the report of part 4 gets no answer.
+    let connected = true;
+    let lost = 0;
+    const onTheirWay = new Set<() => void>();
+    await laptop.page.route((url) => url.origin === DOOR_URL && Number(url.searchParams.get("partNumber")) > 4, async (route) => {
+      if (connected) await new Promise<void>((cut) => onTheirWay.add(cut));
+      await route.abort("internetdisconnected").catch(() => {});
+    });
+    await laptop.page.route(/\/api\/uploads\/[^/]+\/parts\/4$/, async (route) => {
+      lost++;
+      await route.abort("connectionreset");
+    });
+    id = (await journey.upload(laptop, mara, right, "J2 forty megabytes")).id;
+    await within(60, "parts 1 to 4 have arrived, 1 to 3 are reported, and the report of 4 is lost", async () => {
+      const arrived = laptop.traffic.parts(id).filter((p) => p.status === 200).map((p) => p.part);
+      return [1, 2, 3, 4].every((n) => arrived.includes(n)) && lost > 0 && (await reportedParts(id)).length === 3;
+    });
+    connected = false;
+    await laptop.page.context().setOffline(true);
+    onTheirWay.forEach((cut) => cut());
+    await laptop.close();
+    expect(laptop.isOpen).toBe(false);
+    expect(await reportedParts(id), "video-service has heard of three").toEqual([1, 2, 3]);
+    expect((await mara.get(`/api/uploads/${id}`)).stored, "and storage has four").toEqual([1, 2, 3, 4]);
+  });
+
+  const since = await edgeLog();
+  const next = await journey.device("Mara");
+  const sent = async () => (await since.parts(id)).map((p) => `${p.part}: ${p.status}`);
+
+  await test.step("1, still: it is on My bench as unfinished", async () => {
+    await next.app.go("bench");
+    await expect(next.app.statusOnBench(id)).toHaveAttribute("data-status", "unfinished");
+    await expect(next.app.card(id)).toContainText(/unfinished/i);
+    expect((await mara.call("POST", `/api/uploads/${id}/addresses`, address)).status(), "Mara may have its addresses").toBe(200);
+    await tomas.refused("POST", `/api/uploads/${id}/addresses`, 404, "not-found", address);
+  });
+
+  await test.step("2. another file of the same size", async () => {
+    await next.app.go("upload");
+    await next.app.goOnWith(id, other);
+    const said = next.page.getByTestId("not-the-same-file");
+    await expect(said).toBeVisible();
+    await expect(said).toContainText("That isn't the same file.");
+    expect(next.traffic.parts(id), "nothing is sent by the page").toEqual([]);
+    expect(await sent(), "or seen at the door").toEqual([]);
+  });
+
+  await test.step("3. the right file", async () => {
+    const finished = next.app.finished();
+    await next.app.goOnWith(id, right);
+    await expect(next.page.getByText("4 of 8 parts are already here.")).toBeVisible();
+    await finished;
+    expect((await sent()).sort(), "exactly parts 5 to 8, and nothing of the other file").toEqual(["5: 200", "6: 200", "7: 200", "8: 200"]);
+    const last = Math.max(...next.traffic.parts(id).map((p) => p.answeredAt!));
+    const clip = await mara.becomes(id, "ready", last + 60_000);
+    console.log(`  ready ${((Date.now() - last) / 1000).toFixed(1)} s after the last part`);
+    expect(Math.abs(clip.lengthSeconds! - right.seconds), `as long as the original: ${clip.lengthSeconds} s`).toBeLessThan(0.1);
+  });
+
+  await test.step("4. finishing again, twice", async () => {
+    for (const time of ["once", "twice"]) expect((await mara.call("POST", `/api/uploads/${id}/finish`)).status(), time).toBe(202);
+    expect(await resultOf(id, await theOnlyRun(id))).toEqual({ outcome: "published" });
+  });
+
+  await test.step("5. Tomas asks for that upload's addresses", async () => {
+    await tomas.refused("POST", `/api/uploads/${id}/addresses`, 404, "not-found", address);
+    await mara.refused("POST", `/api/uploads/${id}/addresses`, 409, "upload-finished", address);
+    await theOnlyRun(id); // still
+  });
+});

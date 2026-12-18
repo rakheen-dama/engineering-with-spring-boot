@@ -153,7 +153,7 @@ message never repeats a value that was sent.
 | `path-not-plain` | 400 | any | dot segments, `;`, encoded dots; at the gateway also `//`, and any `%` under `/api` |
 | `not-found` | 404 | any | no such thing, or not yours |
 | `method-not-allowed` | 405 | any | |
-| `body-too-large` | 413 | any | over 64 KB |
+| `body-too-large` | 413 | any | over 64 KB; at video-service's `/internal` over 256 KB, because the report on an hour-long clip has every piece |
 | `unsupported-media-type` | 415 | any | |
 | `headers-too-large` | 431 | any | from Tomcat, before our code |
 | `unexpected` | 500 | any | a bug; the log has it |
@@ -209,7 +209,7 @@ Each layer is longer than the one inside it. From PLAN.md, "Timeouts".
 | the edge → storage | 2 s + 10 s between bytes | none |
 | a step without a sign of life | 10 s | Temporal's, elsewhere |
 
-**Polling by the page:** a clip that is `finishing`, `uploaded` or `processing`: itself and its steps every second. The shelf:
+**Polling by the page:** a clip that is `finishing`, `uploaded` or `processing`: itself and its steps every second. My bench: the list every 2 s while a clip on it is in progress. The shelf:
 `/api/positions` every 3 s, `/api/shelf` every 10 s. Nothing while the tab is hidden; at once when it is shown again.
 
 ## Facts
@@ -262,9 +262,9 @@ docker exec showcase-youtube-redis-1 wget -qO- http://video-internal:31151/actua
 ```
 
 **`data-testid`s** are between the UI and QA: `switcher`, `shelf`, `pick-up-<clip id>`, `clip-<clip id>`, `clip-status` (with
-`data-status`), `player` (the video element), `quality-trail`, `quality-choice`, `carried-on`, `position-not-saved`, `cant-load`,
+`data-status`), `player` (the video element), `quality-trail` (each stretch inside it with `data-quality`, `data-from`, `data-to` in seconds), `quality-choice`, `carried-on`, `position-not-saved`, `cant-load`,
 `upload-file`, `upload-title`, `upload-summary`, `upload-start`, `part-<n>` (with `data-state` = `waiting`, `sending`, `sent`),
-`unfinished-<clip id>`, `not-the-same-file`, `piece-<quality>-<n>` (with `data-state`, `data-tries`), `step-<step>`, `refusal`,
+`unfinished-<clip id>`, `not-the-same-file`, `piece-<quality>-<n>` (`n` from 1, like the parts; with `data-state`, `data-tries`), `step-<step>`, `refusal`,
 `processing-away`, `storage-away`. The UI may add more, not rename these.
 
 ## Sample clips
@@ -301,3 +301,8 @@ writes it, next to `run.sh`.
 - A position is worth picking up from 3 s in to 5 s before the end (positions.md).
 - Storage reads need a secret header from the edge, so `media/` isn't open even inside the network (storage.md).
 - `waiting` lists `processing` clips too: if Temporal lost a run, it is started again.
+- `refused` is accepted for a clip that is `processing`, and once more for one that is `refused` already; from any other status but `ready`
+  it is 409 `clip-not-processing`.
+- A clip's `stillUrl` stays the same for 10 minutes, so that browsers can cache the picture; it is therefore valid for 6 hours to 6 hours 10.
+- Opening an upload takes an `Idempotency-Key` (added after the UI was built: Chrome repeats a `POST` by itself when a reused connection breaks
+  before the answer, which left two unfinished uploads).

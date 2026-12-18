@@ -99,4 +99,4 @@ gateway:
 api:
   max-body-size: ${API_MAX_BODY_SIZE:64KB}           # larger request bodies are refused with 413 (BodyLimit)
   max-concurrent-requests: ${API_MAX_CONCURRENT_REQUESTS:200}   # a request held here costs about 0.2 MB of heap
-  max-requests-per-service: ${API_MAX_REQUESTS_PER_SERVICE:120}  # of those; one that has stopped answering can't hold them all
+  max-requests-per-service: ${API_MAX_REQUESTS_PER_SERVICE:90}  # of those; both services frozen still leave 20 for the page

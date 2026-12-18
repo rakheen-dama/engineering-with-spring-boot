@@ -38,10 +38,18 @@ class BodyLimit extends OncePerRequestFilter {
         }
     }
 
-    private final long limit;
+    private final long forAll;
+    private final long forServices;
 
-    BodyLimit(@Value("${api.max-body-size:64KB}") DataSize limit) {
-        this.limit = limit.toBytes();
+    BodyLimit(@Value("${api.max-body-size:64KB}") DataSize limit,
+              @Value("${api.max-internal-body-size:256KB}") DataSize internal) {
+        this.forAll = limit.toBytes();
+        this.forServices = internal.toBytes();
+    }
+
+    /** What processing-service reports grows with the clip: 73 KB for an hour of pieces. */
+    private long limit(HttpServletRequest request) {
+        return request.getRequestURI().startsWith("/internal/") ? forServices : forAll;
     }
 
     static boolean exceeded(Throwable e) {
@@ -71,6 +79,7 @@ class BodyLimit extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
+        long limit = limit(request);
         long declared = request.getContentLengthLong();
         if (declared > limit) {
             refuse(response);

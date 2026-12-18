@@ -16,11 +16,12 @@ RUN apt-get update \
  && echo 'processing:x:1001:' >> /etc/group \
  && echo 'processing:x:1001:1001::/work:/usr/sbin/nologin' >> /etc/passwd \
  && mkdir -p /work && chown processing:processing /work \
- && ffmpeg -version && ffprobe -version | head -1 && prlimit --version && java -version
+ && ffmpeg -version && ffprobe -version | head -1 && prlimit --version && choom --version && java -version
 USER processing
 WORKDIR /app
 
 FROM media
 COPY build/libs/processing-service.jar app.jar
-EXPOSE 31102
-ENTRYPOINT ["java", "-jar", "/app/app.jar"]
+EXPOSE 31102 31152
+# gRPC's Netty loads a library of its own.
+ENTRYPOINT ["java", "--enable-native-access=ALL-UNNAMED", "-jar", "/app/app.jar"]

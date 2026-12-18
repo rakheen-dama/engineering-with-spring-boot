@@ -36,7 +36,7 @@ management:
         enabled: true
       group:
         readiness:
-          include: readinessState   # and Temporal: without it nothing can be processed
+          include: readinessState,temporal        # without Temporal nothing can be processed; the rest can wait
   otlp:
     metrics:
       export:
@@ -54,6 +54,9 @@ logging:
   structured:
     format:
       console: ${LOG_FORMAT:ecs}                   # JSON lines with the trace id; LOG_FORMAT= for plain text
+  level:
+    io.temporal.internal.worker: error            # a line for every poller, every second, while Temporal is away: "Temporal
+    io.temporal.internal.activity: error          # isn't answering" says it once (Link)
 
 springdoc:
   api-docs:
@@ -69,6 +72,7 @@ processing:
     namespace: ${TEMPORAL_NAMESPACE:default}
     transcode-slots: ${TRANSCODE_SLOTS:3}            # ffmpeg processes at once: as many as there are CPUs
     retry-pause-max: ${RETRY_PAUSE_MAX:5m}           # the longest wait between two tries while something is away
+    give-up-after: 24h                               # then the clip is refused: "gave-up"
   storage:
     endpoint: ${STORAGE_URL:http://localhost:31141}
     region: ${STORAGE_REGION:us-east-1}
@@ -78,6 +82,7 @@ processing:
   video-service:
     url: ${VIDEO_URL:http://localhost:31101}
     token: ${PROCESSING_TO_VIDEO_TOKEN}
+    ask-every: 30s                                   # for clips that nobody announced
   media:
     work-dir: ${WORK_DIR:${java.io.tmpdir}/benchreel-work}     # emptied at every start: one per instance
     max-clip-length: ${MAX_CLIP_LENGTH:60m}

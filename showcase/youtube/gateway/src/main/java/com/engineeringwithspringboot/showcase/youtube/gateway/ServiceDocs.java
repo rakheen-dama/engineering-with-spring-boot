@@ -3,6 +3,7 @@ package com.engineeringwithspringboot.showcase.youtube.gateway;
 import static org.springframework.cloud.gateway.server.mvc.filter.BodyFilterFunctions.modifyResponseBody;
 
 import java.util.function.BiFunction;
+import org.springframework.http.MediaType;
 import org.springframework.web.servlet.function.ServerRequest;
 import org.springframework.web.servlet.function.ServerResponse;
 import tools.jackson.databind.node.ObjectNode;
@@ -20,7 +21,13 @@ final class ServiceDocs {
     }
 
     static ServerResponse atTheEdge(ServerRequest request, ServerResponse response) {
-        return response.statusCode().is2xxSuccessful() ? REWRITE.apply(request, response) : response;
+        if (!response.statusCode().is2xxSuccessful()) {
+            return response;
+        }
+        if (!MediaType.APPLICATION_JSON.equalsTypeAndSubtype(response.headers().getContentType())) {
+            throw new IllegalStateException("not an OpenAPI document");
+        }
+        return REWRITE.apply(request, response);
     }
 
     private static ObjectNode atTheEdge(ObjectNode docs) {

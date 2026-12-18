@@ -1,6 +1,6 @@
 package com.engineeringwithspringboot.showcase.youtube.gateway;
 
-import com.engineeringwithspringboot.showcase.youtube.gateway.support.InvalidInput;
+import com.engineeringwithspringboot.showcase.youtube.gateway.web.UpstreamErrors;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Function;
@@ -21,7 +21,6 @@ class OutboundHeaders implements RequestHttpHeadersFilter, Ordered {
 
     private static final String CALLER_TOKEN = "X-Caller-Token";
     private static final String USER_ID = "X-User-Id";
-    private static final String IDEMPOTENCY_KEY = "Idempotency-Key";
     private static final List<String> NEVER_FORWARDED =
             List.of(PeopleSwitcher.HEADER, USER_ID, CALLER_TOKEN, HttpHeaders.COOKIE, HttpHeaders.AUTHORIZATION);
     private static final String CALLER = OutboundHeaders.class.getName() + ".caller";
@@ -35,9 +34,6 @@ class OutboundHeaders implements RequestHttpHeadersFilter, Ordered {
     /** A route's first step: refuses whoever it isn't for, and remembers who it is for. */
     static Function<ServerRequest, ServerRequest> onlyFor(Access access, PeopleSwitcher switcher) {
         return request -> {
-            if (request.headers().header(IDEMPOTENCY_KEY).size() > 1) {       // which one would count?
-                throw new InvalidInput(IDEMPOTENCY_KEY, "must be sent once");
-            }
             request.servletRequest().setAttribute(CALLER, switcher.caller(request.servletRequest(), access));
             return request;
         };
@@ -55,6 +51,7 @@ class OutboundHeaders implements RequestHttpHeadersFilter, Ordered {
         var service = request.servletRequest().getAttribute(MvcUtils.GATEWAY_ROUTE_ID_ATTR).toString().split(":", 2)[0];
         headers.set(CALLER_TOKEN, properties.services().get(service).token());
         caller.ifPresent(id -> headers.set(USER_ID, id.toString()));
+        UpstreamErrors.asking(request.servletRequest());
         return headers;
     }
 

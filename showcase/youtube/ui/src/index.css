@@ -61,3 +61,16 @@
 @media (prefers-reduced-motion: reduce) {
   .flash { animation: none; }
 }
+
+/* Benchreel's own: the three qualities, one hue from strong to weak. They differ in height too, never in colour alone.
+   Each has at least 3:1 against the surfaces it is drawn on, in both themes. */
+:root {
+  --q-720: #312e81;
+  --q-480: #4f46e5;
+  --q-240: #8580ea;
+}
+:root[data-theme="dark"] {
+  --q-720: #e0e7ff;
+  --q-480: #9aa5f8;
+  --q-240: #747ae0;
+}

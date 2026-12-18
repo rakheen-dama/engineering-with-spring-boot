@@ -1,0 +1,177 @@
+package com.engineeringwithspringboot.showcase.youtube.processing.clip;
+
+import com.engineeringwithspringboot.showcase.youtube.processing.media.Reason;
+import com.engineeringwithspringboot.showcase.youtube.processing.media.Unusable;
+import com.engineeringwithspringboot.showcase.youtube.processing.support.Away;
+import com.engineeringwithspringboot.showcase.youtube.processing.support.Interrupted;
+import io.temporal.activity.Activity;
+import io.temporal.activity.ActivityExecutionContext;
+import io.temporal.client.ActivityCanceledException;
+import io.temporal.client.ActivityCompletionException;
+import io.temporal.failure.ApplicationFailure;
+import java.time.Instant;
+import java.util.function.Function;
+import java.util.function.UnaryOperator;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * One try of one task. While the work runs, it tells Temporal every second that it is alive; when Temporal answers that the
+ * task was called off, or this worker is stopping, the work is interrupted, which kills its ffmpeg. With the sign of life go
+ * a few {@link Notes}, which the next try finds again, on whatever worker it is, and which {@code steps} shows.
+ */
+public final class Attempt {
+
+    private static final Logger log = LoggerFactory.getLogger(Attempt.class);
+
+    /** How often a task may be refused by ffmpeg, or ended by one of our limits, before the file is refused. */
+    private static final int TRIES = 3;
+
+    /**
+     * What is worth knowing about the tries so far.
+     *
+     * @param task     which task this is: Temporal itself knows it only by a number
+     * @param begun    how often transcoding was started: not the tries that never got that far because storage was away
+     * @param refused  how often the file was refused
+     * @param unstored how often it was transcoded, or nearly, and something on our side went wrong
+     * @param away     what didn't answer, since when; null when nothing is away
+     */
+    public record Notes(String task, int begun, int refused, int unstored, String away, Instant since) {
+
+        public static final Notes NONE = new Notes(null, 0, 0, 0, null, null);
+
+        Notes begin() {
+            return new Notes(task, begun + 1, refused, unstored, null, null);
+        }
+
+        Notes answered() {
+            return new Notes(task, begun, refused, unstored, null, null);
+        }
+
+        Notes refusedAgain() {
+            return new Notes(task, begun, refused + 1, unstored, null, null);
+        }
+
+        Notes failed(boolean transcoded) {
+            return new Notes(task, begun, refused, unstored + (transcoded ? 1 : 0), null, null);
+        }
+
+        Notes without(String what, boolean transcoded) {
+            return new Notes(task, begun, refused, unstored + (transcoded ? 1 : 0), what, what.equals(away) ? since : Instant.now());
+        }
+    }
+
+    private final ActivityExecutionContext context;
+    private final Thread worker = Thread.currentThread();
+    private final int lost;
+    private Notes notes;
+    private boolean begun;
+    private boolean over;
+    private ActivityCompletionException stopped;
+
+    private Attempt(String task, ActivityExecutionContext context) {
+        this.context = context;
+        var last = context.getLastHeartbeatDetails(Notes.class).orElse(Notes.NONE);
+        this.notes = new Notes(task, last.begun(), last.refused(), last.unstored(), last.away(), last.since());
+        this.lost = notes.begun() - notes.refused() - notes.unstored();
+    }
+
+    static <T> T of(String task, Function<Attempt, T> work) {
+        var attempt = new Attempt(task, Activity.getExecutionContext());
+        var beat = Thread.ofVirtual().start(attempt::beat);
+        try {
+            return work.apply(attempt);
+        } catch (Interrupted e) {
+            throw attempt.why();
+        } catch (Unusable e) {
+            throw attempt.refuse(e.reason());
+        } catch (Away e) {
+            attempt.note(n -> n.without(e.what(), attempt.begun));
+            throw Failures.tryAgain(e.getMessage());
+        } catch (ApplicationFailure | ActivityCompletionException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            attempt.note(n -> n.failed(attempt.begun));
+            log.error("{} of {} failed", attempt.notes.task(), attempt.clip(), e);
+            throw Failures.tryAgain("something unexpected on our side; the log has it");
+        } finally {
+            attempt.end();
+            beat.interrupt();
+        }
+    }
+
+    /** Right before ffmpeg starts on a piece: noted first, so a worker that dies now has used up this try. */
+    void begin() {
+        begun = true;
+        note(Notes::begin);
+    }
+
+    /** Storage or video-service has answered. */
+    void answered() {
+        if (notes.away() != null) {
+            note(Notes::answered);
+        }
+    }
+
+    int tries() {
+        return notes.begun();
+    }
+
+    int lost() {
+        return lost;
+    }
+
+    /** Temporal has called the task off, rather than this worker stopping or being out of touch. */
+    synchronized boolean calledOff() {
+        return stopped instanceof ActivityCanceledException && stopped.getCause() == null;
+    }
+
+    private void beat() {
+        try {
+            while (true) {
+                note(n -> n);
+                Thread.sleep(1000);
+            }
+        } catch (InterruptedException e) {
+            // the work is done
+        }
+    }
+
+    private synchronized void note(UnaryOperator<Notes> change) {
+        notes = change.apply(notes);
+        if (over || stopped != null) {
+            return;
+        }
+        try {
+            context.heartbeat(notes);
+        } catch (ActivityCompletionException e) {
+            stopped = e;
+            worker.interrupt();
+        }
+    }
+
+    private synchronized void end() {
+        over = true;
+        Thread.interrupted();           // it came too late: the work is done
+    }
+
+    private synchronized RuntimeException why() {
+        return calledOff() ? stopped : Failures.tryAgain("the worker is stopping");
+    }
+
+    private ApplicationFailure refuse(Reason reason) {
+        note(Notes::refusedAgain);
+        boolean forGood = notes.refused() >= (onlyOnce(reason) ? 1 : TRIES);
+        log.info("{} of {} was refused: {}{}", notes.task(), clip(), reason.key(), forGood ? "" : ", trying again");
+        return Failures.refused(reason, forGood, new MediaTasks.PieceDone(false, tries(), lost, 0, 0));
+    }
+
+    /** The check's word is final. While cutting, what isn't a matter of time or memory is the same the next time. */
+    private boolean onlyOnce(Reason reason) {
+        return notes.task().equals("check") || notes.task().equals("cut") && reason != Reason.TOO_DEMANDING;
+    }
+
+    private String clip() {
+        return context.getInfo().getWorkflowId();
+    }
+}

@@ -22,3 +22,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Clips for the mock server (npm run media), and what the browser tests leave
+dev/.clips
+test-results
+playwright-report

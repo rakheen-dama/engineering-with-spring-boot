@@ -116,4 +116,5 @@ callers:                                                 # who may call this ser
 
 api:
   max-body-size: ${API_MAX_BODY_SIZE:64KB}           # larger request bodies are refused with 413 (BodyLimit)
+  max-internal-body-size: ${API_MAX_INTERNAL_BODY_SIZE:256KB}   # the same for /internal: a run's report has every piece
   max-concurrent-requests: ${API_MAX_CONCURRENT_REQUESTS:100}   # refused above it (503 busy); about 0.15 MB of heap each

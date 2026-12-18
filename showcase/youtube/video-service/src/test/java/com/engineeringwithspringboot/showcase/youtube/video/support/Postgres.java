@@ -13,6 +13,7 @@ public final class Postgres {
     public static final String PASSWORD = "test-password";
 
     private static final PostgreSQLContainer SERVER = new PostgreSQLContainer("postgres:18.7-alpine")
+            .withCreateContainerCmdModifier(Containers.limits(512))
             .withDatabaseName("postgres").withUsername("postgres").withPassword("postgres")
             .withCommand("postgres", "-c", "max_connections=100")
             .withEnv("VIDEO_DB_PASSWORD", PASSWORD)

@@ -19,6 +19,7 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
@@ -67,7 +68,7 @@ class ContractsTest {
         }));
     }
 
-    /** Every public path is in "Who owns what" and, unless it is the gateway's own, in the gateway's routes. */
+    /** Every public path is in "Who owns what" and, unless it is the gateway's own, in the gateway's routes; and no other is. */
     @Test
     void everyPublicPathIsInTheTableOfOwnersAndRouted() throws IOException {
         var readme = read("README.md");
@@ -75,16 +76,18 @@ class ContractsTest {
         var routes = Files.readString(Path.of("../gateway/src/main/java/com/engineeringwithspringboot/showcase/youtube/"
                 + "gateway/Routes.java"));
         var paths = Pattern.compile("^  (/\\S+):$", Pattern.MULTILINE).matcher(read("openapi/public-api.yaml"));
-        int found = 0;
+        var found = new TreeSet<String>();
         while (paths.find()) {
             var path = paths.group(1);
             assertThat(table).as(path).containsPattern("[` ]" + Pattern.quote(path) + "`");
             if (!Set.of("/api/meta", "/api/system/health").contains(path)) {
                 assertThat(routes).as("the gateway's routes").contains("\"" + path + "\"");
             }
-            found++;
+            found.add(path);
         }
-        assertThat(found).isGreaterThan(10);
+        assertThat(found).hasSizeGreaterThan(10);
+        assertThat(Pattern.compile("\"(/(?!v3/api-docs|api/docs/)[^\"]*)\"").matcher(routes).results().map(m -> m.group(1)))
+                .as("what the gateway routes").isNotEmpty().allSatisfy(route -> assertThat(found).contains(route));
     }
 
     @ParameterizedTest
@@ -184,12 +187,14 @@ class ContractsTest {
         }
 
         var constant = Pattern.compile("^\\s+([A-Z_]+)\\(HttpStatus\\.", Pattern.MULTILINE);
+        var written = Pattern.compile("Problems\\.write\\([^;\"]*\"([a-z-]+)\"");
         var literal = Pattern.compile("\"((?:[a-z]+-)+[a-z]+|busy|unexpected)\"");
         var inFilter = Pattern.compile("\\\\\"code\\\\\":\\\\\"([a-z-]+)");
         var inSwitch = Pattern.compile("(?:->|\\?|:) \"([a-z]+(?:-[a-z]+)*)\"");
         var inCode = new TreeSet<String>();
         for (var file : sources("src/main/java", ".java")) {
             var source = Files.readString(file);
+            written.matcher(source).results().forEach(m -> inCode.add(m.group(1)));
             switch (file.getFileName().toString()) {
                 case "Refused.java" -> constant.matcher(source).results()
                         .forEach(m -> inCode.add(m.group(1).toLowerCase().replace('_', '-')));
@@ -203,6 +208,24 @@ class ContractsTest {
             }
         }
         assertThat(listed).isEqualTo(inCode);
+    }
+
+    /** The status in README.md's table against each {@code Refused.Code}'s. */
+    @Test
+    void theErrorTableHasTheStatusesOfTheCode() throws IOException {
+        var readme = read("README.md");
+        var constant = Pattern.compile("^\\s+([A-Z_]+)\\(HttpStatus\\.([A-Z_]+)", Pattern.MULTILINE);
+        var statuses = Map.of("BAD_REQUEST", 400, "UNAUTHORIZED", 401, "FORBIDDEN", 403, "NOT_FOUND", 404, "CONFLICT", 409,
+                "BAD_GATEWAY", 502, "SERVICE_UNAVAILABLE", 503, "GATEWAY_TIMEOUT", 504);
+        int checked = 0;
+        for (var file : sources("src/main/java", "Refused.java")) {
+            for (var code : constant.matcher(Files.readString(file)).results().toList()) {
+                var key = code.group(1).toLowerCase().replace('_', '-');
+                assertThat(readme).as(file.toString()).contains("| `" + key + "` | " + statuses.get(code.group(2)) + " |");
+                checked++;
+            }
+        }
+        assertThat(checked).isGreaterThan(5);
     }
 
     /** README.md's tokens against each service's {@code callers:}, and .env.example, which run.sh fills in. */
@@ -237,6 +260,22 @@ class ContractsTest {
         assertThat(needed).isNotEmpty();
         assertThat(generated).containsAll(needed);
         assertThat(generated).allSatisfy(name -> assertThat(env).contains("\n" + name + "=change-me\n"));
+    }
+
+    /** compose.yaml hands each service every variable it can't start without: both ends of each caller token among them. */
+    @Test
+    void composeGivesEachServiceWhatItNeeds() throws IOException {
+        var compose = Files.readString(Path.of("../compose.yaml"));
+        for (var service : SERVICES) {
+            int start = compose.indexOf("\n  " + service + ":\n");
+            var block = compose.substring(start, compose.indexOf("\n    networks:", start));
+            var needed = Pattern.compile("\\$\\{([A-Z_]+)}").matcher(Files.readString(
+                    Path.of("..", service, "src/main/resources", service + ".yaml"))).results().map(m -> m.group(1)).toList();
+            assertThat(needed).as(service).hasSizeGreaterThan(1)
+                    .allSatisfy(name -> assertThat(block).contains("      " + name + ": ${" + name + ":?}\n"));
+        }
+        var storage = compose.substring(compose.indexOf("\n  rustfs:\n"), compose.indexOf("\n  storage-setup:\n"));
+        assertThat(storage).as("the fourth caller").contains("_AUTH_TOKEN_PROCESSING: ${STORAGE_EVENTS_TOKEN:?}\n");
     }
 
     private static List<Path> sources(String folder, String suffix) throws IOException {
