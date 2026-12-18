@@ -98,13 +98,22 @@ class Settlement {
         if (open) {
             ours = succeed(reference, copy.map(Charges.Copy::traceparent).orElse(null), line.authCode(), tally);
         }
-        if (!ours.is("succeeded")) {
-            seen(subject(ours), Kind.CHARGED_BUT_FAILED, side(ours), theirs, tally);
-        } else if (!sameMoney(theirs, ours.amount(), ours.currency())) {
-            seen(subject(ours), Kind.AMOUNT_MISMATCH, side(ours), theirs, tally);
-        } else if (!open) {
+        if (!disagrees(ours, theirs, tally) && !open) {
             agrees(reference, tally);
         }
+    }
+
+    /** Whether a charge that the network was paid for failed here, or succeeded with another amount. */
+    private boolean disagrees(Charge ours, Side theirs, Tally tally) {
+        if (!ours.is("succeeded")) {
+            seen(subject(ours), Kind.CHARGED_BUT_FAILED, side(ours), theirs, tally);
+            return true;
+        }
+        if (!sameMoney(theirs, ours.amount(), ours.currency())) {
+            seen(subject(ours), Kind.AMOUNT_MISMATCH, side(ours), theirs, tally);
+            return true;
+        }
+        return false;
     }
 
     private void agrees(String reference, Tally tally) {
@@ -116,9 +125,8 @@ class Settlement {
     private void check(Charges.Uncovered charge, Charge ours, Tally tally) {
         var reference = charge.reference();
         if (charge.listed()) {
-            if (ours.open()) {
-                succeed(reference, charge.traceparent(), charge.authCode(), tally);
-            }
+            var now = ours.open() ? succeed(reference, charge.traceparent(), charge.authCode(), tally) : ours;
+            disagrees(now, new Side("approved", charge.paid(), charge.paidIn()), tally);
         } else if (ours.open()) {
             var now = traces.continueTrace(charge.traceparent(), "settlement", () -> {
                 network.reverse(reference);

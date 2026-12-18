@@ -59,9 +59,20 @@ function readCard() {
   return { number, expMonth: Number(expiry.slice(0, 2)), expYear: 2000 + Number(expiry.slice(2)), cvc };
 }
 
+/** The shop's page always gets an answer: past the gateway's own 15 s, both requests are given up, bodies included. */
 async function tokenize(card) {
+  const deadline = new AbortController();
+  const timer = setTimeout(() => deadline.abort(), 20_000);
+  try {
+    return await tokenFor(card, deadline.signal);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function tokenFor(card, signal) {
   const notNow = (code) => new Refusal(code ?? "unreachable", "Copperbell can't take cards right now. Try again in a moment.");
-  const keyResponse = await fetch("key", { cache: "no-store" });
+  const keyResponse = await fetch("key", { cache: "no-store", signal });
   if (!keyResponse.ok) throw notNow();
   const { keyId, jwk, now } = await keyResponse.json();
   const { kty, n, e, alg } = jwk;
@@ -70,6 +81,7 @@ async function tokenize(card) {
   const ciphertext = new Uint8Array(await crypto.subtle.encrypt({ name: "RSA-OAEP" }, key, plaintext));
   const response = await fetch("/v1/tokens", {
     method: "POST",
+    signal,
     headers: { "Authorization": `Bearer ${publishableKey}`, "Content-Type": "application/json" },
     body: JSON.stringify({ encryptedCard: { version: 1, keyId, ciphertext: btoa(String.fromCharCode(...ciphertext)) } }),
   });

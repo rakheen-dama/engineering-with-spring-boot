@@ -40,7 +40,7 @@ message whose `event.origin` isn't that origin or whose `event.source` isn't tha
 | frame → page | `{type: "copperbell:token", requestId, token, card: {brand, last4, expMonth, expYear}}` | the answer |
 | frame → page | `{type: "copperbell:error", requestId, code, message}` | or this one |
 
-Exactly one answer per `tokenize`. `code` is the API's (`card-invalid`, `card-too-old`, ...), or `incomplete` (a field is
+Exactly one answer per `tokenize`, within 20 s. `code` is the API's (`card-invalid`, `card-too-old`, ...), or `incomplete` (a field is
 empty or malformed, nothing was sent), or `unreachable` (no answer from Copperbell). `message` can be shown to the
 customer. The frame marks the wrong field itself. No message ever carries a digit of the card beyond `last4`.
 

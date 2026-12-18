@@ -19,6 +19,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.util.UriUtils;
 
 /**
  * Who may call what (contracts/README.md, "Caller tokens"). Every request carries {@code X-Caller-Token}, which names
@@ -68,7 +69,8 @@ class CallerTokens extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        var path = request.getRequestURI();
+        // Decoded, as Spring reads it to find the handler: /%64emo is /demo to both.
+        var path = UriUtils.decode(request.getRequestURI(), StandardCharsets.UTF_8);
         var rule = rules.stream().filter(r -> r.covers(path)).findFirst();     // the first that covers it decides
         if (rule.isPresent() && rule.get().callers().isEmpty()) {
             chain.doFilter(request, response);

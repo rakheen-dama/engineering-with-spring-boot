@@ -8,6 +8,7 @@ import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.ArrayList;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -175,7 +176,7 @@ class SessionsTest extends EdgeTest {
         SERVICES.answer("payment-service", exchange -> {
             arrived.countDown();
             try {
-                goOn.await();
+                goOn.await(10, TimeUnit.SECONDS);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
@@ -183,9 +184,12 @@ class SessionsTest extends EdgeTest {
         });
         try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
             var underWay = workers.submit(() -> demo.get("/api/payments"));
-            arrived.await();
-            assertThat(otherTab.send("DELETE", "/api/session", null).statusCode()).isEqualTo(204);
-            goOn.countDown();
+            try {
+                assertThat(arrived.await(10, TimeUnit.SECONDS)).as("the call was forwarded").isTrue();
+                assertThat(otherTab.send("DELETE", "/api/session", null).statusCode()).isEqualTo(204);
+            } finally {
+                goOn.countDown();
+            }
 
             assertRefused(underWay.get(), 401, "not-signed-in");
         }
@@ -195,6 +199,30 @@ class SessionsTest extends EdgeTest {
     /** The cookie is the session's id in base64. */
     private static String storedAs(Browser browser) {
         return "copperbell:session:sessions:" + new String(Base64.getDecoder().decode(browser.cookies.get(Browser.SESSION)));
+    }
+
+    /** Redis won't delete: whoever wanted to sign out must be able to try again, and the cookie is what it takes. */
+    @Test
+    void aSignOutThatFailedCanBeRepeated() throws Exception {
+        var demo = Browser.signedIn(port, "demo");
+        redisUser("-del");
+        try {
+            assertRefused(demo.send("DELETE", "/api/session", null), 503, "auth-unavailable");
+            assertThat(demo.cookies).as("the cookie is kept").containsKey(Browser.SESSION);
+            assertRefused(demo.signIn("demo", "demo-password"), 503, "auth-unavailable");
+            assertThat(demo.cookies).as("a sign-in ends the old session too").containsKey(Browser.SESSION);
+        } finally {
+            redisUser("+del");
+        }
+        var copy = new Browser(port);
+        copy.cookies.putAll(demo.cookies);
+        assertThat(demo.send("DELETE", "/api/session", null).statusCode()).isEqualTo(204);
+        assertRefused(copy.get("/api/payments"), 401, "not-signed-in");
+    }
+
+    private static void redisUser(String rule) throws Exception {
+        assertThat(REDIS.execInContainer("redis-cli", "-a", REDIS_PASSWORD, "ACL", "SETUSER", "default", rule).getStdout())
+                .contains("OK");
     }
 
     /** What a call leaves behind that saves its session just after the sign-out deleted it. */

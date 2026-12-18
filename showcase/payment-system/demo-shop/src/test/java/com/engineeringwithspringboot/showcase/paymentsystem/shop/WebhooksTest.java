@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.engineeringwithspringboot.showcase.paymentsystem.shop.support.StubCopperbell;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -111,6 +112,26 @@ class WebhooksTest extends ShopTest {
         webhook(event(eventId(), "succeeded", order.paymentIntent(), Instant.now(), null));
         webhook(event(eventId(), "payment_failed", order.paymentIntent(), Instant.now(), "card_declined"));
         assertThat(stored(order)).as("paid is final").isEqualTo("paid");
+    }
+
+    /** Events carry whole seconds. The first attempt's failure comes late, in the second in which the next one began. */
+    @Test
+    void anEventThatCouldBeAboutEitherAttemptDecidesNeither() {
+        var order = order();
+        COPPERBELL.charges.add(StubCopperbell.attempt("failed", "card_declined"));
+        pay(order, "tok_1", key());
+        COPPERBELL.charges.add(StubCopperbell.attempt("unknown", null));
+        pay(order, "tok_2", key());
+        var second = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+        jdbc.sql("UPDATE orders SET attempt_started = ? WHERE id = ?")
+                .params(java.sql.Timestamp.from(second.plusMillis(800)), order.id()).update();
+
+        webhook(event(eventId(), "payment_failed", order.paymentIntent(), second, "card_declined"));
+        assertThat(stored(order)).isEqualTo("processing");
+
+        COPPERBELL.intents.get(order.paymentIntent()).status = "requires_payment_method";
+        COPPERBELL.intents.get(order.paymentIntent()).lastError = "not_received";
+        assertThat(status(order)).as("Copperbell is asked, and knows").isEqualTo("declined");
     }
 
     @Test

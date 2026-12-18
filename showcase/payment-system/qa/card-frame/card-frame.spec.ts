@@ -54,6 +54,21 @@ test("a wrong card is refused in the frame and by code, not by digit", async ({ 
   await expect(frame(page).getByTestId("card-cvc")).toHaveAttribute("aria-invalid", "true");
 });
 
+for (const [what, path] of [["key", "**/v1/elements/key"], ["token", "**/v1/tokens"]]) {
+  test(`the shop gets an answer even when the ${what} request gets none`, async ({ page }) => {
+    let asked = 0;
+    await page.route(path, () => { asked++; });               // never answered
+    await page.clock.install();
+    await page.goto(SHOP);
+    await fill(page);
+    await page.evaluate(() => (window as any).tokenize("stalled"));
+    await expect.poll(() => asked).toBe(1);
+    await page.clock.fastForward(21_000);
+    await expect.poll(() => accepted(page)).toContainEqual(expect.objectContaining({ type: "copperbell:error", requestId: "stalled", code: "unreachable" }));
+    expect(asked, "a token is never asked for twice").toBe(1);
+  });
+}
+
 test("another origin can neither ask the frame for a token nor forge one for the shop", async ({ page }) => {
   await page.goto(SHOP);
   await fill(page);

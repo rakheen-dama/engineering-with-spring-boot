@@ -1,5 +1,23 @@
 # QA summary: payment-system (Copperbell)
 
+## Review round: local, after CodeRabbit and the security check
+
+**Run:** 2026-12-18, local (Docker Compose), by the integrator, on commit `9bb824f` plus the fixes below, after `run.sh reset`
+and `up`. Report: `qa/reports/2026-12-18-review/` (local, not committed). **8 of 8 journeys
+pass (5.1 min)**, and so do `access`, `signout`, `races`, `cards` and the 11 UI checks.
+
+| Finding | |
+|---|---|
+| demo-shop: `/%64emo/requests` answered 200 without a caller token, as did every other way to encode the controls' addresses and the API docs | fixed: every service decides its rules on the decoded path, as Spring finds the handler. The other five refused such a path already, since a path without a rule is nobody's. New checks in `access.mjs` |
+| card-vault: any path under `/internal/` took a place kept for charges | fixed: the one charge path |
+| gateway: each made-up address of a screen stayed in a cache without a bound | fixed: not cached |
+| reconciliation: a charge whose line came with yesterday's file, read by today's run, wasn't compared: failed here, or another amount, went unreported | fixed: compared like any other |
+| demo-shop: a late failure of one attempt could decline the next, begun in the same second | fixed: it decides neither, and the shop asks |
+| gateway: a sign-out that Redis refused took the cookie and left the session | fixed: the session is deleted first, so it can be tried again |
+| card fields: a request that never ended left the checkout without an answer | fixed: an error after 20 s |
+| Tests that would hang rather than fail | fixed: bounded waits, releases in `finally`, a deadline that runs while the browser script does |
+| card-vault: fractions of an amount cut off | not so: 400 before the token is spent; now with a test |
+
 ## Run 2: local, after the fix round
 
 **Run:** 2026-12-18, local (Docker Compose), by the integrator, on commit `35abf46` plus the fixes below, each time after

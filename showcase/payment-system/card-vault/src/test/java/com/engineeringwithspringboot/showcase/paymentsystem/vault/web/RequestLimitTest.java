@@ -24,7 +24,7 @@ class RequestLimitTest {
         worked.incrementAndGet();
         arrived.countDown();
         try {
-            goOn.await();
+            goOn.await(10, TimeUnit.SECONDS);       // a broken limit fails the test rather than hang it
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
@@ -33,19 +33,22 @@ class RequestLimitTest {
     @Test
     void oneTooManyIsRefusedAtOnceAndAPlaceComesBack() throws Exception {
         try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
-            for (int i = 0; i < 2; i++) {
-                threads.submit(() -> send(holding));
-            }
-            assertThat(arrived.await(10, TimeUnit.SECONDS)).isTrue();
+            try {
+                for (int i = 0; i < 2; i++) {
+                    threads.submit(() -> send(holding));
+                }
+                assertThat(arrived.await(10, TimeUnit.SECONDS)).isTrue();
 
-            var refused = send(holding);
-            assertThat(refused.getStatus()).isEqualTo(503);
-            assertThat(refused.getHeader("Retry-After")).isEqualTo("1");
-            assertThat(refused.getContentType()).startsWith("application/problem+json");
-            assertThat(refused.getContentAsString()).contains("\"code\":\"busy\"");
-            assertThat(worked).as("nothing behind the limit saw it").hasValue(2);
-            assertThat(meters.counter("api.requests.refused").count()).isEqualTo(1);
-            goOn.countDown();
+                var refused = send(holding);
+                assertThat(refused.getStatus()).isEqualTo(503);
+                assertThat(refused.getHeader("Retry-After")).isEqualTo("1");
+                assertThat(refused.getContentType()).startsWith("application/problem+json");
+                assertThat(refused.getContentAsString()).contains("\"code\":\"busy\"");
+                assertThat(worked).as("nothing behind the limit saw it").hasValue(2);
+                assertThat(meters.counter("api.requests.refused").count()).isEqualTo(1);
+            } finally {
+                goOn.countDown();
+            }
         }
         assertThat(send(holding).getStatus()).isEqualTo(200);
     }
@@ -62,15 +65,23 @@ class RequestLimitTest {
     @Test
     void aChargeIsNotRefusedBecauseTheCardFieldsAreBusy() throws Exception {
         try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
-            for (int i = 0; i < 2; i++) {
-                threads.submit(() -> send(holding));
-            }
-            assertThat(arrived.await(10, TimeUnit.SECONDS)).isTrue();
+            try {
+                for (int i = 0; i < 2; i++) {
+                    threads.submit(() -> send(holding));
+                }
+                assertThat(arrived.await(10, TimeUnit.SECONDS)).isTrue();
 
-            var charge = new MockHttpServletResponse();
-            limit.doFilter(new MockHttpServletRequest("POST", "/internal/authorizations"), charge, (request, response) -> { });
-            assertThat(charge.getStatus()).isEqualTo(200);
-            goOn.countDown();
+                var charge = new MockHttpServletResponse();
+                limit.doFilter(new MockHttpServletRequest("POST", "/internal/authorizations"), charge, (request, response) -> { });
+                assertThat(charge.getStatus()).isEqualTo(200);
+                for (var other : new String[] {"/internal/nonsense", "/internal/authorizations/x"}) {
+                    var refused = new MockHttpServletResponse();
+                    limit.doFilter(new MockHttpServletRequest("POST", other), refused, (request, response) -> { });
+                    assertThat(refused.getStatus()).as(other + " is no charge").isEqualTo(503);
+                }
+            } finally {
+                goOn.countDown();
+            }
         }
     }
 

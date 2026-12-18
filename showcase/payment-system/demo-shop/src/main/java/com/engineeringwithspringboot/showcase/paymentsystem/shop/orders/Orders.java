@@ -92,13 +92,16 @@ public class Orders {
 
     /**
      * A failure Copperbell committed {@code at} that second. Webhooks come in any order and don't name the attempt, so
-     * one from before the latest attempt began is about an earlier one, and old news.
+     * one from before the latest attempt began is about an earlier one, and old news. In the very second it began, it can
+     * be either's, unless there was no earlier one: then it decides nothing, and {@code Checkout.order} asks.
      */
     public void declinedAt(String paymentIntent, Instant at, String declineCode) {
         jdbc.sql("""
-                UPDATE orders SET status = 'declined', decline_code = ?
-                WHERE payment_intent = ? AND status = 'processing' AND date_trunc('second', attempt_started) <= ?""")
-                .params(declineCode, paymentIntent, at.atOffset(ZoneOffset.UTC)).update();
+                UPDATE orders o SET status = 'declined', decline_code = :code
+                WHERE payment_intent = :intent AND status = 'processing'
+                  AND (attempt_started <= :at OR date_trunc('second', attempt_started) = :at AND NOT EXISTS (
+                      SELECT FROM charges c WHERE c.payment_intent = o.payment_intent AND c.idempotency_key <> o.attempt_key))""")
+                .param("code", declineCode).param("intent", paymentIntent).param("at", at.atOffset(ZoneOffset.UTC)).update();
     }
 
     /** The key of the attempt whose outcome is worth asking for: processing, and no charge of ours still under way. */

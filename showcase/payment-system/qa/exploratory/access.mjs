@@ -1,6 +1,7 @@
 // Who may reach what: another merchant's things, the other role's paths, the other login's paths, forged headers,
 // replays, odd paths, internal services through the gateway, and webhook addresses that point inwards.
 import { request as raw } from "node:http";
+import { SHOP_URL } from "../support/env.ts";
 import { BASE_URL, DEMO_PK, Merchant, Staff, check, finish, http, secret, sleep, sql, until } from "./lib.mjs";
 
 const demo = new Merchant(), shop = await Staff.in("demo"), other = await Staff.in("other"), operator = await Staff.in("operator");
@@ -70,6 +71,10 @@ for (const path of ["/internal/signing-keys/" + DEMO_PK, "/internal/transactions
   check((r.status >= 400 && r.status < 500) || (r.status === 200 && /<!doctype html>/i.test(r.text)), path.replace(DEMO_PK, "pk"), `${r.status} ${r.code ?? (r.text.startsWith("<") ? "the dashboard's page" : r.text.slice(0, 80))}`);
 }
 for (const path of ["/api/demo/network/../../authorizations", "/api/demo/shop/%2e%2e/orders", "/api/demo/network/authorizations/..%2f..%2f..%2finquiries"]) { const r = await bytes("GET", path, cookie(operator)); check(r.status >= 400 && r.status < 500, `operator: ${path}`, `${r.status} ${r.code}`); }
+
+console.log("── the demo shop's controls, on its own public address, without a token");
+for (const path of ["/demo/requests", "/%64emo/requests", "/%64%65%6D%6F/webhooks", "/v3/%61pi-docs"]) expect(path, await http("GET", SHOP_URL + path), 401);
+for (const path of ["//demo/requests", "/%2564emo/requests", "/demo%2Frequests"]) expect(path, await http("GET", SHOP_URL + path), 400, 404);
 
 console.log("── webhook addresses");
 const urls = ["http://payment-service:31101/internal", "http://localhost:31150/actuator", "http://127.0.0.1/", "http://127.1/", "http://2130706433/", "http://0x7f000001/", "http://0177.0.0.1/", "http://[::1]/", "http://[::ffff:127.0.0.1]/", "http://[::ffff:a9fe:a9fe]/",

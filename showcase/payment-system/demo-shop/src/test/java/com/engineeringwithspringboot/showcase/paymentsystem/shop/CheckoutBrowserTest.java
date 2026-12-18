@@ -2,11 +2,12 @@ package com.engineeringwithspringboot.showcase.paymentsystem.shop;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
@@ -23,12 +24,20 @@ class CheckoutBrowserTest extends ShopTest {
     }
 
     @Test
-    void thePageSaysWhatIsKnownAndChargesOnce() throws Exception {
+    void thePageSaysWhatIsKnownAndChargesOnce(@TempDir Path folder) throws Exception {
+        var log = folder.resolve("output");
         var script = new ProcessBuilder("node", Path.of("src/test/browser/checkout.mjs").toAbsolutePath().toString(),
                 Path.of("../qa").toAbsolutePath().normalize().toString(), "http://127.0.0.1:" + port, COPPERBELL.url())
-                .redirectErrorStream(true).start();
-        var output = new String(script.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        assertThat(script.waitFor(10, TimeUnit.SECONDS)).isTrue();
+                .redirectErrorStream(true).redirectOutput(log.toFile()).start();
+        boolean ended;
+        try {
+            ended = script.waitFor(60, TimeUnit.SECONDS);
+        } finally {
+            script.descendants().forEach(ProcessHandle::destroyForcibly);       // the browser
+            script.destroyForcibly();
+        }
+        var output = Files.readString(log);
+        assertThat(ended).as("ended within a minute: " + output).isTrue();
         assertThat(script.exitValue()).as(output).isZero();
     }
 }

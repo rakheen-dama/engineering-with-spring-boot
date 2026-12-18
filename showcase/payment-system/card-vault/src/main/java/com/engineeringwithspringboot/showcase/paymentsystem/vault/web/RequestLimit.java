@@ -45,7 +45,7 @@ class RequestLimit extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        var places = request.getRequestURI().startsWith("/internal/") ? freeForCharges : free;
+        var places = request.getRequestURI().equals("/internal/authorizations") ? freeForCharges : free;
         if (!places.tryAcquire()) {
             refused.increment();
             refuse(response);

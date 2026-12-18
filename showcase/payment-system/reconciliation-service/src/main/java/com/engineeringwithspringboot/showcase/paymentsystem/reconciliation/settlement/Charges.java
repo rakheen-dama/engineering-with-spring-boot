@@ -15,8 +15,8 @@ class Charges {
     record Copy(String reference, long amount, String currency, String status, String traceparent) {
     }
 
-    /** {@code authCode} is from a stored line, if {@code listed}. */
-    record Uncovered(String reference, String traceparent, boolean listed, String authCode) {
+    /** {@code authCode} and what was paid are from a stored line, if {@code listed}. */
+    record Uncovered(String reference, String traceparent, boolean listed, String authCode, long paid, String paidIn) {
     }
 
     private final JdbcClient jdbc;
@@ -37,9 +37,10 @@ class Charges {
      */
     List<Uncovered> uncovered(LocalDate date, Instant from, Instant to) {
         return jdbc.sql("""
-                SELECT c.reference, c.traceparent, l.reference IS NOT NULL AS listed, l.auth_code
+                SELECT c.reference, c.traceparent, l.reference IS NOT NULL AS listed, l.auth_code,
+                       coalesce(l.amount, 0) AS paid, l.currency AS paid_in
                 FROM charges c
-                LEFT JOIN LATERAL (SELECT reference, auth_code FROM settlement_lines WHERE reference = c.reference
+                LEFT JOIN LATERAL (SELECT reference, auth_code, amount, currency FROM settlement_lines WHERE reference = c.reference
                                    ORDER BY settlement_date DESC LIMIT 1) l ON true
                 WHERE c.created_at >= :from AND c.created_at < :to AND c.status <> 'failed'
                   AND NOT (c.status = 'succeeded' AND l.reference IS NOT NULL)

@@ -7,6 +7,12 @@ import java.security.MessageDigest;
 import java.util.Base64;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.web.servlet.HandlerMapping;
+import org.springframework.web.servlet.handler.SimpleUrlHandlerMapping;
+import org.springframework.web.servlet.resource.CachingResourceResolver;
+import org.springframework.web.servlet.resource.ResourceHttpRequestHandler;
 
 /** The dashboard's files, its client-side routes, and the headers a browser holds it to. */
 class DashboardFilesTest extends EdgeTest {
@@ -22,6 +28,15 @@ class DashboardFilesTest extends EdgeTest {
                     type -> assertThat(type).startsWith("text/html"));
             assertThat(page.headers().firstValue("Cache-Control")).as(screen).hasValue("no-cache");
         }
+    }
+
+    /** Anyone can make up addresses of screens: a cache of them would grow until the heap is full. */
+    @Test
+    void addressesOfScreensAreNotRemembered(@Autowired @Qualifier("resourceHandlerMapping") HandlerMapping files) {
+        assertThat(get("/payments/pi_madeUp").statusCode()).isEqualTo(200);
+
+        var screens = (ResourceHttpRequestHandler) ((SimpleUrlHandlerMapping) files).getHandlerMap().get("/**");
+        assertThat(screens.getResourceResolvers()).isNotEmpty().noneMatch(CachingResourceResolver.class::isInstance);
     }
 
     @Test

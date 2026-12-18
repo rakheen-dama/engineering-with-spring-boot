@@ -12,6 +12,8 @@ import java.util.concurrent.Future;
 import java.util.stream.Stream;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -164,6 +166,21 @@ class ChargeTest extends VaultTest {
             rows.next();
             return rows.getInt(1);
         }
+    }
+
+    /** An amount is charged as sent or not at all: nothing is rounded, and the token isn't spent. */
+    @ParameterizedTest
+    @ValueSource(strings = {"109.9", "109.0", "1.5e1", "\"109\"", "0", "-1", "null", "99999999999999999999"})
+    void anAmountThatIsNoWholeNumberNeverReachesTheNetwork(String amount) {
+        var token = token("4242424242424242");
+        var reference = reference();
+        var refused = post("/internal/authorizations", PAYMENTS, null, "{\"reference\":\"" + reference + "\",\"order\":\"pi_x\","
+                + "\"merchantId\":\"" + MERCHANT + "\",\"amount\":" + amount + ",\"currency\":\"usd\",\"token\":\"" + token + "\"}");
+
+        assertThat(refused.status()).isEqualTo(400);
+        assertThat(refused.text("code")).isEqualTo("invalid-request");
+        assertThat(NETWORK.requests(reference)).isEmpty();
+        assertThat(charge(token, reference).text("status")).isEqualTo("approved");
     }
 
     @Test

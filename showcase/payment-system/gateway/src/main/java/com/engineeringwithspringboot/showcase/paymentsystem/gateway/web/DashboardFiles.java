@@ -30,7 +30,8 @@ class DashboardFiles implements WebMvcConfigurer {
                 .setCacheControl(CacheControl.maxAge(Duration.ofDays(365)).cachePublic().immutable());
         registry.addResourceHandler("/**").addResourceLocations(FILES)
                 .setCacheControl(CacheControl.noCache())
-                .resourceChain(true).addResolver(new Screens());
+                // Not cached: the cache has no bound, and every made-up address of a screen would stay in it.
+                .resourceChain(false).addResolver(new Screens());
     }
 
     private static final class Screens extends PathResourceResolver {

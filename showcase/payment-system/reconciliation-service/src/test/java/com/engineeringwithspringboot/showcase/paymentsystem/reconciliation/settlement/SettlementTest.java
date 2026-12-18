@@ -132,6 +132,26 @@ class SettlementTest extends IntegrationTest {
         assertThat(OUTSIDE.asked(open.reference())).doesNotContain("network reversal");
     }
 
+    /** The line came with yesterday's file, which only this run has read, and our copy of the charge is behind. */
+    @Test
+    void aChargeListedYesterdayIsComparedLikeOneListedToday() {
+        var failed = known(charge(2000, at(day, "23:59:45")), "pending");
+        atPaymentService(failed, "failed");
+        var open = known(charge(2100, at(day, "23:59:46")), "pending");
+        var booked = known(charge(2200, at(day, "23:59:47")), "pending");
+        atPaymentService(booked, "succeeded");
+        file(day, line(failed), line(open, 1900), line(booked, 2100));
+
+        assertThat(counts(run(day.plusDays(1)))).isEqualTo("lines 0, matched 0, resolved 1, discrepancies 3");
+
+        assertThat(summary(discrepancies(failed).getFirst()))
+                .isEqualTo("charged_but_failed failed 2000 usd / approved 2000 usd open null");
+        assertThat(summary(discrepancies(open).getFirst()))
+                .isEqualTo("amount_mismatch succeeded 2100 usd / approved 1900 usd open null");
+        assertThat(summary(discrepancies(booked).getFirst()))
+                .isEqualTo("amount_mismatch succeeded 2200 usd / approved 2100 usd open null");
+    }
+
     /** Gap 5: failing it first would free the customer to pay again while the network may still charge. */
     @Test
     void anOpenChargeWithoutALineIsReversedAtTheNetworkBeforeItIsFailed() {

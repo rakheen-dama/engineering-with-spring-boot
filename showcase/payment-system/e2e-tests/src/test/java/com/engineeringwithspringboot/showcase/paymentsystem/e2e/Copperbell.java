@@ -91,16 +91,19 @@ final class Copperbell implements AutoCloseable {
 
     private final Map<Service, Integer> ports = new EnumMap<>(Service.class);
     private final Map<Service, Integer> managementPorts = new EnumMap<>(Service.class);
+    private final Map<Integer, ServerSocket> reserved = new HashMap<>();
     private final List<ConfigurableApplicationContext> running = new ArrayList<>();
 
     Copperbell start() {
         for (var service : Service.values()) {
-            ports.put(service, freePort());
-            managementPorts.put(service, freePort());
+            ports.put(service, reserve());
+            managementPorts.put(service, reserve());
         }
         Startables.deepStart(postgres, redis, kafka, connect).join();
         for (var service : Service.values()) {
             var arguments = new ArrayList<String>();
+            release(ports.get(service));
+            release(managementPorts.get(service));
             environment(service).forEach((name, value) -> arguments.add("--" + name + "=" + value));
             running.add(new SpringApplicationBuilder(service.main)
                     .properties("spring.config.name=" + service.config)
@@ -198,9 +201,20 @@ final class Copperbell implements AutoCloseable {
                 .collect(Collectors.joining(","));
     }
 
-    private static int freePort() {
-        try (var socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+    /** Held until its service starts: the containers take half a minute, and a free port doesn't stay free that long. */
+    private int reserve() {
+        try {
+            var socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress());
+            reserved.put(socket.getLocalPort(), socket);
             return socket.getLocalPort();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private void release(int port) {
+        try {
+            reserved.remove(port).close();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

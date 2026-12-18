@@ -10,6 +10,7 @@ import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.context.HttpRequestResponseHolder;
 import org.springframework.security.web.context.SecurityContextRepository;
+import org.springframework.session.SessionRepository;
 import org.springframework.stereotype.Component;
 
 /**
@@ -22,9 +23,11 @@ public class DashboardSession implements SecurityContextRepository {
     private static final String USERNAME = "username";
 
     private final Accounts accounts;
+    private final SessionRepository<?> sessions;
 
-    DashboardSession(Accounts accounts) {
+    DashboardSession(Accounts accounts, SessionRepository<?> sessions) {
         this.accounts = accounts;
+        this.sessions = sessions;
     }
 
     /** Always a new session: an id someone planted in this browser before the sign-in is worth nothing after it. */
@@ -33,9 +36,14 @@ public class DashboardSession implements SecurityContextRepository {
         request.getSession(true).setAttribute(USERNAME, user.username());
     }
 
+    /**
+     * The stored session first. Were Redis to fail in {@code invalidate()}, the browser would lose its cookie all the same,
+     * and with it the only way to end a session that a copy of the cookie still opens.
+     */
     void end(HttpServletRequest request) {
         var session = request.getSession(false);
         if (session != null) {
+            sessions.deleteById(session.getId());
             session.invalidate();
         }
     }
