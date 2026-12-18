@@ -177,7 +177,7 @@ services:
       redis: { condition: service_healthy }
     environment:
       <<: *jvm
-      JAVA_TOOL_OPTIONS: -Xmx192m -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=48m -Xss512k
+      JAVA_TOOL_OPTIONS: -Xmx192m -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=48m -Xss512k -XX:MaxDirectMemorySize=32m
       PAYMENTS_URL: http://payment-service:31101
       VAULT_URL: http://card-vault:31102
       RECONCILIATION_URL: http://reconciliation-service:31103

@@ -1,5 +1,56 @@
 # QA summary: payment-system (Copperbell)
 
+## Redis freeze and lost answers: local, 2026-12-18
+
+A check of the gateway's one connection to Redis, which carries everyone's sessions, nonces and sign-in counts, after the
+same client (Lettuce) had mixed up answers in another showcase app. Redis stood still (`docker pause`) while 200 signed-in
+users asked who they were, at most 300 at once; every answer was compared with the cookie that had asked.
+
+| The gateway's image, compose's settings (10 MB of direct memory, Paketo's default) | Before | After |
+|---|---|---|
+| Frozen for 60 s | **the process died after about 30 s, its heap full**: each question to Redis holds on to its request until it is answered, and 300 more a second were kept | lives; 132,593 honest 503s; everyone served again within 3 s |
+| Frozen for 10 s; or every connection cut three times a second for 20 s | nobody got another's session | not repeated |
+| 250 strangers sending 7 KB session cookies, 20 freezes | direct memory full at 10 MB; nobody got another's session: the client closed the connection each time | peak 7.4 MB of 32 (5 freezes of 12 s) |
+
+**Shown with squeezed or faked memory only.** With its limit squeezed to 2 MB, the gateway gave 4,123 answers with **somebody
+else's session**: the client had no memory to read an answer into, dropped it, said so at DEBUG only and kept the connection,
+so every later answer went to the wrong question. Spring Session doesn't notice: it puts the id that was asked for on whatever
+comes back. After the fix, also with 2 MB: none. With five answers made to go missing (`SwappedAnswersTest`, 4 s), 4,645
+captured requests were accepted a second time and a guesser got 538 tries instead of 10; now none and 10. With the real
+limit it never happened in any run, which doesn't prove that it can't.
+
+**The fix.**
+- At most 400 questions wait for Redis; one more is refused at once (`RedisClient`, `FrozenRedisTest`).
+- A connection on which an answer wasn't read, or anything else failed, is closed, and what is still open is asked again on a
+  new one (`LostAnswers`).
+- 32 MB of direct memory instead of 10.
+
+**The full app:** after `run.sh reset` and `up`, **8 of 8 journeys pass (5.5 min)**. Then Redis frozen for 60 s at 20 customers
+a second (`RATE=20 node exploratory/outage.mjs redis 60 pause`), with the fix and with the gateway's image from before it:
+
+| | Before | After |
+|---|---|---|
+| The gateway | answers slower and slower, up to 17 s, from 44 s into the freeze; silent after 51 s; `OutOfMemoryError`; after 61 s Docker started it again | lives, no restart |
+| Calls that broke off without an answer | 2,184 of merchants and the dashboard | none: each call during the freeze was a 503, after 1.2 s at the most |
+| Every service UP after Redis was back | 7.3 s | at once |
+| Customers paid in the end, once each | 1,665 of 1,665 | 1,529 of 1,529 |
+| gateway, memory at the start / peak, of 512 MiB | 290 / 430 | 311 / 415 |
+
+In both, all the waiting customers came back at once: for some 8 s the services answered a part of them with 503 `busy` or
+`database-unavailable`, and 80 charges of the second run were `unknown` until the inquiries settled them. The audit of every
+payment found nothing wrong. A dashboard page that was reloaded during the freeze keeps its 503
+until its "Try again" is pressed.
+
+Memory after the journeys: 2.85 GiB. The gateway's limits add up to 425 of its 512 MB: heap 192, metaspace 128, code cache 48,
+50 thread stacks 25, direct memory 32.
+
+Nothing of this has been tried with TLS to Redis.
+
+**CSRF, checked at the same time: no change got through.** Every changing method on every `/api` path, read from the running
+gateway, is a 403 without the token and forwards nothing (`EveryChangeNeedsTheCsrfTokenTest`). In a real Chromium, a page on
+another port of `localhost` got nothing through with three kinds of form and four of `fetch`. What another app on `localhost`
+can do is in the README's known limits.
+
 ## Review round: local, after CodeRabbit and the security check
 
 **Run:** 2026-12-18, local (Docker Compose), by the integrator, on commit `9bb824f` plus the fixes below, after `run.sh reset`
