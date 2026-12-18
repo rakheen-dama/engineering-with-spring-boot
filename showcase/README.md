@@ -25,7 +25,7 @@ See [`catalog.yaml`](catalog.yaml) for status and ports.
 | Chat rooms | `engineering-patterns/real-time-updates` | ⚪ planned |
 | File uploads | `engineering-patterns/blob-storage` | ⚪ planned |
 | Order fulfilment | `engineering-patterns/multi-step-processes` | ⚪ planned |
-| Product catalogue | `engineering-patterns/scaling-reads` | ⚪ planned |
+| Product catalogue | `engineering-patterns/scaling-reads` | 🟡 runs locally ([app](scaling-reads/README.md)); Kubernetes later |
 | Likes and engagement | `engineering-patterns/scaling-writes` | ⚪ planned |
 
 ## Running an app
