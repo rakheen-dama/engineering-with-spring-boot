@@ -375,25 +375,25 @@ in a hundred is traced. Single runs of 20 s: read the ratios, not the last digit
 
 | Accounts followed | Readers at once | on-read ❌: pages/s | p50 | p99 | refused | precomputed: pages/s | p50 | p99 |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 10 | 1 | 57 | 17 ms | 27 ms | 0 | 102 | 9 ms | 16 ms |
-| 10 | 4 | 193 | 20 ms | 40 ms | 0 | 418 | 9 ms | 16 ms |
-| 10 | 16 | 487 | 30 ms | 77 ms | 0 | 1,096 | 12 ms | 51 ms |
-| 1,000 | 1 | 9 | 114 ms | 164 ms | 0 | 103 | 9 ms | 16 ms |
-| 1,000 | 4 | 10 | 378 ms | 558 ms | 0 | 378 | 9 ms | 28 ms |
-| 1,000 | 16 | 10 | 875 ms | 1,130 ms | 274 of 476 | 1,253 | 12 ms | 26 ms |
+| 10 | 1 | 61 | 16 ms | 24 ms | 0 | 107 | 9 ms | 16 ms |
+| 10 | 4 | 215 | 18 ms | 28 ms | 0 | 473 | 8 ms | 13 ms |
+| 10 | 16 | 597 | 25 ms | 54 ms | 0 | 1,240 | 11 ms | 35 ms |
+| 1,000 | 1 | 8 | 112 ms | 285 ms | 0 | 119 | 8 ms | 13 ms |
+| 1,000 | 4 | 9 | 407 ms | 955 ms | 0 | 476 | 8 ms | 14 ms |
+| 1,000 | 16 | 9 | 893 ms | 1,226 ms | 283 of 471 | 1,168 | 13 ms | 32 ms |
 
-Ten pages a second are about 10,000 queries a second, and that is all there is, however many readers ask.
+Nine pages a second are about 9,000 queries a second, and that is all there is, however many readers ask.
 
 **A viral post (episode 10).** 500 followers, 32 reading at a time, the same post on top of every feed.
 
 | Option | Reads/s | p99 | Reads that reached DynamoDB | Reads per cache node | Busiest node |
 |---|---:|---:|---:|---|---:|
-| none ❌ | 1,579 | 38 ms | 31,576 | – | – |
-| sharded ❌ | 1,608 | 48 ms | 0 | 32,152 · 0 · 0 | 100% |
-| redundant | 1,627 | 46 ms | 0 | 10,839 · 10,735 · 10,963 | 34% |
+| none ❌ | 1,530 | 58 ms | 30,609 | – | – |
+| sharded ❌ | 1,667 | 44 ms | 0 | 0 · 0 · 33,340 | 100% |
+| redundant | 1,708 | 40 ms | 0 | 11,405 · 11,322 · 11,434 | 33% |
 
-On a laptop all three are equally fast: feed-api's one CPU is the limit, and DynamoDB Local has no partitions to overload. What
-differs is where the reads land. `none` sends 1,579 a second to one item, half a unit each: a quarter of what a partition on
+On a laptop all three are about equally fast: feed-api's one CPU is the limit, and DynamoDB Local has no partitions to overload. What
+differs is where the reads land. `none` sends 1,530 a second to one item, half a unit each: a quarter of what a partition on
 AWS gives, from one small feed-api. (The caches were filled during the warm-up; a copy is loaded again once a minute per node.)
 
 ### The fallback that took everything down
@@ -406,7 +406,7 @@ came in, until the 192 MB heap was full.
 It matters beyond a ❌ option, because the finished design builds feeds on read too, as its fallback. So now an instance builds
 at most four at a time (`posts.feed-reads-at-once`), each with 32 queries at once, and refuses the rest after half a second
 (`PostStoreLoadTest`). A refused reader gets what is stored, marked `partial`. In the same run as before, post-service keeps
-building its ten pages a second and answers everybody else.
+building its nine pages a second and answers everybody else.
 
 ### A read that hung
 
