@@ -22,9 +22,10 @@ class ProxyClient {
     private static final int CONNECTIONS = 1_000;
 
     @Bean
-    ClientHttpRequestFactoryBuilderCustomizer<HttpComponentsClientHttpRequestFactoryBuilder> passesThrough() {
+    ClientHttpRequestFactoryBuilderCustomizer<HttpComponentsClientHttpRequestFactoryBuilder> passesThrough(
+            ExchangeDeadline deadline) {
         return builder -> builder
-                .withHttpClientCustomizer(ProxyClient::changeNothing)
+                .withHttpClientCustomizer(client -> changeNothing(client).addExecInterceptorFirst("deadline", deadline))
                 // The default is 5 connections to a service: the sixth request would wait.
                 .withConnectionManagerCustomizer(pool -> pool
                         .setMaxConnPerRoute(CONNECTIONS).setMaxConnTotal(CONNECTIONS))
@@ -36,8 +37,8 @@ class ProxyClient {
                         .setConnectionRequestTimeout(Timeout.ofSeconds(2)));
     }
 
-    private static void changeNothing(HttpClientBuilder client) {
-        client.disableCookieManagement()          // one store for everybody: a cookie for one caller went to the next
+    private static HttpClientBuilder changeNothing(HttpClientBuilder client) {
+        return client.disableCookieManagement()          // one store for all: one caller's cookie went to the next
                 .disableAutomaticRetries()        // nothing is retried at the edge
                 .disableContentCompression()      // a compressed answer stays as it is
                 .evictIdleConnections(TimeValue.ofSeconds(10));      // before Tomcat closes them, after 20 s

@@ -921,7 +921,8 @@ Everything runs in small local containers, so absolute throughput isn't the stor
   spring-framework#37905, open as of 7.1.1; bodies up to 8 KB never did). Gateways that take such bodies (strava, top-k,
   news-aggregator) have `httpclient5` on the classpath, which Boot then uses, and a `ProxyClient` that turns off its cookie
   store, retries, decompression and 5-connection limit, and checks a pooled connection before every reuse (else the first
-  requests after a service restarts fail: strava's `GatewayRestartTest`). Don't cure it with `bufferContent`: whole bodies ran a 128 MB
+  requests after a service restarts fail: strava's `GatewayRestartTest`); `ExchangeDeadline`
+  bounds the write too (the read timeout doesn't: `StuckServiceTest`). Don't cure it with `bufferContent`: whole bodies ran a 128 MB
   gateway out of memory. The others take small JSON and keep the JDK client. Every time the server keeps is cut to the
   millisecond (`StateChange`, like `RouteCodec`): a finer start time once made each segment lose its first stretch.
   `X-Athlete-Id` is trusted, but an athlete may write only their own data (403). An activity is (athlete, id) in every table,

@@ -32,6 +32,7 @@ management:
           endpoint: http://localhost:4319/v1/traces
 
 gateway:
+  exchange-timeout: 30s       # sending a request and getting the first of its answer; the read timeout is only the latter
   services:
     feed: http://localhost:8502
     ingestion: http://localhost:8501

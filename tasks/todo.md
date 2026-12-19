@@ -4,6 +4,7 @@
 - [x] Upstream: spring-framework#37905, open, no release to upgrade to
 - [x] First cure (whole bodies in memory, merged in #71) runs the gateway out of memory at 64 x 1 MB: replaced
 - [x] Apache HttpClient 5 in the strava, top-k and news-aggregator gateways, its browser defaults off
+- [x] ExchangeDeadline: a service that stops reading no longer holds the gateway (CodeRabbit, its one comment)
 - [x] strava `UploadSweep`: abandoned uploads are forgotten after 30 days; a phone that comes back starts again
 - [x] strava README: load figures of the final build (checking a pooled connection before use costs about 1 ms)
 - [x] `RowsRead` (test helper) had the pool hand out dead connections now and then: the pool closes them itself now

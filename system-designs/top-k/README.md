@@ -71,7 +71,8 @@ database. So the precomputation runs inside counter-service (`SnapshotPublisher`
 
 The gateway forwards with Apache HttpClient (`ProxyClient`). With the JDK client, about one body of 30 KB or more in a few
 thousand stopped halfway and became a 504: [strava, "A stall in the gateway"](../strava/README.md#a-stall-in-the-gateway).
-It passes a batch on as it comes in, so view-ingest still refuses an oversized one while it is read. The measurements below
+It passes a batch on as it comes in, so view-ingest still refuses an oversized one while it is read. Sending and
+answering together may take 30 s (`ExchangeDeadline`): the read timeout doesn't run while a body is being written. The measurements below
 were taken with the JDK client; their batches of 100 views are about 10 KB.
 
 ## Episodes

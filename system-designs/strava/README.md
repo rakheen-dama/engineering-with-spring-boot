@@ -68,7 +68,7 @@ the database in the source; that brings back exactly the write load that recordi
 |---|---|---|
 | phone → gateway, saving | sync | 2 s connect, 10 s read; 4 attempts per request with growing, jittered pauses, then the background sync goes on every 5 s. Safe because every request may be repeated (episode 5) |
 | phone → gateway, live points | sync, best effort | 1 s connect, 2 s read, never repeated; sent from threads of their own, so recording never waits |
-| gateway → services | sync | 2 s connect, 5 s read, no retry; 502 if the service can't be reached, 504 if it is too slow |
+| gateway → services | sync | 2 s connect, 5 s read, 30 s for sending and answering together, no retry; 502 if the service can't be reached, 504 if it is too slow |
 | friend → live-service | polling | the next poll is the retry |
 | activity-service → Kafka | async, from the outbox | the relay tries again until Kafka takes it; a save waits for neither Kafka nor the consumers (`KafkaDownTest`) |
 | leaderboard-service, live-service ← Kafka | async | an event that can't be applied is tried every second until it can (Spring Kafka's default gives up after ten attempts) |
@@ -419,6 +419,10 @@ connections per service, and trusting a pooled connection that was used in the l
 news-aggregator's suite restarted a service: the gateway sent the next requests into connections to the old instance, and
 each came back as an error (`GatewayRestartTest`). The JDK's client had been sending such requests again without a word. Looking
 before each use costs about a millisecond: with 4 phones sending point by point, the median request went from 2.8 to 4.4 ms.
+
+And a read timeout isn't enough with this client: it doesn't run while a body is being written. A service that takes the
+connection and then reads nothing kept the gateway writing, and the caller waiting, for ever. `ExchangeDeadline` ends the
+whole exchange after 30 s with a 504 (`StuckServiceTest`; a review found it).
 
 - There is no automated test of the stall. One that sent 8,000 uploads passed with and without the first cure, so it was
   thrown away; the load run counts failures and says why each failed.
