@@ -51,7 +51,9 @@ def system(**options):
     subprocess.run(COMPOSE + ["up", "-d"], env={**os.environ, **options}, check=True, stdout=subprocess.DEVNULL,
                    stderr=subprocess.DEVNULL)
     deadline = time.time() + 180
-    while call("GET", "/feed", "nobody")[0] != 200:
+    # A feed alone proves little: an empty one is answered without the other two services.
+    while not (call("GET", "/feed", "nobody")[0] == 200 and call("PUT", "/users/up/follow", "nobody")[0] == 204
+               and call("POST", "/posts", "up", {"content": "ready?"})[0] == 201):
         if time.time() > deadline:
             raise SystemExit("the system did not come up")
         time.sleep(0.5)

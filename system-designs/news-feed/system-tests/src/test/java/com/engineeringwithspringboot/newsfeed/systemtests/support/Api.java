@@ -43,7 +43,8 @@ public final class Api {
         var requests = new JdkClientHttpRequestFactory(
                 HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build());
         requests.setReadTimeout(Duration.ofSeconds(30));
-        this.http = RestClient.builder().baseUrl(service.toString()).requestFactory(requests).build();
+        this.http = RestClient.builder().baseUrl(service.toString()).requestFactory(requests)
+                .bufferContent((uri, method) -> true).build();          // with a Content-Length: the gateway wants one
     }
 
     public Response call(HttpMethod method, String as, String path, Object body) {

@@ -49,14 +49,22 @@ class PrecomputedFeed implements FeedBuild {
      */
     @Override
     public Page page(String userId, String before, int size) {
-        Reader reader;
-        try {
-            reader = arrive(userId);
-        } catch (RestClientException e) {
-            return storedOnly(userId, before, size, e);     // not built now; the next visit tries again
+        // The page first, then how far down it can be trusted: a backfill raises the floor before it stores anything.
+        var stored = store.page(userId, before, size);
+        var reader = readers.get(userId);
+        if (hasStopped(reader)) {
+            try {
+                build(userId);
+            } catch (RestClientException e) {
+                return storedOnly(userId, before, size, e);     // not built now; the next visit tries again
+            }
+            stored = store.page(userId, before, size);
+            reader = readers.get(userId);
+        } else {
+            noteVisit(userId, reader);
         }
         var fetched = celebrities.of(userId, before, size);
-        var page = FeedBuild.newest(size, Stream.of(store.page(userId, before, size), fetched.posts()));
+        var page = FeedBuild.newest(size, Stream.of(stored, fetched.posts()));
         if (fetched.partial() || page.size() == size && page.getLast().postId().compareTo(floor(reader)) >= 0) {
             return new Page(page, fetched.partial());
         }
@@ -76,30 +84,30 @@ class PrecomputedFeed implements FeedBuild {
         return new Page(store.page(userId, before, size), true);
     }
 
+    /** Episode 9: workers skip whoever hasn't been here for a while, so their feed has stopped. */
+    private boolean hasStopped(Reader reader) {
+        return properties.fanoutTo() == FanoutTo.ACTIVE_ONLY && (!readers.active(reader) || reader.building());
+    }
+
+    private void noteVisit(String userId, Reader reader) {
+        if (properties.fanoutTo() == FanoutTo.ACTIVE_ONLY
+                && reader.lastSeen().isBefore(clock.instant().minus(NOTE_VISITS_EVERY))) {
+            readers.seen(userId);
+        }
+    }
+
     /**
-     * Episode 9: workers skip whoever hasn't been here for a while, so a feed may have stopped. First the reader is
-     * marked as active, then the feed is built: a post made in between is copied, and one made before is found by the
-     * build. The other way round, a post could fall between the two.
+     * First the reader is marked as active, then the feed is built: a post made in between is copied, and one made before
+     * is found by the build. The other way round, a post could fall between the two.
      */
-    private Reader arrive(String userId) {
-        var reader = readers.get(userId);
-        if (properties.fanoutTo() == FanoutTo.EVERYONE) {
-            return reader;
-        }
-        if (readers.active(reader) && !reader.building()) {
-            if (reader.lastSeen().isBefore(clock.instant().minus(NOTE_VISITS_EVERY))) {
-                readers.seen(userId);
-            }
-            return reader;
-        }
+    private void build(String userId) {
         readers.building(userId);
         var newest = onRead.page(userId, null, properties.length()).posts();
-        store.add(userId, newest);
         if (newest.size() == properties.length()) {
             readers.raiseFloor(userId, newest.getLast().postId());
         }
+        store.add(userId, newest);
         readers.built(userId);
-        return readers.get(userId);
     }
 
     /** Below this id the stored feed may have holes: never filled, or already expired. */

@@ -49,9 +49,10 @@ class Backfill {
         }
         var recent = posts.byAuthor(follow.followeeId(), null, properties.length());
         hooks.beforeBackfill(follow.followerId(), follow.followeeId());
-        store.add(follow.followerId(), recent);
-        if (recent.size() == properties.length()) {         // there may be older ones, which the feed doesn't have
+        if (recent.size() == properties.length()) {
+            // There may be older ones, which the feed won't have. Said first: a page read in between must not be trusted.
             readers.raiseFloor(follow.followerId(), recent.getLast().postId());
         }
+        store.add(follow.followerId(), recent);
     }
 }

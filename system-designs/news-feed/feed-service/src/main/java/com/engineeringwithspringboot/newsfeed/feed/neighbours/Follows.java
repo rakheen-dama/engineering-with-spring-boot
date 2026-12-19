@@ -35,23 +35,26 @@ public class Follows {
     }
 
     public Page followers(String userId, String after, int limit) {
-        return page("followers", userId, after, limit);
+        return page(bulk, "followers", userId, after, limit);
     }
 
-    /** Everybody {@code userId} follows, however many requests that takes. */
+    /**
+     * Everybody {@code userId} follows, however many requests that takes. A reader is waiting, so each has the short
+     * timeout: if follow-service hangs, they get what is stored (episode 11).
+     */
     public List<String> followees(String userId) {
         var all = new ArrayList<String>();
         String after = null;
         do {
-            var page = page("followees", userId, after, MOST);
+            var page = page(optional, "followees", userId, after, MOST);
             all.addAll(page.userIds());
             after = page.next();
         } while (after != null);
         return all;
     }
 
-    private Page page(String direction, String userId, String after, int limit) {
-        return bulk.get().uri(u -> {
+    private static Page page(RestClient client, String direction, String userId, String after, int limit) {
+        return client.get().uri(u -> {
             u.path("/internal/users/{user}/{direction}").queryParam("limit", limit);
             if (after != null) {
                 u.queryParam("after", after);

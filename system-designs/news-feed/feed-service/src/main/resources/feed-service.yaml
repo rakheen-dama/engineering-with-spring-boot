@@ -57,7 +57,7 @@ feed:
     posts: http://localhost:8101
     follows: http://localhost:8102
     connect-timeout: 200ms
-    optional-timeout: 200ms   # the celebrities' posts: without them the feed is partial, not gone
+    optional-timeout: 200ms   # follow-service, and celebrities' posts: without them the feed is partial, not gone
     posts-timeout: 1s         # the posts themselves
     bulk-timeout: 3s          # workers, and a feed built on read
   queues:

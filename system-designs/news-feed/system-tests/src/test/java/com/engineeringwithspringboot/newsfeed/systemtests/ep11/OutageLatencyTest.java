@@ -35,6 +35,12 @@ class OutageLatencyTest extends SystemTest {
                 assertThat(top("ada", 1)).containsExactly("b1");
                 assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofMillis(500));
             }
+            // Somebody who hasn't been here for long: their feed can't be built now, and they aren't kept waiting for it.
+            for (int i = 0; i < 5; i++) {
+                long start = System.nanoTime();
+                assertThat(api.feed("returning-" + i, 1, null).partial()).isTrue();
+                assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofMillis(500));
+            }
         } finally {
             system.thaw();
         }

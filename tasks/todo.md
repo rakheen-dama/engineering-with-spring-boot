@@ -28,6 +28,9 @@ Twitter 2013 and Facebook Multifeed. Base package `com.engineeringwithspringboot
   on shutdown.
 - Found by the review: the worker's "who is active" lookup has to be a consistent read; readers queued up behind a cache
   node that was down at startup; the celebrity flag wasn't made up for after a crash.
+- Found after the PR was opened, all fixed with a test first: a chunked body got past the gateway's size limit (security review);
+  a backfill during a page read could make a reader skip posts, and a returning reader waited 3 s for a hung follow-service
+  (CodeRabbit CLI).
 - Follow-up: strava, top-k and news-aggregator have the same connection check in their gateways, so they need JDK 25.0.3 too.
 
 # Follow-ups of system-designs/strava (2026-12-19)

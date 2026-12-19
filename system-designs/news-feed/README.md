@@ -70,7 +70,8 @@ table the feed is read from, so as two services they would share a database. Her
 | gateway → services | sync | 2 s connect, 5 s read, no retry; 502 if the service can't be reached, 504 if it is too slow |
 | feed api → follow-service, post-service, for celebrities' posts | sync | 200 ms, no retry: without them the page is partial (episode 11) |
 | feed api → post-service, for the texts | sync | 1 s, no retry; 503 without them |
-| feed api → both, to build a feed on read | sync | 3 s, no retry |
+| feed api → follow-service, whom a reader follows, to build their feed | sync | 200 ms a page of 1,000, no retry: the stored feed is the alternative |
+| feed api → post-service, the newest posts of all those | sync | 3 s, no retry |
 | worker → follow-service, post-service | sync | 3 s; the message comes back after its visibility timeout |
 | post-service, follow-service → worker | async (SQS) | at least once; hidden for 30 s while a worker has it; after 10 attempts it goes to `feed-dead-letters` |
 
@@ -101,7 +102,8 @@ Episodes 4b, 8, 9 and 11 aren't in the source; they are failures its design impl
 ### What each episode shows
 
 **1. Baseline.** Ada follows Bob and Cleo; their posts show up in her feed, newest first, and page by page. Following
-twice is following once. Only an author edits their post. Nothing internal can be reached through the gateway.
+twice is following once. Only an author edits their post. Nothing internal can be reached through the gateway,
+and it passes on no body over 8 KB or of unknown length (`BodySizeTest`).
 
 **2. The cursor.** Bob imports 25 posts in one millisecond; Ada scrolls in pages of 10.
 - *timestamp* ❌, the source's cursor: the next page is "older than the last post's time", which also leaves out the other
@@ -173,7 +175,8 @@ twice is following once. Only an author edits their post. Nothing internal can b
 - *backfill*: a worker puts Cleo's recent posts into Ada's feed. If Cleo posts at that very moment, both the fan-out and
   the backfill write the post, and it is there once (episode 5).
 - Only the newest 200 are put in. Below the last of them Ada's stored feed has a hole, so the feed remembers from which
-  post on it is complete, and scrolling on from there is built on read (`BackfillEndTest`).
+  post on it is complete, and scrolling on from there is built on read (`BackfillEndTest`). That mark is set before the
+  entries are stored and looked at after a page is read, or a page in between would skip posts (`PrecomputedFeedRaceTest`).
 - **Not provable here:** DynamoDB's indexes follow their table with a short delay. A post could be missed by the fan-out
   (the follower isn't in the index yet) *and* by the backfill (the post isn't). So follow messages are delivered 2 s late,
   an SQS delay. DynamoDB Local has no such lag.
@@ -204,7 +207,7 @@ who fetched the old text just before the edit puts it into a cache just after.
 **11. follow-service hangs.** It takes connections and answers nothing.
 - *fail* ❌: the feed needs the list of celebrities; 503.
 - *partial*: 200 ms for that question, then the stored feed without the celebrities' posts, and `"partial": true`. It stays
-  within the 500 ms (`OutageLatencyTest`).
+  within the 500 ms, also for somebody who returns and whose feed can't be built now (`OutageLatencyTest`).
 - post-service is different: without it there are ids and no texts, so that is a 503.
 
 ## Contracts
