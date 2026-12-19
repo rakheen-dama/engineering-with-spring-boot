@@ -15,7 +15,7 @@ import tools.jackson.databind.json.JsonMapper;
 public class Check {
 
     private static final String WHAT = "format=format_name,duration"
-            + ":stream=index,codec_type,codec_name,width,height,sample_aspect_ratio,avg_frame_rate,r_frame_rate"
+            + ":stream=index,codec_type,codec_name,width,height,sample_aspect_ratio,avg_frame_rate,r_frame_rate,duration"
             + ":stream_disposition=attached_pic:stream_side_data=rotation";
     private static final Ratio THIRTY = Ratio.of(30);
     private static final Ratio FASTEST = Ratio.parse("30.1");
@@ -85,7 +85,8 @@ public class Check {
         double shownWidth = width * shape(picture.path("sample_aspect_ratio").asString("1:1"));
         boolean onItsSide = rotation % 180 != 0;
         return new Source(picture.path("index").asInt(0), sound == null ? null : sound.path("index").asInt(0),
-                steady ? Ratio.of(1).by(real) : Ratio.of(1, 30), published, rotation,
+                steady ? Ratio.of(1).by(real) : Ratio.of(1, 30), published,
+                declared(file, picture, sound), rotation,
                 onItsSide ? Quality.of(height, shownWidth) : Quality.of(shownWidth, height));
     }
 
@@ -96,6 +97,18 @@ public class Check {
         } catch (NumberFormatException e) {
             return false;
         }
+    }
+
+    /** What it says about the picture and the sound that we take; only if it says nothing, about the file. */
+    private static Double declared(JsonNode file, JsonNode picture, JsonNode sound) {
+        double longest = Math.max(seconds(picture), sound == null ? 0 : seconds(sound));
+        double any = longest > 0 ? longest : seconds(file.path("format"));
+        return any > 0 ? any : null;
+    }
+
+    private static double seconds(JsonNode described) {
+        var text = described.path("duration").asString("");
+        return text.matches("[0-9]{1,9}(\\.[0-9]+)?") ? Double.parseDouble(text) : 0;
     }
 
     /** Half a second more than the limit: the last picture and the end of the sound never agree exactly. */

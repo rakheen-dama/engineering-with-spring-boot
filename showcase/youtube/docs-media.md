@@ -48,7 +48,7 @@ Numbers with six decimals; `R` as a fraction (`24000/1001`).
 
 ```
 /usr/bin/ffprobe -v error OPEN(max_pixels 67108864) -of json -show_entries \
- format=format_name,duration:stream=index,codec_type,codec_name,width,height,sample_aspect_ratio,avg_frame_rate,r_frame_rate:stream_disposition=attached_pic:stream_side_data=rotation  source
+ format=format_name,duration:stream=index,codec_type,codec_name,width,height,sample_aspect_ratio,avg_frame_rate,r_frame_rate,duration:stream_disposition=attached_pic:stream_side_data=rotation  source
 ```
 
 - Exit code not 0: `not-a-video`. Exit code 0 but no video stream other than an `attached_pic` (a cover picture): `no-picture`.
@@ -74,19 +74,33 @@ ffmpeg … OPEN -copyts -i whole.mkv -map 0:a:0 -c copy -f matroska sound.mka
   whatever the source's start time. `-t`: a wall against a lying duration.
 - The source can be deleted now. Everything after this opens only files that our own ffmpeg wrote.
 
-**3. Keyframes**
+**3. Keyframes, and where the clip ends**
 
 ```
 ffprobe -v error OPEN -select_streams v:0 -show_entries packet=pts_time,flags -of csv=p=0 whole.mkv
+ffprobe -v error OPEN -fflags +genpts -select_streams <video index> -show_entries packet=pts_time,duration_time -of csv=p=0 source    before step 2
+the same with a:0 of sound.mka
 ```
 
 One line per picture; flags that begin with `K` are keyframes. Sort the times. `T0` = the smallest.
-`frames = round((largest − T0 + one source frame) × R)`; a source frame is `1 / r_frame_rate`, or 1/30 s at a variable rate.
+
+**The end** is the later of three: the last picture's time plus one source frame (`1 / r_frame_rate`, or 1/30 s at a variable rate), the
+last picture's time plus its own length, and the end of the last packet of sound. The last two count only when they are over 0.1 s later than
+the first: the sound's last packet is always 10 to 40 ms too long, and without that every ordinary clip would get a picture more. The last picture's
+length has to be read from the source: `whole.mkv` doesn't keep it. What a header says about the length is never used here.
+`frames = round((end − T0) × R)`.
+
+**Cut off:** ffmpeg says in step 2, with exit code 0, `partial file` (MP4: the index names data after the file's end) or `File ended prematurely`
+(Matroska), **and** the file says it is more than 1 s longer than it is (the longer of the two streams' `duration`, else the file's): `damaged`. Both,
+because a few missing kilobytes give the first alone, and a wrong header the second. Tried: damage in the middle of each format, streams of unequal length,
+trimmed files, headers that say 0, 3 or 500 s, a recording without a length: none is caught. AVI, MPEG-TS, fragmented MP4 and browser recordings
+don't know what they have lost: cut off, they are shorter clips. A stated limit.
+
 Pieces: `n = max(1, frames / P)`, plus one if the rest is at least `G / 2` frames (1 s); a smaller rest goes to the last piece, which is
 therefore 1 to 5 s long. Length = `frames / R`; over the limit: too long.
 
-**3b. Only when two keyframes are more than 20 s apart:** encode the picture once with a keyframe every 4 s, then do 3 again and go on
-with `spaced.mkv` instead of `whole.mkv`.
+**3b. Only when two keyframes are more than 20 s apart:** encode the picture once with a keyframe every 4 s, then read the keyframes again and go on
+with `spaced.mkv` instead of `whole.mkv`; the end stays.
 
 ```
 ffmpeg … OPEN -copyts -i whole.mkv -map 0:v:0 \
@@ -125,7 +139,10 @@ ffmpeg … OPEN -copyts -seek_timestamp 1 -noaccurate_seek -ss <seek> -i chunk-0
 - `-noaccurate_seek`: hand over everything from the keyframe on; the `fps` filter drops what is before `S`, and so also knows which picture
   is showing at `S` when the rate varies. `Z`, not `T0`: a sixteenth of a frame keeps 60 → 30 from rounding either way.
 - `<turn>`: rotation 90 (from ffprobe) `transpose=2,`; −90 or 270 `transpose=1,`; 180 `hflip,vflip,`; else nothing.
-- `tpad` + `-frames:v`: always exactly that many frames; a damaged end repeats the last picture.
+- `tpad` + `-frames:v`: always exactly that many frames; a damaged end repeats the last picture, and so does a picture that stands still while the
+  sound goes on.
+- A piece that begins after the source's last picture (number `L = round((last − Z) × R)`) has nothing to begin with: then `setpts` takes
+  `Z − (i × P − L) / R` instead of `Z`, so that the last picture falls where the piece begins.
 - `<k>` = 2500 (720p), 1050 (480p), 350 (240p). `-crf 23` under that cap: pieces encoded apart look alike, and simple pictures stay small.
 - `-g`, `-keyint_min`, `-sc_threshold 0`: keyframes exactly every `G` frames, at the same times in all qualities.
 - `-hls_time 1000`: one file. `frag_discont`: the piece keeps its place on the timeline. `negative_cts_offsets`: it starts exactly at `S`.

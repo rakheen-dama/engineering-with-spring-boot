@@ -16,7 +16,6 @@ import com.engineeringwithspringboot.showcase.youtube.processing.support.Fact;
 import io.temporal.api.enums.v1.PendingActivityState;
 import io.temporal.api.enums.v1.WorkflowExecutionStatus;
 import io.temporal.api.workflow.v1.PendingActivityInfo;
-import io.temporal.common.converter.DefaultDataConverter;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -28,7 +27,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Optional;
 
 /**
  * The answer of {@code GET /api/clips/{id}/steps} (contracts/openapi/public-api.yaml): what the run knows about itself, with
@@ -57,8 +55,7 @@ record Steps(String workflowId, State state, List<Step> steps, Pieces pieces, Li
 
         private static Task of(PendingActivityInfo info) {
             boolean running = info.getState() != PendingActivityState.PENDING_ACTIVITY_STATE_SCHEDULED;
-            var notes = !info.hasHeartbeatDetails() ? Notes.NONE : Optional.ofNullable(DefaultDataConverter.STANDARD_INSTANCE
-                    .fromPayloads(0, Optional.of(info.getHeartbeatDetails()), Notes.class, Notes.class)).orElse(Notes.NONE);
+            var notes = Notes.of(info);
             return new Task(running, notes, running || !info.hasNextAttemptScheduleTime() ? null
                     : Instant.ofEpochSecond(info.getNextAttemptScheduleTime().getSeconds(), info.getNextAttemptScheduleTime().getNanos()));
         }

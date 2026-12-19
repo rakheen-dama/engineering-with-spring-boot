@@ -16,7 +16,7 @@ class PlaylistsTest {
     void oneQuality() {
         var rate = Ratio.parse("24000/1001");
         var times = LongStream.range(0, 240).map(i -> Math.round(i * 1001 / 24000.0 * 1e6)).toArray();
-        assertThat(Playlists.quality(Cut.of(times, new long[] {0}, Ratio.of(1).by(rate), rate))).isEqualTo("""
+        assertThat(Playlists.quality(Cut.of(times, new long[] {0}, Ratio.parse("10.01"), rate))).isEqualTo("""
                 #EXTM3U
                 #EXT-X-VERSION:7
                 #EXT-X-TARGETDURATION:4

@@ -8,6 +8,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import io.temporal.activity.ActivityInterface;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 /** The steps that only talk to video-service and storage. They never wait for a transcoding slot. */
 @ActivityInterface
@@ -39,6 +40,9 @@ public interface ClipTasks {
 
     /** Writes the playlists, the one that names all others last. {@code sound}: null without. */
     Listed playlists(String clipId, Cut cut, List<Rendition> renditions, Bits sound);
+
+    /** How often transcoding has been started on each piece that isn't finished, by the name of its task. */
+    Map<String, Integer> tries();
 
     void reportPublished(String clipId, Published clip);
 

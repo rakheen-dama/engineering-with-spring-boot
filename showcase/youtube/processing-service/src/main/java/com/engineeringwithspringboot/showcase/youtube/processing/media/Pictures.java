@@ -8,6 +8,7 @@ import java.util.Arrays;
 /** When each picture of a file is shown, and which are keyframes; in microseconds, in order. From ffprobe's list, a line each. */
 record Pictures(long[] times, long[] keyframes) {
 
+    private static final long MICROS = 1_000_000;
     private static final int MOST = 1_500_000;          // 60 minutes at 240 a second are 864,000
 
     static Pictures read(InputStream list) throws IOException {
@@ -50,13 +51,25 @@ record Pictures(long[] times, long[] keyframes) {
         return target;
     }
 
-    private static long micros(String seconds) {
+    static long micros(String seconds) {
         return Math.round(Double.parseDouble(seconds) * 1_000_000);
     }
 
-    /** From the first to the last. */
-    double seconds() {
-        return (times[times.length - 1] - times[0]) / 1e6;
+    /**
+     * When the clip ends: with its last picture, or later, if that one is shown for longer or the sound goes on. Less than a
+     * tenth of a second more is nothing: the sound's last packet is always a little too long.
+     *
+     * @param frameTime how long a picture is shown, usually
+     * @param later     when the last picture's own time is over, or the sound, in microseconds; whichever is later
+     */
+    Ratio end(Ratio frameTime, long later) {
+        var end = Ratio.of(times[times.length - 1], MICROS).plus(frameTime);
+        var other = Ratio.of(later, MICROS);
+        return other.compareTo(end.plus(Ratio.of(1, 10))) > 0 ? other : end;
+    }
+
+    Ratio start() {
+        return Ratio.of(times[0], MICROS);
     }
 
     /** The longest time without a keyframe, in microseconds. */

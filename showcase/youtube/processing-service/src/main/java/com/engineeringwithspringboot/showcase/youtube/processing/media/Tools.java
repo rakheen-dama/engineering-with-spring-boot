@@ -90,7 +90,7 @@ public class Tools {
             log.warn("ffmpeg runs without limits on memory, CPU and files: PRLIMIT or CHOOM is empty");
         }
         for (var tool : List.of(settings.ffmpeg(), settings.ffprobe())) {       // a wrong path is found now, not by a clip
-            var version = run("version", List.of(tool, "-version"), limits(Duration.ofSeconds(30), 0), Tools::text);
+            var version = run("version", List.of(tool, "-version"), limits(Duration.ofSeconds(30), 0), Tools::text).printed();
             log.info("{}", version.lines().findFirst().orElse("?"));
         }
     }
@@ -111,14 +111,15 @@ public class Tools {
     <T> T ffprobe(String what, Limits limits, List<String> arguments, Reader<T> reader) {
         var command = new ArrayList<>(List.of(settings.ffprobe(), "-v", "error"));
         command.addAll(arguments);
-        return run(what, command, limits, reader);
+        return run(what, command, limits, reader).printed();
     }
 
-    void ffmpeg(String what, Limits limits, List<String> arguments) {
+    /** @return what it said, the end of it: some things it only mentions */
+    String ffmpeg(String what, Limits limits, List<String> arguments) {
         var command = new ArrayList<>(List.of(settings.ffmpeg(), "-hide_banner", "-nostdin", "-loglevel", "error", "-y",
                 "-filter_threads", "1"));
         command.addAll(arguments);
-        run(what, command, limits, null);
+        return run(what, command, limits, null).said();
     }
 
     static Limits limits(Duration time, long fileBytes) {
@@ -138,7 +139,10 @@ public class Tools {
         return all;
     }
 
-    private <T> T run(String what, List<String> command, Limits limits, Reader<T> reader) {
+    private record Ran<T>(T printed, String said) {
+    }
+
+    private <T> Ran<T> run(String what, List<String> command, Limits limits, Reader<T> reader) {
         var builder = new ProcessBuilder(limited(command, limits))
                 .redirectInput(Redirect.from(Path.of("/dev/null").toFile()))
                 .redirectOutput(reader == null ? Redirect.DISCARD : Redirect.PIPE);
@@ -176,7 +180,7 @@ public class Tools {
                 }
                 throw new Failed(limit, words);
             }
-            var result = printed == null ? null : printed.get();
+            var result = new Ran<>(printed == null ? null : printed.get(), said.get());
             outcome = "done";
             return result;
         } catch (InterruptedException e) {

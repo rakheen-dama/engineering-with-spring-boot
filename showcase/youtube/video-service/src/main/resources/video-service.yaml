@@ -18,7 +18,8 @@ spring:
     virtual:
       enabled: true
   lifecycle:
-    timeout-per-shutdown-phase: 20s
+    timeout-per-shutdown-phase: 10s                # first the jobs, then the requests, each at most this long; then the last
+                                                   # positions are saved (5 s). Compose gives 30 s in all
   mvc:
     problemdetails:
       enabled: true                                # errors are RFC 9457 ProblemDetail

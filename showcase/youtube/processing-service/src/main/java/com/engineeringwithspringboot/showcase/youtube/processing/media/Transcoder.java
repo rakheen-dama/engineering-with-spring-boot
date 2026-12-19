@@ -97,7 +97,9 @@ public class Transcoder {
             case 270 -> "transpose=1,";
             default -> "";
         };
-        return "setpts=PTS-" + zero.seconds() + "/TB,fps=fps=" + rate + ":start_time="
+        // After the source's last picture there is nothing to begin with: the clock is moved, so that one is shown from here on.
+        var begin = piece.held() == null ? zero : zero.minus(Ratio.of(piece.first() - piece.held()).by(rate));
+        return "setpts=PTS-" + begin.seconds() + "/TB,fps=fps=" + rate + ":start_time="
                 + Ratio.of(piece.first()).by(rate).seconds() + round + "," + turn;
     }
 

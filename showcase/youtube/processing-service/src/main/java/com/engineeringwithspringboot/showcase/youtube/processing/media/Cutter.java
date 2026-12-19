@@ -28,6 +28,8 @@ public class Cutter {
     }
 
     private static final long MICROS = 1_000_000;
+    /** So many seconds may be missing at the end of a file that was cut off: nobody would upload it again for less. */
+    private static final double MISSED = 1;
     private static final String NO_MORE_THAN_720 = "scale=w='if(gte(iw,ih),min(iw,1280),min(iw,720))'"
             + ":h='if(gte(iw,ih),min(ih,720),min(ih,1280))':force_original_aspect_ratio=decrease:force_divisible_by=2,"
             + "format=yuv420p";
@@ -56,30 +58,55 @@ public class Cutter {
         long most = Math.max(64 * Limits.MB, 2 * Files.size(file));       // a file of ours, at most
         var folder = file.getParent();
         var whole = folder.resolve("whole.mkv");
-        tidy(file, source, whole, clock.limits(most));
+        var lastPicture = last(file, Integer.toString(source.picture()), clock);      // the copy doesn't keep its length
+        var said = tidy(file, source, whole, clock.limits(most));
         Files.delete(file);
+        long soundEnd = 0;
         if (source.sound() != null) {
             var sound = folder.resolve("sound.mka");
             tools.ffmpeg("sound-copy", clock.limits(most), with(Tools.open(), "-copyts", "-i", whole,
                     "-map", "0:a:0", "-c", "copy", "-f", "matroska", sound));
+            soundEnd = last(sound, "a:0", clock).end();
             clock.pause(() -> taker.sound(sound));
             Files.delete(sound);
         }
         var pictures = pictures(whole, clock);
-        if (pictures.seconds() > Check.seconds(maxLength)) {         // the file's header may have said something else
+        long pictureEnd = pictures.times()[pictures.times().length - 1] + lastPicture.length();
+        var end = pictures.end(source.frameTime(), Math.max(pictureEnd, soundEnd));
+        double seconds = end.minus(pictures.start()).toDouble();
+        if (seconds > Check.seconds(maxLength)) {                    // the file's header may have said something else
             throw new Unusable(Reason.TOO_LONG);
         }
+        if (cutOff(said) && source.declared() != null && source.declared() - seconds > MISSED) {
+            throw new Unusable(Reason.DAMAGED);
+        }
         if (pictures.longestWithoutKeyframe() <= 20 * MICROS) {
-            return chunks(whole, pictures, source, most, clock, taker);
+            return chunks(whole, Cut.of(pictures.times(), pictures.keyframes(), end, source.rate()), most, clock, taker);
         }
         var spaced = folder.resolve("spaced.mkv");
-        clock.pause(() -> space(whole, spaced, pictures));          // it has a limit of its own
+        clock.pause(() -> space(whole, spaced, (long) seconds));          // it has a limit of its own
         Files.delete(whole);
-        return chunks(spaced, pictures(spaced, clock), source, most, clock, taker);
+        var often = pictures(spaced, clock);
+        return chunks(spaced, Cut.of(often.times(), often.keyframes(), end, source.rate()), most, clock, taker);
+    }
+
+    /**
+     * ffmpeg came to the file's end before its index did, or before the part it was in did. Damage in the middle doesn't sound
+     * like this, nor does a file that is only shorter than its header says. (An AVI or MPEG-TS file doesn't know what it has
+     * lost.)
+     */
+    private static boolean cutOff(String said) {
+        return said.contains("partial file") || said.contains("File ended prematurely");
+    }
+
+    private LastPacket last(Path file, String stream, Clock clock) {
+        return tools.ffprobe("last-packet", clock.limits(20 * Limits.MB), with(Tools.open(), "-fflags", "+genpts",
+                "-select_streams", stream, "-show_entries", "packet=pts_time,duration_time", "-of", "csv=p=0", file),
+                LastPacket::read);
     }
 
     /** The picture and the sound as they are, times from about 10 s on, nothing else: no flags, titles or chapters. */
-    private void tidy(Path file, Source source, Path whole, Limits limits) {
+    private String tidy(Path file, Source source, Path whole, Limits limits) {
         var arguments = with(List.of("-fflags", "+genpts"), Tools.open().toArray());
         arguments.addAll(with(List.of("-display_rotation", "0", "-i", file.toString(), "-map", "0:" + source.picture())));
         if (source.sound() != null) {
@@ -87,7 +114,7 @@ public class Cutter {
         }
         arguments.addAll(List.of("-c", "copy", "-map_metadata", "-1", "-map_chapters", "-1", "-output_ts_offset", "10",
                 "-t", Long.toString(maxLength.toSeconds() + 5), "-f", "matroska", whole.toString()));
-        tools.ffmpeg("tidy", limits, arguments);
+        return tools.ffmpeg("tidy", limits, arguments);
     }
 
     private Pictures pictures(Path file, Clock clock) {
@@ -103,8 +130,7 @@ public class Cutter {
      * A keyframe every 4 s, for a source with few: else each piece would be decoded from far before it begins. At most 20 Mbit/s,
      * so that the limit on the file follows from the length: a noisy picture at 60 a second needs 50 otherwise.
      */
-    private void space(Path whole, Path spaced, Pictures pictures) {
-        long seconds = (long) pictures.seconds();
+    private void space(Path whole, Path spaced, long seconds) {
         var limits = new Limits(Duration.ofSeconds(30 + seconds), Duration.ofSeconds(60 + 2 * seconds),
                 (64 + 3 * seconds) * Limits.MB);
         tools.ffmpeg("space-keyframes", limits, with(Tools.open(), "-copyts", "-i", whole, "-map", "0:v:0",
@@ -113,11 +139,7 @@ public class Cutter {
                 "-f", "matroska", spaced));
     }
 
-    private Cut chunks(Path whole, Pictures pictures, Source source, long most, Clock clock, Taker taker) throws IOException {
-        var cut = Cut.of(pictures.times(), pictures.keyframes(), source.frameTime(), source.rate());
-        if (cut.length().toDouble() > Check.seconds(maxLength)) {
-            throw new Unusable(Reason.TOO_LONG);
-        }
+    private Cut chunks(Path whole, Cut cut, long most, Clock clock, Taker taker) throws IOException {
         for (var chunk : cut.chunks()) {
             var file = whole.resolveSibling("chunk.mkv");
             tools.ffmpeg("chunk", clock.limits(most), with(Tools.open(), "-copyts", "-seek_timestamp", "1",

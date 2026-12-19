@@ -219,7 +219,14 @@ public class ProcessClipRun implements ProcessClip {
         pending.removeIf(p -> p.isCompleted() && p.getFailure() == null);
     }
 
-    private static void callOff(CancellationScope scope, List<Promise<?>> pending) {
+    private void callOff(CancellationScope scope, List<Promise<?>> pending) {
+        if (Workflow.getVersion("tries-of-refused-clips", Workflow.DEFAULT_VERSION, 1) > Workflow.DEFAULT_VERSION) {
+            try {                                    // one that waits for its next try is gone without a word when it is called off
+                journal.started(clip(Duration.ofSeconds(10)).tries());
+            } catch (ActivityFailure e) {
+                Workflow.getLogger(ProcessClipRun.class).warn("the map of a refused clip will miss some tries");
+            }
+        }
         scope.cancel("the clip can't be made");
         for (var task : pending) {
             try {

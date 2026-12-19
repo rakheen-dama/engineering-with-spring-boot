@@ -9,14 +9,17 @@ import com.engineeringwithspringboot.showcase.youtube.processing.support.Films;
 import com.engineeringwithspringboot.showcase.youtube.processing.support.Infra;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.IntStream;
 import org.awaitility.Awaitility;
 import org.awaitility.core.ConditionFactory;
 import org.junit.jupiter.api.AfterAll;
@@ -74,6 +77,50 @@ class ImageTest {
             }
         }
         assertThat(soundSeconds(id)).isCloseTo(report.path("lengthSeconds").asDouble(), within(0.05));
+    }
+
+    /** Nothing moves after 0:08, and the talk goes on to 0:20: the last picture is held, in pieces like any others. */
+    @Test
+    void aPictureThatStandsStillIsShownUntilTheEnd() throws Exception {
+        var id = upload(Films.make("still-from-8.mp4", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=25:d=20", "-f", "lavfi", "-i",
+                "sine=frequency=440:sample_rate=48000:duration=20", "-vf", "select='lt(t,8)'", "-fps_mode", "vfr", "-map", "0:v",
+                "-map", "1:a", "-pix_fmt", "yuv420p", "-c:a", "aac"));
+        ready(id);
+
+        assertThat(video.clips.get(id.toString()).report.path("lengthSeconds").asDouble()).isCloseTo(20, within(0.05));
+        for (var quality : List.of("480p", "240p")) {
+            var times = pictureTimes(id, quality, 5);
+            assertThat(times.size()).as(quality).isBetween(500, 501);
+            for (int i = 0; i < times.size(); i++) {
+                assertThat(times.get(i) - times.getFirst()).isCloseTo(i / 25.0, within(0.001));
+            }
+        }
+        assertThat(soundSeconds(id)).isCloseTo(20, within(0.1));
+        var pictures = pictures(id, "480p", 5);
+        assertThat(new HashSet<>(pictures.subList(0, 150)).size()).as("moving").isGreaterThan(140);
+        assertThat(pictures.subList(205, 500)).as("the last one, not black and not another").allSatisfy(p ->
+                assertThat(difference(p, pictures.get(199))).isLessThan(2));
+        assertThat(difference(pictures.get(100), pictures.get(199))).as("what another one would give").isGreaterThan(3);
+    }
+
+    /** Each picture, very small, as its points' brightness. */
+    private static List<String> pictures(UUID id, String quality, int pieces) throws Exception {
+        pictureTimes(id, quality, pieces);                                        // which puts the file together
+        var process = new ProcessBuilder(Films.tool("ffmpeg"), "-v", "error", "-nostdin", "-i",
+                "build/films/" + id + "-" + quality + ".mp4", "-vf", "scale=32:18,format=gray", "-fps_mode", "passthrough",
+                "-f", "rawvideo", "-").redirectError(ProcessBuilder.Redirect.INHERIT).start();
+        var all = process.getInputStream().readAllBytes();
+        var pictures = new ArrayList<String>();
+        for (int at = 0; at < all.length; at += 32 * 18) {
+            pictures.add(new String(all, at, 32 * 18, StandardCharsets.ISO_8859_1));
+        }
+        return pictures;
+    }
+
+    /** On average, of 256 steps. */
+    private static double difference(String one, String other) {
+        return IntStream.range(0, one.length()).map(i -> Math.abs(one.charAt(i) - other.charAt(i))).average()
+                .orElseThrow();
     }
 
     /** One keyframe in 25 s, upright, no sound: cut every 4 s all the same. */
@@ -195,6 +242,10 @@ class ImageTest {
                 "-preset", "ultrafast", "-pix_fmt", "yuv420p"), "picture-too-large");
         files.put(Films.make("sound-only.mp4", "-f", "lavfi", "-i", "sine=duration=3", "-c:a", "aac"), "no-picture");
         files.put(grows(), "damaged");
+        var whole = Files.readAllBytes(Films.make("index-first.mp4", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=25:d=20", "-f",
+                "lavfi", "-i", "sine=d=20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart"));
+        files.put(Files.write(Path.of("build/films/cut-off.mp4").toAbsolutePath(), Arrays.copyOf(whole, whole.length / 2)),
+                "damaged");
 
         var ids = new LinkedHashMap<UUID, String>();
         files.forEach((file, reason) -> ids.put(upload(file), reason));

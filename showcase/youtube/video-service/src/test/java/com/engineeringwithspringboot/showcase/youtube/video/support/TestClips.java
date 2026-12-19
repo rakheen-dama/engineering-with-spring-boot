@@ -13,7 +13,7 @@ public final class TestClips {
     private final JdbcClient jdbc;
     private final Api api;
 
-    TestClips(JdbcClient jdbc, Api api) {
+    public TestClips(JdbcClient jdbc, Api api) {
         this.jdbc = jdbc;
         this.api = api;
     }

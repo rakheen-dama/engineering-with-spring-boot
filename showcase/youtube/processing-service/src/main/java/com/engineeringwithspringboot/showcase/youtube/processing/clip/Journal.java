@@ -15,6 +15,7 @@ import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.IntStream;
 
 /** What a run remembers about itself. Part of the workflow, so it is the same again after a worker died. */
 final class Journal {
@@ -22,6 +23,7 @@ final class Journal {
     private final Map<StepName, Step> steps = new EnumMap<>(StepName.class);
     private final List<String> qualities = new ArrayList<>();
     private final List<PieceDone[]> pieces = new ArrayList<>();      // by quality, then by piece; null: not done
+    private Map<String, Integer> started = Map.of();               // by task, when the clip was refused
     private StepName current;
 
     Journal() {
@@ -62,6 +64,16 @@ final class Journal {
         pieces.get(quality)[piece] = done;
     }
 
+    void started(Map<String, Integer> triesByTask) {
+        started = triesByTask;
+    }
+
+    private Piece piece(PieceDone piece, String task) {
+        int before = started.getOrDefault(task, 0);
+        return piece == null ? new Piece(PieceState.WAITING, before)
+                : new Piece(piece.done() ? PieceState.DONE : PieceState.WAITING, Math.max(before, piece.tries()));
+    }
+
     PieceDone piece(int quality, int piece) {
         return pieces.get(quality)[piece];
     }
@@ -73,9 +85,10 @@ final class Journal {
     Processing processing(String workflowId, State state) {
         var map = new ArrayList<QualityPieces>();
         for (int q = 0; q < qualities.size(); q++) {
-            map.add(new QualityPieces(qualities.get(q), Arrays.stream(pieces.get(q)).map(p -> p == null
-                    ? new Piece(PieceState.WAITING, 0)
-                    : new Piece(p.done() ? PieceState.DONE : PieceState.WAITING, p.tries())).toList()));
+            var name = qualities.get(q);
+            var row = pieces.get(q);
+            map.add(new QualityPieces(name, IntStream.range(0, row.length)
+                    .mapToObj(p -> piece(row[p], ProcessClipRun.pieceTask(name, p))).toList()));
         }
         return new Processing(workflowId, state, List.copyOf(steps.values()), Processing.sum(map), map);
     }

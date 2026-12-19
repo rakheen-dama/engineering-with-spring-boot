@@ -86,10 +86,14 @@ class ProcessClipRunTest {
     }
 
     private WorkflowStub start(Duration giveUpAfter) {
+        return start(giveUpAfter, SOON);
+    }
+
+    private WorkflowStub start(Duration giveUpAfter, Duration pauseMax) {
         var id = UUID.randomUUID().toString();
         var run = client.newWorkflowStub(ProcessClip.class,
                 WorkflowOptions.newBuilder().setWorkflowId("process-" + id).setTaskQueue(Queues.CLIPS).build());
-        WorkflowClient.start(run::process, new Order(id, Instant.now(), Instant.now(), SOON, giveUpAfter));
+        WorkflowClient.start(run::process, new Order(id, Instant.now(), Instant.now(), pauseMax, giveUpAfter));
         runs.add(WorkflowStub.fromTyped(run));
         return runs.getLast();
     }
@@ -242,6 +246,30 @@ class ProcessClipRunTest {
         assertThat(result(start(Duration.ofMinutes(1)))).isEqualTo(Outcome.refused(Reason.TOO_DEMANDING));
         int removed = at(tasks, "+ removeAll");
         assertThat(tasks.log.subList(removed, tasks.log.size())).noneMatch(l -> l.contains("piece"));
+    }
+
+    /** What waits for its next try is called off without a word from it: how often it was started isn't forgotten. */
+    @Test
+    void aRefusedClipKeepsItsTries() throws Exception {
+        var tasks = new FakeTasks();
+        tasks.pieces = 4;
+        tasks.during = (task, time) -> {
+            if (task.equals("piece-720p-0")) {
+                Thread.sleep(time < 3 ? 0 : 1500);          // the others failed for the third time a while ago, and wait for 4 s
+                throw new Unusable(Reason.DAMAGED);
+            }
+            if (task.startsWith("piece-480p")) {
+                throw new OurFault("no space left");
+            }
+        };
+        worker(tasks);
+        var run = start(Duration.ofMinutes(1), Duration.ofSeconds(30));
+
+        assertThat(result(run)).isEqualTo(Outcome.refused(Reason.DAMAGED));
+        assertThat(tasks.reported.pieces()).isEqualTo(new Processing.Pieces(12, 7, tasks.transcoded.get()));
+        assertThat(tasks.reported.qualities().get(1).pieces()).as("what had failed, and was waiting")
+                .containsOnly(new Processing.Piece(PieceState.WAITING, 3));
+        replays(run);
     }
 
     @Test

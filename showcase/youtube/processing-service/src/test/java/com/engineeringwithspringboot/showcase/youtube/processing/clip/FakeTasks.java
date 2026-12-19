@@ -77,7 +77,7 @@ class FakeTasks implements ClipTasks, MediaTasks {
 
     @Override
     public Source check(String clipId) {
-        return task("check", new Source(0, 1, Ratio.of(1, 25), Ratio.of(25), 0, List.of(new Quality("720p", 1280, 720, 2500),
+        return task("check", new Source(0, 1, Ratio.of(1, 25), Ratio.of(25), 60.0, 0, List.of(new Quality("720p", 1280, 720, 2500),
                 new Quality("480p", 854, 480, 1050), new Quality("240p", 426, 240, 350))));
     }
 
@@ -87,7 +87,7 @@ class FakeTasks implements ClipTasks, MediaTasks {
         for (int i = 0; i < pieces; i++) {
             chunks.add(new Cut.Chunk(i, Ratio.of(10 + 4 * i), i, i));
         }
-        return task("cut", new Cut(Ratio.of(25), Ratio.of(10), 100 * pieces, chunks));
+        return task("cut", new Cut(Ratio.of(25), Ratio.of(10), 100 * pieces, 100L * pieces - 1, chunks));
     }
 
     @Override
@@ -124,6 +124,11 @@ class FakeTasks implements ClipTasks, MediaTasks {
     @Override
     public Listed playlists(String clipId, Cut cut, List<Rendition> renditions, Bits sound) {
         return task("playlists", new Listed(List.of(3L, 2L, 1L), 700));
+    }
+
+    @Override
+    public Map<String, Integer> tries() {
+        return Attempt.of("tries", attempt -> ClipWork.startedOfThisRun());
     }
 
     @Override

@@ -16,7 +16,7 @@ class CutTest {
         var times = LongStream.range(0, frames).map(i -> 10_000_000 + i * 40_000).toArray();
         var keys = LongStream.range(0, (frames + framesBetweenKeyframes - 1) / framesBetweenKeyframes)
                 .map(i -> 10_000_000 + i * framesBetweenKeyframes * 40_000).toArray();
-        return Cut.of(times, keys, Ratio.of(1, 25), R25);
+        return Cut.of(times, keys, new Pictures(times, keys).end(Ratio.of(1, 25), 0), R25);
     }
 
     @Test
@@ -54,11 +54,31 @@ class CutTest {
         }
     }
 
+    /** 8 s of pictures and 20 s of talk: pieces like any others, the later ones all of the last picture. */
+    @Test
+    void theLastPictureIsHeldUntilTheEnd() {
+        var times = LongStream.range(0, 200).map(i -> 10_000_000 + i * 40_000).toArray();
+        var pictures = new Pictures(times, new long[] {times[0], times[100]});
+        var cut = Cut.of(times, pictures.keyframes(), pictures.end(Ratio.of(1, 25), 30_000_000), R25);
+        assertThat(cut.length()).isEqualTo(Ratio.of(20));
+        assertThat(cut.pieces()).extracting(Cut.Piece::frames).containsExactly(100L, 100L, 100L, 100L, 100L);
+        assertThat(cut.pieces()).extracting(Cut.Piece::held).containsExactly(null, null, 199L, 199L, 199L);
+        assertThat(cut.pieces().getLast().chunk().index()).isEqualTo(1);
+    }
+
+    @Test
+    void theEndOfTheSoundIsTheClipsOnlyIfItIsLaterByMoreThanItsPadding() {
+        var pictures = new Pictures(new long[] {10_000_000, 10_040_000}, new long[] {10_000_000});
+        assertThat(pictures.end(Ratio.of(1, 25), 10_110_000)).isEqualTo(Ratio.parse("10.08"));
+        assertThat(pictures.end(Ratio.of(1, 25), 10_200_000)).isEqualTo(Ratio.parse("10.2"));
+        assertThat(pictures.end(Ratio.of(1, 25), 0)).isEqualTo(Ratio.parse("10.08"));
+    }
+
     /** What a hostile file may claim. */
     @Test
     void aMillionKeyframesMakeNoMorePiecesThanOne() {
         var all = LongStream.range(0, 1_400_000).map(i -> 10_000_000 + i * 400).toArray();
-        assertThat(Cut.of(all, all, Ratio.of(1, 30), Ratio.of(30)).chunks()).hasSize(140);
+        assertThat(Cut.of(all, all, Ratio.of(570), Ratio.of(30)).chunks()).hasSize(140);
     }
 
     /** A piece is made from the last keyframe at or before its first picture, and its chunk reaches past its last. */
@@ -77,7 +97,7 @@ class CutTest {
     void wholePicturesAtAFilmsRate() {
         var rate = Ratio.parse("24000/1001");
         var times = LongStream.range(0, 2157).map(i -> 10_000_000 + Math.round(i * 1001 / 24000.0 * 1e6)).toArray();
-        var cut = Cut.of(times, new long[] {times[0]}, Ratio.of(1).by(rate), rate);
+        var cut = Cut.of(times, new long[] {times[0]}, new Pictures(times, times).end(Ratio.of(1).by(rate), 0), rate);
         assertThat(cut.frames()).isEqualTo(2157);
         assertThat(cut.piece(0).frames()).as("4.004 s").isEqualTo(96);
         assertThat(cut.count()).isEqualTo(23);

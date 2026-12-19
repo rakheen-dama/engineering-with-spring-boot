@@ -7,10 +7,13 @@ import com.engineeringwithspringboot.showcase.youtube.processing.support.Interru
 import com.engineeringwithspringboot.showcase.youtube.processing.support.OurFault;
 import io.temporal.activity.Activity;
 import io.temporal.activity.ActivityExecutionContext;
+import io.temporal.api.workflow.v1.PendingActivityInfo;
 import io.temporal.client.ActivityCanceledException;
 import io.temporal.client.ActivityCompletionException;
+import io.temporal.common.converter.DefaultDataConverter;
 import io.temporal.failure.ApplicationFailure;
 import java.time.Instant;
+import java.util.Optional;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
 import org.slf4j.Logger;
@@ -40,6 +43,12 @@ public final class Attempt {
     public record Notes(String task, int begun, int refused, int unstored, String away, Instant since) {
 
         public static final Notes NONE = new Notes(null, 0, 0, 0, null, null);
+
+        /** Those of a task that isn't finished, as Temporal has them. */
+        public static Notes of(PendingActivityInfo info) {
+            return !info.hasHeartbeatDetails() ? NONE : Optional.ofNullable(DefaultDataConverter.STANDARD_INSTANCE
+                    .fromPayloads(0, Optional.of(info.getHeartbeatDetails()), Notes.class, Notes.class)).orElse(NONE);
+        }
 
         Notes begin() {
             return new Notes(task, begun + 1, refused, unstored, null, null);

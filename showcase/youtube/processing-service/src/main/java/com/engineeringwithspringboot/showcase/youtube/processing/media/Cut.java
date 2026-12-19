@@ -12,24 +12,28 @@ import java.util.List;
  * @param rate   pictures a second
  * @param zero   the time in the chunks that is the clip's 0
  * @param frames how many pictures the clip has
+ * @param last   the number of the source's last picture: the clip may go on after it
  */
-public record Cut(Ratio rate, Ratio zero, long frames, List<Chunk> chunks) {
+public record Cut(Ratio rate, Ratio zero, long frames, Long last, List<Chunk> chunks) {
 
     /** @param seek where to look for its keyframe; {@code from}, {@code to}: its first and last piece */
     public record Chunk(int index, Ratio seek, int from, int to) {
     }
 
-    /** {@code first}: the number of its first picture. */
-    public record Piece(int index, long first, long frames, Chunk chunk) {
+    /**
+     * @param first the number of its first picture
+     * @param held  when the source's last picture is over before this piece begins: the number of that one, which is shown all
+     *              through it. Else null
+     */
+    public record Piece(int index, long first, long frames, Chunk chunk, Long held) {
     }
 
     private static final Ratio SPARE = Ratio.of(1, 2);
 
-    /** From the times of all pictures and of the keyframes among them, both in microseconds and in order. */
-    static Cut of(long[] pictures, long[] keyframes, Ratio frameTime, Ratio rate) {
+    /** From the times of all pictures and of the keyframes among them, both in microseconds and in order, and when it ends. */
+    static Cut of(long[] pictures, long[] keyframes, Ratio end, Ratio rate) {
         var origin = micros(pictures[0]);
-        var last = micros(pictures[pictures.length - 1]);
-        long frames = Math.max(1, last.minus(origin).plus(frameTime).times(rate).round());
+        long frames = Math.max(1, end.minus(origin).times(rate).round());
         // A sixteenth of a picture later, so that taking every second one of 60 a second never hangs on a rounded half.
         var zero = origin.plus(Ratio.of(1, 16).by(rate));
 
@@ -39,7 +43,8 @@ public record Cut(Ratio rate, Ratio zero, long frames, List<Chunk> chunks) {
             keys[0] = pictures[0];
             System.arraycopy(keyframes, 0, keys, 1, keyframes.length);
         }
-        var cut = new Cut(rate, zero, frames, List.of());
+        long last = micros(pictures[pictures.length - 1]).minus(zero).times(rate).round();
+        var cut = new Cut(rate, zero, frames, last, List.of());
         var chunks = new ArrayList<Chunk>();
         int key = 0;
         int usedLast = -1;
@@ -60,7 +65,7 @@ public record Cut(Ratio rate, Ratio zero, long frames, List<Chunk> chunks) {
             chunks.add(new Chunk(chunks.size(), keyframe.plus(after), piece, piece));
             usedLast = key;
         }
-        return new Cut(rate, zero, frames, List.copyOf(chunks));
+        return new Cut(rate, zero, frames, last, List.copyOf(chunks));
     }
 
     private static Ratio micros(long time) {
@@ -85,7 +90,8 @@ public record Cut(Ratio rate, Ratio zero, long frames, List<Chunk> chunks) {
     public Piece piece(int index) {
         long first = index * size();
         var chunk = chunks.stream().filter(c -> c.to() >= index).findFirst().orElseThrow();
-        return new Piece(index, first, index == count() - 1 ? frames - first : size(), chunk);
+        return new Piece(index, first, index == count() - 1 ? frames - first : size(), chunk,
+                last != null && first > last ? last : null);
     }
 
     /** In seconds. */
