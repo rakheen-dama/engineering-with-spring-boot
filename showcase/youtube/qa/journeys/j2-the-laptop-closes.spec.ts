@@ -90,7 +90,12 @@ test("J2 the laptop closes halfway through an upload", async ({ journey }) => {
   await test.step("4. finishing again, twice", async () => {
     for (const time of ["once", "twice"]) expect((await mara.call("POST", `/api/uploads/${id}/finish`)).status(), time).toBe(202);
     finishedAgain = Date.now();
-    expect(await resultOf(id, await theOnlyRun(id))).toEqual({ outcome: "published" });
+    // The clip is ready a moment before its run ends: the run still has to take its work files away.
+    const run = await within(15, "the run has ended", async () => {
+      const only = await theOnlyRun(id);
+      return only.status !== "running" && only;
+    });
+    expect(await resultOf(id, run)).toEqual({ outcome: "published" });
   });
 
   await test.step("5. Tomas asks for that upload's addresses", async () => {

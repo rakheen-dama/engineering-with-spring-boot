@@ -6,7 +6,7 @@
 //   REFS=1: H.264 in 10 bit 4:4:4 with 16 reference pictures, so that the memory is held and not only touched
 import { readdirSync, writeFileSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { ask, clip, docker, dockerLater, ended, ff, FILES, made, say, sleep, sql, upload } from "./mischief-tools.mjs";
+import { ask, clip, docker, dockerLater, ended, ff, FILES, made, say, sleep, took, upload } from "./mischief-tools.mjs";
 
 const [mb, minutes, count] = [Number(process.argv[2] ?? 70), Number(process.argv[3] ?? 6), Number(process.argv[4] ?? 1)];
 const honest = `${import.meta.dirname}/../files/${readdirSync(`${import.meta.dirname}/../files`).find((f) => f.startsWith("twelve-"))}`;
@@ -57,7 +57,6 @@ say(execFileSync("ffprobe", ["-v", "error", "-show_entries", "stream=codec_name,
 
 const alone = await upload("tomas", honest, "QA hungry: the honest clip, alone");
 await ended("tomas", alone, 120);
-const took = (id) => sql(`SELECT round(extract(epoch FROM ready_at - uploaded_at)::numeric, 1) FROM clips WHERE id = '${id}'`)[0][0];
 say(`an honest clip of 12 s, alone: ready after ${took(alone)} s`);
 
 const killed = () => Number(docker("exec", "showcase-youtube-processing-service-1", "sh", "-c", "grep '^oom_kill ' /sys/fs/cgroup/memory.events | cut -d' ' -f2"));

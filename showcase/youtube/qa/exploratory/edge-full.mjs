@@ -8,13 +8,14 @@ const [rounds, atOnce] = [Number(process.argv[2] ?? 1), Number(process.argv[3] ?
 const state = () => docker("inspect", "-f", "{{.RestartCount}} {{.State.StartedAt}} oom={{.State.OOMKilled}}", "showcase-youtube-edge-1");
 const before = state();
 say(`the edge: restarts, started ${before}`);
+const limit = Number(docker("inspect", "-f", "{{.HostConfig.Memory}}", "showcase-youtube-edge-1")) / 2 ** 20;
 let going = true, bytes = 0, files = 0, failed = 0;
 const looks = (async () => {
   while (going) {
     const seen = await dockerLater("exec", "showcase-youtube-edge-1", "sh", "-c", "cat /sys/fs/cgroup/memory.current; grep -E '^(anon|file|slab|shmem) ' /sys/fs/cgroup/memory.stat | tr '\\n' ' '; echo; grep -E '^(max|oom|oom_kill) ' /sys/fs/cgroup/memory.events | tr '\\n' ' '; echo; du -sm /var/cache/nginx/media | cut -f1").catch((e) => `gone: ${e.message.slice(0, 80)}`);
     const [current, stat, events, cache] = seen.split("\n");
     if (cache === undefined) say(`     ${seen}`);
-    else say(`     ${(bytes / 2 ** 20).toFixed(0)} MiB fetched, cache ${cache} MiB; memory ${(current / 2 ** 20).toFixed(1)} of 64 MiB: ${stat.replace(/(\d+)/g, (n) => (n / 2 ** 20).toFixed(1))}; ${events}`);
+    else say(`     ${(bytes / 2 ** 20).toFixed(0)} MiB fetched, cache ${cache} MiB; memory ${(current / 2 ** 20).toFixed(1)} of ${limit} MiB: ${stat.replace(/(\d+)/g, (n) => (n / 2 ** 20).toFixed(1))}; ${events}`);
     await sleep(2000);
   }
 })();

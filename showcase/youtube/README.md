@@ -119,7 +119,7 @@ Each is the lesson's tested answer; [ORIGIN.md](ORIGIN.md) has the assumptions a
 - A caller token per link between two services, and each opens only its own paths. Every service has its own key to storage, for its own
   prefixes.
 - An outage isn't a failure: while storage or video-service is away, a clip waits, for up to 24 hours. Trouble of our own, such as a full
-  disk, is tried again as well. Only a file that ffmpeg refuses, or a clip whose runs failed five times, ends with a refusal.
+  disk, is tried again as well. Only a file that ffmpeg refuses, or a clip whose step was killed or whose runs failed five times, ends with a refusal.
 - An outage is one line in the log when it begins and one when it ends, from whoever notices, however many requests see it.
 - No signed address and no token is in a log or a trace.
 
@@ -130,11 +130,11 @@ scripts are in `qa/`.
 
 | | |
 |---|---|
-| `up` on an empty system with the images there | 16 to 19 s (4 times) |
+| `up` on an empty system with the images there | 16 to 19 s (5 times) |
 | From the end of an upload until the clip can be watched: 12 s / 60 s / 90 s of video | about 5 s / 16 s / 26 to 40 s |
-| `down` and `up` in the middle of a clip | every service ready 17.7 s after `up` began, the clip 25.2 s; 47 tries for 45 pieces |
-| processing-service killed in the middle of a clip | ready after 5.4 to 6.3 s, the clip after 23.4 to 26.4 s, with 46 to 48 tries for 45 pieces (3 times) |
-| Storage gone for two minutes in the middle of a clip | the clip is ready 27 to 31 s after it is back (3 times) |
+| `down` and `up` in the middle of a clip | every service ready 17.5 to 17.7 s after `up` began, the clip 25.2 to 27.1 s; 47 tries for 45 pieces (twice) |
+| processing-service killed in the middle of a clip | ready after 5.4 to 6.3 s, the clip after 23.4 to 26.4 s, with 46 to 48 tries for 45 pieces (4 times) |
+| Storage gone for two minutes in the middle of a clip | the clip is ready 23 to 31 s after it is back (5 times) |
 
 About 5 s of the second line are storage's: it looks at its events every 5 s.
 
@@ -177,10 +177,10 @@ when one was killed, the other finished it with 48 tries for 45 pieces.
 |---|---|---|---|---|
 | gateway | 448m | 192m | 244 MiB | 292 MiB |
 | video-service | 512m | 224m | 340 MiB | 383 MiB |
-| processing-service | 1536m | 256m, and ffmpeg three times | 341 to 608 MiB | 657 MiB |
+| processing-service | 1536m | 256m, and ffmpeg three times | 341 to 608 MiB | 657 MiB; more with files made to need it ("Known limits") |
 | postgres | 384m | – | 54 MiB | 54 MiB |
 | redis | 96m | – | 12 MiB | 13 MiB |
-| rustfs (storage) | 384m | – | 41 MiB | 86 MiB |
+| rustfs (storage) | 384m | – | 41 MiB | 169 MiB, with 20 viewers and then flat out |
 | temporal | 384m | – | 138 MiB | 154 MiB |
 | edge | 256m | – | 34 MiB | all of it, 93 MiB of which it needs (below) |
 | storage-events | 32m | – | 9 MiB | 9 MiB |
@@ -197,7 +197,7 @@ the cache holds, with files of 40 MB going up through the same container:
 | Edge | Memory it can't give back, at most | Files fetched | Asked for twice | Uploads of 40 MB | Killed |
 |---|---|---|---|---|---|
 | 64 MB | 37 to 47 MiB of 64 | 8,307 to 9,783 | 0 | 76 to 114 | not in these 3 runs, but 4 and 6 times within a minute in two others |
-| 256 MB | 68 to 76 MiB of 256 | 10,850 to 12,565 | 0 | 79 to 122, none broke off | never: 5 runs, and 4 rounds of the two others |
+| 256 MB | 61 to 76 MiB of 256 | 10,850 to 14,024 | 0 | 79 to 122, none broke off | never: 6 runs, and 5 rounds of the two others |
 
 "The two others" are a minute at that pace and then every file once, as `qa/exploratory/edge-full.mjs` fetches them. Whether an edge dies is luck; how much it holds isn't, so the
 check fails when that is over half of the limit. Hardest of all, 64 files at once, held 93 MiB of 256. The rest of the limit fills with copies of files, which the kernel gives back.
@@ -249,6 +249,9 @@ everything. The user journeys are Playwright specs in [`qa/`](qa/README.md), fro
 - ffmpeg runs in the service's own container. Somebody who broke out of ffmpeg could reach storage, Temporal and video-service. A sandbox
   or a small virtual machine per file belongs to the second pass.
 - A maker with a very large file can make others wait: clips share three slots. Each clip has at most 12 pieces in the queue, so they take turns.
+- AVI, MPEG-TS, fragmented MP4 and browser recordings don't say how long they should be. One that was cut off is published as a shorter clip, without a word.
+- Three files at once that are made to need much memory bring processing-service close to its limit: 1,480 of 1,536 MiB, with nothing killed.
+- A clip whose step is killed five times, for example because another file used up the memory, is refused as too demanding, although it is fine.
 
 **Locally**
 - Temporal is its development server, which isn't meant for production. One storage node, plain HTTP, and the secrets in `.env`.

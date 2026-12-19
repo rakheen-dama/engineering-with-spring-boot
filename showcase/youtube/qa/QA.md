@@ -1,5 +1,64 @@
 # QA summary: youtube (Benchreel)
 
+## Run 2: local, after the fixes
+
+**Run:** 2026-12-19 (03:42 to 04:23 UTC), local (Docker Compose), commit `91fe242`, three new images, after `run.sh reset`. By an agent that built none of the app and
+none of the fixes. The report folder `qa/reports/2026-12-19-final/` is local and not committed.
+
+**All findings of run 1 that were to be fixed are gone. 7 of 8 journeys passed in one run (12.4 min); J2 failed through its own check and passed alone once that was
+corrected. No blocker, no major finding, 1 new minor one.**
+
+### Journeys (03:56:43–04:09 UTC)
+
+| | Result | Key numbers |
+|---|---|---|
+| J1 from a file to a clip that plays | ✅ 1.1 min | ready 6.9 s after the upload, picture after 917 ms, 9 tries |
+| J2 the laptop closes | ❌ the test, then ✅ 33 s | parts 5 to 8 sent, ready 5.1 s after the last |
+| J3 the network gets slow | ✅ 2.3 min | 720p, 480p, 240p, 480p, 720p; 0 stalls; only 240p from 16.0 s after the drop; 480p 8.1 s after the return |
+| J4 carry on elsewhere | ✅ 1.6 min | "isn't being saved" 4.9 s after the kill; opened again at 1:05, browser 2 was at 1:07 |
+| J5 storage tells us twice | ✅ 1.5 min | ready 28 s after the start, 45 tries |
+| J6 killed in the middle | ✅ 2.2 min | service ready after 6.0 s, clip after 25.0 s, 48 tries: exactly the limit |
+| J7 storage is gone | ✅ 3.2 min | upload refused after 86 ms; clip C ready 26.2 s after storage's start, 48 tries |
+| J8 files that aren't | ✅ 20 s | refused after 1.5 to 6.4 s, the good one ready after 9.3 s |
+
+**J2** asked Temporal for the run's result as soon as the clip was `ready`. The run still takes its work files away then, and it ended 239 ms after that: one run, "published". The
+journey now waits up to 15 s for the run to end; what it requires is the same.
+
+### The findings of run 1
+
+| | Now | Shown by |
+|---|---|---|
+| M1 the edge is killed for memory | gone | 256 MB. 207 clips, 1,612 MiB, after a fresh `down` and `up`. `watchers.mjs`: 14,024 files, 83 uploads of 40 MB, at most 61 MiB that it couldn't give back, nothing asked for twice. `edge-full.mjs 1 16`: 6,880 files, none failed. No `oom` in Docker's events, no restart |
+| M2 sound after the last picture is thrown away | gone | `slides` 20 s, `still-at-the-end` 20 s, `one-picture-and-a-talk` 30 s |
+| the same at 50 and 60 pictures a second (found by a review) | right | four files with 301, 301, 51 and 61 pictures and 9 s more of sound: every picture after the last one shows it, 225 of 225 and 270 of 270, in all three qualities (44 to 53 dB; any other picture at most 10). The still isn't empty, and right also where it comes from that part |
+| m1 a cut-off file is published | gone | refused as `damaged` (twice). Not for formats that don't know their length: README, "Known limits" |
+| m2 `down` loses positions | gone | Ines's last report was 23, right before `down`; after `up` it is 23. The clip was ready 27.1 s after `up` began, with 47 tries and one run, and the half upload went on from its 4 parts |
+| m3 tries disappear from the map | gone | `hungry.mjs 48`: 20 tries before the refusal, 20 after it |
+| m4 three hungry files: 1,480 of 1,536 MiB | stays, a stated limit | one hungry file and an honest one: 1,255 MiB, nothing killed, the honest clips ready after 11 and 13 s with 9 tries. Three at once weren't tried again |
+| m5 the cache isn't counted after a restart | gone | 82 MiB before a restart of the edge, 4 KiB once it answers again |
+
+### New, and open
+
+- **n1 (minor). A file that needs too much memory is sometimes refused as `damaged`, not `too-demanding`.** In this run the third refusal of one piece came from the encoder (`x264 [error]: malloc of size … failed`,
+  exit 187), and `Tools` counts only `Cannot allocate memory` as a limit. In run 1 the third was such a line. The clip is refused either way; the maker reads the less fitting reason.
+  Reproduce: `node exploratory/hungry.mjs 48`.
+
+### What else was run
+
+- **Tests, all forced:** 615 in Java, none failed or skipped (gateway 228, video-service 174, processing-service 185 and 13 in its image, contracts 14, the main flow 1); the page's 30 unit tests and 57 browser
+  tests (4 more only take pictures, when asked to).
+- **Odd files:** all 21 as they should be. **Run 1's two noise cases weren't noise:** the script wrote zeros. With real noise in the middle the clip is published whole (20 s), with noise to the end it is refused as `damaged`.
+- **On the system after the last reset:** `access.mjs`, 166 checks, all as expected; `books.mjs --deep`: 13 clips ready, whole and decoded, 3 refused with a reason that fits, no work files, no open upload, the one saved position the same in Redis and Postgres.
+- **Logs:** no ERROR from a service of Benchreel, and 7 warnings in the journeys, each about something that was stopped or a bad file. Storage wrote 8 about the altered signatures that `access.mjs` sends. One stack trace, at level INFO: Tomcat's own, about the
+  header that `access.mjs` makes too large. None of the 12 secrets, no watching address and no usable signature in any log.
+- **Memory peaks in the journeys** (MiB): processing-service 637, video-service 337, gateway 240, Temporal 136, storage 94, Jaeger 78, Postgres 55, Redis 13, relay 9, edge 8. Highest sum at one moment 1,504.
+
+### Not done
+
+Every check after the journeys ran once, the files at 50 and 60 a second and the cut-off one apart. Not repeated: the outages of `away.mjs`, `crowd.mjs`, `page.spec.ts`, two instances, traces; and what run 1 lists below under "Not checked" holds here too.
+Known weaknesses of the scripts, from a review and not fixed: `upload()` takes a part for done although its report failed; `dockerLater` has no time limit, and a half-made test file would be used again; `edge-viewers.mjs` and `crowd.mjs` end
+with an exception when an upload or a watch answer fails; `viewers.mjs` accepts `busy` with a 502 or 504.
+
 ## Run 1: local, the first run
 
 **Run:** 2026-12-19 (2026-12-18 23:32 to 2026-12-19 00:57 UTC), local (Docker Compose), commit `b6c5ebe`, after `run.sh reset` and `up` with a

@@ -146,6 +146,8 @@ export function made(file, make) {
   return path;
 }
 export const sql = (q) => docker("exec", name("postgres"), "psql", "-U", "postgres", "-d", "videos", "-XqAt", "-F", "\t", "-c", q).split("\n").filter(Boolean).map((l) => l.split("\t"));
+/** Seconds from the end of the upload until the clip was ready, or refused. */
+export const took = (id) => Number(sql(`SELECT round(extract(epoch FROM coalesce(ready_at, changed_at) - uploaded_at)::numeric, 1) FROM clips WHERE id = '${id}'`)[0][0]);
 export const inStorage = (prefix) => {
   const keys = [];
   let token = "";

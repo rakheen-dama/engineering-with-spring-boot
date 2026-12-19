@@ -5,11 +5,10 @@
 //   node exploratory/crowd.mjs long            ten minutes, and a short clip of the other maker behind it
 import { execFileSync } from "node:child_process";
 import { readdirSync } from "node:fs";
-import { docker, ended, ff, inStorage, made, must, say, sleep, sql, until, upload, clip, ask } from "./mischief-tools.mjs";
+import { docker, ended, ff, inStorage, made, must, say, sleep, sql, took, until, upload, clip, ask } from "./mischief-tools.mjs";
 
 const folder = `${import.meta.dirname}/../files`;
 const file = (n) => `${folder}/${readdirSync(folder).find((f) => f.startsWith(n))}`;
-const took = (id) => Number(sql(`SELECT round(extract(epoch FROM coalesce(ready_at, changed_at) - uploaded_at)::numeric, 1) FROM clips WHERE id = '${id}'`)[0][0]);
 let wrong = 0;
 
 /** The most that the work folder, the temporary files in storage and the service's memory held meanwhile. */
