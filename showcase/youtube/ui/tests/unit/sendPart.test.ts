@@ -37,13 +37,15 @@ class Wire {
   }
 }
 
+const PART = 20_000;
+
 function sending(t: { mock: typeof test.mock }) {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   Object.assign(globalThis, { XMLHttpRequest: Wire });
   const cut = new AbortController();
   const seen: number[] = [];
   let outcome: unknown;
-  void sendPart("door", new Blob(["x"]), (b) => seen.push(b), cut.signal).then((o) => (outcome = o));
+  void sendPart("door", new Blob([new Uint8Array(PART)]), (b) => seen.push(b), cut.signal).then((o) => (outcome = o));
   const pass = async (ms: number) => {
     t.mock.timers.tick(ms);
     for (let i = 0; i < 5; i++) await Promise.resolve();
@@ -66,7 +68,7 @@ test("a part may take as long as it likes, if bytes move", async (t) => {
   assert.equal(wire.aborted, false);
 });
 
-test("30 s without a byte is no answer, also when all of it has been sent", async (t) => {
+test("30 s without a byte is no answer", async (t) => {
   const { wire, pass, outcome } = sending(t);
   wire.upload.onprogress!({ loaded: 1000 });
   await pass(20_000);
@@ -74,6 +76,17 @@ test("30 s without a byte is no answer, also when all of it has been sent", asyn
   await pass(10_000);
   assert.deepEqual(outcome(), { status: 0, etag: null });
   assert.equal(wire.aborted, true);
+});
+
+// The browser counts what it has given to the system, and the system may hold the last of it for long on a slow line.
+test("all of it handed over: the answer may take two minutes, and no longer", async (t) => {
+  const { wire, pass, outcome } = sending(t);
+  wire.upload.onprogress!({ loaded: PART });
+  await pass(119_000);
+  assert.equal(wire.aborted, false);
+  await pass(1_000);
+  assert.equal(wire.aborted, true);
+  assert.deepEqual(outcome(), { status: 0, etag: null });
 });
 
 test("discarded: cut off at once", async (t) => {

@@ -1,7 +1,7 @@
 # The edge: watching
 
 nginx at `http://localhost:31140` (`WATCH_BASE_URL`), configured in `edge/`. It checks a token, then answers from its cache or asks
-storage. Published files never change, so they are kept for good (up to 512 MB, the least recently used go first), also while
+storage. Published files never change, so they are kept until the edge starts again (512 MB, the least recently used go first; a burst can go over it for some seconds), also while
 storage is away. In production this is a CDN with its own signed addresses.
 
 ## The address

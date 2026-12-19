@@ -77,6 +77,9 @@ Each has a test. PLAN.md explains them.
 
 - **The edge keeps what it has for as long as there is room, and storage's address for 5 s.** Published files don't change, so a copy
   is as good as the original.
+- **The edge has 256 MB, far more than nginx needs,** because pieces on their way into its cache pile up in memory
+  before the disk has them. QA found it killed at 64 MB. It begins empty at every start: nginx doesn't count what is left from before for a minute,
+  and an edge that was killed again and again filled 1.5 GB.
 - **The upload door passes none of the sender's headers on.** A part's signature covers the host and nothing else. Storage refuses
   `x-amz-*` headers that aren't signed, so nobody could have had it copy somebody else's file; the door doesn't leave that to storage.
 - **Up to three uploads are cut at the same time,** not one, as the plan has it. Cutting needs a little over twice the file in work

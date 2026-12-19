@@ -5,6 +5,8 @@ import type { Door } from "./uploadJob.ts";
  * slow line three parts at once take minutes, and one given up begins again from nothing.
  */
 const STANDSTILL_MS = 30_000;
+/** Once the browser has given all of it to the system, nothing moves any more that it could see; a slow line may need a while for the rest. */
+const ANSWER_MS = 120_000;
 
 /** XMLHttpRequest, because fetch can't tell how far a body has got. */
 export const sendPart: Door["send"] = (url, bytes, progress, signal) =>
@@ -23,7 +25,7 @@ export const sendPart: Door["send"] = (url, bytes, progress, signal) =>
       if (loaded > furthest) {
         furthest = loaded;
         clearTimeout(standstill);
-        standstill = setTimeout(stop, STANDSTILL_MS);
+        standstill = setTimeout(stop, loaded < bytes.size ? STANDSTILL_MS : ANSWER_MS);
       }
       progress(loaded);
     };

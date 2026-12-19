@@ -182,14 +182,29 @@ when one was killed, the other finished it with 48 tries for 45 pieces.
 | redis | 96m | – | 12 MiB | 13 MiB |
 | rustfs (storage) | 384m | – | 41 MiB | 86 MiB |
 | temporal | 384m | – | 138 MiB | 154 MiB |
-| edge | 64m | – | 34 MiB | 34 MiB |
+| edge | 256m | – | 34 MiB | all of it, 93 MiB of which it needs (below) |
 | storage-events | 32m | – | 9 MiB | 9 MiB |
 | jaeger | 384m | – | 79 MiB | 110 MiB |
-| **Total** | **4.1 GiB of limits** | | **1.3 to 1.5 GiB** | |
+| **Total** | **4.3 GiB of limits** | | **1.3 to 1.5 GiB** | |
 
 Measured with `docker stats`, every 10 s during the journeys and about every 3 s under load.
 
-**Disk.** Storage keeps the original and the published files: a full run of the journeys leaves about 0.7 GB. The work volume needs about 1.1 GB
+**Why the edge has 256 MB when nginx needs 4.** What it writes into its cache waits in memory until it is on the disk, and the kernel can't take that
+back. In a burst it lets 60 to 70 MB pile up before the first of it is written. With a limit of 64 MB the edge was killed for that in some runs, and
+the uploads on their way went with it. `qa/load/watchers.mjs` has 20 viewers fetch what they watch at a player's pace and then everything, 16 files at once, from more clips than
+the cache holds, with files of 40 MB going up through the same container:
+
+| Edge | Memory it can't give back, at most | Files fetched | Asked for twice | Uploads of 40 MB | Killed |
+|---|---|---|---|---|---|
+| 64 MB | 37 to 47 MiB of 64 | 8,307 to 9,783 | 0 | 76 to 114 | not in these 3 runs, but 4 and 6 times within a minute in two others |
+| 256 MB | 68 to 76 MiB of 256 | 10,850 to 12,565 | 0 | 79 to 122, none broke off | never: 5 runs, and 4 rounds of the two others |
+
+"The two others" are a minute at that pace and then every file once, as `qa/exploratory/edge-full.mjs` fetches them. Whether an edge dies is luck; how much it holds isn't, so the
+check fails when that is over half of the limit. Hardest of all, 64 files at once, held 93 MiB of 256. The rest of the limit fills with copies of files, which the kernel gives back.
+
+**Disk.** The edge's cache has 512 MB, and more for some seconds: nginx makes room every 10 s, so a burst of
+50 MB/s took it to 1,050 MB at most.
+Storage keeps the original and the published files: a full run of the journeys leaves about 0.7 GB. The work volume needs about 1.1 GB
 for one file of 500 MB while it is cut, and up to three are cut at a time, so allow 3.3 GB [estimate]; it is empty in between. In production,
 size that volume by slots times the largest file.
 
@@ -222,6 +237,7 @@ everything. The user journeys are Playwright specs in [`qa/`](qa/README.md), fro
 - If storage opens an upload but its answer is lost, that upload stays there, empty. In production a lifecycle rule removes such ones.
 
 **Watching**
+- The edge begins with an empty cache whenever it starts. If it dies while storage is away, clips stop until storage is back.
 - A signed address works for whoever has it, until it expires. The token is MD5, which is what nginx's module knows.
 - A position that was saved less than 5 seconds before Redis died is lost.
 - Viewing numbers come from the server, but a report isn't checked against the numbers that were given out. Somebody who calls the API with a made-up

@@ -198,7 +198,7 @@ Each layer is longer than the one inside it. From PLAN.md, "Timeouts".
 
 | Call | Limit | Tries |
 |---|---|---|
-| browser → gateway | 12 s; a part to the upload door: given up after 30 s in which no byte moved, however long it takes in all | the page shows a button; parts are sent again by themselves, 3 times |
+| browser → gateway | 12 s; a part to the upload door: given up after 30 s in which no byte moved, however long it takes in all; once all of it is handed to the system, after 2 min without an answer | the page shows a button; parts are sent again by themselves, 3 times |
 | gateway → services | 1 s to connect, 10 s | none |
 | video-service → storage | 2 s a try, 5 s in all; putting the file together: 8 s, then 202 | the SDK's |
 | video-service → Redis, a database connection | 500 ms, 1 s | none |

@@ -75,6 +75,9 @@ clip down: roughly 400 MB in storage for a full run (estimated from the files' s
   plays; the watching address expires while a clip plays; after an upgrade, a clip from before plays where somebody left off. About 4 minutes.
 - `exploratory/recovery.mjs`: every container killed once and started again, with the seconds until what it does works.
 - `exploratory/down-up.mjs`: `run.sh down` and `up` in the middle of a clip. `exploratory/two-processing.mjs`: a second processing-service joins and dies.
+- `load/watchers.mjs`: viewers who really fetch what they watch, first at a player's pace, then flat out, with uploads beside them, and the edge's memory. `viewers.mjs` and
+  `outage.mjs` never fetch a piece, which is how an edge that was killed for memory went unnoticed. It wants a full shelf (`load/full-shelf.mjs` copies the ready clips,
+  about a minute; `../run.sh reset` takes them away) and a fresh `down` and `up`. Two minutes.
 - `load/viewers.mjs [viewers] [seconds] [pause]`: many viewers open clips and report positions. It looks for wrong or lost answers; its times mean
   something on a quiet machine only. Never beside a journey.
 - `load/outage.mjs [container] [seconds away] [viewers] [seconds]`: the same viewers while a clip is transcoded and Postgres (or Redis, or video-service)
