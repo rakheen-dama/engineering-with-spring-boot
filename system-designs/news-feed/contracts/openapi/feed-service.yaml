@@ -1,0 +1,29 @@
+openapi: 3.1.0
+info:
+  title: feed-service
+  version: "1"
+paths:
+  /feed:
+    get:
+      summary: What the accounts you follow have posted, newest first
+      parameters:
+        - { name: X-User-Id, in: header, required: true, description: "The signed-in user; stands in for a token", schema: { type: string, pattern: "^[A-Za-z0-9_-]{1,64}$" } }
+        - { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
+        - { name: cursor, in: query, description: "The last page's nextCursor; opaque", schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { type: object, properties: { postId: { type: string }, authorId: { type: string }, content: { type: string }, createdAt: { type: string, format: date-time } } } }
+                  nextCursor: { type: [string, "null"], description: Null after the last page }
+                  partial: { type: boolean, description: "Some posts are missing because another service doesn't answer" }
+        "400": { description: "Not a cursor, or a page size out of range" }
+        "503": { description: The posts can't be read at the moment }
+  /internal/fanout:
+    post:
+      summary: "Episode 4's ❌ option only: copy a post to its followers' feeds now (body: events/post-created.schema.json)"
+      responses: { "204": { description: Copied } }

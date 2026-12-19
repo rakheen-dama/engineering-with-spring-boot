@@ -1,0 +1,60 @@
+openapi: 3.1.0
+info:
+  title: post-service
+  version: "1"
+  description: Every post. Ids are UUIDv7, so they sort by the time the post was made.
+paths:
+  /posts:
+    post:
+      summary: Post
+      parameters:
+        - { name: X-User-Id, in: header, required: true, description: "The signed-in user; stands in for a token", schema: { type: string, pattern: "^[A-Za-z0-9_-]{1,64}$" } }
+      requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/Draft" } } } }
+      responses:
+        "201": { description: "Saved. It shows up in the followers' feeds within a minute", content: { application/json: { schema: { $ref: "#/components/schemas/Post" } } } }
+        "400": { description: "No text, or more than 2,000 characters" }
+  /posts/{postId}:
+    put:
+      summary: Edit a post
+      parameters:
+        - { name: X-User-Id, in: header, required: true, description: "The signed-in user; stands in for a token", schema: { type: string, pattern: "^[A-Za-z0-9_-]{1,64}$" } }
+        - { name: postId, in: path, required: true, schema: { type: string } }
+      requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/Draft" } } } }
+      responses:
+        "200": { description: "Saved. Readers may see the old text for up to a minute", content: { application/json: { schema: { $ref: "#/components/schemas/Post" } } } }
+        "403": { description: Somebody else's post }
+        "404": { description: No such post }
+  /internal/posts/batch:
+    post:
+      summary: Posts by id, as many of them as exist, in any order
+      requestBody: { content: { application/json: { schema: { type: object, properties: { postIds: { type: array, maxItems: 100, items: { type: string } } } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Post" } } } } }
+  /internal/authors/{authorId}/posts:
+    get:
+      summary: An author's posts, newest first
+      parameters:
+        - { name: authorId, in: path, required: true, schema: { type: string } }
+        - { name: before, in: query, description: Only posts older than the one with this id, schema: { type: string } }
+        - { name: limit, in: query, required: true, schema: { type: integer, minimum: 1, maximum: 200 } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Ref" } } } } }
+  /internal/authors/posts:
+    post:
+      summary: The newest posts of many authors together, newest first (a query for each author)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                authorIds: { type: array, maxItems: 1000, items: { type: string } }
+                before: { type: [string, "null"] }
+                limit: { type: integer, minimum: 1, maximum: 200 }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Ref" } } } } }
+components:
+  schemas:
+    Draft: { type: object, required: [content], properties: { content: { type: string, minLength: 1, maxLength: 2000 } } }
+    Ref: { type: object, properties: { postId: { type: string }, authorId: { type: string } } }
+    Post: { type: object, properties: { postId: { type: string }, authorId: { type: string }, content: { type: string }, createdAt: { type: string, format: date-time } } }

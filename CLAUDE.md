@@ -929,6 +929,29 @@ Everything runs in small local containers, so absolute throughput isn't the stor
   archive key and event consumer, never the id alone (phones make ids, friends see them); a friendship needs both sides to
   accept. Measured 1.6 GiB in use with
   `--profile app` (4.2 GiB of limits).
+- **`system-designs/news-feed`** (episodes 1–11 + 4b, 7b, 10b; Hello Interview's FB News Feed breakdown): build green.
+  `knownBroken` fails in exactly fourteen classes (TimestampCursor, OnRead, InlinePublish, AfterSave, ListLayout, WholeJob,
+  PushEverything, FlagOnFollow, NoBackfill, Everyone, NoCache, ShardedCache, DayExpiry, FailOnOutage; all `*Test`, in
+  `system-tests`). Compose project `ewsb-news-feed`: `amazon/dynamodb-local:3.3.2` on 8010 **without `-sharedDb`** (each
+  access key has its own tables: that is the ownership, and in tests a key per system is the isolation; `OwnershipTest`),
+  `softwaremill/elasticmq-native:1.7.1` (SQS API) on 9324, three standalone `redis:8.12.1-alpine` on 6400–6402, Jaeger UI 16693 /
+  OTLP 4325; `--profile app` adds gateway 8100 (published), post-service 8101, follow-service 8102, feed-api and feed-worker (one
+  image, `feed.roles=api|worker`, 8103; feed-api `cpus: 1.0`). Low-level AWS SDK v2 clients; `DynamoMeter` (an
+  `ExecutionInterceptor`, a copy per service) asks for `ReturnConsumedCapacity` and makes each request a span: contracts and
+  `/internal/stats` read it. Post ids are UUIDv7 = sort key = cursor. Services: post (`posts` + index `by-author`, `StreamRelay`
+  → queue `feed-fanout`, Redis caches), follow (`follows` + `by-followee`, `accounts` with counts in the follow's transaction and
+  a sticky `celebrity` flag, `StreamRelay` → `feed-follows`), feed (`feed-entries`, `readers`; it reads the queues, so it
+  creates them: it starts first). `PrecomputedFeed` is the read path: the stored feed is complete down to `readers.complete_from`
+  (the floor), celebrities' posts are merged in, and a page that isn't full or reaches below the floor is built on read.
+  **That fallback repairs short feeds, so contracts must read pages no larger than what is stored** (`top(user, n)`,
+  `stored(user)`), or a ❌ option passes. A reader must have read once to be active (`activeReader`). `awaitWorkers()` waits
+  for follows and posts; it writes feed entries of its own, so count a post's copies with `stored`, not write units. Options: `posts.publish|cache|cache-expiry`, `follows.flag`,
+  `feed.cursor|build|layout|jobs|celebrities|on-follow|fanout-to|on-outage`. Seams: `PublishHook`, `CacheHook`, `FeedHooks`
+  (`Workers`), `TestClock`, `FreezableProxy`. post-service builds at most `posts.feed-reads-at-once` feeds at a time (without
+  it, on-read overload ran it out of memory). **Needs JDK 25.0.3 or newer:** on 25.0.1/25.0.2 virtual threads' timed waits can be
+  lost (JDK-8370887), and the gateways' check of pooled connections (news-feed, strava, top-k, news-aggregator) then hangs now and
+  then. Measured 1.2 GiB idle, 1.5 GiB after load with `--profile app` (3.7 GB of limits). Results in its README
+  (`load-tests/news-feed/measure.sh`: the `measure` task's sweeps, k6 pages and viral).
 - Never "fix" a failing contract test by weakening it. Fix the strategy, or document
   a real trade-off in the module README.
 - Next: key-technologies module ZooKeeper, with the `tech-module` skill (its own named compose project);

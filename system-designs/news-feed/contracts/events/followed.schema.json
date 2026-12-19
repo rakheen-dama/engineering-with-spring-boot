@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "followed.schema.json",
+  "title": "Followed",
+  "description": "Sent to the queue feed-follows when somebody follows an account for the first time. At least once, in no particular order.",
+  "type": "object",
+  "required": [
+    "followerId",
+    "followeeId"
+  ],
+  "properties": {
+    "followerId": {
+      "type": "string"
+    },
+    "followeeId": {
+      "type": "string",
+      "description": "The account that is followed."
+    }
+  }
+}

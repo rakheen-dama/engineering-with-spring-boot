@@ -1,0 +1,54 @@
+# post-service: every post, by id and by author. Named after the service
+# (spring.config.name), not application.yaml: the services share one classpath in system-tests.
+server:
+  port: 8101
+  tomcat:
+    accept-count: 1024     # the listen backlog: a burst of new connections waits instead of losing SYNs
+
+spring:
+  application:
+    name: post-service
+  threads:
+    virtual:
+      enabled: true
+  docker:
+    compose:
+      file: ../compose.yaml                        # the design's compose project (ewsb-news-feed)
+      lifecycle-management: start-only
+
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: false     # traces only: Jaeger takes no metrics
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4325/v1/traces   # Jaeger in compose.yaml
+
+aws:
+  dynamodb: http://localhost:8010
+  sqs: http://localhost:9324
+  region: eu-west-1
+  access-key: postservice      # DynamoDB Local keeps a separate set of tables for each access key
+  secret-key: local
+
+posts:
+  publish: stream             # episodes 4, 4b: inline ❌ | after-save ❌ | stream
+  cache: redundant            # episode 10: none ❌ | sharded ❌ | redundant
+  cache-expiry: staleness     # episode 10b: day ❌ | staleness
+  staleness: 1m               # the requirement: a reader may see something up to a minute old
+  fanout-queue: feed-fanout
+  relay-interval: 100ms       # how often the relay looks for new posts in the stream
+  feed-reads-at-once: 4       # feeds built on read (a query per account followed); more get a 503 (PostStoreLoadTest)
+  feed-url: http://localhost:8103       # used by publish=inline only
+  feed-timeout: 3s
+  redis:
+    nodes: redis://localhost:6400, redis://localhost:6401, redis://localhost:6402
+    prefix: "post:"
+    timeout: 200ms
+    retry-after: 1s           # how long a node that failed is left alone
