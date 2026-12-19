@@ -59,10 +59,10 @@ apps:
     lesson_services: [gateway, edge, video-service, processing-service, storage-events]
     lesson_infra: [postgres, redis, rustfs, temporal, nginx, jaeger]
     ui_idea: "Upload with progress; processing status per rendition; adaptive player that resumes where you left off"
-    status: approved                         # 2026-12-18 by the orchestrator (user delegated); plan in .claude/worktrees until its turn
+    status: deploy-plan                      # first pass done 2026-12-19: QA on Compose done, journeys pass (qa/QA.md); k3d, Helm and DEPLOYMENT.md come in the second pass
     approved_at: 2026-12-18
     may_commit: true
-    source_commit: null
+    source_commit: e45821e7910c75477c2e4d5dabb97663cd06a96f
 
   - id: top-k
     title: "YouTube top K: the most viewed videos"

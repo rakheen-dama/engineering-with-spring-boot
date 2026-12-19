@@ -1,0 +1,121 @@
+{
+  "playlist": "master.m3u8",
+  "still": "still.jpg",
+  "lengthSeconds": 12.0,
+  "sound": true,
+  "bytes": 7340032,
+  "qualities": [
+    {
+      "name": "720p",
+      "width": 1280,
+      "height": 720,
+      "bitsPerSecond": 2810000
+    },
+    {
+      "name": "480p",
+      "width": 854,
+      "height": 480,
+      "bitsPerSecond": 1290000
+    },
+    {
+      "name": "240p",
+      "width": 426,
+      "height": 240,
+      "bitsPerSecond": 520000
+    }
+  ],
+  "processing": {
+    "workflowId": "process-6f1c9d3e-2b4a-4c8d-9e0f-1a2b3c4d5e6f",
+    "state": "finished",
+    "steps": [
+      {
+        "step": "uploaded",
+        "state": "done",
+        "startedAt": null,
+        "endedAt": "2026-12-18T19:05:32.427Z"
+      },
+      {
+        "step": "checked",
+        "state": "done",
+        "startedAt": "2026-12-18T19:05:37.610Z",
+        "endedAt": "2026-12-18T19:05:38.020Z"
+      },
+      {
+        "step": "cut",
+        "state": "done",
+        "startedAt": "2026-12-18T19:05:38.020Z",
+        "endedAt": "2026-12-18T19:05:39.150Z"
+      },
+      {
+        "step": "transcoded",
+        "state": "done",
+        "startedAt": "2026-12-18T19:05:39.150Z",
+        "endedAt": "2026-12-18T19:05:44.480Z"
+      },
+      {
+        "step": "published",
+        "state": "done",
+        "startedAt": "2026-12-18T19:05:44.480Z",
+        "endedAt": "2026-12-18T19:05:44.900Z"
+      }
+    ],
+    "pieces": {
+      "total": 9,
+      "done": 9,
+      "tries": 10
+    },
+    "qualities": [
+      {
+        "name": "720p",
+        "pieces": [
+          {
+            "state": "done",
+            "tries": 1
+          },
+          {
+            "state": "done",
+            "tries": 2
+          },
+          {
+            "state": "done",
+            "tries": 1
+          }
+        ]
+      },
+      {
+        "name": "480p",
+        "pieces": [
+          {
+            "state": "done",
+            "tries": 1
+          },
+          {
+            "state": "done",
+            "tries": 1
+          },
+          {
+            "state": "done",
+            "tries": 1
+          }
+        ]
+      },
+      {
+        "name": "240p",
+        "pieces": [
+          {
+            "state": "done",
+            "tries": 1
+          },
+          {
+            "state": "done",
+            "tries": 1
+          },
+          {
+            "state": "done",
+            "tries": 1
+          }
+        ]
+      }
+    ]
+  }
+}

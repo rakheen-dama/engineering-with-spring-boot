@@ -78,5 +78,13 @@ include(
     ":digital-wallet:e2e-tests",
 )
 
+// youtube: Benchreel, short how-to clips from small workshops.
+include(
+    ":youtube:gateway",
+    ":youtube:video-service",
+    ":youtube:processing-service",
+    ":youtube:e2e-tests",
+)
+
 // The dashboard: starts, stops and watches the apps above (127.0.0.1:31000, never deployed).
 include(":dashboard:app")

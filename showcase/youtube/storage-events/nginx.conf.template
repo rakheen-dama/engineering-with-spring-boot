@@ -1,0 +1,34 @@
+# Where storage sends its events (contracts/storage.md). RustFS 1.0.7 looks at its event target once, at its own start;
+# if it can't be reached then, no events are sent until a restart. This relay is always up first, and passes each event on
+# to processing-service. When that doesn't answer, RustFS gets a 502, keeps the event on disk and sends it again.
+# In production a queue stands here.
+log_format events escape=json '{"time":"$time_iso8601","at":"storage-events","method":"$request_method","status":$status,'
+                              '"processing":"$upstream_status","seconds":$request_time}';
+
+resolver 127.0.0.11 valid=2s ipv6=off;      # Docker's DNS: processing-service may be away, or back with another address
+resolver_timeout 1s;
+
+upstream processing {
+    zone processing 64k;
+    server ${PROCESSING_ADDRESS} resolve;
+}
+
+server {
+    listen 8080;
+    access_log /dev/stdout events;
+    error_log  /dev/stderr emerg;                  # the access log has a line for every event, with what became of it
+    client_max_body_size 64k;
+
+    location = /storage-events {
+        proxy_pass http://processing;
+        proxy_http_version 1.1;
+        proxy_set_header Host $proxy_host;
+        proxy_set_header Connection "";
+        proxy_connect_timeout 2s;
+        proxy_read_timeout 10s;                    # processing-service answers within 8 s (contracts/README.md, "Timeouts")
+    }
+
+    location / {
+        return 404;
+    }
+}

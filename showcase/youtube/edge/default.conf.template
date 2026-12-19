@@ -1,0 +1,118 @@
+# Filled in at the container's start: EDGE_SECRET (shared with video-service, which signs the paths) and
+# EDGE_STORAGE_SECRET (shows storage that it is the edge asking: storage-setup/setup.sh).
+
+log_format watching escape=json '{"time":"$time_iso8601","at":"watching","method":"$request_method","status":$status,'
+                                '"clip":"$clip","file":"$file","cache":"$upstream_cache_status",'
+                                '"storage":"$upstream_status","bytes":$body_bytes_sent,"seconds":$request_time}';
+log_format door     escape=json '{"time":"$time_iso8601","at":"upload-door","method":"$request_method","status":$status,'
+                                '"clip":"$clip","part":"$arg_partNumber","storage":"$upstream_status",'
+                                '"bytes":$content_length_or_zero,"seconds":$request_time}';
+
+map $content_length $content_length_or_zero {
+    "~^[0-9]+$" $content_length;
+    default     0;
+}
+
+# One part of one upload, with a signature in the query. Storage checks the signature.
+map $args $signed_part {
+    "~^(?=.*(?:^|&)partNumber=[0-9]+(?:&|$))(?=.*(?:^|&)uploadId=[^&])(?=.*(?:^|&)X-Amz-Signature=[^&])" 1;
+    default 0;
+}
+
+proxy_cache_path /var/cache/nginx/media levels=1:2 keys_zone=media:5m max_size=512m inactive=7d use_temp_path=off;
+
+# ── Watching ────────────────────────────────────────────────────────────
+server {
+    listen 8080;
+    access_log /dev/stdout watching;
+    error_log  /dev/stderr emerg;
+
+    # For every answer, errors too: without them the page's script can't tell a 410 from a broken network.
+    add_header Access-Control-Allow-Origin * always;
+    add_header Access-Control-Expose-Headers X-Cache-Status always;
+    add_header X-Cache-Status $upstream_cache_status always;
+    add_header X-Content-Type-Options nosniff always;
+
+    # /v/<token>/<expires>/<clip>/<file>, token = base64url(md5("<expires>/<clip> <secret>")), without padding. In the path,
+    # so a playlist's relative addresses carry it on; one token opens one clip.
+    location ~ "^/v/(?<token>[A-Za-z0-9_-]{22})/(?<expires>[0-9]{1,12})/(?<clip>[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/(?<file>[A-Za-z0-9_-]+(?:[./][A-Za-z0-9_-]+)*)$" {
+        limit_except GET { deny all; }          # and HEAD
+        secure_link $token,$expires;
+        secure_link_md5 "$expires/$clip ${EDGE_SECRET}";
+        if ($secure_link = "")  { return 403; }     # not ours, or altered
+        if ($secure_link = "0") { return 410; }     # expired: ask for a new one
+
+        rewrite ^ /clips/media/$clip/$file break;
+        proxy_pass http://storage;
+        proxy_http_version 1.1;
+        proxy_pass_request_headers off;             # storage needs nothing from the viewer
+        proxy_set_header Host rustfs:9000;
+        proxy_set_header Connection "";
+        proxy_set_header Referer ${EDGE_STORAGE_SECRET};
+        proxy_connect_timeout 2s;
+        proxy_read_timeout 10s;
+
+        # By file, without the token: all viewers share one copy. Published files never change, so one that is here is
+        # good for as long as storage said (a year), and also while storage is away.
+        proxy_cache media;
+        proxy_cache_key $clip/$file;
+        proxy_cache_valid 200 365d;                 # if storage should say nothing
+        proxy_cache_lock on;                        # many viewers, one request to storage
+        proxy_cache_lock_timeout 10s;
+        proxy_cache_use_stale error timeout updating http_500 http_502 http_503 http_504;
+        proxy_ignore_headers Set-Cookie Vary;
+        proxy_hide_header Vary;
+        proxy_hide_header Access-Control-Allow-Origin;
+        proxy_hide_header Access-Control-Allow-Credentials;
+        proxy_hide_header Access-Control-Expose-Headers;
+    }
+
+    location / {
+        return 404;
+    }
+}
+
+# ── The upload door ─────────────────────────────────────────────────────
+server {
+    listen 8081;
+    access_log /dev/stdout door;
+    error_log  /dev/stderr emerg;
+
+    client_max_body_size 6m;                        # a part is 5 MiB; more is 413, and storage never sees it
+
+    # The door answers the browser's preflight itself, and lets the page read a part's ETag.
+    add_header Access-Control-Allow-Origin * always;
+    add_header Access-Control-Allow-Methods PUT always;
+    add_header Access-Control-Allow-Headers content-type always;
+    add_header Access-Control-Expose-Headers ETag always;
+    add_header Access-Control-Max-Age 3600 always;
+
+    location ~ "^/clips/uploads/(?<clip>[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$" {
+        if ($request_method = OPTIONS) { return 204; }
+        if ($request_method != PUT)    { return 403; }
+        if ($signed_part = 0)          { return 403; }
+        if ($http_x_amz_copy_source)   { return 403; }      # bytes come from the sender, not from another file in storage
+
+        proxy_pass http://storage;
+        proxy_http_version 1.1;
+        proxy_request_buffering off;                # straight through: nothing is kept here
+        # The signature in the address is the only way in, and covers the host alone. None of the sender's headers goes on:
+        # storage refuses x-amz-* ones that aren't signed, and this doesn't leave it to storage.
+        proxy_pass_request_headers off;
+        proxy_set_header Host $http_host;
+        proxy_set_header Connection "";
+        proxy_connect_timeout 2s;
+        proxy_send_timeout 10s;
+        proxy_read_timeout 10s;
+        proxy_hide_header Vary;
+        proxy_hide_header Access-Control-Allow-Origin;
+        proxy_hide_header Access-Control-Allow-Credentials;
+        proxy_hide_header Access-Control-Allow-Methods;
+        proxy_hide_header Access-Control-Allow-Headers;
+        proxy_hide_header Access-Control-Expose-Headers;
+    }
+
+    location / {
+        return 403;
+    }
+}

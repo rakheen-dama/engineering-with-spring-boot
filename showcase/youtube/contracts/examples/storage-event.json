@@ -1,0 +1,25 @@
+{
+  "EventName": "s3:ObjectCreated:CompleteMultipartUpload",
+  "Key": "clips/uploads/6f1c9d3e-2b4a-4c8d-9e0f-1a2b3c4d5e6f",
+  "Records": [
+    {
+      "eventVersion": "2.1",
+      "eventSource": "rustfs:s3",
+      "awsRegion": "",
+      "eventTime": "2026-12-18T19:05:32.427Z",
+      "eventName": "s3:ObjectCreated:CompleteMultipartUpload",
+      "userIdentity": { "principalId": "video-service" },
+      "s3": {
+        "s3SchemaVersion": "1.0",
+        "configurationId": "Config",
+        "bucket": { "name": "clips", "ownerIdentity": { "principalId": "video-service" }, "arn": "arn:aws:s3:::clips" },
+        "object": {
+          "key": "uploads%2F6f1c9d3e-2b4a-4c8d-9e0f-1a2b3c4d5e6f",
+          "size": 40000000,
+          "eTag": "e72666cd34c673df38ef713f45ba92f0-8",
+          "sequencer": "18F26E882C42D53E"
+        }
+      }
+    }
+  ]
+}

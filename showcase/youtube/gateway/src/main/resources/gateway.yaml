@@ -1,0 +1,102 @@
+# gateway: the entry point (Spring Cloud Gateway Server Web MVC), who is calling, and the UI. Every value that differs between environments comes from an
+# environment variable (.env.example lists them); the defaults here are production's, except addresses, which are for
+# bootRun against `run.sh infra` on this machine. No secret has a default.
+server:
+  port: ${PORT:31100}
+  shutdown: graceful
+
+spring:
+  application:
+    name: gateway
+  jackson:                                        # numbers are read as sent: 1.5 is not a whole number, and "12" is
+    deserialization:                               # not a number (no silent truncation); a field the request doesn't
+      accept-float-as-int: false                   # have is refused (a client's response records that should tolerate
+      fail-on-unknown-properties: true             # new fields say so: @JsonIgnoreProperties(ignoreUnknown = true))
+    mapper:
+      allow-coercion-of-scalars: false
+  threads:
+    virtual:
+      enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 26s
+  mvc:
+    problemdetails:
+      enabled: true                                # errors are RFC 9457 ProblemDetail
+  http:
+    clients:                                       # every routed call; none is retried at the edge
+      connect-timeout: 1s
+      read-timeout: 10s                            # the longest answer is "finish the upload", 8 s in video-service
+  cloud:
+    gateway:
+      server:
+        webmvc:
+          form-filter:                             # it rebuilds form bodies; nothing here takes forms
+            enabled: false
+
+management:
+  server:
+    port: ${MANAGEMENT_PORT:31150}   # actuator on its own port: probes and Prometheus, never on one the gateway forwards to
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState
+  otlp:
+    metrics:
+      export:
+        enabled: false     # metrics are scraped from /actuator/prometheus; Jaeger takes traces only
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING:0.1}         # of the traces that start here; a caller's decision is followed
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTLP_TRACES_ENDPOINT:http://localhost:31131/v1/traces}
+
+logging:
+  structured:
+    format:
+      console: ${LOG_FORMAT:ecs}                   # JSON lines with the trace id; LOG_FORMAT= for plain text
+
+springdoc:
+  api-docs:
+    enabled: ${API_DOCS_ENABLED:true}                # stated, not defaulted (springdoc warns otherwise)
+    path: /api/docs/gateway
+  swagger-ui:
+    enabled: ${SWAGGER_UI_ENABLED:true}
+    path: /swagger-ui.html
+    urls:
+      - { name: video-service, url: /api/docs/video-service }
+      - { name: processing-service, url: /api/docs/processing-service }
+      - { name: gateway, url: /api/docs/gateway }
+
+gateway:
+  people: ${DEMO_PEOPLE:false}                       # the switcher, a stand-in for a sign-in: whoever can open the page can
+                                                     # act as anyone. Off, every call that needs somebody is 401. compose: true
+  services:                                          # health-url: its actuator, on a port no route reaches
+    video-service:
+      url: ${VIDEO_URL:http://localhost:31101}
+      health-url: ${VIDEO_HEALTH_URL:http://localhost:31151}
+      token: ${GATEWAY_TO_VIDEO_TOKEN}
+    processing-service:
+      url: ${PROCESSING_URL:http://localhost:31102}
+      health-url: ${PROCESSING_HEALTH_URL:http://localhost:31152}
+      token: ${GATEWAY_TO_PROCESSING_TOKEN}
+  upload-base-url: ${UPLOAD_BASE_URL:http://localhost:31123}   # these two go into the page's content policy
+  watch-base-url: ${WATCH_BASE_URL:http://localhost:31140}
+  environment: ${SHOWCASE_ENV:local}
+  jaeger-url: ${JAEGER_URL:http://localhost:31130}
+  temporal-url: ${TEMPORAL_RUNS_URL:http://localhost:31127/namespaces/default/workflows}
+  lesson-url: ${LESSON_URL:https://github.com/rakheen-dama/engineering-with-spring-boot/tree/main/system-designs/youtube}
+
+api:
+  max-body-size: ${API_MAX_BODY_SIZE:64KB}           # larger request bodies are refused with 413 (BodyLimit)
+  max-concurrent-requests: ${API_MAX_CONCURRENT_REQUESTS:200}   # a request held here costs about 0.2 MB of heap
+  max-requests-per-service: ${API_MAX_REQUESTS_PER_SERVICE:90}  # of those; both services frozen still leave 20 for the page

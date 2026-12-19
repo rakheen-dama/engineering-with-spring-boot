@@ -1,0 +1,3 @@
+# The image needs the boot jar only.
+*
+!build/libs/processing-service.jar

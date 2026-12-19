@@ -1,0 +1,29 @@
+{
+  "description": "The fingerprint of made-up files (storage.md): byte i of each is (i * 31 + floor(i / 65536)) mod 251.",
+  "cases": [
+    {
+      "sizeBytes": 1,
+      "fingerprint": "a4b8ac2dd8d5202627525342e2304d177f9008dacd296283b611c194b9455555"
+    },
+    {
+      "sizeBytes": 1000,
+      "fingerprint": "40566c0bff7523b613e16aab4320f9a55ae9f8ae6f15fe792c06c8f4a9d97a68"
+    },
+    {
+      "sizeBytes": 1048576,
+      "fingerprint": "52503aedf34e7d88ddc0658a8d385ddafa70492b340a7b95c297bc9da68731f2"
+    },
+    {
+      "sizeBytes": 1048577,
+      "fingerprint": "d2c547094439f4a804fc4164f84be2e970607f25190d04fc57a60928a21f654b"
+    },
+    {
+      "sizeBytes": 2097152,
+      "fingerprint": "acf82e1feabea0b54c6132e24129ffac4170a6fb888c901ef9f9e6d312c6ba0e"
+    },
+    {
+      "sizeBytes": 3145735,
+      "fingerprint": "fcaabb897382c02fba741cad1d4ecc4f821568086d23c1f9914ee8e12c1fd58b"
+    }
+  ]
+}

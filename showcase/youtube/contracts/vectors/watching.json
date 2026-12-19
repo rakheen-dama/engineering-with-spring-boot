@@ -1,0 +1,59 @@
+{
+  "description": "The edge's tokens (edge.md), made with Python's hashlib. For each path, the edge answers `status` (200 also needs the file; without it a good token gives 404). Vectors with expires 4102444800 are good until 2100.",
+  "secret": "0123456789abcdef0123456789abcdef",
+  "clip": "6f1c9d3e-2b4a-4c8d-9e0f-1a2b3c4d5e6f",
+  "cases": [
+    {
+      "name": "good",
+      "signedText": "4102444800/6f1c9d3e-2b4a-4c8d-9e0f-1a2b3c4d5e6f 0123456789abcdef0123456789abcdef",
+      "expires": 4102444800,
+      "token": "r-jB5b1WLTwVow1Bv-uCbQ",
+      "path": "/v/r-jB5b1WLTwVow1Bv-uCbQ/4102444800/6f1c9d3e-2b4a-4c8d-9e0f-1a2b3c4d5e6f/master.m3u8",
+      "status": 200
+    },
+    {
+      "name": "the same token opens every file of the clip",
+      "expires": 4102444800,
+      "token": "r-jB5b1WLTwVow1Bv-uCbQ",
+      "path": "/v/r-jB5b1WLTwVow1Bv-uCbQ/4102444800/6f1c9d3e-2b4a-4c8d-9e0f-1a2b3c4d5e6f/720p/00000.m4s",
+      "status": 200
+    },
+    {
+      "name": "its first character altered",
+      "path": "/v/A-jB5b1WLTwVow1Bv-uCbQ/4102444800/6f1c9d3e-2b4a-4c8d-9e0f-1a2b3c4d5e6f/master.m3u8",
+      "status": 403
+    },
+    {
+      "name": "its time moved on",
+      "path": "/v/r-jB5b1WLTwVow1Bv-uCbQ/4102444801/6f1c9d3e-2b4a-4c8d-9e0f-1a2b3c4d5e6f/master.m3u8",
+      "status": 403
+    },
+    {
+      "name": "for another clip",
+      "path": "/v/r-jB5b1WLTwVow1Bv-uCbQ/4102444800/00000000-0000-4000-8000-000000000000/master.m3u8",
+      "status": 403
+    },
+    {
+      "name": "another secret",
+      "path": "/v/zDl5j4rfmHDSQ1TF5E5kxg/4102444800/6f1c9d3e-2b4a-4c8d-9e0f-1a2b3c4d5e6f/master.m3u8",
+      "status": 403
+    },
+    {
+      "name": "expired in 2001",
+      "expires": 1000000000,
+      "token": "_L1og-CXFt5IVQSrZVoceQ",
+      "path": "/v/_L1og-CXFt5IVQSrZVoceQ/1000000000/6f1c9d3e-2b4a-4c8d-9e0f-1a2b3c4d5e6f/master.m3u8",
+      "status": 410
+    },
+    {
+      "name": "no token",
+      "path": "/v/6f1c9d3e-2b4a-4c8d-9e0f-1a2b3c4d5e6f/master.m3u8",
+      "status": 404
+    },
+    {
+      "name": "no token and no time",
+      "path": "/clips/media/6f1c9d3e-2b4a-4c8d-9e0f-1a2b3c4d5e6f/master.m3u8",
+      "status": 404
+    }
+  ]
+}

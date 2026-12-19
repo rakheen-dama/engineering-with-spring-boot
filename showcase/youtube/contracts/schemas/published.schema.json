@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "What processing-service reports when a clip is published",
+  "description": "PUT /internal/clips/{id}/published. Paths are relative to media/<clip id>/. video-service ignores fields it does not know.",
+  "type": "object",
+  "required": ["playlist", "still", "lengthSeconds", "sound", "bytes", "qualities", "processing"],
+  "properties": {
+    "playlist": { "$ref": "#/$defs/path", "description": "the playlist that lists all qualities: master.m3u8" },
+    "still": { "$ref": "#/$defs/path", "description": "still.jpg" },
+    "lengthSeconds": { "type": "number", "exclusiveMinimum": 0 },
+    "sound": { "type": "boolean" },
+    "bytes": { "type": "integer", "minimum": 1, "description": "everything published, together" },
+    "qualities": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 3,
+      "description": "the largest first",
+      "items": {
+        "type": "object",
+        "required": ["name", "width", "height", "bitsPerSecond"],
+        "properties": {
+          "name": { "$ref": "#/$defs/quality" },
+          "width": { "type": "integer", "minimum": 2, "maximum": 1280 },
+          "height": { "type": "integer", "minimum": 2, "maximum": 1280 },
+          "bitsPerSecond": { "type": "integer", "minimum": 1, "description": "the playlist's BANDWIDTH" }
+        }
+      }
+    },
+    "processing": { "$ref": "#/$defs/processing" }
+  },
+  "$defs": {
+    "path": {
+      "type": "string",
+      "maxLength": 200,
+      "pattern": "^[A-Za-z0-9_-]+([./][A-Za-z0-9_-]+)*$",
+      "description": "plain: no dot segments, no empty ones, nothing encoded. The edge lets nothing else through either"
+    },
+    "quality": { "enum": ["720p", "480p", "240p"] },
+    "time": { "type": ["string", "null"], "format": "date-time" },
+    "processing": {
+      "type": "object",
+      "description": "`Processing` in public-api.yaml, state `finished`: kept with the clip, because Temporal forgets",
+      "required": ["workflowId", "state", "steps", "pieces", "qualities"],
+      "properties": {
+        "workflowId": { "type": "string" },
+        "state": { "const": "finished" },
+        "steps": {
+          "type": "array",
+          "minItems": 5,
+          "maxItems": 5,
+          "items": {
+            "type": "object",
+            "required": ["step", "state", "startedAt", "endedAt"],
+            "properties": {
+              "step": { "enum": ["uploaded", "checked", "cut", "transcoded", "published"] },
+              "state": { "enum": ["waiting", "running", "done", "failed"] },
+              "startedAt": { "$ref": "#/$defs/time" },
+              "endedAt": { "$ref": "#/$defs/time" }
+            }
+          }
+        },
+        "pieces": {
+          "type": ["object", "null"],
+          "required": ["total", "done", "tries"],
+          "properties": { "total": { "type": "integer" }, "done": { "type": "integer" }, "tries": { "type": "integer" } }
+        },
+        "qualities": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "pieces"],
+            "properties": {
+              "name": { "$ref": "#/$defs/quality" },
+              "pieces": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["state", "tries"],
+                  "properties": { "state": { "enum": ["waiting", "running", "done"] }, "tries": { "type": "integer", "minimum": 0 } }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
