@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ewsb · follow a ride</title>
+<link rel="stylesheet" href="/demo/demo.css">
+</head>
+<body>
+<main>
+  <header>
+    <h1>Follow a ride</h1>
+    <p>Ada's phone records a simulated ride and shares it. Ben follows it twice, from the same polls: on the left he
+      draws the newest point he has, on the right he draws where Ada was a few seconds ago.</p>
+  </header>
+
+  <section class="maps" aria-label="Ben's two screens">
+    <figure>
+      <canvas id="latest" width="900" height="600"></canvas>
+      <figcaption><strong>Newest point</strong><span id="latest-stats">–</span></figcaption>
+    </figure>
+    <figure>
+      <canvas id="buffered" width="900" height="600"></canvas>
+      <figcaption><strong>Buffered, <span id="delay-label">10</span> s behind</strong><span id="buffered-stats">–</span></figcaption>
+    </figure>
+  </section>
+  <label class="slider">Delay <input id="delay" type="range" min="0" max="15" value="10"> Make it shorter than a point
+    takes to be recorded, sent and fetched, and the right one stands still too.</label>
+
+  <section class="phone">
+    <h2>Ada's phone</h2>
+    <dl>
+      <div><dt>Distance</dt><dd id="distance">–</dd></div>
+      <div><dt>Time</dt><dd id="time">–</dd></div>
+      <div><dt>Points</dt><dd id="points">–</dd></div>
+      <div><dt>Requests sent</dt><dd id="requests">–</dd></div>
+    </dl>
+    <p id="status" role="status">Not recording.</p>
+    <div class="buttons">
+      <button id="start">Start a ride</button>
+      <button id="pause">Pause</button>
+      <button id="resume">Resume</button>
+      <button id="network">Cut the network</button>
+      <button id="crash">Pull the battery</button>
+      <button id="stop">Stop and save</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>Saved</h2>
+    <p>What friends see in their feed. The route comes from the phone's own copy, so it is whole even where the live one
+      has a gap.</p>
+    <ul id="feed"><li>Nothing yet.</li></ul>
+  </section>
+</main>
+<script type="module" src="/demo/demo.js"></script>
+</body>
+</html>

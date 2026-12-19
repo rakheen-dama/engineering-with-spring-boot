@@ -1,0 +1,53 @@
+# live-service: athletes who share their activity while it is going on. Named after the service (spring.config.name),
+# not application.yaml: the services share one classpath in system-tests.
+server:
+  port: 8302
+  tomcat:
+    accept-count: 1024
+
+spring:
+  application:
+    name: live-service
+  threads:
+    virtual:
+      enabled: true
+  kafka:
+    bootstrap-servers: localhost:9102
+    consumer:
+      auto-offset-reset: earliest                  # every start reads the compacted friendships from the beginning
+      properties:
+        allow.auto.create.topics: false
+    listener:
+      observation-enabled: true
+  docker:
+    compose:
+      file: ../compose.yaml                        # the design's compose project (ewsb-strava)
+      lifecycle-management: start-only
+
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: false     # traces only: Jaeger takes no metrics
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4324/v1/traces   # Jaeger in compose.yaml
+
+live:
+  poll: since-cursor          # episode 8: full-route ❌ | since-cursor
+  session-ttl: 1h             # after the last point: a phone that died stops being "live" by itself
+  finished-ttl: 5m            # after the end: time for friends to see the finish
+  friends-check: 2s           # how often it looks whether Redis lost the copy of the friendships
+  topics:
+    friendships: strava.friendships
+  redis:
+    uri: redis://localhost:6399
+    username: live
+    password: live
+    prefix: "live:"           # the ACL lets this user touch keys under live:* only
+    timeout: 1s

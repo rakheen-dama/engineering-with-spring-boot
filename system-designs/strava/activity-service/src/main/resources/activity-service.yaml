@@ -1,0 +1,77 @@
+# activity-service: the durable record of every activity. Named after the service (spring.config.name), not
+# application.yaml: the services share one classpath in system-tests.
+server:
+  port: 8301
+
+spring:
+  application:
+    name: activity-service
+  threads:
+    virtual:
+      enabled: true
+  autoconfigure:
+    # Several shard databases, not one: ShardDatabases makes a pool per shard and migrates each.
+    exclude:
+      - org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration
+      - org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration
+  kafka:
+    bootstrap-servers: localhost:9102
+    producer:
+      acks: all
+      properties:
+        max.block.ms: 2000                         # Kafka down: the outbox relay gives up quickly and tries again
+        delivery.timeout.ms: 5000
+        request.timeout.ms: 2000
+    template:
+      observation-enabled: true                    # an event carries the save's trace
+  docker:
+    compose:
+      file: ../compose.yaml                        # the design's compose project (ewsb-strava)
+      lifecycle-management: start-only
+
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: false     # traces only: Jaeger takes no metrics
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4324/v1/traces   # Jaeger in compose.yaml
+
+activity:
+  database:
+    urls:                     # the shards, in order (episode 7); its own user only (postgres/init.sql)
+      - jdbc:postgresql://localhost:5462/activity_0
+      - jdbc:postgresql://localhost:5462/activity_1
+      - jdbc:postgresql://localhost:5462/activity_2
+      - jdbc:postgresql://localhost:5462/activity_3
+    username: activity
+    password: activity
+    pool-size: 8
+  stats: segments             # episode 2: endpoints ❌ | segments
+  feed: keyset                # episode 3: offset ❌ | keyset
+  routes: packed              # episode 6: rows ❌ | packed
+  sharding: athlete           # episode 7: day ❌ | athlete
+  archive: copy-then-switch   # episode 7b: delete-first ❌ | copy-then-switch
+  hot-months: 3               # routes of this many whole months before the current one stay in Postgres
+  archive-cron: "0 30 3 * * *"
+  route-source: device        # episode 9: live ❌ | device
+  publish: outbox             # episode 10: direct ❌ | outbox
+  relay-interval: 200ms
+  topics:
+    activities: strava.activities
+    friendships: strava.friendships
+    partitions: 4
+  storage:
+    endpoint: http://localhost:9030
+    region: us-east-1
+    access-key: rustfsadmin
+    secret-key: rustfsadmin
+    bucket: routes
+  live-url: http://localhost:8302               # episode 9's ❌ only
+  leaderboard-url: http://localhost:8303        # episode 10's ❌ only

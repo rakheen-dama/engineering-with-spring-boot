@@ -894,6 +894,34 @@ Everything runs in small local containers, so absolute throughput isn't the stor
   by the test (`Truth`, `Windows`), rows written from `pg_stat_user_tables` incl. chunks (`PgStats`), rows read from
   `/internal/explain`. Measured 1.3 GiB in use with `--profile app` (3.6 GB of limits). Results in its README
   (`load-tests/top-k/measure.sh`: write and read k6 sweeps, EXPLAIN by data size, the sketch inside Redis).
+- **`system-designs/strava`** (episodes 1–12 + 7b, 8b, 11b; Hello Interview's Strava breakdown): build green. `knownBroken`
+  fails in exactly sixteen classes (EndpointStats, OffsetFeed, OnlineRecording, MemoryRecording, AppendSync, RowRoutes,
+  DaySharding, DeleteFirstArchive, FullRoutePoll, LatestPlayback, LiveRouteSource, DirectPublish, QueryTotals,
+  NightlyTotals, IncrementUpdates, ActivityScanWindow; all `*Test`, in `system-tests`). The source argues for one
+  service; the split follows its live-sharing and leaderboard extensions. Compose project `ewsb-strava`:
+  `postgres:18.7-alpine` on 5462 (`cpus: 1.0`; users `activity`: databases `activity_0..3`, `leaderboard`),
+  `apache/kafka:4.4.0` on 9102, `redis:8.12.1-alpine` on 6399 (ACL users `live` → `live:*`, `leaderboard` → `board:*`, no
+  persistence), `rustfs/rustfs:1.0.7` on 9030, Jaeger UI 16692 / OTLP 4324; `--profile app` adds gateway 8300 (published;
+  demo page `/demo/`), activity-service 8301 (`cpus: 1.0`), live-service 8302, leaderboard-service 8303 and the `phone`
+  stand-in 8304 (published: start, pause, stop, network, crash). `TRACE_SAMPLING` (default 1.0) sets every service's
+  sampling: load runs use 0.01, or a request per GPS point fills Jaeger's memory. Services: activity (athlete in the path
+  = the shard key, MD5 mod shards; UUIDv7 ids made on the phone; `upload_chunks` by position → one transaction on one
+  shard for stats, route, state and outbox; `routes` partitioned by month, `RouteCodec`; a deleted activity stays as a
+  row; `ArchiveJob`), live (Lua `live-add.lua`; the cursor counts arrivals, not positions; friendships from a compacted
+  topic), leaderboard (`efforts` = its own copy; boards written before the transaction commits; `Rebuild` from `efforts`
+  when `board:built` is missing, under an advisory lock that every event shares), phone (plain Java: `Recorder`,
+  `Journal`, `Uploader`, `Protocol`, `Playback`). Options: `activity.stats|feed|routes|sharding|archive|route-source|
+  publish`, `live.poll`, `leaderboard.read|apply|window`, `phone.recording|sync|upload-route|playback`
+  (`recording=online` needs `sync=append`; `route-source=live` goes with `upload-route=false`). `SystemUnderTest` as in
+  top-k; GPS and buttons carry simulated times; seams `LoseReplies` (phone `ReplyHook`), `CrashAtStep` (`ArchiveHook`),
+  `TestClock`, an inline `LiveChannel`; `Redis` has a tests-only ACL user for INFO. Sweeps: the `measure` task
+  (`SweepsTest`); k6 in `load-tests/strava/measure.sh`. **Gateway stall:** streaming a ~30 KB request body through Spring
+  Cloud Gateway MVC on the JDK client hung about 1 request in 2,500 until the read timeout (writer parked in Spring
+  7.1.0's `OutputStreamPublisher`); fixed here with `bufferContent` for writes plus a 1 MB `requestSize` (`ProxyClient`,
+  `Routes`). The other gateways in the repo use the same client and are unchanged. Every time the server keeps is cut to the
+  millisecond (`StateChange`, like `RouteCodec`): a finer start time once made each segment lose its first stretch.
+  `X-Athlete-Id` is trusted, but an athlete may write only their own data (403). Measured 1.6 GiB in use with
+  `--profile app` (4.2 GiB of limits).
 - Never "fix" a failing contract test by weakening it. Fix the strategy, or document
   a real trade-off in the module README.
 - Next: key-technologies module ZooKeeper, with the `tech-module` skill (its own named compose project);

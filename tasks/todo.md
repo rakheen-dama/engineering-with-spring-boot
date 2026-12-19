@@ -1,3 +1,44 @@
+# system-designs/strava (design-module skill)
+
+Status: **approved 2026-12-19** (three services although the source argues for one; the full ladder; a demo page).
+Source: Hello Interview "Strava" breakdown; claims checked against Strava Engineering (segment and challenge leaderboards,
+stream storage), Strava's upload API / moving-time / Beacon pages, PostgreSQL (LIMIT/OFFSET, partitioning) and Redis docs.
+Base package `com.engineeringwithspringboot.strava.<service>`. Worktree `.claude/worktrees/strava`.
+
+Ports: gateway 8300, activity-service 8301, live-service 8302, leaderboard-service 8303, phone (stand-in) 8304,
+Postgres 5462, Kafka 9102, Redis 6399, RustFS 9030, Jaeger 16692 / OTLP 4324.
+
+- [x] Skeleton: compose, init.sql, gateway, four services, system-tests harness; build green
+- [x] Ep 1 baseline: record online, save, a friend opens it; ownership tests
+- [x] Ep 2 `activity.stats` endpoints ❌ / segments
+- [x] Ep 3 `activity.feed` offset ❌ / keyset
+- [x] Ep 4 `phone.recording` online ❌ / memory ❌ / journal
+- [x] Ep 5 `phone.sync` append ❌ / idempotent (planned as `activity.sync`; the protocol is the phone's choice)
+- [x] Ep 6 `activity.routes` rows ❌ / packed
+- [x] Ep 7 `activity.sharding` day ❌ / athlete; 7b `activity.archive` delete-first ❌ / copy-then-switch
+- [x] Ep 8 `live.poll` full-route ❌ / since-cursor; 8b `phone.playback` latest ❌ / buffered
+- [x] Ep 9 `activity.route-source` live ❌ / device
+- [x] Ep 10 `activity.publish` direct ❌ / outbox
+- [x] Ep 11 `leaderboard.read` query ❌ / nightly ❌ / sorted-set; 11b `leaderboard.apply` increment ❌ / recompute
+- [x] Ep 12 `leaderboard.window` activity-scan ❌ / day-buckets
+- [x] Demo page (follow a friend live, latest vs buffered)
+- [x] Measurements: `measure` task sweeps + k6
+- [x] Verify: build, knownBroken (exactly 16 classes), compose --profile app (docker stats, curl, traces)
+- [x] Docs: README, contracts, root README, CLAUDE.md current state
+
+## Review (2026-12-19)
+
+- All 12 episodes + 7b, 8b, 11b: 49 contracts pass, `knownBroken` fails in exactly the 16 planned classes. Full repo build and
+  every module's `verifyKnownBroken` green, except one top-k test that failed while three container suites shared the
+  machine and passed alone.
+- Compose `--profile app`: up in 10 s, 1.6 GiB in use; a ride with a dead zone and a crash saved whole but for one point; one
+  trace from the phone's sync to the leaderboard; demo page checked in a browser.
+- Deviations: the episode 5 option is `phone.sync` (the protocol is the phone's choice), episode 7's ❌ is named `day` and
+  uses the start day in the UUIDv7, and the demo page shows both playbacks side by side instead of a switch.
+- Found by measuring, not by tests: the gateway stall (README) and a distance bug with sub-millisecond start times (now
+  a test). Found by review: live-service's friendship copy didn't survive a Redis restart; athletes could write for others.
+- Follow-ups: the other gateways stream bodies with the same client; a sweep for abandoned `upload_chunks`.
+
 # system-designs/youtube (design-module skill)
 
 Status: **approved 2026-12-16** (Postgres for metadata, not Cassandra; Temporal dev server for the DAG; demo page with

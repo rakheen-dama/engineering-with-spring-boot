@@ -1,0 +1,64 @@
+openapi: 3.1.0
+info:
+  title: live-service
+  version: "1"
+  description: Athletes who share an activity while it goes on. Nothing here is kept; the saved activity is activity-service's.
+paths:
+  /v1/athletes/{athleteId}/live:
+    parameters: [{ name: athleteId, in: path, required: true, schema: { type: string } }]
+    post:
+      summary: A phone's update, with every point and every button pressed
+      parameters: [{ name: X-Athlete-Id, in: header, required: true, description: "The athlete in the path, or 403", schema: { type: string } }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [activityId, type, state, distanceMeters, movingSeconds, points]
+              properties:
+                activityId: { type: string, format: uuid }
+                type: { enum: [RUN, RIDE] }
+                state: { enum: [RECORDING, PAUSED, FINISHED] }
+                distanceMeters: { type: integer, minimum: 0 }
+                movingSeconds: { type: integer, minimum: 0 }
+                points: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/LivePoint" } }
+      responses: { "204": { description: "Taken. Sent twice, or out of order, does no harm" } }
+    get:
+      summary: A friend's poll
+      parameters:
+        - { name: X-Athlete-Id, in: header, required: true, schema: { type: string } }
+        - { name: activity, in: query, description: The activityId of the last poll, schema: { type: string } }
+        - { name: since, in: query, description: "next of the last poll. Counts arrivals, so a point that was overtaken on its way still comes", schema: { type: integer, default: 0 } }
+      responses:
+        "200":
+          description: What arrived since then
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  activityId: { type: string }
+                  type: { enum: [RUN, RIDE] }
+                  state: { enum: [RECORDING, PAUSED, FINISHED] }
+                  distanceMeters: { type: integer }
+                  movingSeconds: { type: integer }
+                  points: { type: array, description: In the order they arrived, items: { $ref: "#/components/schemas/LivePoint" } }
+                  next: { type: integer }
+        "404": { description: "Not live, or not a friend: the answer doesn't say which" }
+  /internal/live/{athleteId}/{activityId}/points:
+    get:
+      summary: "Episode 9's ❌ option only: the points received of an activity, in the order they were recorded"
+      parameters:
+        - { name: athleteId, in: path, required: true, schema: { type: string } }
+        - { name: activityId, in: path, required: true, schema: { type: string } }
+      responses: { "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/LivePoint" } } } } } }
+components:
+  schemas:
+    LivePoint:
+      type: object
+      required: [seq, lat, lon, at]
+      properties:
+        seq: { type: integer, description: The point's position in the recording }
+        lat: { type: number }
+        lon: { type: number }
+        at: { type: string, format: date-time }

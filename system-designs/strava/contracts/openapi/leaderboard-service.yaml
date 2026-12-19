@@ -1,0 +1,41 @@
+openapi: 3.1.0
+info:
+  title: leaderboard-service
+  version: "1"
+  description: The athletes who went furthest. Distances are metres; days are UTC, and an activity counts on the day it ended.
+paths:
+  /v1/leaderboards/{type}:
+    get:
+      summary: A leaderboard
+      parameters:
+        - { name: type, in: path, required: true, schema: { enum: [RUN, RIDE] } }
+        - { name: region, in: query, description: "world, or a country (two capital letters)", schema: { type: string, default: world } }
+        - { name: window, in: query, description: "week and month are the last 7 and 30 days, today included; their boards can be 5 s old", schema: { enum: [all-time, day, week, month], default: all-time } }
+        - { name: k, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 10 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  type: { enum: [RUN, RIDE] }
+                  region: { type: string }
+                  window: { type: string }
+                  entries: { type: array, description: The furthest first, items: { type: object, properties: { athleteId: { type: string }, metres: { type: integer } } } }
+        "503": { description: Redis or Postgres does not answer }
+  /v1/leaderboards/{type}/athletes/{athleteId}:
+    get:
+      summary: An athlete's all-time place (1 is the leader)
+      parameters:
+        - { name: type, in: path, required: true, schema: { enum: [RUN, RIDE] } }
+        - { name: athleteId, in: path, required: true, schema: { type: string } }
+        - { name: region, in: query, schema: { type: string, default: world } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { type: { type: string }, region: { type: string }, rank: { type: integer }, metres: { type: integer } } } } } }
+        "404": { description: Not on this board }
+  /internal/activities:
+    post:
+      summary: "Episode 10's ❌ option only: activity-service tells of a save itself (body: events/activity.schema.json)"
+      responses: { "204": { description: Applied } }

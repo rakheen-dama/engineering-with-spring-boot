@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "activity.schema.json",
+  "title": "Activity",
+  "description": "Published on strava.activities (4 partitions; key: athleteId, so one athlete's events stay in order) when an activity is saved, edited or deleted: how it stands after the change, not what changed. Delivered at least once, from an outbox. A consumer keeps the highest version per activityId and must not add anything up per event (episode 11b).",
+  "type": "object",
+  "required": ["activityId", "athleteId", "country", "type", "state", "endedAt", "distanceMeters", "version"],
+  "properties": {
+    "activityId": { "type": "string", "format": "uuid", "description": "A UUIDv7 made by the phone." },
+    "athleteId": { "type": "string" },
+    "country": { "type": "string", "pattern": "^[A-Z]{2}$", "description": "The athlete's country when this change was made." },
+    "type": { "enum": ["RUN", "RIDE"] },
+    "state": { "enum": ["COMPLETE", "DELETED"] },
+    "endedAt": { "type": "string", "format": "date-time", "description": "By the phone's clock. The event can come days later (a phone without a network)." },
+    "distanceMeters": { "type": "integer", "minimum": 0 },
+    "version": { "type": "integer", "description": "Goes up with every change of the activity." }
+  }
+}

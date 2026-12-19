@@ -1,0 +1,66 @@
+# leaderboard-service: who ran and rode the furthest. Named after the service (spring.config.name), not
+# application.yaml: the services share one classpath in system-tests.
+server:
+  port: 8303
+
+spring:
+  application:
+    name: leaderboard-service
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: jdbc:postgresql://localhost:5462/leaderboard
+    username: leaderboard
+    password: leaderboard
+    hikari:
+      maximum-pool-size: 8
+      connection-timeout: 4000                     # under the gateway's 5 s read timeout
+  flyway:
+    locations: classpath:db/leaderboard
+  kafka:
+    bootstrap-servers: localhost:9102
+    consumer:
+      group-id: leaderboard-service
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      properties:
+        allow.auto.create.topics: false
+    listener:
+      observation-enabled: true                    # continue the save's trace (traceparent header)
+      concurrency: 2
+  docker:
+    compose:
+      file: ../compose.yaml                        # the design's compose project (ewsb-strava)
+      lifecycle-management: start-only
+
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: false     # traces only: Jaeger takes no metrics
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4324/v1/traces   # Jaeger in compose.yaml
+
+leaderboard:
+  read: sorted-set            # episode 11: query ❌ | nightly ❌ | sorted-set
+  nightly-cron: "0 0 2 * * *"
+  apply: recompute            # episode 11b: increment ❌ | recompute
+  window: day-buckets         # episode 12: activity-scan ❌ | day-buckets
+  union-ttl: 5s               # how long a window's merged board is served before it is merged again
+  rebuild-check: 2s           # how often it looks whether Redis lost the boards (episode 11b)
+  topics:
+    activities: strava.activities
+    partitions: 4
+  redis:
+    uri: redis://localhost:6399
+    username: leaderboard
+    password: leaderboard
+    prefix: "board:"          # the ACL lets this user touch keys under board:* only
+    timeout: 2s
