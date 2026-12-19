@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "friendship.schema.json",
+  "title": "Friendship",
+  "description": "Published on strava.friendships (1 partition; key: athleteId|friendId; compacted) when an athlete accepts a friend or no longer does. Two athletes are friends once each has accepted the other. Reading the topic from the start gives everything.",
+  "type": "object",
+  "required": ["athleteId", "friendId", "accepted"],
+  "properties": {
+    "athleteId": { "type": "string" },
+    "friendId": { "type": "string", "description": "May see athleteId's activities while accepted is true." },
+    "accepted": { "type": "boolean" }
+  }
+}

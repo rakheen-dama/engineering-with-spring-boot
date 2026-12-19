@@ -1,0 +1,149 @@
+openapi: 3.1.0
+info:
+  title: activity-service
+  version: "1"
+  description: >-
+    Athletes' saved activities. Who is asking comes from X-Athlete-Id, required on every request and trusted as it is:
+    authentication is outside this design's scope. A write for another athlete is refused with 403. Errors are problem
+    details.
+paths:
+  /v1/athletes/{athleteId}:
+    parameters: [{ $ref: "#/components/parameters/caller" }, { $ref: "#/components/parameters/athleteId" }]
+    put:
+      summary: Create or change an athlete
+      requestBody: { content: { application/json: { schema: { type: object, required: [country], properties: { country: { type: string, pattern: "^[A-Z]{2}$" } } } } } }
+      responses: { "204": { description: Saved } }
+  /v1/friendships/{athleteId}/{friendId}:
+    parameters:
+      - $ref: "#/components/parameters/caller"
+      - $ref: "#/components/parameters/athleteId"
+      - { name: friendId, in: path, required: true, schema: { type: string } }
+    put: { summary: "The caller, athleteId, lets friendId see their activities. They are friends once friendId has done the same (may be repeated)", responses: { "204": { description: Accepted }, "403": { description: The caller is not athleteId }, "404": { description: No such athlete } } }
+    delete: { summary: The caller no longer lets friendId see their activities, responses: { "204": { description: Withdrawn }, "403": { description: The caller is not athleteId } } }
+  /v1/athletes/{athleteId}/activities/{activityId}/points/{first}:
+    parameters:
+      - $ref: "#/components/parameters/caller"
+      - $ref: "#/components/parameters/athleteId"
+      - $ref: "#/components/parameters/activityId"
+      - { name: first, in: path, required: true, description: The position of the first of these points in the recording, schema: { type: integer, minimum: 0 } }
+    put:
+      summary: Store points of a recording at their position (may be repeated, and may overlap)
+      requestBody: { content: { application/json: { schema: { type: array, minItems: 1, maxItems: 5000, items: { $ref: "#/components/schemas/Point" } } } } }
+      responses: { "204": { description: Stored } }
+  /v1/athletes/{athleteId}/activities/{activityId}:
+    parameters:
+      - $ref: "#/components/parameters/caller"
+      - $ref: "#/components/parameters/athleteId"
+      - $ref: "#/components/parameters/activityId"
+    put:
+      summary: Save an activity whose points were sent (may be repeated)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, states, points]
+              properties:
+                type: { $ref: "#/components/schemas/Type" }
+                states: { type: array, description: "In time order, from STARTED to COMPLETE", items: { $ref: "#/components/schemas/StateChange" } }
+                points: { type: integer, description: How many points the recording has }
+      responses:
+        "200": { description: "Saved, now or before. A state of DELETED: the athlete has deleted it since, and it stays deleted", content: { application/json: { schema: { $ref: "#/components/schemas/Activity" } } } }
+        "409":
+          description: Points are missing, nothing was saved
+          content: { application/json: { schema: { type: object, properties: { missingFrom: { type: integer, description: The first position the server doesn't have } } } } }
+    patch:
+      summary: Correct the type of a saved activity; or, in the source's API, change the state of a running one
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - { type: object, required: [type], properties: { type: { $ref: "#/components/schemas/Type" } } }
+                - { $ref: "#/components/schemas/StateChange" }
+      responses: { "200": { description: Changed, content: { application/json: { schema: { $ref: "#/components/schemas/Activity" } } } } }
+    delete: { summary: Delete a saved activity, responses: { "204": { description: Deleted } } }
+    get:
+      summary: An activity with its route, for its athlete and their friends
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Activity" } } } }
+        "404": { description: "No such activity, or none the caller may see" }
+        "503": { description: "The route is archived and object storage does not answer" }
+  /v1/athletes/{athleteId}/activities:
+    parameters: [{ $ref: "#/components/parameters/caller" }, { $ref: "#/components/parameters/athleteId" }]
+    post:
+      summary: "The source's API (phone.sync=append, episode 5's ❌): start an activity; the server makes its id"
+      requestBody: { content: { application/json: { schema: { type: object, required: [type, at], properties: { type: { $ref: "#/components/schemas/Type" }, at: { type: string, format: date-time } } } } } }
+      responses: { "201": { description: Started, content: { application/json: { schema: { $ref: "#/components/schemas/Activity" } } } } }
+  /v1/athletes/{athleteId}/activities/{activityId}/points:
+    parameters:
+      - $ref: "#/components/parameters/caller"
+      - $ref: "#/components/parameters/athleteId"
+      - $ref: "#/components/parameters/activityId"
+    post:
+      summary: "The source's API (phone.sync=append, episode 5's ❌): add points after those already there"
+      requestBody: { content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Point" } } } } }
+      responses: { "204": { description: Added } }
+  /v1/feed:
+    get:
+      summary: Finished activities, newest first
+      parameters:
+        - $ref: "#/components/parameters/caller"
+        - { name: mode, in: query, schema: { enum: [USER, FRIENDS], default: FRIENDS } }
+        - { name: cursor, in: query, description: "next of the page before; its content means nothing to the caller", schema: { type: string } }
+        - { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  next: { type: [string, "null"], description: "null on the last page" }
+                  activities:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        activityId: { type: string, format: uuid }
+                        athleteId: { type: string }
+                        type: { $ref: "#/components/schemas/Type" }
+                        endedAt: { type: string, format: date-time }
+                        distanceMeters: { type: integer }
+                        movingSeconds: { type: integer }
+components:
+  parameters:
+    caller: { name: X-Athlete-Id, in: header, required: true, schema: { type: string } }
+    athleteId: { name: athleteId, in: path, required: true, schema: { type: string, pattern: "^[A-Za-z0-9_-]{1,64}$" } }
+    activityId: { name: activityId, in: path, required: true, description: "A UUIDv7; its time is the start of the activity", schema: { type: string, format: uuid } }
+  schemas:
+    Type: { enum: [RUN, RIDE] }
+    Point:
+      type: object
+      required: [lat, lon, at]
+      properties:
+        lat: { type: number, description: "Degrees; kept to six decimals (11 cm)" }
+        lon: { type: number }
+        at: { type: string, format: date-time, description: "By the phone's clock; kept to the millisecond" }
+    StateChange:
+      type: object
+      required: [state, at]
+      properties:
+        state: { enum: [STARTED, PAUSED, COMPLETE] }
+        at: { type: string, format: date-time }
+    Activity:
+      type: object
+      properties:
+        activityId: { type: string, format: uuid }
+        athleteId: { type: string }
+        type: { $ref: "#/components/schemas/Type" }
+        state: { enum: [RECORDING, COMPLETE, DELETED] }
+        states: { type: array, items: { $ref: "#/components/schemas/StateChange" } }
+        startedAt: { type: string, format: date-time }
+        endedAt: { type: [string, "null"], format: date-time }
+        distanceMeters: { type: integer, description: Pauses left out }
+        movingSeconds: { type: integer, description: Pauses left out }
+        elapsedSeconds: { type: integer, description: From start to end }
+        points: { type: integer }
+        route: { type: [array, "null"], description: Only when an activity is opened with GET, items: { $ref: "#/components/schemas/Point" } }

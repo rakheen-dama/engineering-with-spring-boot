@@ -1,0 +1,42 @@
+# gateway: the system's entry point (Spring Cloud Gateway Server Web MVC).
+server:
+  port: 8300
+  tomcat:
+    accept-count: 1024     # the listen backlog: a burst of new connections waits instead of losing SYNs
+
+spring:
+  application:
+    name: gateway
+  threads:
+    virtual:
+      enabled: true
+  http:
+    clients:
+      # Every call through the gateway has a timeout; none is retried at the edge (a phone retries its own sync, and a
+      # friend's next poll is the retry). The connect timeout is longer than TCP's first SYN retransmission (1 s).
+      connect-timeout: 2s
+      read-timeout: 5s
+  docker:
+    compose:
+      file: ../compose.yaml                        # the design's compose project (ewsb-strava)
+      lifecycle-management: start-only
+
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: false     # traces only: Jaeger takes no metrics
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4324/v1/traces   # Jaeger in compose.yaml
+
+gateway:
+  services:
+    activity: http://localhost:8301
+    live: http://localhost:8302
+    leaderboard: http://localhost:8303

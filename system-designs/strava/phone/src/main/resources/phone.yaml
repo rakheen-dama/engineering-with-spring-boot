@@ -1,0 +1,41 @@
+# phone: the athletes' phones (a stand-in for the mobile app; see README). Named after the service
+# (spring.config.name), not application.yaml: the services share one classpath in system-tests.
+server:
+  port: 8304
+
+spring:
+  application:
+    name: phone
+  threads:
+    virtual:
+      enabled: true
+
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: false     # traces only: Jaeger takes no metrics
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4324/v1/traces   # Jaeger in compose.yaml
+
+phone:
+  gateway-url: http://localhost:8300
+  recording: journal          # episode 4: online ❌ | memory ❌ | journal
+  storage-dir: ${java.io.tmpdir}/ewsb-strava-phones
+  journal-interval: 10s       # at most this much of a run is lost if the phone dies
+  sync: idempotent            # episode 5: append ❌ | idempotent
+  chunk-points: 1000          # a 5 hour ride (9,000 points) goes up in 9 requests; a lost one is sent alone
+  attempts: 4                 # per request; then the next background sync goes on from there
+  backoff: 500ms              # doubles each time, with jitter
+  auto-sync: true             # the app saves finished activities by itself, as soon as there is a network
+  sync-interval: 5s
+  upload-route: true          # episode 9: false ❌ leaves the route to what live-service received
+  playback: buffered          # episode 8b: latest ❌ | buffered
+  playback-delay: 10s
+  demo-origin: http://localhost:8300               # the demo page (served through the gateway) may call this service

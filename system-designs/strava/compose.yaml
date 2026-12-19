@@ -1,0 +1,200 @@
+name: ewsb-strava
+
+# Strava: record a run offline, follow a friend live, see who went furthest (system-designs/strava).
+#
+#   docker compose up -d                  infra only: Postgres, Kafka, Redis, RustFS and Jaeger (run services with bootRun)
+#   docker compose --profile app up -d    + the services and the phones, built first with
+#                                           ./gradlew -p system-designs/strava bootBuildImage   (see README)
+#
+# Every container has a memory limit and every JVM an -Xmx (README "Memory budget"). Under the app profile only the
+# gateway (8300) and the phones' buttons (8304) are published; the services talk over the compose network.
+
+x-jvm: &jvm
+  # Paketo's memory calculator checks that heap + metaspace + code cache + thread stacks fit in mem_limit. Its
+  # defaults (240 MB code cache, 1 MB stacks) don't fit in 384 MB, so JAVA_TOOL_OPTIONS sizes every region.
+  # 50 platform threads: Tomcat runs on virtual threads.
+  BPL_JVM_THREAD_COUNT: "50"
+  MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://jaeger:4318/v1/traces
+  # Every request is traced; load-tests/strava traces 1 in 100 (a request per GPS point filled Jaeger's memory).
+  MANAGEMENT_TRACING_SAMPLING_PROBABILITY: ${TRACE_SAMPLING:-1.0}
+
+services:
+  postgres:
+    # activity-service's four shard databases and leaderboard-service's own (postgres/init.sql).
+    image: postgres:18.7-alpine
+    labels:
+      # The services connect as their own users to their own databases (their config files), not as the superuser.
+      org.springframework.boot.ignore: true
+    environment:
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports:
+      - "127.0.0.1:5462:5432"   # 5432 is the root compose's, 5442-5461 belong to other modules
+    cpus: 1.0                   # on purpose: one core, so the write and query costs show in the measurements
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  kafka:
+    # activity-service's events: saved activities for the leaderboard, friendships for live-service.
+    image: apache/kafka:4.4.0
+    labels:
+      # Spring Boot would connect to the container's in-network listener; the config files name localhost:9102.
+      org.springframework.boot.ignore: true
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      # `kafka:9092` for the services inside the compose network, `localhost:9102` for bootRun on the host.
+      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093,HOST://:9102
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,HOST://localhost:9102
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT,HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"   # topics are declared by the services, with their partitions
+      KAFKA_HEAP_OPTS: -Xmx384m -Xms384m
+    ports:
+      - "127.0.0.1:9102:9102"   # 9092 is the root compose's, 9095-9101 belong to other modules
+    mem_limit: 768m
+
+  redis:
+    # Live sessions (keys live:*) and leaderboards (keys board:*). One server, two ACL users, each allowed only its own
+    # keys and no @admin or @dangerous command: ownership is enforced as in Postgres. No persistence: live sessions
+    # are disposable and the boards are computed again from leaderboard-service's database (episode 11b).
+    image: redis:8.12.1-alpine
+    labels:
+      org.springframework.boot.ignore: true
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "96mb",
+              "--maxmemory-policy", "noeviction",
+              "--user", "default", "off",
+              "--user", "live", "on", ">live", "~live:*", "+@all", "-@admin", "-@dangerous",
+              "--user", "leaderboard", "on", ">leaderboard", "~board:*", "+@all", "-@admin", "-@dangerous"]
+    ports:
+      - "127.0.0.1:6399:6379"   # 6379 is the root compose's, 6381-6398 belong to other modules
+    mem_limit: 128m
+
+  rustfs:
+    # Object storage (S3 API): routes older than a few months (episode 7b). Only activity-service talks to it.
+    image: rustfs/rustfs:1.0.7
+    labels:
+      org.springframework.boot.ignore: true
+    environment:
+      RUSTFS_ACCESS_KEY: rustfsadmin
+      RUSTFS_SECRET_KEY: rustfsadmin
+      RUSTFS_CONSOLE_ENABLE: "false"
+    ports:
+      - "127.0.0.1:9030:9000"   # 9000 is the root compose's, 9010 news-aggregator's, 9020 youtube's
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:9000/health/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  jaeger:
+    # Trace viewer. Every service and the gateway export OTLP over HTTP to it.
+    image: jaegertracing/jaeger:2.23.0
+    labels:
+      org.springframework.boot.ignore: true
+    ports:
+      - "127.0.0.1:16692:16686"   # the UI: http://localhost:16692 (16686-16691 are the other designs')
+      - "127.0.0.1:4324:4318"     # OTLP over HTTP, for services started with bootRun (4318-4323 are theirs)
+    mem_limit: 512m               # traces are kept in memory
+
+  # ── The services (profile app) ─────────────────────────────────────
+
+  activity-service:
+    profiles: [app]
+    image: ewsb-strava/activity-service
+    depends_on:
+      postgres: { condition: service_healthy }
+      kafka: { condition: service_started }
+      rustfs: { condition: service_healthy }
+    environment:
+      <<: *jvm
+      JAVA_TOOL_OPTIONS: -Xmx256m -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=48m -Xss512k
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      # The four shards (episode 7), as activity-service's own user (postgres/init.sql).
+      ACTIVITY_DATABASE_URLS: jdbc:postgresql://postgres:5432/activity_0,jdbc:postgresql://postgres:5432/activity_1,jdbc:postgresql://postgres:5432/activity_2,jdbc:postgresql://postgres:5432/activity_3
+      ACTIVITY_STORAGE_ENDPOINT: http://rustfs:9000
+      ACTIVITY_LIVE_URL: http://live-service:8302
+      ACTIVITY_LEADERBOARD_URL: http://leaderboard-service:8303
+      # The episodes' options, switchable per run: ACTIVITY_STATS=endpoints docker compose --profile app up -d
+      ACTIVITY_STATS: ${ACTIVITY_STATS:-segments}                  # episode 2: endpoints ❌ | segments
+      ACTIVITY_FEED: ${ACTIVITY_FEED:-keyset}                      # episode 3: offset ❌ | keyset
+      ACTIVITY_ROUTES: ${ACTIVITY_ROUTES:-packed}                  # episode 6: rows ❌ | packed
+      ACTIVITY_SHARDING: ${ACTIVITY_SHARDING:-athlete}             # episode 7: day ❌ | athlete
+      ACTIVITY_ARCHIVE: ${ACTIVITY_ARCHIVE:-copy-then-switch}      # episode 7b: delete-first ❌ | copy-then-switch
+      ACTIVITY_ROUTE_SOURCE: ${ACTIVITY_ROUTE_SOURCE:-device}      # episode 9: live ❌ (with PHONE_UPLOAD_ROUTE=false) | device
+      ACTIVITY_PUBLISH: ${ACTIVITY_PUBLISH:-outbox}                # episode 10: direct ❌ | outbox
+    cpus: 1.0                   # on purpose: one core, so the cost of a request per point shows (load-tests/strava)
+    mem_limit: 512m
+
+  live-service:
+    profiles: [app]
+    image: ewsb-strava/live-service
+    depends_on:
+      kafka: { condition: service_started }
+      redis: { condition: service_started }
+    environment:
+      <<: *jvm
+      JAVA_TOOL_OPTIONS: -Xmx128m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=40m -Xss512k
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      LIVE_REDIS_URI: redis://redis:6379
+      LIVE_POLL: ${LIVE_POLL:-since-cursor}                        # episode 8: full-route ❌ | since-cursor
+    mem_limit: 384m
+
+  leaderboard-service:
+    profiles: [app]
+    image: ewsb-strava/leaderboard-service
+    depends_on:
+      postgres: { condition: service_healthy }
+      kafka: { condition: service_started }
+      redis: { condition: service_started }
+    environment:
+      <<: *jvm
+      JAVA_TOOL_OPTIONS: -Xmx192m -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=48m -Xss512k
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/leaderboard
+      LEADERBOARD_REDIS_URI: redis://redis:6379
+      LEADERBOARD_READ: ${LEADERBOARD_READ:-sorted-set}            # episode 11: query ❌ | nightly ❌ | sorted-set
+      LEADERBOARD_APPLY: ${LEADERBOARD_APPLY:-recompute}           # episode 11b: increment ❌ | recompute
+      LEADERBOARD_WINDOW: ${LEADERBOARD_WINDOW:-day-buckets}       # episode 12: activity-scan ❌ | day-buckets
+    mem_limit: 448m
+
+  gateway:
+    profiles: [app]
+    image: ewsb-strava/gateway
+    depends_on: [activity-service, live-service, leaderboard-service]
+    environment:
+      <<: *jvm
+      JAVA_TOOL_OPTIONS: -Xmx128m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=40m -Xss512k
+      GATEWAY_SERVICES_ACTIVITY: http://activity-service:8301
+      GATEWAY_SERVICES_LIVE: http://live-service:8302
+      GATEWAY_SERVICES_LEADERBOARD: http://leaderboard-service:8303
+    ports:
+      - "127.0.0.1:8300:8300"   # the system's entry point, and the demo page: http://localhost:8300/demo/
+    mem_limit: 384m
+
+  phone:
+    # The athletes' phones: not part of the system, but its clients.
+    profiles: [app]
+    image: ewsb-strava/phone
+    depends_on: [gateway]
+    environment:
+      <<: *jvm
+      JAVA_TOOL_OPTIONS: -Xmx128m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=40m -Xss512k
+      PHONE_GATEWAY_URL: http://gateway:8300
+      PHONE_RECORDING: ${PHONE_RECORDING:-journal}                 # episode 4: online ❌ (with PHONE_SYNC=append) | memory ❌ | journal
+      PHONE_SYNC: ${PHONE_SYNC:-idempotent}                        # episode 5: append ❌ | idempotent
+      PHONE_UPLOAD_ROUTE: ${PHONE_UPLOAD_ROUTE:-true}              # episode 9: false ❌ (with ACTIVITY_ROUTE_SOURCE=live) | true
+    ports:
+      - "127.0.0.1:8304:8304"   # press the buttons: start, stop, network, crash (README)
+    mem_limit: 384m
