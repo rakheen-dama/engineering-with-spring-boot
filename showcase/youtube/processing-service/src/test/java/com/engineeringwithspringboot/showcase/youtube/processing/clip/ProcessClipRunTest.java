@@ -12,6 +12,7 @@ import com.engineeringwithspringboot.showcase.youtube.processing.media.Reason;
 import com.engineeringwithspringboot.showcase.youtube.processing.media.Unusable;
 import com.engineeringwithspringboot.showcase.youtube.processing.support.Away;
 import com.engineeringwithspringboot.showcase.youtube.processing.support.Infra;
+import com.engineeringwithspringboot.showcase.youtube.processing.support.Killed;
 import com.engineeringwithspringboot.showcase.youtube.processing.support.OurFault;
 import io.temporal.api.history.v1.HistoryEvent;
 import io.temporal.api.workflowservice.v1.DescribeWorkflowExecutionRequest;
@@ -21,6 +22,7 @@ import io.temporal.client.WorkflowFailedException;
 import io.temporal.client.WorkflowNotFoundException;
 import io.temporal.client.WorkflowOptions;
 import io.temporal.client.WorkflowStub;
+import io.temporal.common.converter.DefaultDataConverter;
 import io.temporal.serviceclient.WorkflowServiceStubs;
 import io.temporal.serviceclient.WorkflowServiceStubsOptions;
 import io.temporal.testing.WorkflowReplayer;
@@ -31,6 +33,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -270,6 +273,64 @@ class ProcessClipRunTest {
         assertThat(tasks.reported.qualities().get(1).pieces()).as("what had failed, and was waiting")
                 .containsOnly(new Processing.Piece(PieceState.WAITING, 3));
         replays(run);
+    }
+
+    /** One kill may be anybody's doing. Five of the same task are its file's, and each takes others with it. */
+    @Test
+    void aTaskThatIsKilledAgainAndAgainIsTooDemanding() throws Exception {
+        var tasks = new FakeTasks();
+        tasks.during = (task, time) -> {
+            if (task.equals("piece-480p-0")) {
+                throw new Killed("piece was killed");
+            }
+        };
+        worker(tasks);
+        var run = start(Duration.ofMinutes(1));
+
+        assertThat(result(run)).isEqualTo(Outcome.refused(Reason.TOO_DEMANDING));
+        assertThat(tasks.times.get("piece-480p-0")).hasValue(5);
+        assertThat(tasks.reported.qualities().get(1).pieces().getFirst()).isEqualTo(new Processing.Piece(PieceState.WAITING, 5));
+        replays(run);
+    }
+
+    @Test
+    void cuttingThatIsKilledAgainAndAgainToo() throws Exception {
+        var tasks = new FakeTasks();
+        tasks.before = (task, time) -> {
+            if (task.equals("cut")) {
+                throw new Killed("cut was killed");
+            }
+        };
+        worker(tasks);
+
+        assertThat(result(start(Duration.ofMinutes(1)))).isEqualTo(Outcome.refused(Reason.TOO_DEMANDING));
+        assertThat(tasks.times.get("cut")).hasValue(5);
+    }
+
+    /** Four kills, and eight full disks in between, and storage away: nobody is refused for that. */
+    @Test
+    void killsAreCountedApartFromEverythingElse() throws Exception {
+        var tasks = new FakeTasks();
+        tasks.during = (task, time) -> {
+            if (task.equals("piece-480p-0") && time <= 16) {
+                throw time % 4 == 0 ? new Killed("piece was killed") : time % 4 == 1 ? new Away("storage")
+                        : new OurFault("no space left");
+            }
+        };
+        worker(tasks);
+        var run = start(Duration.ofMinutes(1));
+
+        assertThat(result(run)).isEqualTo(Outcome.published());
+        assertThat(tasks.times.get("piece-480p-0")).hasValue(17);
+        assertThat(run.query("view", ProcessClip.View.class).lost()).as("no worker died").isZero();
+    }
+
+    /** What a worker with yesterday's code noted. */
+    @Test
+    void notesFromBeforeKillsWereCountedCanBeRead() {
+        var before = DefaultDataConverter.STANDARD_INSTANCE.toPayloads(Map.of("task", "cut", "begun", 2, "refused", 1, "unstored", 1));
+        assertThat(DefaultDataConverter.STANDARD_INSTANCE.fromPayloads(0, before, Attempt.Notes.class, Attempt.Notes.class))
+                .isEqualTo(new Attempt.Notes("cut", 2, 1, 1, 0, null, null));
     }
 
     @Test

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.engineeringwithspringboot.showcase.youtube.processing.ProcessingProperties;
 import com.engineeringwithspringboot.showcase.youtube.processing.support.Interrupted;
+import com.engineeringwithspringboot.showcase.youtube.processing.support.Killed;
 import com.engineeringwithspringboot.showcase.youtube.processing.support.OurFault;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
@@ -19,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** How a process is run, shown with a script in ffmpeg's place. What its limits do is ImageTest's: they need Linux. */
 class ToolsTest {
@@ -77,7 +79,7 @@ class ToolsTest {
                 .hasMessageNotContaining("secret");
     }
 
-    /** What ffmpeg 7.1.6 and ffprobe really said and how they ended, each tried on a small full disk. */
+    /** What ffmpeg 7.1.6 and ffprobe really said and how they ended, tried on a small full disk; the last two are from the sources. */
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
             "228 | [out#0/matroska @ 0xa] Error closing file: No space left on device",
@@ -87,18 +89,45 @@ class ToolsTest {
             "226 | Error opening output files: Read-only file system",
             "127 | prlimit: failed to execute /usr/bin/ffmpeg: No such file or directory",
             "1   | prlimit: failed to set the CPU resource limit: Operation not permitted",
-            "11  | Error creating thread: Resource temporarily unavailable"})
+            "1   | choom: failed to set score adjust value: Permission denied",
+            "245 | [vf#0:0 @ 0xa] pthread_create() failed: Resource temporarily unavailable"})
     void whatIsWrongOnOurSideSaysNothingAboutTheFile(int exit, String words) throws IOException {
         var tools = tools("echo '" + words + "' >&2; exit " + exit);
         assertThatThrownBy(() -> tools.ffmpeg("test", SHORT, List.of())).isInstanceOf(OurFault.class);
         assertThatThrownBy(() -> tools.ffprobe("test", SHORT, List.of(), Tools::text)).isInstanceOf(OurFault.class);
     }
 
-    /** When memory runs out, ffmpeg is the first to go, whoever used it. */
+    /** The same words about what is in the file: decoders use the system's numbers for their own troubles, -1 above all. */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "69  | [vist#0:0/msmpeg4v3 @ 0xa] [dec:msmpeg4 @ 0xb] Error submitting packet to decoder: Operation not permitted",
+            "69  | [vist#0:0/msmpeg4v3 @ 0xa] [dec:msmpeg4 @ 0xb] Decoding error: Operation not permitted",
+            "69  | [aist#0:1/dts @ 0xa] [dec:dca @ 0xb] Error submitting packet to decoder: No space left on device",
+            "69  | [aist#0:1/dts @ 0xa] [dec:dca @ 0xb] Error submitting packet to decoder: Resource temporarily unavailable",
+            "255 | [in#0 @ 0xa] Error opening input: Operation not permitted",
+            "1   | /work/task-1/source: Operation not permitted"})
+    void theSameWordsAboutWhatIsInTheFileSayItIsTheFile(int exit, String words) throws IOException {
+        var tools = tools("echo '" + words + "' >&2; exit " + exit);
+        assertThatThrownBy(() -> tools.ffmpeg("test", SHORT, List.of())).isInstanceOf(Tools.Failed.class);
+        assertThatThrownBy(() -> tools.ffprobe("test", SHORT, List.of(), Tools::text)).isInstanceOf(Tools.Failed.class);
+    }
+
+    /** When memory runs out, ffmpeg is the first to go, whoever used it: one time says nothing, so it is told apart. */
     @Test
     void beingKilledByOthersSaysNothingAboutTheFileEither() throws IOException {
         var tools = tools("kill -9 $$");
-        assertThatThrownBy(() -> tools.ffmpeg("test", SHORT, List.of())).isInstanceOf(OurFault.class);
+        assertThatThrownBy(() -> tools.ffmpeg("test", SHORT, List.of())).isInstanceOf(Killed.class);
+        assertThatThrownBy(() -> tools("exit 127").ffmpeg("test", SHORT, List.of())).isInstanceOf(OurFault.class)
+                .isNotInstanceOf(Killed.class);
+    }
+
+    /** ffmpeg at the first signal of a limit, and at the fourth, when it didn't come to its end in between. */
+    @ParameterizedTest
+    @ValueSource(ints = {255, 123, 128 + 24, 128 + 25})
+    void aLimitEndsItInSeveralWays(int exit) throws IOException {
+        var tools = tools("exit " + exit);
+        assertThatThrownBy(() -> tools.ffmpeg("test", SHORT, List.of()))
+                .isInstanceOfSatisfying(Tools.Failed.class, e -> assertThat(e.limit()).isTrue());
     }
 
     /** A file that ends too early is "Input/output error" to ffmpeg as well: only if we can't read it ourselves is it us. */

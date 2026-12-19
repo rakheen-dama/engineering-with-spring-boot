@@ -127,7 +127,7 @@ ffmpeg … OPEN -copyts -seek_timestamp 1 -ss <seek> -i whole.mkv -map 0:v:0 -c 
 
 ```
 ffmpeg … OPEN -copyts -seek_timestamp 1 -noaccurate_seek -ss <seek> -i chunk-00000.mkv -map 0:v:0 \
-  -vf "setpts=PTS-<Z>/TB,fps=fps=<R>:start_time=<S>:round=near,<turn>scale=<w>:<h>:flags=bicubic,setsar=1,format=yuv420p,tpad=stop_mode=clone:stop=-1" \
+  -vf "tpad=stop_mode=clone:stop_duration=1,setpts=PTS-<Z>/TB,fps=fps=<R>:start_time=<S>:round=near,<turn>scale=<w>:<h>:flags=bicubic,setsar=1,format=yuv420p,tpad=stop_mode=clone:stop=-1" \
   -frames:v <frames of this piece> -fps_mode passthrough \
   -c:v libx264 -preset veryfast -profile:v main -level:v 3.1 -threads 1 \
   -crf 23 -maxrate <k>k -bufsize <k>k -g <G> -keyint_min <G> -sc_threshold 0 \
@@ -139,10 +139,19 @@ ffmpeg … OPEN -copyts -seek_timestamp 1 -noaccurate_seek -ss <seek> -i chunk-0
 - `-noaccurate_seek`: hand over everything from the keyframe on; the `fps` filter drops what is before `S`, and so also knows which picture
   is showing at `S` when the rate varies. `Z`, not `T0`: a sixteenth of a frame keeps 60 → 30 from rounding either way.
 - `<turn>`: rotation 90 (from ffprobe) `transpose=2,`; −90 or 270 `transpose=1,`; 180 `hflip,vflip,`; else nothing.
-- `tpad` + `-frames:v`: always exactly that many frames; a damaged end repeats the last picture, and so does a picture that stands still while the
+- The second `tpad` + `-frames:v`: always exactly that many frames; a damaged end repeats the last picture, and so does a picture that stands still while the
   sound goes on.
 - A piece that begins after the source's last picture (number `L = round((last − Z) × R)`) has nothing to begin with: then `setpts` takes
   `Z − (i × P − L) / R` instead of `Z`, so that the last picture falls where the piece begins.
+- The first `tpad` shows the source's last picture for a second more. Without it: `fps` shows a picture from the published one nearest to
+  its begin to the one nearest to its end, and above 30 fps these can be the same. Then it shows nothing, the second `tpad` has nothing to repeat, and
+  ffmpeg ends with 0 and leaves a piece of 24 bytes. It has to stand before `setpts`: after it 7.1.6 no longer knows the source's rate, and
+  `tpad` adds nothing without a word (in 9.1 either order works, so try commands in the image).
+  Tried with 7.1.6: 24, 23.976, 25, 30, 50, 59.94, 60, 120 fps and a variable rate, an even and an odd number of pictures, the sound 0, 0.3, 4 and 9 s longer.
+  Of 239 pieces and stills 202 have the same bytes as without it, among them all up to 30 fps; 30 were empty before; 7 lacked the source's last picture.
+- **Check every piece before it is published,** whatever ffmpeg's exit code: the boxes end where the file ends (else the disk was full:
+  ours), and the `trun`s of its `moof` count exactly `<frames of this piece>` (else the file's: `damaged`). A sound piece has to have at least one
+  sample, the still has to end with JPEG's end mark.
 - `<k>` = 2500 (720p), 1050 (480p), 350 (240p). `-crf 23` under that cap: pieces encoded apart look alike, and simple pictures stay small.
 - `-g`, `-keyint_min`, `-sc_threshold 0`: keyframes exactly every `G` frames, at the same times in all qualities.
 - `-hls_time 1000`: one file. `frag_discont`: the piece keeps its place on the timeline. `negative_cts_offsets`: it starts exactly at `S`.
@@ -278,9 +287,22 @@ file cache; nothing was killed.
 - `--fsize`: ends the process (signal 25). "2 × the source" is wrong for tiny sources: a simple picture can grow. Use the larger of 64 MB and 2 × the source
   while cutting, 20 MB for a piece (the largest here was under 2). For 3b 64 MB + 3 MB for each second of the clip, with its rate capped at
   20 Mbit/s (added while building: without the cap ten minutes of 1080p60 came to about 1 GB, and noisy ones would need 3 to 4 **[estimate]**).
-- `--cpu`: ends it (signal 9). 60 s for a piece and for the sound of 10 minutes (more for 60 minutes: sound took 2.4 s of CPU for 90 s); largest seen 4.2 s. For 3b 60 s + 2 × the clip's length.
+- `--cpu`: ends it: signal 24 at the limit and again each second, signal 9 five seconds later. ffmpeg ends with 255 when it can stop at the first, and
+  with 123 at the fourth when it is in the middle of something long; both mean a limit. 60 s for a piece and for the sound of 10 minutes (more for 60 minutes: sound took 2.4 s of CPU for 90 s); largest seen 4.2 s. For 3b 60 s + 2 × the clip's length.
 - `--nofile=64` is plenty (8 worked). The environment was empty, `oom_score_adj` 1000.
 - **Time limit for 3b:** 30 s + the clip's length; 2 minutes are too few for 10 minutes of 1080p60 HEVC (about 250 s **[estimate]**).
+
+**Whose failure is it?** The file's is tried three times and then refused; ours is tried again for a day. So ours is only what can't be the file's:
+
+- exit 126 and 127, and whatever `prlimit` or `choom` say themselves (a line of theirs comes before anything of ffmpeg's);
+- `pthread_create() failed`;
+- a line that ends with `No space left on device`, `Disk quota exceeded`, `Read-only file system`, `No such file or directory`, `Permission denied`,
+  `Too many open files` or `Stale file handle`, unless it is about decoding. In 7.1.6's source only the system says these, or a decoder (`ENOSPC` in DTS).
+  `Input/output error` only when we can't read the file ourselves;
+- not `Operation not permitted`: it is the text for −1, which old decoders (MS-MPEG4, H.263) return for data they can't read. Nor
+  `Resource temporarily unavailable`, which libraries also use for "not yet";
+- exit 137, killed, usually because the container's memory ran out: an accident at first, so it is tried again, but after **five** kills of the same task
+  the clip is `too-demanding`. Kills have a counter of their own.
 
 **Hostile files** (the check's command with `--data` 350 MB, `--cpu` 60, `--fsize` 100 MB, under `strace`, with a listener called `video-service` on the same network):
 

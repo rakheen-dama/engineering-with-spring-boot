@@ -26,6 +26,8 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.web.client.RestClient;
 import software.amazon.awssdk.services.s3.S3Client;
 import tools.jackson.databind.JsonNode;
@@ -79,28 +81,34 @@ class ImageTest {
         assertThat(soundSeconds(id)).isCloseTo(report.path("lengthSeconds").asDouble(), within(0.05));
     }
 
-    /** Nothing moves after 0:08, and the talk goes on to 0:20: the last picture is held, in pieces like any others. */
-    @Test
-    void aPictureThatStandsStillIsShownUntilTheEnd() throws Exception {
-        var id = upload(Films.make("still-from-8.mp4", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=25:d=20", "-f", "lavfi", "-i",
-                "sine=frequency=440:sample_rate=48000:duration=20", "-vf", "select='lt(t,8)'", "-fps_mode", "vfr", "-map", "0:v",
-                "-map", "1:a", "-pix_fmt", "yuv420p", "-c:a", "aac"));
+    /**
+     * Nothing moves after 0:08, and the talk goes on to 0:20: the last picture is held, in pieces like any others. At more than
+     * 30 a second it may be shown for less than one picture of the clip, and half a picture away from one.
+     */
+    @ParameterizedTest
+    @CsvSource({"25, 200, 25", "60, 481, 30", "60, 480, 30", "120, 961, 30"})
+    void aPictureThatStandsStillIsShownUntilTheEnd(int rate, int count, int published) throws Exception {
+        var id = upload(Films.make("still-from-" + count + "-at-" + rate + ".mp4", "-f", "lavfi", "-i",
+                "testsrc2=s=640x360:r=" + rate + ":d=20", "-f", "lavfi", "-i",
+                "sine=frequency=440:sample_rate=48000:duration=20", "-vf", "select='lt(n," + count + ")'", "-fps_mode", "vfr",
+                "-map", "0:v", "-map", "1:a", "-pix_fmt", "yuv420p", "-c:a", "aac"));
         ready(id);
 
         assertThat(video.clips.get(id.toString()).report.path("lengthSeconds").asDouble()).isCloseTo(20, within(0.05));
         for (var quality : List.of("480p", "240p")) {
             var times = pictureTimes(id, quality, 5);
-            assertThat(times.size()).as(quality).isBetween(500, 501);
+            assertThat(times.size()).as(quality).isBetween(20 * published, 20 * published + 1);
             for (int i = 0; i < times.size(); i++) {
-                assertThat(times.get(i) - times.getFirst()).isCloseTo(i / 25.0, within(0.001));
+                assertThat(times.get(i) - times.getFirst()).isCloseTo(i / (double) published, within(0.001));
             }
         }
         assertThat(soundSeconds(id)).isCloseTo(20, within(0.1));
+        int last = (int) Math.round((count - 1.0) / rate * published - 1 / 16.0);
         var pictures = pictures(id, "480p", 5);
         assertThat(new HashSet<>(pictures.subList(0, 150)).size()).as("moving").isGreaterThan(140);
-        assertThat(pictures.subList(205, 500)).as("the last one, not black and not another").allSatisfy(p ->
-                assertThat(difference(p, pictures.get(199))).isLessThan(2));
-        assertThat(difference(pictures.get(100), pictures.get(199))).as("what another one would give").isGreaterThan(3);
+        assertThat(pictures.subList(last + 6, 20 * published)).as("the last one, not black and not another").allSatisfy(p ->
+                assertThat(difference(p, pictures.get(last))).isLessThan(2));
+        assertThat(difference(pictures.get(100), pictures.get(last))).as("what another one would give").isGreaterThan(3);
     }
 
     /** Each picture, very small, as its points' brightness. */
@@ -165,13 +173,33 @@ class ImageTest {
         }
     }
 
-    /** A full disk, with and without a word about it, and being killed by somebody else. */
+    /** As above, but ffmpeg is in the middle of something and only stops at the fourth signal, with another number. */
+    @Test
+    void whatCantStopWhenItsCpuTimeIsUpIsRefusedForThatToo() {
+        assertThat(refusal(upload(Films.film("288x162", 3)))).isEqualTo("too-demanding");
+        assertThat(service.log()).contains("ended with 123: Received > 3 system signals, hard exiting");
+        assertThat(service.piecesStarted().stream().filter(p -> p.equals("288:162 0"))).as("three tries").hasSize(3);
+    }
+
+    /** Killed twice it is made all the same; every time, it is the file that asks for too much. */
+    @Test
+    void whatIsKilledIsTriedAgainButNotForEver() {
+        var twice = upload(Films.film("192x108", 3));
+        var always = upload(Films.film("160x90", 3));
+        ready(twice);
+        assertThat(video.clips.get(twice.toString()).report.path("processing").path("pieces").toString())
+                .isEqualTo("{\"total\":1,\"done\":1,\"tries\":3}");
+        assertThat(refusal(always)).isEqualTo("too-demanding");
+        assertThat(service.piecesStarted().stream().filter(p -> p.equals("160:90 0"))).as("five tries").hasSize(5);
+    }
+
+    /** A full disk, with and without a word about it. */
     @Test
     void whatGoesWrongOnOurSideRefusesNobody() throws Exception {
         service.run("touch /work/trouble");
         var ids = new ArrayList<UUID>();
         try {
-            for (var size : List.of("300x168", "256x144", "192x108")) {
+            for (var size : List.of("300x168", "256x144")) {
                 ids.add(upload(Films.film(size, 3)));
             }
             ids.forEach(id -> until().until(() -> {

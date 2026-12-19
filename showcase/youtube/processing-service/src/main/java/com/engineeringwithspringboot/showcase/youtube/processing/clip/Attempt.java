@@ -4,6 +4,7 @@ import com.engineeringwithspringboot.showcase.youtube.processing.media.Reason;
 import com.engineeringwithspringboot.showcase.youtube.processing.media.Unusable;
 import com.engineeringwithspringboot.showcase.youtube.processing.support.Away;
 import com.engineeringwithspringboot.showcase.youtube.processing.support.Interrupted;
+import com.engineeringwithspringboot.showcase.youtube.processing.support.Killed;
 import com.engineeringwithspringboot.showcase.youtube.processing.support.OurFault;
 import io.temporal.activity.Activity;
 import io.temporal.activity.ActivityExecutionContext;
@@ -31,6 +32,9 @@ public final class Attempt {
     /** How often a task may be refused by ffmpeg, or ended by one of our limits, before the file is refused. */
     private static final int TRIES = 3;
 
+    /** How often a task may be killed. Once is an accident; each time it may take other clips' tasks with it. */
+    private static final int KILLS = 5;
+
     /**
      * What is worth knowing about the tries so far.
      *
@@ -38,11 +42,12 @@ public final class Attempt {
      * @param begun    how often transcoding was started: not the tries that never got that far because storage was away
      * @param refused  how often the file was refused
      * @param unstored how often it was transcoded, or nearly, and something on our side went wrong
+     * @param killed   how often it was killed, whether it had begun or not; those that had are in {@code unstored} as well
      * @param away     what didn't answer, since when; null when nothing is away
      */
-    public record Notes(String task, int begun, int refused, int unstored, String away, Instant since) {
+    public record Notes(String task, int begun, int refused, int unstored, int killed, String away, Instant since) {
 
-        public static final Notes NONE = new Notes(null, 0, 0, 0, null, null);
+        public static final Notes NONE = new Notes(null, 0, 0, 0, 0, null, null);
 
         /** Those of a task that isn't finished, as Temporal has them. */
         public static Notes of(PendingActivityInfo info) {
@@ -51,23 +56,27 @@ public final class Attempt {
         }
 
         Notes begin() {
-            return new Notes(task, begun + 1, refused, unstored, null, null);
+            return new Notes(task, begun + 1, refused, unstored, killed, null, null);
         }
 
         Notes answered() {
-            return new Notes(task, begun, refused, unstored, null, null);
+            return new Notes(task, begun, refused, unstored, killed, null, null);
         }
 
         Notes refusedAgain() {
-            return new Notes(task, begun, refused + 1, unstored, null, null);
+            return new Notes(task, begun, refused + 1, unstored, killed, null, null);
         }
 
         Notes failed(boolean transcoded) {
-            return new Notes(task, begun, refused, unstored + (transcoded ? 1 : 0), null, null);
+            return new Notes(task, begun, refused, unstored + (transcoded ? 1 : 0), killed, null, null);
+        }
+
+        Notes killedAgain(boolean transcoded) {
+            return new Notes(task, begun, refused, unstored + (transcoded ? 1 : 0), killed + 1, null, null);
         }
 
         Notes without(String what, boolean transcoded) {
-            return new Notes(task, begun, refused, unstored + (transcoded ? 1 : 0), what, what.equals(away) ? since : Instant.now());
+            return new Notes(task, begun, refused, unstored + (transcoded ? 1 : 0), killed, what, what.equals(away) ? since : Instant.now());
         }
     }
 
@@ -82,7 +91,7 @@ public final class Attempt {
     private Attempt(String task, ActivityExecutionContext context) {
         this.context = context;
         var last = context.getLastHeartbeatDetails(Notes.class).orElse(Notes.NONE);
-        this.notes = new Notes(task, last.begun(), last.refused(), last.unstored(), last.away(), last.since());
+        this.notes = new Notes(task, last.begun(), last.refused(), last.unstored(), last.killed(), last.away(), last.since());
         this.lost = notes.begun() - notes.refused() - notes.unstored();
     }
 
@@ -100,6 +109,13 @@ public final class Attempt {
             throw Failures.tryAgain(e.getMessage());
         } catch (ApplicationFailure | ActivityCompletionException e) {
             throw e;
+        } catch (Killed e) {
+            attempt.note(n -> n.killedAgain(attempt.begun));
+            if (attempt.notes.killed() >= KILLS) {
+                throw attempt.refuseForGood(Reason.TOO_DEMANDING);
+            }
+            log.warn("{} of {} is tried again: {}", attempt.notes.task(), attempt.clip(), e.getMessage());
+            throw Failures.tryAgain("it was killed; the log has it");
         } catch (OurFault e) {
             attempt.note(n -> n.failed(attempt.begun));
             log.warn("{} of {} is tried again: {}", attempt.notes.task(), attempt.clip(), e.getMessage());
@@ -180,9 +196,20 @@ public final class Attempt {
 
     private ApplicationFailure refuse(Reason reason) {
         note(Notes::refusedAgain);
-        boolean forGood = notes.refused() >= (onlyOnce(reason) ? 1 : TRIES);
-        log.info("{} of {} was refused: {}{}", notes.task(), clip(), reason.key(), forGood ? "" : ", trying again");
-        return Failures.refused(reason, forGood, new MediaTasks.PieceDone(false, tries(), lost, 0, 0));
+        if (notes.refused() >= (onlyOnce(reason) ? 1 : TRIES)) {
+            return refuseForGood(reason);
+        }
+        log.info("{} of {} was refused: {}, trying again", notes.task(), clip(), reason.key());
+        return Failures.refused(reason, false, soFar());
+    }
+
+    private ApplicationFailure refuseForGood(Reason reason) {
+        log.info("{} of {} was refused: {}", notes.task(), clip(), reason.key());
+        return Failures.refused(reason, true, soFar());
+    }
+
+    private MediaTasks.PieceDone soFar() {
+        return new MediaTasks.PieceDone(false, tries(), lost, 0, 0);
     }
 
     /** The check's word is final. While cutting, what isn't a matter of time or memory is the same the next time. */

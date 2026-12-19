@@ -40,7 +40,7 @@ class StepsTest {
         for (var task : tasksThatWaitForStorage) {
             tasks.addPendingActivities(PendingActivityInfo.newBuilder().setActivityId(task)
                     .setState(PendingActivityState.PENDING_ACTIVITY_STATE_SCHEDULED).setHeartbeatDetails(DefaultDataConverter
-                            .STANDARD_INSTANCE.toPayloads(new Notes(task, 1, 0, 0, "storage", NOW)).orElseThrow()));
+                            .STANDARD_INSTANCE.toPayloads(new Notes(task, 1, 0, 0, 0, "storage", NOW)).orElseThrow()));
         }
         var run = Arrays.stream(StepName.values()).map(s -> new Step(s, s.compareTo(StepName.TRANSCODED) < 0 ? StepState.DONE
                 : s == StepName.TRANSCODED ? StepState.RUNNING : StepState.WAITING, null, null)).toList();

@@ -9,6 +9,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
@@ -17,6 +19,8 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class Transcoder {
+
+    private static final Logger log = LoggerFactory.getLogger(Transcoder.class);
 
     private static final long PIECE_BYTES = 20 * Limits.MB;
 
@@ -43,8 +47,11 @@ public class Transcoder {
                 "-hls_playlist_type", "vod", "-start_number", piece.index(), "-hls_fmp4_init_filename", "init.mp4",
                 "-hls_segment_filename", folder.resolve("%05d.m4s"),
                 "-hls_segment_options", "movflags=+negative_cts_offsets+frag_discont", folder.resolve("piece.m3u8")));
-        Whole.mp4(folder.resolve(Playlists.piece(piece.index())));
         Whole.mp4(folder.resolve("init.mp4"));
+        long made = Whole.mp4(folder.resolve(Playlists.piece(piece.index())));
+        if (made != piece.frames()) {
+            throw lacking("piece " + piece.index() + " has " + made + " pictures instead of " + piece.frames());
+        }
     }
 
     /**
@@ -67,8 +74,16 @@ public class Transcoder {
         Whole.playlist(folder.resolve("index.m3u8"));
         Whole.mp4(folder.resolve("init.mp4"));
         for (int i = 0; i < pieces(folder); i++) {
-            Whole.mp4(folder.resolve(Playlists.piece(i)));
+            if (Whole.mp4(folder.resolve(Playlists.piece(i))) == 0) {
+                throw lacking("piece " + i + " of the sound is empty");
+            }
         }
+    }
+
+    /** ffmpeg was content, but what it could read in the file wasn't enough. */
+    private static Unusable lacking(String what) {
+        log.warn("ffmpeg ended with 0, but {}", what);
+        return new Unusable(Reason.DAMAGED);
     }
 
     private static int pieces(Path folder) {
@@ -87,6 +102,9 @@ public class Transcoder {
                 "-vf", pictures(piece, rate, zero, "", rotation) + "scale=" + quality.width() + ":" + quality.height()
                         + ":flags=bicubic:out_range=full,setsar=1,format=yuvj420p",
                 "-frames:v", "1", "-q:v", "4", "-f", "mjpeg", chunk.resolveSibling("still.jpg")));
+        if (!Whole.jpeg(chunk.resolveSibling("still.jpg"))) {
+            throw lacking("there is no still");
+        }
     }
 
     /** Exactly the pictures of the clip's timeline from the piece's first one on, the right way up. */
@@ -99,7 +117,10 @@ public class Transcoder {
         };
         // After the source's last picture there is nothing to begin with: the clock is moved, so that one is shown from here on.
         var begin = piece.held() == null ? zero : zero.minus(Ratio.of(piece.first() - piece.held()).by(rate));
-        return "setpts=PTS-" + begin.seconds() + "/TB,fps=fps=" + rate + ":start_time="
+        // fps shows a picture until the next one or its own end, whichever of the clip's pictures those are nearest to: at 60 a
+        // second the last one can begin and end at the same. So the last one is first shown for a second more; before
+        // setpts, after which ffmpeg 7.1 no longer knows the source's rate, and tpad adds nothing.
+        return "tpad=stop_mode=clone:stop_duration=1,setpts=PTS-" + begin.seconds() + "/TB,fps=fps=" + rate + ":start_time="
                 + Ratio.of(piece.first()).by(rate).seconds() + round + "," + turn;
     }
 

@@ -2,6 +2,7 @@ package com.engineeringwithspringboot.showcase.youtube.processing.media;
 
 import com.engineeringwithspringboot.showcase.youtube.processing.ProcessingProperties;
 import com.engineeringwithspringboot.showcase.youtube.processing.support.Interrupted;
+import com.engineeringwithspringboot.showcase.youtube.processing.support.Killed;
 import com.engineeringwithspringboot.showcase.youtube.processing.support.OurFault;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
@@ -39,14 +40,27 @@ public class Tools {
     private static final String LARGEST_PICTURE = "2088960";          // 1920 x 1088: H.264 stores 1080 rows as 1088
     private static final String LARGEST_PICTURE_TO_NAME = "67108864";    // so that the check can say how large it is
     private static final String MEMORY = "500000000";                 // private memory; address space would be much more
-    /** The CPU limit is a signal first, and a kill only 5 s later. ffmpeg ends with 255 at the signal, ffprobe by it. */
-    private static final Set<Integer> ENDED_BY_A_LIMIT = Set.of(255, 128 + 24, 128 + 25);          // …, SIGXCPU, SIGXFSZ
-    /** Killed, and not by us: memory ran out, whoever used it. And what prlimit and choom end with when they can't start it. */
-    private static final Set<Integer> OUR_FAULT = Set.of(128 + 9, 126, 127);
-    /** How a line ends that is about our disk, our files or our system; none of them is about what is in a file. */
+    /**
+     * The CPU limit is a signal first, again every second, and a kill only 5 s later. ffprobe ends by the signal. ffmpeg ends
+     * with 255 when it can stop, and with 123 at the fourth signal.
+     */
+    private static final Set<Integer> ENDED_BY_A_LIMIT = Set.of(255, 123, 128 + 24, 128 + 25);     // …, SIGXCPU, SIGXFSZ
+    /** And not by us: memory ran out, whoever used it. */
+    private static final int KILLED = 128 + 9;
+    /** What prlimit and choom end with when they can't start it. */
+    private static final Set<Integer> NOT_STARTED = Set.of(126, 127);
+    /** How a line begins when one of those two says why, whatever it is. ffmpeg hasn't said anything then. */
+    private static final List<String> NOT_FFMPEG = List.of("prlimit: ", "choom: ");
+    private static final String NO_THREAD = "pthread_create() failed";
+    /**
+     * How a line ends that is about our disk or our files. Only words that ffmpeg has from the system and not from what is in a
+     * file: decoders say -1 of what they can't read, which is "Operation not permitted" to the system, and others use more of
+     * its numbers. So a line about decoding doesn't count either.
+     */
     private static final List<String> OUR_WORDS = List.of("No space left on device", "Disk quota exceeded",
-            "Read-only file system", "No such file or directory", "Permission denied", "Operation not permitted",
-            "Too many open files", "Resource temporarily unavailable", "Stale file handle");
+            "Read-only file system", "No such file or directory", "Permission denied", "Too many open files",
+            "Stale file handle");
+    private static final List<String> DECODING = List.of("to decoder: ", "Decoding error: ");
     private static final String CANT_READ = "Input/output error";          // also said of a file that ends too early
 
     /** The file's doing: it ran and didn't end well. (What is ours is an {@link OurFault}.) {@code limit}: one of the limits ended it, so the file may be fine but too much. */
@@ -175,6 +189,9 @@ public class Tools {
                         || words.contains("Cannot allocate memory");
                 log.warn("{} {}: {}", what, ended ? "ended with " + process.exitValue() : "took longer than " + limits.time(),
                         words.strip());
+                if (ended && process.exitValue() == KILLED) {
+                    throw new Killed(what + " was killed");
+                }
                 if (ended && ours(process.exitValue(), words, command)) {
                     throw new OurFault(what + " failed on our side");
                 }
@@ -194,11 +211,11 @@ public class Tools {
     }
 
     private static boolean ours(int exit, String words, List<String> command) {
-        if (OUR_FAULT.contains(exit)) {
+        if (NOT_STARTED.contains(exit) || NOT_FFMPEG.stream().anyMatch(words::startsWith)) {
             return true;
         }
-        var lines = words.lines().map(String::strip).toList();
-        return lines.stream().anyMatch(l -> OUR_WORDS.stream().anyMatch(l::endsWith))
+        var lines = words.lines().map(String::strip).filter(l -> DECODING.stream().noneMatch(l::contains)).toList();
+        return lines.stream().anyMatch(l -> l.contains(NO_THREAD) || OUR_WORDS.stream().anyMatch(l::endsWith))
                 || lines.stream().anyMatch(l -> l.endsWith(CANT_READ)) && !readable(input(command));
     }
 

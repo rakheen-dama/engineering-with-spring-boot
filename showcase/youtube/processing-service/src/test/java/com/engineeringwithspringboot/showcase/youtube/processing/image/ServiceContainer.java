@@ -48,9 +48,16 @@ final class ServiceContainer {
                     case "$*" in
                     *scale=300:168*) trap '' XFSZ; ulimit -f 8 ;;
                     *scale=256:144*) echo "Error closing file: No space left on device" >&2; exit 228 ;;
-                    *scale=192:108*) kill -9 $$ ;;
                     esac
                 fi
+                # Killed by somebody else: one size at its first two tries, and one every time.
+                case "$*" in
+                *scale=192:108*) [ "$(/usr/bin/grep -c 'scale=192:108' /work/pieces.log)" -le 2 ] && kill -9 $$ ;;
+                *scale=160:90*) kill -9 $$ ;;
+                # A single picture that takes ffmpeg much longer than the CPU time it has: it can't stop when it is told to.
+                *scale=288:162*) exec /usr/bin/prlimit --cpu=1:6 /usr/bin/ffmpeg -nostdin -loglevel error -filter_threads 1 \
+                    -f lavfi -i testsrc2=s=1920x1080 -vf nlmeans=r=99 -frames:v 2 -f null - ;;
+                esac
                 if [ -e /work/write-too-much ]; then /usr/bin/head -c 30000000 /dev/zero > /work/too-much; exit $?; fi
                 ;;
             esac
