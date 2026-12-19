@@ -17,6 +17,7 @@ public final class RowsRead {
     }
 
     public static long byLeaderboard(SystemUnderTest system) throws SQLException {
+        new Events(system).awaitApplied();                  // or an event still being applied would read rows as well
         try (var connection = Infra.superuser("postgres"); var statement = connection.createStatement()) {
             var of = "FROM pg_stat_activity WHERE datname = '" + system.leaderboardDatabaseName() + "'";
             var before = "backend_start < now()";

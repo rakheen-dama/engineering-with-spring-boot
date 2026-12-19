@@ -68,7 +68,8 @@ public class Activities {
         athletes.countryOf(athleteId);                       // 404 for an unknown athlete, before anything is written
         var id = ActivityIds.at(at);
         var db = shards.ofActivity(athleteId, id).db();
-        table.insertIfAbsent(db, athleteId, id, type, new StateChange(StateChange.State.STARTED, at));
+        table.insertIfAbsent(db, athleteId, id, type, new StateChange(StateChange.State.STARTED, at),
+                clock.instant());
         return table.find(db, athleteId, id).orElseThrow();
     }
 
@@ -140,7 +141,7 @@ public class Activities {
                 var completed = new ActivityEvent[1];
                 var completion = shard.inTransaction(() -> {
                     table.lockId(db, athleteId, id);
-                    table.insertIfAbsent(db, athleteId, id, type, known.getFirst());
+                    table.insertIfAbsent(db, athleteId, id, type, known.getFirst(), clock.instant());
                     var current = table.lock(db, athleteId, id);
                     if (current.state() != Activity.State.RECORDING) {
                         return new Completion(current, null);   // saved before (or deleted since): a repeat

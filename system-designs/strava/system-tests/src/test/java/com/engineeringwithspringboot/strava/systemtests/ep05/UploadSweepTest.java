@@ -80,6 +80,19 @@ class UploadSweepTest extends SystemTest {
         assertThat(chunks("bea")).isZero();
     }
 
+    /** Started on a phone whose owner is only now back in reach: old by its own clock, new to the server. */
+    @Test
+    void aRecordingThatJustArrivedIsNotOldHoweverLongAgoItStarted() {
+        api.athlete("cal", "ZA");
+        var at = clock.instant().minus(Duration.ofDays(60));
+        var points = Course.run(3).points(5, EVERY_5_SECONDS, at);
+        var id = api.call(HttpMethod.POST, "cal", "/v1/athletes/cal/activities", Map.of("type", "RUN", "at", at)).ok()
+                .get("activityId").asString();
+        sweep();
+        assertThat(api.call(HttpMethod.POST, "cal", "/v1/athletes/cal/activities/" + id + "/points", points).status())
+                .as("its first points").isEqualTo(204);
+    }
+
     private void sweep() {
         system.bean(Service.ACTIVITY, UploadSweep.class).run();
     }

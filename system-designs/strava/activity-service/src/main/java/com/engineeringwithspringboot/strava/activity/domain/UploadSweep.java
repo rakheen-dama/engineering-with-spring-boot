@@ -47,7 +47,7 @@ public class UploadSweep {
                     SELECT athlete_id, activity_id FROM upload_chunks GROUP BY athlete_id, activity_id
                     HAVING max(received_at) < :before
                     UNION
-                    SELECT athlete_id, id FROM activities a WHERE state = 'RECORDING' AND started_at < :before
+                    SELECT athlete_id, id FROM activities a WHERE state = 'RECORDING' AND received_at < :before
                       AND NOT EXISTS (SELECT 1 FROM upload_chunks c
                                       WHERE c.athlete_id = a.athlete_id AND c.activity_id = a.id)""")
                     .param("before", before).query(Upload.class).list();

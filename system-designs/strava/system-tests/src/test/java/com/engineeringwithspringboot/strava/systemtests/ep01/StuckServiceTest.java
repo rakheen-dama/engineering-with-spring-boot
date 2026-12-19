@@ -29,7 +29,8 @@ class StuckServiceTest extends SystemTest {
     @Override
     protected void configure(SystemUnderTest.Builder system) {
         system.set(Service.GATEWAY, "gateway.services.live", "http://127.0.0.1:" + stuck.getLocalPort())
-                .set(Service.GATEWAY, "gateway.exchange-timeout", "2s");
+                .set(Service.GATEWAY, "gateway.exchange-timeout", "2s")
+                .set(Service.GATEWAY, "spring.http.clients.read-timeout", "60s");      // so it can't be this one
     }
 
     @Test
@@ -38,7 +39,10 @@ class StuckServiceTest extends SystemTest {
                 .header("Content-Type", "application/json").timeout(Duration.ofSeconds(15))
                 .POST(HttpRequest.BodyPublishers.ofByteArray(new byte[900_000])).build();
         try (var http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()) {
+            var sent = System.nanoTime();
             assertThat(http.send(upload, HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(504);
+            assertThat(Duration.ofNanos(System.nanoTime() - sent)).as("time until the 504")
+                    .isBetween(Duration.ofSeconds(2), Duration.ofSeconds(8));
         }
     }
 
