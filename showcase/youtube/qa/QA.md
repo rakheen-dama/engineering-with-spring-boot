@@ -1,0 +1,128 @@
+# QA summary: youtube (Benchreel)
+
+## Run 1: local, the first run
+
+**Run:** 2026-12-19 (2026-12-18 23:32 to 2026-12-19 00:57 UTC), local (Docker Compose), commit `b6c5ebe`, after `run.sh reset` and `up` with a
+build. QA agent and observer in one; it built none of the app. The report folder `qa/reports/2026-12-19-qa/` (logs, stats, videos,
+pictures, every script's output) is local and not committed.
+
+**8 of 8 journeys pass (12.7 min, once, no retries). No blocker, 2 major findings, 5 minor.** After 16 outages, two restarts in the middle of
+everything and 294 uploads, every clip that a maker had finished was ready and whole, or refused with a reason that fits, and nothing was
+stuck. The major ones: the edge is killed for lack of memory while people watch, and a clip whose picture stands still at the end is cut
+short without a word.
+
+### Journeys (23:33:42–23:46:26 UTC)
+
+| | Result | Key numbers |
+|---|---|---|
+| J1 from a file to a clip that plays | ✅ 1.1 min | ready 6.9 s after the upload, picture after 831 ms, 9 tries |
+| J2 the laptop closes | ✅ 31 s | parts 5 to 8 sent, ready 4.9 s after the last |
+| J3 the network gets slow | ✅ 2.2 min | 720p, 480p, 240p, 480p, 720p; 0 stalls; only 240p from 16.0 s after the drop (the criterion says 15 s after it) |
+| J4 carry on elsewhere | ✅ 1.6 min | "isn't being saved" 4.8 s after the kill; opened again at 1:05, browser 2 was at 1:06 |
+| J5 storage tells us twice | ✅ 1.7 min | ready 27 s after the start, 45 tries |
+| J6 killed in the middle | ✅ 2.1 min | service ready after 5.4 s, clip after 24.3 s, 48 tries: exactly the limit |
+| J7 storage is gone | ✅ 3.1 min | upload refused after 117 ms; clip C ready 22.7 s after storage's start |
+| J8 files that aren't | ✅ 19 s | refused after 1.4 to 6.1 s, the good one ready after 9.2 s |
+
+### Findings
+
+**Major**
+
+- **M1. The edge runs out of memory while people watch, and is killed.** `compose.yaml`, `edge`: `mem_limit: 64m`. While nginx fills its
+  cache, the container is at 62 to 64 MiB all the time (nginx itself has 4; the rest is file cache and the kernel's), and the kernel kills it:
+  `oom`, then `die exit=137` in Docker's events (00:30:56 UTC, first seen while `books.mjs` read the clips one file after another). It comes
+  back by itself within a second, but everything on its way breaks off, and **that includes parts being uploaded: the upload door is
+  the same container**. 22 restarts in this run. At the pace of real players (20 s at once, then a piece every 4 s), without an upload beside them:
+
+  | Viewers, 60 s, different clips | | The edge died | Files asked for again | Given up after 3 tries | Slowest |
+  |---|---|---|---|---|---|
+  | 20 | 167 Mbit/s | 3 times | 69 of 3,039 | 0 | 4.8 s |
+  | 50 | 332 Mbit/s | once | 79 of 6,025 | 0 | 4.6 s |
+
+  So with 20 s in hand a viewer hardly notices; one who has just opened a clip or jumped waits. The README's 200 viewers didn't find it because
+  `load/*.mjs` open clips and report positions, but never fetch a piece; its table says 34 MiB for the edge.
+  Reproduce: `node exploratory/edge-viewers.mjs 20 60 0` (1 min), or `edge-full.mjs 1 16` (died in 3 of 3 runs, 10 times).
+  **It takes more video than the cache already holds:** these runs had 117 to 254 clips, about 1.3 GB and more. On a fresh system with 13 clips the same 20 viewers
+  did no harm, twice (all files within 83 ms), and neither did the journeys. Where between the two it begins wasn't measured, so the scripts fail
+  only on a well-filled shelf.
+- **M2. A clip ends with its last picture's beginning, whatever the file says, and the rest of the sound is thrown away.** The length is the last
+  picture's time plus one picture (`docs-media.md`, step 3; `Cutter.pictures`, `Cut.of`). Slide shows, screen recordings and talks over one picture
+  have no new picture while nothing moves. All are `ready`, and nobody is told:
+
+  | File (its own length) | Published |
+  |---|---|
+  | `slides`: a picture every 5 s, with sound; the video track itself is 20 s long | 15.03 s |
+  | `still-at-the-end`: nothing moves after 0:08, the sound goes on to 0:20 | 8 s |
+  | `one-picture-and-a-talk`: one picture, 30 s of sound | 0.04 s |
+
+  Each seen twice. Not among the README's limits. Reproduce: `node exploratory/odd-files.mjs slides still-at-the-end one-picture-and-a-talk`.
+
+**Minor**
+
+- m1. A file that was cut off (the first 55 % of a clip of 20 s, whose header still says 20 s) is published as 11 s and `ready`. The reason `damaged` ("part of
+  it can't be read") would fit, or at least a word to the maker. Twice. `odd-files.mjs cut-off`.
+- m2. `run.sh down` loses the position reports of the last seconds: Ines's went from 23 back to 14.8, both times. Compose stops Redis
+  and video-service at the same moment, and nothing is brought to Postgres first. The README states this for a Redis that *dies*; here it is a planned stop.
+  `restart.mjs`.
+- m3. When a clip is refused, the tries of the pieces that were waiting for their next one disappear from the map: 22 became 15, and 89 became 25
+  (`contracts/README.md`: "counts the times transcoding a piece was started"). `hungry.mjs 48`; `REFS=1 hungry.mjs 20` with less memory.
+- m4. Three hungry files at once brought processing-service to 1,480 of its 1,536 MiB, not counting the file cache. Nothing was killed, but
+  `docs-media.md` reckons with 260 MiB for the largest ffmpeg, and it was 390.
+- m5. After a restart the edge doesn't count what its cache already holds until a minute later: 1,018 MiB on disk instead of 512.
+
+### What held
+
+- **Does a file that eats memory hold up honest clips? No.** A codec header of 20 to 48 MB makes each ffmpeg hold up to 390 MiB
+  (`hungry.mjs`). With the real limit nothing was killed in 5 runs: each such clip was refused as `too-demanding` within a minute, and honest
+  clips of 12 s beside them took 10 to 40 s instead of 4 to 5. To see what happens when memory does run out, the container's limit was lowered from outside to
+  1,000 MiB, once: 71 ffmpegs killed, the service itself once (back after 5 s); 8 honest clips ready after 5 to 20 s with 9 tries each, the hungry one
+  refused after 77 s. It wasn't tried for hours.
+- **Outages** (`away.mjs`, 35 s each, with a clip being transcoded, 40 MB on their way and somebody watching). In all 16 runs the clip and the upload
+  became ready, nobody got a 500, and the last position that was said to be saved was the one in Postgres:
+
+  | | Frozen (`docker pause`): clip ready after its return | Stopped: clip ready after its return | What people were told |
+  |---|---|---|---|
+  | Postgres | 11.2 s | 10.2 s | 503 `database-unavailable` within 1.1 s; right again after 4.1 s at most |
+  | Redis | ready before | ready before | 503 `positions-unavailable`; clips as always |
+  | storage | 14.8 s | 37.5 s | the steps say that storage is away |
+  | Temporal | 13.7 s | 18.8 s | 503 `temporal-unavailable` for the steps, 8.1 s longer after a stop |
+  | event relay, edge | ready before | ready before | nothing; no answer from the edge |
+  | processing-service | 13.7 s | J5, J6 | 504 for the steps |
+  | video-service, gateway | 0.6 s, 0.1 s | – | 504 after 10 s; no answer |
+- **`down` and `up` in the middle of everything** (`restart.mjs`, twice): ready after 16.6 and 18.9 s, the clip after 23.5 and 25.5 s with 48 tries for 45 and one run,
+  the half upload went on from its 4 parts.
+- **Limits** (`crowd.mjs`): 485 MiB ready after 74 s, with 821 MiB in the work folder; ten minutes after 161 s, 450 tries for 450, and a short clip of the other maker meanwhile
+  after 16 s; 12 clips of both makers at once, each ready with no try too many, the last after 63 s, while a watcher's slowest answer took 164 ms.
+- **Odd files** (`odd-files.mjs`): a phone's clip (1080p on its side with a flag, variable rate, sound 0.4 s late) came out upright and 21 s long; 0.48 s; a single picture;
+  no sound; sound that starts 6 s late; 60 a second; a browser's WebM; noise in the middle. Refused with a fitting reason: a photo (twice), sound only, a file without its
+  index, noise to the end.
+- **The page** (`page.spec.ts`, 13 tests): five clicks and Enter six times make one clip; back, forward and reload while sending; the tab closed at the button, before *finish* and during it;
+  one upload gone on with in two tabs, and discarded in another; two devices that take a clip from each other four times; 40 jumps, reload and close while playing;
+  seven people in a row; keyboard only, always with a visible focus; six screens at 320, 375 and 1440 px in both themes; hard titles. Run twice, the second time on a fresh
+  system. There the keyboard test failed once, because it looked for the focus at once after Escape: the menu hands it back 9 to 22 ms later. The test now waits for it, and passed 8 times.
+- **Access** (`access.mjs`, 166 checks): other people's uploads and clips, learners on makers' paths, forged identities, 30 odd paths with four methods, about 30 bad announcements, 20 announcements at once under
+  one key (one upload) and 12 more (three unfinished, no more), the door with 12 altered addresses, the edge with 12, 60 reports in any order (the last counts). processing-service has no way out and
+  reaches neither Postgres, Redis nor an actuator.
+- **The books** (`books.mjs`): 254 clips ready with every file that belongs to them in storage and right sizes (108 of them decoded from end to end), 19 refused with a reason that fits,
+  none on its way, no work files, no open upload in storage. Redis was empty then, after `down`; on the fresh system at the end
+  (13 clips, all decoded) the three saved positions were the same in Redis and Postgres.
+
+### Observer
+
+During the journeys: no ERROR, no stack trace, no restart, no OOM kill; 7 warnings, each about something that was stopped or a bad file. Every 5xx in the traces that could be read has its span marked. In the whole run no service of
+Benchreel wrote an ERROR, and each outage was one line when it began and one when it ended. None of the 12 secrets in `.env`, no watching address and no usable upload address is in a log, a trace, the metrics or the page.
+Storage's log has 21 lines with the query of a slow upload, with the signature blacked out by storage itself. Traces name no person and no position. Jaeger's 5,000 traces are 6 to 7 minutes
+of journeys, so those of J1 to J3 could not be read afterwards.
+
+**Memory peaks** in the journeys (MiB, of the limit): processing-service 618 of 1536, video-service 337 of 512, gateway 237 of 448, Temporal 139 of 384, Jaeger 89 of 384, storage 69 of 384, Postgres 53 of 384,
+edge 34 of 64, Redis 12 of 96, relay 9 of 32. Highest sum at one moment 1,557, with the container that made the sample clips. The README's addresses, commands and closed ports are as it says.
+
+### Not checked
+
+k3d; Safari, Firefox, a real phone, screen readers; clips of an hour; a full disk; the 24 hours after which a clip is given up and an unfinished upload discarded; two instances of a service; HDR and a mirrored
+front camera; real films from a phone (these were made with ffmpeg); what a browser shows while the edge is being killed (M1 was measured with a script that behaves like the player). The recovery times are from one run each, on a laptop where other programs used about two
+CPUs.
+
+The scripts run from `qa/`: `node exploratory/<name>.mjs`, `npx playwright test -c exploratory`. `odd-files.mjs` fails until M2 is fixed; `edge-viewers.mjs` and `edge-full.mjs`, on a
+well-filled shelf, until M1 is. Their files (1.8 GB) are kept in `qa/files/odd/`, git-ignored.
+The first run's data was removed with `reset` at 00:48 UTC, because Docker's disk was 94 % full: its clips and Temporal's runs are gone, the logs and scripts' outputs are kept.
