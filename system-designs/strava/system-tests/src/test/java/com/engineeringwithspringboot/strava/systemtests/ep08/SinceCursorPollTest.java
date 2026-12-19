@@ -65,9 +65,20 @@ class SinceCursorPollTest extends LivePollContract {
         send("fay", id, 0, run.get(0), "RECORDING");
         eventually("Gus follows", () -> api.live("gus", "fay", null) != null, true);
 
+        api.athlete("hal", "ZA");
+        api.friends("fay", "hal");
+        eventually("Hal follows", () -> api.live("hal", "fay", null) != null, true);
+        api.call(HttpMethod.DELETE, "fay", "/v1/friendships/fay/hal", null).ok();
+        eventually("Hal no longer does", () -> api.live("hal", "fay", null) == null, true);
+
         assertThat(Redis.forget(system.livePrefix())).as("keys Redis lost").isPositive();
         send("fay", id, 1, run.get(1), "RECORDING");
-        eventually("Gus follows again", () -> api.live("gus", "fay", null) != null, true);
+        var deadline = System.nanoTime() + Duration.ofSeconds(8).toNanos();
+        do {                                                  // the topic still has the event that made Hal a friend
+            assertThat(api.live("hal", "fay", null)).as("Hal, while the copy is made again").isNull();
+            assertThat(System.nanoTime()).as("Gus follows again in time").isLessThan(deadline);
+        } while (api.live("gus", "fay", null) == null);
+        assertThat(api.live("hal", "fay", null)).as("Hal, after it").isNull();
     }
 
     private void send(String athlete, UUID activity, int seq, GpsPoint p, String state) {

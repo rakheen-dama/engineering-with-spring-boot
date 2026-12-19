@@ -224,6 +224,7 @@ public final class SystemUnderTest implements AutoCloseable {
                 p.put("live.redis.uri", Infra.redisUri());
                 p.put("live.redis.prefix", livePrefix());
                 p.put("live.friends-check", "200ms");
+                p.put("live.group", "live-service-" + id);
             }
             case LEADERBOARD -> {
                 p.put("spring.datasource.url", Infra.jdbcUrl(leaderboardDatabaseName()));

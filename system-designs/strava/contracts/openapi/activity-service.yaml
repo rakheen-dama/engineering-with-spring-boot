@@ -8,19 +8,21 @@ info:
     details.
 paths:
   /v1/athletes/{athleteId}:
-    parameters: [{ $ref: "#/components/parameters/athleteId" }]
+    parameters: [{ $ref: "#/components/parameters/caller" }, { $ref: "#/components/parameters/athleteId" }]
     put:
       summary: Create or change an athlete
       requestBody: { content: { application/json: { schema: { type: object, required: [country], properties: { country: { type: string, pattern: "^[A-Z]{2}$" } } } } } }
       responses: { "204": { description: Saved } }
   /v1/friendships/{athleteId}/{friendId}:
     parameters:
+      - $ref: "#/components/parameters/caller"
       - $ref: "#/components/parameters/athleteId"
       - { name: friendId, in: path, required: true, schema: { type: string } }
     put: { summary: "The caller, athleteId, lets friendId see their activities. They are friends once friendId has done the same (may be repeated)", responses: { "204": { description: Accepted }, "403": { description: The caller is not athleteId }, "404": { description: No such athlete } } }
     delete: { summary: The caller no longer lets friendId see their activities, responses: { "204": { description: Withdrawn }, "403": { description: The caller is not athleteId } } }
   /v1/athletes/{athleteId}/activities/{activityId}/points/{first}:
     parameters:
+      - $ref: "#/components/parameters/caller"
       - $ref: "#/components/parameters/athleteId"
       - $ref: "#/components/parameters/activityId"
       - { name: first, in: path, required: true, description: The position of the first of these points in the recording, schema: { type: integer, minimum: 0 } }
@@ -30,6 +32,7 @@ paths:
       responses: { "204": { description: Stored } }
   /v1/athletes/{athleteId}/activities/{activityId}:
     parameters:
+      - $ref: "#/components/parameters/caller"
       - $ref: "#/components/parameters/athleteId"
       - $ref: "#/components/parameters/activityId"
     put:
@@ -62,19 +65,19 @@ paths:
     delete: { summary: Delete a saved activity, responses: { "204": { description: Deleted } } }
     get:
       summary: An activity with its route, for its athlete and their friends
-      parameters: [{ $ref: "#/components/parameters/caller" }]
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Activity" } } } }
         "404": { description: "No such activity, or none the caller may see" }
         "503": { description: "The route is archived and object storage does not answer" }
   /v1/athletes/{athleteId}/activities:
-    parameters: [{ $ref: "#/components/parameters/athleteId" }]
+    parameters: [{ $ref: "#/components/parameters/caller" }, { $ref: "#/components/parameters/athleteId" }]
     post:
       summary: "The source's API (phone.sync=append, episode 5's ❌): start an activity; the server makes its id"
       requestBody: { content: { application/json: { schema: { type: object, required: [type, at], properties: { type: { $ref: "#/components/schemas/Type" }, at: { type: string, format: date-time } } } } } }
       responses: { "201": { description: Started, content: { application/json: { schema: { $ref: "#/components/schemas/Activity" } } } } }
   /v1/athletes/{athleteId}/activities/{activityId}/points:
     parameters:
+      - $ref: "#/components/parameters/caller"
       - $ref: "#/components/parameters/athleteId"
       - $ref: "#/components/parameters/activityId"
     post:

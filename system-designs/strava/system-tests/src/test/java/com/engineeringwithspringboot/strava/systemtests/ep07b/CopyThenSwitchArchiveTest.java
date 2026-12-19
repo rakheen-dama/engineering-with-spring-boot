@@ -65,10 +65,27 @@ class CopyThenSwitchArchiveTest extends ArchiveContract {
         assertThat(storage.read(archived)).as("in storage").hasSize(12);
 
         try (var connection = system.shard(0)) {      // what a delete leaves behind when storage doesn't answer
-            execute(connection, "UPDATE activities SET state = 'DELETED' WHERE id = '" + id + "'");
+            execute(connection, "UPDATE activities SET state = 'DELETED', copied = true WHERE id = '" + id + "'");
         }
         job.run();
         assertThatThrownBy(() -> storage.read(archived)).isInstanceOf(NoSuchKeyException.class);
+    }
+
+    /** The job dies between copying a route and switching to the copy; then the athlete deletes the activity. */
+    @Test
+    void aCopyThatWasNeverSwitchedToIsDeletedToo() {
+        api.athlete("dan", "ZA");
+        var at = Instant.parse("2026-02-10T07:00:00Z");
+        var run = Course.run(23).points(12, EVERY_5_SECONDS, at);
+        var id = api.save("dan", "RUN", run, run.getLast().at());
+        assertThat(crashesAt(1)).as("crashed right after the copy").isTrue();
+        var storage = system.bean(Service.ACTIVITY, ArchiveStorage.class);
+        var copy = new Activity(id, "dan", ActivityType.RUN, Activity.State.COMPLETE, List.of(), at, null, 0, 0, 0, 12,
+                true, 1);
+        assertThat(storage.read(copy)).as("the copy").hasSize(12);
+
+        api.delete("dan", id);
+        assertThatThrownBy(() -> storage.read(copy)).isInstanceOf(NoSuchKeyException.class);
     }
 
     private boolean somebodyWaitsForRoutes() throws SQLException {

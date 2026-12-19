@@ -6,6 +6,7 @@ import jakarta.annotation.PostConstruct;
 import java.time.LocalDate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -44,6 +45,14 @@ public class Rebuild {
         if (!possible || boards.built()) {
             return;
         }
+        try {
+            rebuild();
+        } catch (PessimisticLockingFailureException e) {
+            log.info("leaderboards not rebuilt yet, events are still being applied: {}", e.toString());   // next check
+        }
+    }
+
+    private void rebuild() {
         tx.executeWithoutResult(status -> {
             db.sql("SELECT pg_advisory_xact_lock(" + LOCK + ")").query((rs, n) -> 0).single();
             if (boards.built()) {

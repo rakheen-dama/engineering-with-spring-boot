@@ -43,6 +43,9 @@ public class Athletes {
     public void accept(String athleteId, String friendId, boolean accepted) {
         var shard = shards.ofAthlete(athleteId);
         shard.inTransaction(() -> {
+            // One change of a pair at a time, so that the last event says what the table says.
+            shard.db().sql("SELECT pg_advisory_xact_lock(hashtext(?))").param("friendship|" + athleteId + "|" + friendId)
+                    .query((rs, n) -> 0).single();
             shard.db().sql(accepted
                     ? "INSERT INTO friendships (athlete_id, friend_id) VALUES (?, ?) ON CONFLICT DO NOTHING"
                     : "DELETE FROM friendships WHERE athlete_id = ? AND friend_id = ?")

@@ -74,8 +74,9 @@ class ActivityTable {
                 .update();
     }
 
-    void notArchived(JdbcClient db, String athleteId, UUID id) {
-        db.sql("UPDATE activities SET archived = false WHERE athlete_id = ? AND id = ?").params(athleteId, id).update();
+    boolean copied(JdbcClient db, String athleteId, UUID id) {
+        return db.sql("SELECT copied FROM activities WHERE athlete_id = ? AND id = ?").params(athleteId, id)
+                .query(Boolean.class).single();
     }
 
     private Activity map(ResultSet rs, int row) throws SQLException {

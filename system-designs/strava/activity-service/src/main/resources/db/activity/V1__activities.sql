@@ -28,7 +28,8 @@ CREATE TABLE activities (
     moving_s    int         NOT NULL DEFAULT 0,        -- pauses left out
     elapsed_s   int         NOT NULL DEFAULT 0,        -- pauses included
     points      int         NOT NULL DEFAULT 0,
-    archived    boolean     NOT NULL DEFAULT false,    -- the route is in object storage (episode 7b)
+    archived    boolean     NOT NULL DEFAULT false,    -- the route is read from object storage (episode 7b)
+    copied      boolean     NOT NULL DEFAULT false,    -- there may be a copy there: set before one is written
     version     bigint      NOT NULL DEFAULT 1,        -- goes up with every change; events carry it
     PRIMARY KEY (athlete_id, id)
 );

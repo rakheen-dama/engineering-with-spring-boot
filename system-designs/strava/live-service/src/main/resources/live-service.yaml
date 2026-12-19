@@ -14,7 +14,8 @@ spring:
   kafka:
     bootstrap-servers: localhost:9102
     consumer:
-      auto-offset-reset: earliest                  # every start reads the compacted friendships from the beginning
+      auto-offset-reset: earliest
+      enable-auto-commit: false
       properties:
         allow.auto.create.topics: false
     listener:
@@ -42,7 +43,8 @@ live:
   poll: since-cursor          # episode 8: full-route ❌ | since-cursor
   session-ttl: 1h             # after the last point: a phone that died stops being "live" by itself
   finished-ttl: 5m            # after the end: time for friends to see the finish
-  friends-check: 2s           # how often it looks whether Redis lost the copy of the friendships
+  friends-check: 2s           # how often it looks whether Redis has the copy of the friendships
+  group: live-service
   topics:
     friendships: strava.friendships
   redis:

@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.function.UnaryOperator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -96,7 +97,9 @@ public class Activities {
         if (current.state() != Activity.State.RECORDING) {
             return current;
         }
-        return finish(shard, athleteId, id, current.type(), append(current.states(), change), null).activity();
+        // The log is added to under the row's lock: a pause that is being saved at this moment must not get lost.
+        return finish(shard, athleteId, id, current.type(), current.states(),
+                latest -> append(latest.states(), change), null).activity();
     }
 
     public void putPoints(String athleteId, UUID id, int first, List<GpsPoint> points) {
@@ -113,23 +116,28 @@ public class Activities {
 
     public Completion complete(String athleteId, UUID id, ActivityType type, List<StateChange> states, int points) {
         ActivityIds.startOf(id);
-        return finish(shards.ofActivity(athleteId, id), athleteId, id, type, states, points);
+        StateChange.validate(states);
+        return finish(shards.ofActivity(athleteId, id), athleteId, id, type, states, latest -> states, points);
     }
 
-    /** Everything a save does is one transaction on one shard: stats, route, state, and the event for the others. */
-    private Completion finish(Shard shard, String athleteId, UUID id, ActivityType type, List<StateChange> states,
-                              Integer expected) {
-        StateChange.validate(states);
+    /**
+     * Everything a save does is one transaction on one shard: stats, route, state, and the event for the others.
+     *
+     * @param known the state log as far as it is known now (its start decides the route's month)
+     * @param log   the whole log, given the activity as it is under its lock
+     */
+    private Completion finish(Shard shard, String athleteId, UUID id, ActivityType type, List<StateChange> known,
+                              Function<Activity, List<StateChange>> log, Integer expected) {
         var country = athletes.countryOf(athleteId);
         var elsewhere = source.route(athleteId, id);          // episode 9's ❌ only; empty for the phone's own upload
         var db = shard.db();
         for (int attempt = 1; ; attempt++) {
-            routes.prepare(db, recording(athleteId, id, type, states));
+            routes.prepare(db, recording(athleteId, id, type, known));
             try {
                 var completed = new ActivityEvent[1];
                 var completion = shard.inTransaction(() -> {
                     table.lockId(db, athleteId, id);
-                    table.insertIfAbsent(db, athleteId, id, type, states.getFirst());
+                    table.insertIfAbsent(db, athleteId, id, type, known.getFirst());
                     var current = table.lock(db, athleteId, id);
                     if (current.state() != Activity.State.RECORDING) {
                         return new Completion(current, null);   // saved before (or deleted since): a repeat
@@ -138,6 +146,8 @@ public class Activities {
                     if (expected != null && elsewhere.isEmpty() && route.size() < expected) {
                         return new Completion(current, route.size());
                     }
+                    var states = log.apply(current);
+                    StateChange.validate(states);
                     var end = states.getLast().at();
                     var computed = stats.of(route, states, end);
                     var done = new Activity(id, athleteId, type, Activity.State.COMPLETE, states,
@@ -173,12 +183,11 @@ public class Activities {
         var deleted = change(athleteId, id, a -> new Activity(a.id(), a.athleteId(), a.type(), Activity.State.DELETED,
                 a.states(), a.startedAt(), a.endedAt(), a.distanceMeters(), a.movingSeconds(), a.elapsedSeconds(),
                 a.points(), a.archived(), a.version() + 1));
-        if (deleted.archived()) {
+        if (table.copied(shards.ofActivity(athleteId, id).db(), athleteId, id)) {
             try {
                 archive.delete(deleted);
-                table.notArchived(shards.ofActivity(athleteId, id).db(), athleteId, id);
             } catch (SdkException e) {
-                // Deleted for everybody already; the row still says "archived", so the nightly job tries again.
+                // Deleted for everybody already; the row still says "copied", so the nightly job tries again.
                 log.warn("the archived route of {} is still in object storage: {}", id, e.toString());
             }
         }

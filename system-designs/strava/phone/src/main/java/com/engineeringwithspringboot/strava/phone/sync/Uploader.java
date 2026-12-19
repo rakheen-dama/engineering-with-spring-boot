@@ -4,7 +4,6 @@ import com.engineeringwithspringboot.strava.phone.PhoneProperties;
 import com.engineeringwithspringboot.strava.phone.recording.Recorder;
 import com.engineeringwithspringboot.strava.phone.recording.Recording;
 import java.time.Duration;
-import java.util.OptionalInt;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
@@ -38,15 +37,17 @@ public class Uploader {
                 protocol.start(recording);
                 return null;
             });
-            var missing = OptionalInt.empty();
-            do {
-                missing.ifPresent(recording::confirmed);
+            uploadPoints(recording);
+            var missing = retrying(() -> protocol.complete(recording));
+            for (int round = 1; missing.isPresent(); round++) {
+                if (round >= properties.attempts() || !recorder.keepsPoints() || !properties.uploadRoute()) {
+                    throw new SyncException("the server still misses point " + missing.getAsInt(), null);
+                }
+                recording.confirmed(missing.getAsInt());
+                pause(properties.backoff());
                 uploadPoints(recording);
                 missing = retrying(() -> protocol.complete(recording));
-                if (missing.isPresent() && !properties.uploadRoute()) {
-                    throw new SyncException("the server wants the route, and phone.upload-route is off", null);
-                }
-            } while (missing.isPresent());
+            }
             recorder.synced(recording);
             return true;
         } catch (SyncException e) {

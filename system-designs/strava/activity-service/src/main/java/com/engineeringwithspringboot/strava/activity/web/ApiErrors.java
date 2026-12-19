@@ -3,6 +3,7 @@ package com.engineeringwithspringboot.strava.activity.web;
 import com.engineeringwithspringboot.strava.activity.domain.NotFoundException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -31,7 +32,7 @@ class ApiErrors {
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, e.getMessage());
     }
 
-    @ExceptionHandler({SdkException.class, RestClientException.class})
+    @ExceptionHandler({SdkException.class, RestClientException.class, PessimisticLockingFailureException.class})
     ProblemDetail unavailable(Exception e) {
         log.warn("a dependency did not answer: {}", e.toString());
         return ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, "try again shortly");

@@ -2,15 +2,11 @@ package com.engineeringwithspringboot.strava.live;
 
 import io.lettuce.core.ScriptOutputType;
 import io.lettuce.core.api.sync.RedisCommands;
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
 
 /**
@@ -41,16 +37,8 @@ class LiveSessions {
         this.redis = redis;
         this.poll = poll;
         this.properties = properties;
-        this.add = script("live-add.lua");
-        this.view = script("live-view.lua");
-    }
-
-    private static String script(String name) {
-        try {
-            return new ClassPathResource("live-service/" + name).getContentAsString(StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+        this.add = Scripts.read("live-add.lua");
+        this.view = Scripts.read("live-view.lua");
     }
 
     void update(String athleteId, Update update) {

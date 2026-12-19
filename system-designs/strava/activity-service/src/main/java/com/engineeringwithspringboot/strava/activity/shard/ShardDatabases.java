@@ -30,6 +30,7 @@ public class ShardDatabases implements AutoCloseable {
             pool.setMaximumPoolSize(database.poolSize());
             pool.setPoolName("shard-" + shards.size());
             pool.setConnectionTimeout(4_000);       // under the gateway's 5 s read timeout
+            pool.setConnectionInitSql("SET lock_timeout = '3s'");    // and so is every wait for a lock
             pool.addDataSourceProperty("socketTimeout", "30");
             pools.add(pool);
             Flyway.configure().dataSource(pool).locations("classpath:db/activity").load().migrate();

@@ -24,6 +24,7 @@ class OutboxRelay {
 
     private static final Logger log = LoggerFactory.getLogger(OutboxRelay.class);
     private static final int BATCH = 500;
+    private static final int BATCHES_PER_TURN = 10;
 
     record Row(long id, String topic, String key, String payload, String traceparent) {
     }
@@ -42,8 +43,8 @@ class OutboxRelay {
     void relay() {
         for (var shard : shards.all()) {
             try {
-                while (relay(shard) == BATCH) {
-                    // a full batch: there may be more
+                // A full batch means that there may be more; but after a few, the next shard gets its turn.
+                for (int batches = 1; relay(shard) == BATCH && batches < BATCHES_PER_TURN; batches++) {
                 }
             } catch (RuntimeException e) {
                 log.warn("outbox relay of shard {} failed; its rows stay and are sent again: {}", shard.index(),

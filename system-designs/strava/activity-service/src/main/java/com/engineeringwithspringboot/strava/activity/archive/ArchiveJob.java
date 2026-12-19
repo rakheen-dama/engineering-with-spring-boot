@@ -69,14 +69,17 @@ public class ArchiveJob {
         }
     }
 
-    /** Activities deleted while object storage was away: their row still says "archived". */
+    /**
+     * Deleted activities that may still have a copy: object storage was away when they were deleted, or the job died
+     * between copying and switching. Only here, after the moves, is a row said to have none.
+     */
     private void forgetDeleted(Shard shard) {
-        shard.db().sql("SELECT athlete_id, id, started_at FROM activities WHERE state = 'DELETED' AND archived")
+        shard.db().sql("SELECT athlete_id, id, started_at FROM activities WHERE state = 'DELETED' AND copied")
                 .query((rs, n) -> new Leftover(rs.getString(1), rs.getObject(2, UUID.class),
                         LocalDate.ofInstant(rs.getTimestamp(3).toInstant(), ZoneOffset.UTC).withDayOfMonth(1)))
                 .list().forEach(route -> {
                     storage.delete(route.month, route.athleteId, route.activityId);
-                    shard.db().sql("UPDATE activities SET archived = false WHERE athlete_id = ? AND id = ?")
+                    shard.db().sql("UPDATE activities SET copied = false WHERE athlete_id = ? AND id = ?")
                             .params(route.athleteId, route.activityId).update();
                 });
     }

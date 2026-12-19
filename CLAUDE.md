@@ -908,7 +908,7 @@ Everything runs in small local containers, so absolute throughput isn't the stor
   = the shard key, MD5 mod shards; UUIDv7 ids made on the phone; `upload_chunks` by position → one transaction on one
   shard for stats, route, state and outbox; `routes` partitioned by month, `RouteCodec`; a deleted activity stays as a
   row; `ArchiveJob`), live (Lua `live-add.lua`; the cursor counts arrivals, not positions; friendships from a compacted
-  topic), leaderboard (`efforts` = its own copy; boards written before the transaction commits; `Rebuild` from `efforts`
+  topic, newest offset per pair; nobody follows anybody until the copy is whole), leaderboard (`efforts` = its own copy; boards written before the transaction commits; `Rebuild` from `efforts`
   when `board:built` is missing, under an advisory lock that every event shares), phone (plain Java: `Recorder`,
   `Journal`, `Uploader`, `Protocol`, `Playback`). Options: `activity.stats|feed|routes|sharding|archive|route-source|
   publish`, `live.poll`, `leaderboard.read|apply|window`, `phone.recording|sync|upload-route|playback`

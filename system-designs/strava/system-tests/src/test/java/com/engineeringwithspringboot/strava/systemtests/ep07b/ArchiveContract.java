@@ -70,7 +70,7 @@ abstract class ArchiveContract extends SystemTest {
         routes.put(api.save("ada", "RUN", run, run.getLast().at()), run);
     }
 
-    private boolean crashesAt(int step) {
+    final boolean crashesAt(int step) {
         crash.arm(step);
         try {
             system.bean(Service.ACTIVITY, ArchiveJob.class).run();

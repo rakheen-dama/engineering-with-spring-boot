@@ -16,6 +16,7 @@ spring:
     hikari:
       maximum-pool-size: 8
       connection-timeout: 4000                     # under the gateway's 5 s read timeout
+      connection-init-sql: SET lock_timeout = '10s' # an event that waits longer (for a rebuild) is tried again
   flyway:
     locations: classpath:db/leaderboard
   kafka:

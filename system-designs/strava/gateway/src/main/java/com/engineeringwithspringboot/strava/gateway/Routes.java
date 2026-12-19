@@ -4,12 +4,18 @@ import static org.springframework.cloud.gateway.server.mvc.filter.BeforeFilterFu
 import static org.springframework.cloud.gateway.server.mvc.filter.BeforeFilterFunctions.uri;
 import static org.springframework.cloud.gateway.server.mvc.handler.GatewayRouterFunctions.route;
 import static org.springframework.cloud.gateway.server.mvc.handler.HandlerFunctions.http;
+import static org.springframework.cloud.gateway.server.mvc.predicate.GatewayRequestPredicates.method;
 import static org.springframework.cloud.gateway.server.mvc.predicate.GatewayRequestPredicates.path;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.util.unit.DataSize;
+import org.springframework.web.servlet.function.HandlerFunction;
 import org.springframework.web.servlet.function.RouterFunction;
+import org.springframework.web.servlet.function.ServerRequest;
 import org.springframework.web.servlet.function.ServerResponse;
 
 /**
@@ -28,15 +34,25 @@ class Routes {
         var services = properties.services();
         return route("live")
                 .route(path("/v1/athletes/*/live", "/v1/athletes/*/live/**", "/demo", "/demo/**"), http())
-                .before(requestSize(MAX_BODY)).before(uri(services.live()))
+                .filter(Routes::sizeKnown).before(requestSize(MAX_BODY)).before(uri(services.live()))
                 .build()
             .and(route("leaderboards")
-                .route(path("/v1/leaderboards/**"), http())
+                .route(method(HttpMethod.GET).and(path("/v1/leaderboards/**")), http())
                 .before(uri(services.leaderboard()))
                 .build())
             .and(route("activities")
                 .route(path("/v1/feed", "/v1/athletes/**", "/v1/friendships/**"), http())
-                .before(requestSize(MAX_BODY)).before(uri(services.activity()))
+                .filter(Routes::sizeKnown).before(requestSize(MAX_BODY)).before(uri(services.activity()))
                 .build());
+    }
+
+    /**
+     * A body sent in chunks doesn't say how long it will be, and requestSize lets it pass: 411 Length Required. The
+     * gateway takes bodies into memory ({@link ProxyClient}), so none may be without end.
+     */
+    private static ServerResponse sizeKnown(ServerRequest request, HandlerFunction<ServerResponse> next)
+            throws Exception {
+        return request.servletRequest().getHeader(HttpHeaders.TRANSFER_ENCODING) == null ? next.handle(request)
+                : ServerResponse.status(HttpStatus.LENGTH_REQUIRED).build();
     }
 }

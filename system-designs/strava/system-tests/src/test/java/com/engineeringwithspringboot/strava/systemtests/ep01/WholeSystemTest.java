@@ -11,6 +11,12 @@ import com.engineeringwithspringboot.strava.systemtests.support.Service;
 import com.engineeringwithspringboot.strava.systemtests.support.SystemTest;
 import io.lettuce.core.RedisClient;
 import io.lettuce.core.RedisURI;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.sql.DriverManager;
 import java.time.Duration;
 import java.util.List;
@@ -51,6 +57,17 @@ class WholeSystemTest extends SystemTest {
         assertThat(api.detail("ben", "ada", saved.activityId()).movingSeconds()).isEqualTo(600);
         eventually("the leaderboard", () -> api.top("RUN", "ZA", "week", 10),
                 List.of(new Api.Entry("ada", saved.distanceMeters())));
+    }
+
+    private int sentInChunks(String path) {
+        var request = HttpRequest.newBuilder(URI.create(system.uri(Service.GATEWAY) + path)).header("X-Athlete-Id", "ada")
+                .header("Content-Type", "application/json").timeout(Duration.ofSeconds(10))
+                .PUT(HttpRequest.BodyPublishers.ofInputStream(() -> new ByteArrayInputStream(new byte[2_000_000]))).build();
+        try (var http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()) {
+            return http.send(request, HttpResponse.BodyHandlers.discarding()).statusCode();
+        } catch (IOException | InterruptedException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     @Test
@@ -104,6 +121,8 @@ class WholeSystemTest extends SystemTest {
                 .as("the most points a request may hold").isEqualTo(204);
         assertThat(api.call(HttpMethod.PUT, "ada", activity + "/points/0", "x".repeat(1_100_000)).status())
                 .as("more than the gateway takes into memory").isEqualTo(413);
+        assertThat(sentInChunks(activity + "/points/0")).as("a body that doesn't say how long it is").isEqualTo(411);
+        assertThat(api.call(HttpMethod.POST, "ada", "/v1/leaderboards/RUN", "x").status()).isEqualTo(404);
         system.stop(Service.LIVE);
         assertThat(api.call(HttpMethod.GET, "ada", "/v1/athletes/ada/live", null).status()).isEqualTo(502);
         assertThat(api.feed("ben", "FRIENDS", null, 20).activities()).as("the feed doesn't need it").hasSize(1);

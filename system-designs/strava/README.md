@@ -58,7 +58,7 @@ the database in the source; that brings back exactly the write load that recordi
 | Copy | How it gets there | How old it may be |
 |---|---|---|
 | each activity's distance, type and day → leaderboard-service | outbox in the save's transaction → `strava.activities`, keyed by athlete | a relay run (200 ms) plus consumer lag; an outage is caught up on |
-| friendships → live-service | outbox → `strava.friendships`, compacted | the same. A friend who was just removed can watch for that long. If Redis loses the copy, the topic is read again from its start |
+| friendships → live-service | outbox → `strava.friendships`, compacted | the same. A friend who was just removed can watch for that long. If Redis loses the copy, it is made again from the topic, and until it is whole nobody can follow anybody else |
 | live points → friends' screens | polling | a poll interval, plus the 10 s the screen plays behind (episode 8b) |
 | routes older than 3 months → RustFS | nightly job | moved, not copied (episode 7b) |
 
@@ -166,8 +166,8 @@ due in a few seconds, so there is nothing a push would tell him earlier.
 - *full-route* ❌: each poll brings the route so far. 361 points recorded, 65,341 sent: n(n + 1) / 2.
 - *since-cursor*: each poll says what it has seen. 361 sent. The cursor counts *arrivals*, not positions: a point
   overtaken on its way would otherwise be "before" a cursor that has passed it, and never come.
-- Who may follow whom is a copy in a Redis without persistence. `SinceCursorPollTest` empties it; friends can follow again
-  within seconds.
+- Who may follow whom is a copy in a Redis without persistence. `SinceCursorPollTest` empties it: friends can
+  follow again within seconds, and somebody who was turned away never can, although the topic still has their old yes.
 - Strava's own live sharing (Beacon) updates about every 15 s.
 
 **8b. A runner who doesn't jump.** The demo page shows both side by side (below).

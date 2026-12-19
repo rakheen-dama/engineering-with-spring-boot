@@ -38,7 +38,7 @@ public class DeleteFirstMover implements RouteMover {
             for (var route : batch) {
                 storage.put(month, route.athleteId(), route.activityId(), route.data());
                 hooks.forEach(h -> h.reached("copied"));
-                db.sql("UPDATE activities SET archived = true WHERE athlete_id = ? AND id = ?")
+                db.sql("UPDATE activities SET archived = true, copied = true WHERE athlete_id = ? AND id = ?")
                         .params(route.athleteId(), route.activityId()).update();
                 hooks.forEach(h -> h.reached("switched"));
             }

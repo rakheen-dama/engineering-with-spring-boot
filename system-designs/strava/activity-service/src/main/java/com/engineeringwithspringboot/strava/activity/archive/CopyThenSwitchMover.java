@@ -41,6 +41,13 @@ public class CopyThenSwitchMover implements RouteMover {
     }
 
     private void copyAndSwitch(Shard shard, LocalDate month, Route route) {
+        // Said before it is done: if this job dies now and the athlete deletes the activity, the copy is still found.
+        int announced = shard.db().sql("""
+                UPDATE activities SET copied = true WHERE athlete_id = ? AND id = ? AND state = 'COMPLETE'""")
+                .params(route.athleteId(), route.activityId()).update();
+        if (announced == 0) {
+            return;                                           // deleted by its athlete meanwhile, and its route with it
+        }
         storage.put(month, route.athleteId(), route.activityId(), route.data());
         hooks.forEach(h -> h.reached("copied"));
         if (!Arrays.equals(storage.get(month, route.athleteId(), route.activityId()), route.data())) {
