@@ -32,7 +32,7 @@ class ActivityTable {
     void insertIfAbsent(JdbcClient db, String athleteId, UUID id, ActivityType type, StateChange started) {
         db.sql("""
                 INSERT INTO activities (id, athlete_id, type, state, states, started_at)
-                VALUES (?, ?, ?, 'RECORDING', ?::jsonb, ?) ON CONFLICT (id) DO NOTHING""")
+                VALUES (?, ?, ?, 'RECORDING', ?::jsonb, ?) ON CONFLICT DO NOTHING""")
                 .params(id, athleteId, type.name(), json.writeValueAsString(List.of(started)),
                         Timestamp.from(started.at())).update();
     }
@@ -42,18 +42,18 @@ class ActivityTable {
     }
 
     /**
-     * Whether points may still be added: nobody has used this id yet, or this athlete is recording it. One request per
+     * Whether points may still be added: the activity isn't there yet, or it isn't complete. One request per
      * activity at a time gets past the lock (held to the end of the transaction), so points can't slip in behind a
      * save. An advisory lock: until it is completed, an activity may have no row to lock.
      */
     boolean takesPoints(JdbcClient db, String athleteId, UUID id) {
-        lockId(db, id);
-        return db.sql("SELECT athlete_id = ? AND state = 'RECORDING' FROM activities WHERE id = ?")
+        lockId(db, athleteId, id);
+        return db.sql("SELECT state = 'RECORDING' FROM activities WHERE athlete_id = ? AND id = ?")
                 .params(athleteId, id).query(Boolean.class).optional().orElse(true);
     }
 
-    void lockId(JdbcClient db, UUID id) {
-        db.sql("SELECT pg_advisory_xact_lock(hashtext(?))").param("activity|" + id).query((rs, n) -> 0).single();
+    void lockId(JdbcClient db, String athleteId, UUID id) {
+        db.sql("SELECT pg_advisory_xact_lock(hashtext(?))").param(athleteId + "|" + id).query((rs, n) -> 0).single();
     }
 
     Activity lock(JdbcClient db, String athleteId, UUID id) {
@@ -66,15 +66,16 @@ class ActivityTable {
         db.sql("""
                 UPDATE activities SET type = ?, state = ?, states = ?::jsonb, started_at = ?, ended_at = ?,
                        distance_m = ?, moving_s = ?, elapsed_s = ?, points = ?, version = ?
-                WHERE id = ?""")
+                WHERE athlete_id = ? AND id = ?""")
                 .params(a.type().name(), a.state().name(), json.writeValueAsString(a.states()),
                         Timestamp.from(a.startedAt()), a.endedAt() == null ? null : Timestamp.from(a.endedAt()),
-                        a.distanceMeters(), a.movingSeconds(), a.elapsedSeconds(), a.points(), a.version(), a.id())
+                        a.distanceMeters(), a.movingSeconds(), a.elapsedSeconds(), a.points(), a.version(),
+                        a.athleteId(), a.id())
                 .update();
     }
 
-    void notArchived(JdbcClient db, UUID id) {
-        db.sql("UPDATE activities SET archived = false WHERE id = ?").param(id).update();
+    void notArchived(JdbcClient db, String athleteId, UUID id) {
+        db.sql("UPDATE activities SET archived = false WHERE athlete_id = ? AND id = ?").params(athleteId, id).update();
     }
 
     private Activity map(ResultSet rs, int row) throws SQLException {

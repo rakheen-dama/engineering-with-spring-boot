@@ -34,21 +34,23 @@ public class CopyThenSwitchMover implements RouteMover {
 
     private static List<Route> notSwitched(Shard shard, LocalDate month) {
         return shard.db().sql("""
-                SELECT r.activity_id, r.data FROM routes r JOIN activities a ON a.id = r.activity_id
+                SELECT r.athlete_id, r.activity_id, r.data
+                FROM routes r JOIN activities a ON a.athlete_id = r.athlete_id AND a.id = r.activity_id
                 WHERE r.month = ? AND NOT a.archived LIMIT %d""".formatted(BATCH)).param(month)
                 .query(Route.class).list();
     }
 
     private void copyAndSwitch(Shard shard, LocalDate month, Route route) {
-        storage.put(month, route.activityId(), route.data());
+        storage.put(month, route.athleteId(), route.activityId(), route.data());
         hooks.forEach(h -> h.reached("copied"));
-        if (!Arrays.equals(storage.get(month, route.activityId()), route.data())) {
+        if (!Arrays.equals(storage.get(month, route.athleteId(), route.activityId()), route.data())) {
             throw new IllegalStateException("the copy of route " + route.activityId() + " differs");
         }
-        int switched = shard.db().sql("UPDATE activities SET archived = true WHERE id = ? AND state = 'COMPLETE'")
-                .param(route.activityId()).update();
+        int switched = shard.db().sql("""
+                UPDATE activities SET archived = true WHERE athlete_id = ? AND id = ? AND state = 'COMPLETE'""")
+                .params(route.athleteId(), route.activityId()).update();
         if (switched == 0) {
-            storage.delete(month, route.activityId());        // deleted by its athlete meanwhile
+            storage.delete(month, route.athleteId(), route.activityId());        // deleted by its athlete meanwhile
         }
         hooks.forEach(h -> h.reached("switched"));
     }

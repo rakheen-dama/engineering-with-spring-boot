@@ -7,7 +7,7 @@ import java.util.UUID;
 /** Episode 7b: moves one month's routes of one shard from Postgres to object storage, and drops the partition. */
 public interface RouteMover {
 
-    record Route(UUID activityId, byte[] data) {
+    record Route(String athleteId, UUID activityId, byte[] data) {
     }
 
     void move(Shard shard, LocalDate month);

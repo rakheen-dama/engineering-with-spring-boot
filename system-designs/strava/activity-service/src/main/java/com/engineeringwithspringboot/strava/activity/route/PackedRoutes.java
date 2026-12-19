@@ -19,20 +19,20 @@ public class PackedRoutes implements RouteStore {
 
     @Override
     public void write(JdbcClient db, Activity activity, List<GpsPoint> route) {
-        db.sql("INSERT INTO routes (month, activity_id, data) VALUES (?, ?, ?)")
-                .params(Partitions.monthOf(activity), activity.id(), RouteCodec.encode(route)).update();
+        db.sql("INSERT INTO routes (month, athlete_id, activity_id, data) VALUES (?, ?, ?, ?)")
+                .params(Partitions.monthOf(activity), activity.athleteId(), activity.id(), RouteCodec.encode(route)).update();
     }
 
     @Override
     public Optional<List<GpsPoint>> read(JdbcClient db, Activity activity) {
-        return db.sql("SELECT data FROM routes WHERE month = ? AND activity_id = ?")
-                .params(Partitions.monthOf(activity), activity.id()).query(byte[].class).optional()
+        return db.sql("SELECT data FROM routes WHERE month = ? AND athlete_id = ? AND activity_id = ?")
+                .params(Partitions.monthOf(activity), activity.athleteId(), activity.id()).query(byte[].class).optional()
                 .map(RouteCodec::decode);
     }
 
     @Override
     public void delete(JdbcClient db, Activity activity) {
-        db.sql("DELETE FROM routes WHERE month = ? AND activity_id = ?")
-                .params(Partitions.monthOf(activity), activity.id()).update();
+        db.sql("DELETE FROM routes WHERE month = ? AND athlete_id = ? AND activity_id = ?")
+                .params(Partitions.monthOf(activity), activity.athleteId(), activity.id()).update();
     }
 }

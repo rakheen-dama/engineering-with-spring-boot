@@ -17,10 +17,10 @@ public class Efforts {
         this.db = db;
     }
 
-    public Optional<Effort> find(UUID activityId) {
+    public Optional<Effort> find(String athleteId, UUID activityId) {
         return db.sql("""
                 SELECT activity_id, athlete_id, country, type, ended_at, metres, counts, version FROM efforts
-                WHERE activity_id = ?""").param(activityId)
+                WHERE athlete_id = ? AND activity_id = ?""").params(athleteId, activityId)
                 .query((rs, n) -> new Effort(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3),
                         rs.getString(4), rs.getTimestamp(5).toInstant(), rs.getInt(6), rs.getBoolean(7),
                         rs.getLong(8)))
@@ -32,7 +32,7 @@ public class Efforts {
         db.sql("""
                 INSERT INTO efforts (activity_id, athlete_id, country, type, ended_at, day, metres, counts, version)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT (activity_id) DO UPDATE SET country = excluded.country, type = excluded.type,
+                ON CONFLICT (athlete_id, activity_id) DO UPDATE SET country = excluded.country, type = excluded.type,
                     ended_at = excluded.ended_at, day = excluded.day, metres = excluded.metres,
                     counts = excluded.counts, version = excluded.version
                 WHERE efforts.version < excluded.version""")

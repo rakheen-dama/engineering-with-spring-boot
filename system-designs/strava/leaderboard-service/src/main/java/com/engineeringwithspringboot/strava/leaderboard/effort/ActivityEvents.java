@@ -46,10 +46,10 @@ public class ActivityEvents {
             db.sql("SELECT pg_advisory_xact_lock(hashtext(?))").param("athlete|" + event.athleteId())
                     .query((rs, n) -> 0).single();
             var effort = event.effort();
-            var before = efforts.find(effort.activityId()).orElse(null);
+            var before = efforts.find(effort.athleteId(), effort.activityId()).orElse(null);
             efforts.save(effort);
             boards.apply(before, effort);
-            windows.applied(efforts.find(effort.activityId()).orElseThrow());
+            windows.applied(efforts.find(effort.athleteId(), effort.activityId()).orElseThrow());
         });
     }
 }

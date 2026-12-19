@@ -920,7 +920,9 @@ Everything runs in small local containers, so absolute throughput isn't the stor
   7.1.0's `OutputStreamPublisher`); fixed here with `bufferContent` for writes plus a 1 MB `requestSize` (`ProxyClient`,
   `Routes`). The other gateways in the repo use the same client and are unchanged. Every time the server keeps is cut to the
   millisecond (`StateChange`, like `RouteCodec`): a finer start time once made each segment lose its first stretch.
-  `X-Athlete-Id` is trusted, but an athlete may write only their own data (403). Measured 1.6 GiB in use with
+  `X-Athlete-Id` is trusted, but an athlete may write only their own data (403). An activity is (athlete, id) in every table,
+  archive key and event consumer, never the id alone (phones make ids, friends see them); a friendship needs both sides to
+  accept. Measured 1.6 GiB in use with
   `--profile app` (4.2 GiB of limits).
 - Never "fix" a failing contract test by weakening it. Fix the strategy, or document
   a real trade-off in the module README.

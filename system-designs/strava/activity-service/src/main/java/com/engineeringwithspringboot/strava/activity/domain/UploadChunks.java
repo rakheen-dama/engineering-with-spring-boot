@@ -16,22 +16,26 @@ final class UploadChunks {
     }
 
     /** At a position given by the phone. Sending it again changes nothing. */
-    static void put(JdbcClient db, UUID activityId, int first, List<GpsPoint> points) {
-        db.sql("INSERT INTO upload_chunks (activity_id, first, points, data) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING")
-                .params(activityId, first, points.size(), RouteCodec.encode(points)).update();
+    static void put(JdbcClient db, String athleteId, UUID activityId, int first, List<GpsPoint> points) {
+        db.sql("""
+                INSERT INTO upload_chunks (athlete_id, activity_id, first, points, data) VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT DO NOTHING""")
+                .params(athleteId, activityId, first, points.size(), RouteCodec.encode(points)).update();
     }
 
     /** After whatever is there. Sending it again adds it again. */
-    static void append(JdbcClient db, UUID activityId, List<GpsPoint> points) {
-        int first = db.sql("SELECT coalesce(max(first + points), 0) FROM upload_chunks WHERE activity_id = ?")
-                .param(activityId).query(Integer.class).single();
-        put(db, activityId, first, points);
+    static void append(JdbcClient db, String athleteId, UUID activityId, List<GpsPoint> points) {
+        int first = db.sql("""
+                SELECT coalesce(max(first + points), 0) FROM upload_chunks WHERE athlete_id = ? AND activity_id = ?""")
+                .params(athleteId, activityId).query(Integer.class).single();
+        put(db, athleteId, activityId, first, points);
     }
 
     /** The points from position 0 up to the first gap. Chunks may overlap: a position is taken once. */
-    static List<GpsPoint> assemble(JdbcClient db, UUID activityId) {
-        var chunks = db.sql("SELECT first, data FROM upload_chunks WHERE activity_id = ? ORDER BY first")
-                .param(activityId).query((rs, n) -> new Chunk(rs.getInt(1), rs.getBytes(2))).list();
+    static List<GpsPoint> assemble(JdbcClient db, String athleteId, UUID activityId) {
+        var chunks = db.sql("""
+                SELECT first, data FROM upload_chunks WHERE athlete_id = ? AND activity_id = ? ORDER BY first""")
+                .params(athleteId, activityId).query((rs, n) -> new Chunk(rs.getInt(1), rs.getBytes(2))).list();
         var points = new ArrayList<GpsPoint>();
         for (var chunk : chunks) {
             if (chunk.first > points.size()) {
@@ -46,7 +50,8 @@ final class UploadChunks {
         return points;
     }
 
-    static void delete(JdbcClient db, UUID activityId) {
-        db.sql("DELETE FROM upload_chunks WHERE activity_id = ?").param(activityId).update();
+    static void delete(JdbcClient db, String athleteId, UUID activityId) {
+        db.sql("DELETE FROM upload_chunks WHERE athlete_id = ? AND activity_id = ?")
+                .params(athleteId, activityId).update();
     }
 }

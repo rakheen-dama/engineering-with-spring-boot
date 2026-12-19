@@ -28,7 +28,7 @@ Postgres 5462, Kafka 9102, Redis 6399, RustFS 9030, Jaeger 16692 / OTLP 4324.
 
 ## Review (2026-12-19)
 
-- All 12 episodes + 7b, 8b, 11b: 49 contracts pass, `knownBroken` fails in exactly the 16 planned classes. Full repo build and
+- All 12 episodes + 7b, 8b, 11b: 51 contracts pass, `knownBroken` fails in exactly the 16 planned classes. Full repo build and
   every module's `verifyKnownBroken` green, except one top-k test that failed while three container suites shared the
   machine and passed alone.
 - Compose `--profile app`: up in 10 s, 1.6 GiB in use; a ride with a dead zone and a crash saved whole but for one point; one
@@ -36,7 +36,8 @@ Postgres 5462, Kafka 9102, Redis 6399, RustFS 9030, Jaeger 16692 / OTLP 4324.
 - Deviations: the episode 5 option is `phone.sync` (the protocol is the phone's choice), episode 7's ❌ is named `day` and
   uses the start day in the UUIDv7, and the demo page shows both playbacks side by side instead of a switch.
 - Found by measuring, not by tests: the gateway stall (README) and a distance bug with sub-millisecond start times (now
-  a test). Found by review: live-service's friendship copy didn't survive a Redis restart; athletes could write for others.
+  a test). Found by review: live-service's friendship copy didn't survive a Redis restart; athletes could write for others, use
+  another's activity id to get into their route, or make themselves somebody's friend.
 - Follow-ups: the other gateways stream bodies with the same client; a sweep for abandoned `upload_chunks`.
 
 # system-designs/youtube (design-module skill)

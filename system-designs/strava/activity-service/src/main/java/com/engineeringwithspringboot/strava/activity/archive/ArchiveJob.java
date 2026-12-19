@@ -71,16 +71,16 @@ public class ArchiveJob {
 
     /** Activities deleted while object storage was away: their row still says "archived". */
     private void forgetDeleted(Shard shard) {
-        shard.db().sql("SELECT id, started_at FROM activities WHERE state = 'DELETED' AND archived")
-                .query((rs, n) -> new Leftover(rs.getObject(1, UUID.class),
-                        LocalDate.ofInstant(rs.getTimestamp(2).toInstant(), ZoneOffset.UTC).withDayOfMonth(1)))
+        shard.db().sql("SELECT athlete_id, id, started_at FROM activities WHERE state = 'DELETED' AND archived")
+                .query((rs, n) -> new Leftover(rs.getString(1), rs.getObject(2, UUID.class),
+                        LocalDate.ofInstant(rs.getTimestamp(3).toInstant(), ZoneOffset.UTC).withDayOfMonth(1)))
                 .list().forEach(route -> {
-                    storage.delete(route.month, route.activityId);
-                    shard.db().sql("UPDATE activities SET archived = false WHERE id = ?").param(route.activityId)
-                            .update();
+                    storage.delete(route.month, route.athleteId, route.activityId);
+                    shard.db().sql("UPDATE activities SET archived = false WHERE athlete_id = ? AND id = ?")
+                            .params(route.athleteId, route.activityId).update();
                 });
     }
 
-    private record Leftover(UUID activityId, LocalDate month) {
+    private record Leftover(String athleteId, UUID activityId, LocalDate month) {
     }
 }

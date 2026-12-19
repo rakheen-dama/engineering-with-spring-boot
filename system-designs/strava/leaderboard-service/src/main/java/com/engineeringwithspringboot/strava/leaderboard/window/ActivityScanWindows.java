@@ -30,7 +30,7 @@ public class ActivityScanWindows implements Windows {
 
     @Override
     public void applied(Effort effort) {
-        var id = effort.activityId().toString();
+        var id = effort.athleteId() + "|" + effort.activityId();
         for (var type : List.of("RUN", "RIDE")) {
             if (effort.counts() && effort.type().equals(type)) {
                 redis.hset(prefix + "activity:" + id, Map.of("athlete", effort.athleteId(), "country", effort.country(),

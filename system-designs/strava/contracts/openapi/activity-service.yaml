@@ -13,12 +13,12 @@ paths:
       summary: Create or change an athlete
       requestBody: { content: { application/json: { schema: { type: object, required: [country], properties: { country: { type: string, pattern: "^[A-Z]{2}$" } } } } } }
       responses: { "204": { description: Saved } }
-  /v1/friendships/{a}/{b}:
+  /v1/friendships/{athleteId}/{friendId}:
     parameters:
-      - { name: a, in: path, required: true, schema: { type: string } }
-      - { name: b, in: path, required: true, schema: { type: string } }
-    put: { summary: Make two athletes friends (both ways; may be repeated), responses: { "204": { description: Friends }, "404": { description: No such athlete } } }
-    delete: { summary: End a friendship, responses: { "204": { description: Not friends } } }
+      - $ref: "#/components/parameters/athleteId"
+      - { name: friendId, in: path, required: true, schema: { type: string } }
+    put: { summary: "The caller, athleteId, lets friendId see their activities. They are friends once friendId has done the same (may be repeated)", responses: { "204": { description: Accepted }, "403": { description: The caller is not athleteId }, "404": { description: No such athlete } } }
+    delete: { summary: The caller no longer lets friendId see their activities, responses: { "204": { description: Withdrawn }, "403": { description: The caller is not athleteId } } }
   /v1/athletes/{athleteId}/activities/{activityId}/points/{first}:
     parameters:
       - $ref: "#/components/parameters/athleteId"

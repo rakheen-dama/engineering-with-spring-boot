@@ -137,7 +137,7 @@ first reply to every kind of request.
 
 **6. What a route costs.** The source counts 24 bytes a point (two coordinates and a time) and gets 547 TB a year.
 - *rows* ❌: 120 bytes a point. The prediction: a 24-byte row header, a 4-byte line pointer and 48 bytes of columns
-  (activity id, position, padding, three numbers) make 76, and the primary key's entry another 40.
+  (athlete, activity id, position, three numbers; `ada` is four bytes, a longer id costs more) make 76, and the primary key's entry another 40.
 - *packed*: 5.5 bytes (about 4 once there are more than a few routes). One value per route, column by column, each number as the difference from what the last ones
   predict (`RouteCodec`). Nobody ever reads a single point. Strava keeps its streams on S3, one gzipped file each, and
   got about 15 times smaller files from a columnar format for its analysts.
@@ -252,12 +252,14 @@ docker compose -f system-designs/strava/compose.yaml --profile app down -v
 down; cut the network, pull the battery, stop and save.
 
 The same by hand. Who is asking is the `X-Athlete-Id` header, trusted as it is (authentication is out of scope); what that
-athlete may write is checked: only their own.
+athlete may write is checked: only their own. Activity ids are made on phones and friends see them, so everything is stored
+under the athlete *and* the id; and nobody can make themselves somebody's friend (`OthersDataTest`).
 
 ```bash
 G=http://localhost:8300; P=http://localhost:8304/phones/ada
 for a in ada ben; do curl -X PUT $G/v1/athletes/$a -H "X-Athlete-Id: $a" -H 'Content-Type: application/json' -d '{"country":"ZA"}'; done
-curl -X PUT -H 'X-Athlete-Id: ada' $G/v1/friendships/ada/ben
+curl -X PUT -H 'X-Athlete-Id: ada' $G/v1/friendships/ada/ben     # each accepts the other
+curl -X PUT -H 'X-Athlete-Id: ben' $G/v1/friendships/ben/ada
 curl -X POST "$P/start?type=RIDE"                      # the simulated athlete sets off, a point every 2 s
 curl -H 'X-Athlete-Id: ben' $G/v1/athletes/ada/live    # Ben follows
 curl -X POST "$P/network?online=false"                 # into the valley: the phone goes on recording
@@ -362,11 +364,11 @@ by the 363 a run takes.
 
 | Phones at once | per-point ❌: runs/s | requests/s | one upload: runs/s | requests/s | runs/s, ratio |
 |---:|---:|---:|---:|---:|---:|
-| 4 | 3.1 | 1,131 | 210 | 420 | 68× |
-| 16 | 5.7 | 2,073 | 277 | 555 | 49× |
-| 64 | 4.6 | 1,670 | 324 | 647 | 70× |
+| 4 | 3.2 | 1,165 | 206 | 413 | 64× |
+| 16 | 5.3 | 1,930 | 321 | 641 | 60× |
+| 64 | 5.0 | 1,822 | 323 | 647 | 64× |
 
-An upload carries 181 times fewer requests and saves 50 to 70 times as many runs: each of its requests does more work.
+An upload carries 181 times fewer requests and saves about 60 times as many runs: each of its requests does more work.
 
 **Friends polling a live ride (episode 8).** 32 at a time, each up to date but for the newest point.
 
@@ -433,7 +435,6 @@ Jaeger (http://localhost:16692) shows a save as one trace: the phone's backgroun
 - A phone that starts an upload and never finishes leaves its chunks in `upload_chunks` for good. A sweep of old ones is
   missing here; youtube's episode 5 has one.
 - The archive job assumes one instance at a time is worth having; two would do the same work twice, harmlessly.
-- Making two athletes friends writes two shards, one after the other. A call that fails between them has to be repeated.
 - Days are UTC. A real leaderboard would use the athlete's own day.
 - An athlete who moves keeps their old activities on the old country's board.
 - The source's "recent activities" cache is left out: it calls it no priority itself, and

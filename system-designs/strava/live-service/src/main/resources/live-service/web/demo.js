@@ -141,7 +141,7 @@ $('delay').oninput = e => { delayMs = e.target.value * 1000; $('delay-label').te
 
 await Promise.all([api('/v1/athletes/ada', 'ada', 'PUT', { country: 'ZA' }),
   api('/v1/athletes/ben', 'ben', 'PUT', { country: 'ZA' })]);
-await api('/v1/friendships/ada/ben', 'ada', 'PUT');
+await Promise.all([api('/v1/friendships/ada/ben', 'ada', 'PUT'), api('/v1/friendships/ben/ada', 'ben', 'PUT')]);
 setInterval(poll, POLL_MS);
 setInterval(() => phone(), 1000);
 setInterval(feed, 3000);

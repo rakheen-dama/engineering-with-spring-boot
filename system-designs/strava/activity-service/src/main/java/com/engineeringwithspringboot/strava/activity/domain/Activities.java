@@ -72,7 +72,7 @@ public class Activities {
         var shard = shards.ofActivity(athleteId, id);
         shard.inTransaction(() -> {
             if (table.lock(shard.db(), athleteId, id).state() == Activity.State.RECORDING) {
-                UploadChunks.append(shard.db(), id, points);
+                UploadChunks.append(shard.db(), athleteId, id, points);
             }
             return null;
         });
@@ -105,7 +105,7 @@ public class Activities {
         var shard = shards.ofActivity(athleteId, id);
         shard.inTransaction(() -> {
             if (table.takesPoints(shard.db(), athleteId, id)) {
-                UploadChunks.put(shard.db(), id, first, points);
+                UploadChunks.put(shard.db(), athleteId, id, first, points);
             }
             return null;
         });
@@ -128,13 +128,13 @@ public class Activities {
             try {
                 var completed = new ActivityEvent[1];
                 var completion = shard.inTransaction(() -> {
-                    table.lockId(db, id);
+                    table.lockId(db, athleteId, id);
                     table.insertIfAbsent(db, athleteId, id, type, states.getFirst());
                     var current = table.lock(db, athleteId, id);
                     if (current.state() != Activity.State.RECORDING) {
                         return new Completion(current, null);   // saved before (or deleted since): a repeat
                     }
-                    var route = elsewhere.orElseGet(() -> UploadChunks.assemble(db, id));
+                    var route = elsewhere.orElseGet(() -> UploadChunks.assemble(db, athleteId, id));
                     if (expected != null && elsewhere.isEmpty() && route.size() < expected) {
                         return new Completion(current, route.size());
                     }
@@ -145,7 +145,7 @@ public class Activities {
                             computed.elapsedSeconds(), route.size(), false, current.version() + 1);
                     table.update(db, done);
                     routes.write(db, done, route);
-                    UploadChunks.delete(db, id);
+                    UploadChunks.delete(db, athleteId, id);
                     publisher.changed(db, completed[0] = event(done, country));
                     return new Completion(done, null);
                 });
@@ -176,7 +176,7 @@ public class Activities {
         if (deleted.archived()) {
             try {
                 archive.delete(deleted);
-                table.notArchived(shards.ofActivity(athleteId, id).db(), id);
+                table.notArchived(shards.ofActivity(athleteId, id).db(), athleteId, id);
             } catch (SdkException e) {
                 // Deleted for everybody already; the row still says "archived", so the nightly job tries again.
                 log.warn("the archived route of {} is still in object storage: {}", id, e.toString());
@@ -216,7 +216,7 @@ public class Activities {
                         || a.state() == Activity.State.RECORDING && viewerId.equals(athleteId))
                 .orElseThrow(() -> new NotFoundException("no activity " + id));
         if (activity.state() == Activity.State.RECORDING) {
-            var route = UploadChunks.assemble(db, id);
+            var route = UploadChunks.assemble(db, athleteId, id);
             var until = route.isEmpty() ? activity.states().getLast().at() : route.getLast().at();
             var sofar = stats.of(route, activity.states(), until);
             return new Detail(new Activity(id, athleteId, activity.type(), activity.state(), activity.states(),

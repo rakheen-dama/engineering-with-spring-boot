@@ -1,7 +1,7 @@
 -- leaderboard-service's own copy of what it needs of every activity. The boards in Redis can always be computed from
 -- it again.
 CREATE TABLE efforts (
-    activity_id uuid        PRIMARY KEY,
+    activity_id uuid        NOT NULL,        -- made on a phone: only together with the athlete does it name an activity
     athlete_id  text        NOT NULL,
     country     text        NOT NULL,
     type        text        NOT NULL,
@@ -9,7 +9,8 @@ CREATE TABLE efforts (
     day         date        NOT NULL,        -- the UTC day it ended on: the day it counts for
     metres      int         NOT NULL,
     counts      boolean     NOT NULL,        -- false once the activity is deleted
-    version     bigint      NOT NULL         -- activity-service's; an older or equal one changes nothing
+    version     bigint      NOT NULL,        -- activity-service's; an older or equal one changes nothing
+    PRIMARY KEY (athlete_id, activity_id)
 );
 
 -- "How far did this athlete run (in all, on this day)" reads this index only.

@@ -20,7 +20,7 @@ class Friendships extends AbstractConsumerSeekAware {
 
     private static final Logger log = LoggerFactory.getLogger(Friendships.class);
 
-    record Friendship(String athleteId, String friendId, boolean friends) {
+    record Friendship(String athleteId, String friendId, boolean accepted) {
     }
 
     private final RedisCommands<String, String> redis;
@@ -37,7 +37,7 @@ class Friendships extends AbstractConsumerSeekAware {
             groupId = "#{'live-service-' + T(java.util.UUID).randomUUID()}")
     void onFriendship(String value) {
         var friendship = json.readValue(value, Friendship.class);
-        if (friendship.friends) {
+        if (friendship.accepted) {
             redis.sadd(key(friendship.athleteId), friendship.friendId);
         } else {
             redis.srem(key(friendship.athleteId), friendship.friendId);

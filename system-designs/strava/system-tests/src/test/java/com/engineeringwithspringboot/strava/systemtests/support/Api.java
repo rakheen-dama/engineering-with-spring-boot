@@ -65,8 +65,10 @@ public final class Api {
         call(HttpMethod.PUT, id, "/v1/athletes/" + id, Map.of("country", country)).ok();
     }
 
+    /** Each accepts the other. */
     public void friends(String a, String b) {
         call(HttpMethod.PUT, a, "/v1/friendships/" + a + "/" + b, null).ok();
+        call(HttpMethod.PUT, b, "/v1/friendships/" + b + "/" + a, null).ok();
     }
 
     /** Saves an activity as a phone does after a sync without trouble: one request of points, one to complete. */

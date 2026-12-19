@@ -4,14 +4,15 @@ import com.engineeringwithspringboot.strava.activity.ActivityProperties;
 import com.engineeringwithspringboot.strava.activity.publish.Outbox;
 import com.engineeringwithspringboot.strava.activity.shard.Shards;
 import java.util.List;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
 
-/** Athletes and their friendships, each on the athlete's own shard. */
+/** Athletes, and whom each lets see their activities: both on the athlete's own shard. */
 @Component
 public class Athletes {
 
-    /** One direction of a friendship (contracts/events/friendship.schema.json). */
-    public record Friendship(String athleteId, String friendId, boolean friends) {
+    /** Whether {@code athleteId} lets {@code friendId} see their activities (contracts/events/friendship.schema.json). */
+    public record Friendship(String athleteId, String friendId, boolean accepted) {
     }
 
     private final Shards shards;
@@ -36,37 +37,33 @@ public class Athletes {
     }
 
     /**
-     * Friends are friends both ways: one row on each athlete's shard, each with its event in the same transaction.
-     * The two shards can't commit together; the caller repeats the call if it fails halfway, and both writes may be
-     * repeated.
+     * {@code athleteId} lets {@code friendId} see their activities, or stops letting them. Two athletes are friends once
+     * each has said so: nobody can do it for the other. One row and one event, on the athlete's own shard.
      */
-    public void befriend(String a, String b) {
-        setFriendship(a, b, true);
-        setFriendship(b, a, true);
-    }
-
-    public void unfriend(String a, String b) {
-        setFriendship(a, b, false);
-        setFriendship(b, a, false);
-    }
-
-    private void setFriendship(String athleteId, String friendId, boolean friends) {
+    public void accept(String athleteId, String friendId, boolean accepted) {
         var shard = shards.ofAthlete(athleteId);
         shard.inTransaction(() -> {
-            shard.db().sql(friends
+            shard.db().sql(accepted
                     ? "INSERT INTO friendships (athlete_id, friend_id) VALUES (?, ?) ON CONFLICT DO NOTHING"
                     : "DELETE FROM friendships WHERE athlete_id = ? AND friend_id = ?")
                     .params(athleteId, friendId).update();
-            outbox.add(shard.db(), topic, athleteId + "|" + friendId, new Friendship(athleteId, friendId, friends));
+            outbox.add(shard.db(), topic, athleteId + "|" + friendId, new Friendship(athleteId, friendId, accepted));
             return null;
         });
     }
 
+    /** Those the athlete accepted who accepted the athlete too. The second half is on the others' shards. */
     public List<String> friendsOf(String athleteId) {
-        return shards.ofAthlete(athleteId).db().sql("SELECT friend_id FROM friendships WHERE athlete_id = ?")
+        var accepted = shards.ofAthlete(athleteId).db().sql("SELECT friend_id FROM friendships WHERE athlete_id = ?")
                 .param(athleteId).query(String.class).list();
+        return accepted.stream().collect(Collectors.groupingBy(shards::ofAthlete)).entrySet().stream()
+                .flatMap(others -> others.getKey().db()
+                        .sql("SELECT athlete_id FROM friendships WHERE athlete_id = ANY(?) AND friend_id = ?")
+                        .params(others.getValue().toArray(String[]::new), athleteId).query(String.class).list().stream())
+                .toList();
     }
 
+    /** Their own activities, and those of athletes who accepted them. */
     public boolean maySee(String viewerId, String athleteId) {
         return viewerId.equals(athleteId) || shards.ofAthlete(athleteId).db()
                 .sql("SELECT EXISTS (SELECT 1 FROM friendships WHERE athlete_id = ? AND friend_id = ?)")

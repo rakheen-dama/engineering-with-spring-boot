@@ -35,27 +35,23 @@ class AthleteController {
         athletes.save(athleteId, body.country);
     }
 
-    @PutMapping("/v1/friendships/{a}/{b}")
+    /** The athlete accepts the friend. They are friends once the friend has accepted the athlete as well. */
+    @PutMapping("/v1/friendships/{athleteId}/{friendId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    void befriend(@RequestHeader(Caller.HEADER) String caller, @PathVariable String a, @PathVariable String b) {
-        requireOneOf(caller, a, b);
-        require(!a.equals(b), "two different athletes");
-        athletes.countryOf(a);
-        athletes.countryOf(b);
-        athletes.befriend(a, b);
+    void accept(@RequestHeader(Caller.HEADER) String caller, @PathVariable String athleteId,
+                @PathVariable String friendId) {
+        Caller.requireSelf(caller, athleteId);
+        require(!athleteId.equals(friendId), "two different athletes");
+        athletes.countryOf(athleteId);
+        athletes.countryOf(friendId);
+        athletes.accept(athleteId, friendId, true);
     }
 
-    @DeleteMapping("/v1/friendships/{a}/{b}")
+    @DeleteMapping("/v1/friendships/{athleteId}/{friendId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    void unfriend(@RequestHeader(Caller.HEADER) String caller, @PathVariable String a, @PathVariable String b) {
-        requireOneOf(caller, a, b);
-        athletes.unfriend(a, b);
-    }
-
-    /** Either of the two; asking the other one first is friend management, outside the source's scope. */
-    private static void requireOneOf(String caller, String a, String b) {
-        if (!caller.equals(a)) {
-            Caller.requireSelf(caller, b);
-        }
+    void withdraw(@RequestHeader(Caller.HEADER) String caller, @PathVariable String athleteId,
+                  @PathVariable String friendId) {
+        Caller.requireSelf(caller, athleteId);
+        athletes.accept(athleteId, friendId, false);
     }
 }

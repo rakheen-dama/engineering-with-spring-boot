@@ -54,28 +54,28 @@ public class ArchiveStorage implements AutoCloseable {
         }
     }
 
-    void put(LocalDate month, UUID activityId, byte[] route) {
-        s3.putObject(p -> p.bucket(bucket).key(key(month, activityId)), RequestBody.fromBytes(route));
+    void put(LocalDate month, String athleteId, UUID activityId, byte[] route) {
+        s3.putObject(p -> p.bucket(bucket).key(key(month, athleteId, activityId)), RequestBody.fromBytes(route));
     }
 
-    byte[] get(LocalDate month, UUID activityId) {
-        return s3.getObjectAsBytes(g -> g.bucket(bucket).key(key(month, activityId))).asByteArray();
+    byte[] get(LocalDate month, String athleteId, UUID activityId) {
+        return s3.getObjectAsBytes(g -> g.bucket(bucket).key(key(month, athleteId, activityId))).asByteArray();
     }
 
-    void delete(LocalDate month, UUID activityId) {
-        s3.deleteObject(d -> d.bucket(bucket).key(key(month, activityId)));
+    void delete(LocalDate month, String athleteId, UUID activityId) {
+        s3.deleteObject(d -> d.bucket(bucket).key(key(month, athleteId, activityId)));
     }
 
     public List<GpsPoint> read(Activity activity) {
-        return RouteCodec.decode(get(Partitions.monthOf(activity), activity.id()));
+        return RouteCodec.decode(get(Partitions.monthOf(activity), activity.athleteId(), activity.id()));
     }
 
     public void delete(Activity activity) {
-        delete(Partitions.monthOf(activity), activity.id());
+        delete(Partitions.monthOf(activity), activity.athleteId(), activity.id());
     }
 
-    private static String key(LocalDate month, UUID activityId) {
-        return "%tY-%<tm/%s".formatted(month, activityId);
+    private static String key(LocalDate month, String athleteId, UUID activityId) {
+        return "%tY-%<tm/%s/%s".formatted(month, athleteId, activityId);
     }
 
     @Override

@@ -26,9 +26,9 @@ public class DeleteFirstMover implements RouteMover {
         var db = shard.db();
         while (true) {
             var batch = db.sql("""
-                    DELETE FROM routes WHERE month = ? AND activity_id IN
-                        (SELECT activity_id FROM routes WHERE month = ? LIMIT %d)
-                    RETURNING activity_id, data""".formatted(BATCH)).params(month, month)
+                    DELETE FROM routes WHERE month = ? AND (athlete_id, activity_id) IN
+                        (SELECT athlete_id, activity_id FROM routes WHERE month = ? LIMIT %d)
+                    RETURNING athlete_id, activity_id, data""".formatted(BATCH)).params(month, month)
                     .query(Route.class).list();
             if (batch.isEmpty()) {
                 db.sql("DROP TABLE " + Partitions.name(month)).update();
@@ -36,9 +36,10 @@ public class DeleteFirstMover implements RouteMover {
             }
             hooks.forEach(h -> h.reached("deleted"));
             for (var route : batch) {
-                storage.put(month, route.activityId(), route.data());
+                storage.put(month, route.athleteId(), route.activityId(), route.data());
                 hooks.forEach(h -> h.reached("copied"));
-                db.sql("UPDATE activities SET archived = true WHERE id = ?").param(route.activityId()).update();
+                db.sql("UPDATE activities SET archived = true WHERE athlete_id = ? AND id = ?")
+                        .params(route.athleteId(), route.activityId()).update();
                 hooks.forEach(h -> h.reached("switched"));
             }
         }
