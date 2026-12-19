@@ -9,13 +9,14 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * Every option is one property (compose.yaml passes each through).
  *
  * @param hotMonths      how many whole months before the current one keep their routes in Postgres (episode 7b)
+ * @param abandonAfter   an upload without a new chunk for this long is forgotten (UploadSweep)
  * @param liveUrl        live-service, asked for an activity's points by episode 9's ❌ only
  * @param leaderboardUrl leaderboard-service, called after each save by episode 10's ❌ only
  */
 @ConfigurationProperties("activity")
 public record ActivityProperties(
         Database database, Stats stats, Feed feed, Routes routes, Sharding sharding, Archive archive, int hotMonths,
-        RouteSource routeSource, Publish publish, Duration relayInterval, Topics topics, Storage storage,
+        RouteSource routeSource, Publish publish, Duration relayInterval, Duration abandonAfter, Topics topics, Storage storage,
         URI liveUrl, URI leaderboardUrl) {
 
     /** The shard databases, in order; all as activity-service's own user. */

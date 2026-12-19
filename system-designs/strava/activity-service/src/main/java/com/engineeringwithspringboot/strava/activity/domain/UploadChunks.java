@@ -1,6 +1,8 @@
 package com.engineeringwithspringboot.strava.activity.domain;
 
 import com.engineeringwithspringboot.strava.activity.route.RouteCodec;
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -16,19 +18,22 @@ final class UploadChunks {
     }
 
     /** At a position given by the phone. Sending it again changes nothing. */
-    static void put(JdbcClient db, String athleteId, UUID activityId, int first, List<GpsPoint> points) {
+    static void put(JdbcClient db, String athleteId, UUID activityId, int first, List<GpsPoint> points,
+                    Instant now) {
         db.sql("""
-                INSERT INTO upload_chunks (athlete_id, activity_id, first, points, data) VALUES (?, ?, ?, ?, ?)
+                INSERT INTO upload_chunks (athlete_id, activity_id, first, points, data, received_at)
+                VALUES (?, ?, ?, ?, ?, ?)
                 ON CONFLICT DO NOTHING""")
-                .params(athleteId, activityId, first, points.size(), RouteCodec.encode(points)).update();
+                .params(athleteId, activityId, first, points.size(), RouteCodec.encode(points),
+                        Timestamp.from(now)).update();
     }
 
     /** After whatever is there. Sending it again adds it again. */
-    static void append(JdbcClient db, String athleteId, UUID activityId, List<GpsPoint> points) {
+    static void append(JdbcClient db, String athleteId, UUID activityId, List<GpsPoint> points, Instant now) {
         int first = db.sql("""
                 SELECT coalesce(max(first + points), 0) FROM upload_chunks WHERE athlete_id = ? AND activity_id = ?""")
                 .params(athleteId, activityId).query(Integer.class).single();
-        put(db, athleteId, activityId, first, points);
+        put(db, athleteId, activityId, first, points, now);
     }
 
     /** The points from position 0 up to the first gap. Chunks may overlap: a position is taken once. */

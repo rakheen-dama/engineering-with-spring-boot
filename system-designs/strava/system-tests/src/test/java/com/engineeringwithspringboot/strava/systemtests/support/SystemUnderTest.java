@@ -214,7 +214,8 @@ public final class SystemUnderTest implements AutoCloseable {
                 p.put("activity.topics.activities", topic("activities"));
                 p.put("activity.topics.friendships", topic("friendships"));
                 p.put("activity.relay-interval", "50ms");
-                p.put("activity.archive-cron", "-");           // the contracts run the job themselves
+                p.put("activity.archive-cron", "-");           // the contracts run the jobs themselves
+                p.put("activity.sweep-cron", "-");
                 p.put("activity.storage.bucket", "routes-s" + id);
                 p.put("activity.live-url", uri(Service.LIVE).toString());
                 p.put("activity.leaderboard-url", uri(Service.LEADERBOARD).toString());

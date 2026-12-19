@@ -60,6 +60,8 @@ activity:
   archive: copy-then-switch   # episode 7b: delete-first ❌ | copy-then-switch
   hot-months: 3               # routes of this many whole months before the current one stay in Postgres
   archive-cron: "0 30 3 * * *"
+  abandon-after: 30d          # an upload that nobody goes on with is forgotten
+  sweep-cron: "0 0 4 * * *"
   route-source: device        # episode 9: live ❌ | device
   publish: outbox             # episode 10: direct ❌ | outbox
   relay-interval: 200ms

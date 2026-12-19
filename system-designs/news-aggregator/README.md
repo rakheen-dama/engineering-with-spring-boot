@@ -81,6 +81,10 @@ database only, so no service can read another's.
 | feed-service → Redis | Lettuce | 500 ms per command; a timeout answers 503 |
 | outbox relays → Kafka, consumers | Kafka | relay retries next run; consumers retry a record in place until it succeeds |
 
+The gateway forwards with Apache HttpClient (`ProxyClient`). With the JDK client, about one body of 30 KB or more in a few
+thousand stopped halfway, and a push can be up to 1 MB: [strava, "A stall in the gateway"](../strava/README.md#a-stall-in-the-gateway).
+The hub wouldn't send it again.
+
 ## Episodes
 
 | # | Episode | Services | Option (property) | ❌ | ✅ | Status |

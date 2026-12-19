@@ -20,6 +20,7 @@ dependencies {
     testImplementation("io.lettuce:lettuce-core")                               // INFO commandstats (episode 12)
     testImplementation("org.apache.kafka:kafka-clients")                        // duplicate events (episode 11b)
     testImplementation("org.postgresql:postgresql")
+    testImplementation("com.zaxxer:HikariCP")                                   // row counts (RowsRead)
     testImplementation(platform(libs.aws.bom))
     testImplementation("software.amazon.awssdk:s3")                             // an object that is gone (episode 7b)
     testImplementation("org.testcontainers:testcontainers")
