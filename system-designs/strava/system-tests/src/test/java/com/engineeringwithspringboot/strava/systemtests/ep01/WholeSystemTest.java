@@ -120,7 +120,7 @@ class WholeSystemTest extends SystemTest {
         assertThat(api.call(HttpMethod.PUT, "ada", activity + "/points/0", route).status())
                 .as("the most points a request may hold").isEqualTo(204);
         assertThat(api.call(HttpMethod.PUT, "ada", activity + "/points/0", "x".repeat(1_100_000)).status())
-                .as("more than the gateway takes into memory").isEqualTo(413);
+                .as("more than the gateway lets through").isEqualTo(413);
         assertThat(sentInChunks(activity + "/points/0")).as("a body that doesn't say how long it is").isEqualTo(411);
         assertThat(api.call(HttpMethod.POST, "ada", "/v1/leaderboards/RUN", "x").status()).isEqualTo(404);
         system.stop(Service.LIVE);

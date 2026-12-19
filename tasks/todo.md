@@ -1,3 +1,16 @@
+# Follow-ups of system-designs/strava (2026-12-19)
+
+- [x] Which gateways stall on request bodies: all share the client; by size, 0 of 600,000 up to 8 KB, 75 of 200,000 at 30 KB
+- [x] Upstream: spring-framework#37905, open, no release to upgrade to
+- [x] First cure (whole bodies in memory, merged in #71) runs the gateway out of memory at 64 x 1 MB: replaced
+- [x] Apache HttpClient 5 in the strava, top-k and news-aggregator gateways, its browser defaults off
+- [x] ExchangeDeadline: a service that stops reading no longer holds the gateway (CodeRabbit);
+      a cancelled alarm leaves the scheduler at once (100,006 were left after 100,000 requests), and an answer and the deadline
+      can't both win (`ExchangeDeadlineTest`)
+- [x] strava `UploadSweep`: abandoned uploads are forgotten after 30 days; a phone that comes back starts again
+- [x] strava README: load figures of the final build (checking a pooled connection before use costs about 1 ms)
+- [x] `RowsRead` (test helper) had the pool hand out dead connections now and then: the pool closes them itself now
+
 # system-designs/strava (design-module skill)
 
 Status: **approved 2026-12-19** (three services although the source argues for one; the full ladder; a demo page).

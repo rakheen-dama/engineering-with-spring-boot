@@ -5,8 +5,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.net.ConnectException;
 import java.net.SocketTimeoutException;
-import java.net.http.HttpConnectTimeoutException;
-import java.net.http.HttpTimeoutException;
+import org.apache.hc.client5.http.ConnectTimeoutException;
 import org.springframework.core.Ordered;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -47,13 +46,13 @@ class UpstreamErrors implements HandlerExceptionResolver, Ordered {
         return false;
     }
 
-    /** A read timeout. A connect that timed out is a ConnectException (the JDK client wraps it): unreachable. */
+    /** A read timeout. A connect that timed out is a SocketTimeoutException too, but it means unreachable. */
     private static boolean timedOut(Throwable ex) {
         for (var cause = ex; cause != null; cause = cause.getCause()) {
-            if (cause instanceof HttpConnectTimeoutException || cause instanceof ConnectException) {
+            if (cause instanceof ConnectTimeoutException || cause instanceof ConnectException) {
                 return false;
             }
-            if (cause instanceof HttpTimeoutException || cause instanceof SocketTimeoutException) {
+            if (cause instanceof SocketTimeoutException) {
                 return true;
             }
         }

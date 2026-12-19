@@ -36,6 +36,7 @@ management:
           endpoint: http://localhost:4324/v1/traces   # Jaeger in compose.yaml
 
 gateway:
+  exchange-timeout: 30s       # sending a request and getting the first of its answer; the read timeout is only the latter
   services:
     activity: http://localhost:8301
     live: http://localhost:8302

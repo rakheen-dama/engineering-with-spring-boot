@@ -69,6 +69,12 @@ database. So the precomputation runs inside counter-service (`SnapshotPublisher`
 | counter-service → `topk.snapshots` | async | reads keep working when counting is down | idempotent producer; a failed publish is skipped, the next one replaces it |
 | topk-service → counter-service `/internal/top-k` | sync HTTP, episodes 1-2's options only | the source's on-demand and cache-aside reads | 2 s connect, 2 s read, never retried (a retry sends a second expensive query to shards already too slow); 503 |
 
+The gateway forwards with Apache HttpClient (`ProxyClient`). With the JDK client, about one body of 30 KB or more in a few
+thousand stopped halfway and became a 504: [strava, "A stall in the gateway"](../strava/README.md#a-stall-in-the-gateway).
+It passes a batch on as it comes in, so view-ingest still refuses an oversized one while it is read. Sending and
+answering together may take 30 s (`ExchangeDeadline`): the read timeout doesn't run while a body is being written. The measurements below
+were taken with the JDK client; their batches of 100 views are about 10 KB.
+
 ## Episodes
 
 | # | Episode | Services | Options (❌ = broken on purpose) | Status |

@@ -2,12 +2,14 @@ package com.engineeringwithspringboot.strava.systemtests.support;
 
 import static org.awaitility.Awaitility.await;
 
+import com.zaxxer.hikari.HikariDataSource;
 import java.sql.SQLException;
 import java.time.Duration;
 
 /**
  * Rows leaderboard-service's tables gave up so far, as Postgres counts them. A connection reports its counts late, so
- * a reading first ends leaderboard-service's connections (its pool opens new ones): a backend reports when it exits.
+ * a reading first has leaderboard-service's pool close its connections: a backend reports when it exits. The pool does it
+ * itself: if they were ended from outside, it could hand out a dead one (it doesn't check those used a moment ago).
  */
 public final class RowsRead {
 
@@ -15,6 +17,7 @@ public final class RowsRead {
     }
 
     public static long byLeaderboard(SystemUnderTest system) throws SQLException {
+        new Events(system).awaitApplied();                  // or an event still being applied would read rows as well
         try (var connection = Infra.superuser("postgres"); var statement = connection.createStatement()) {
             var of = "FROM pg_stat_activity WHERE datname = '" + system.leaderboardDatabaseName() + "'";
             var before = "backend_start < now()";
@@ -22,7 +25,7 @@ public final class RowsRead {
                 rs.next();
                 before = "backend_start < '" + rs.getString(1) + "'";
             }
-            statement.execute("SELECT pg_terminate_backend(pid) " + of + " AND " + before);
+            system.bean(Service.LEADERBOARD, HikariDataSource.class).getHikariPoolMXBean().softEvictConnections();
             var query = "SELECT count(*) " + of + " AND " + before;
             await().atMost(Duration.ofSeconds(10)).pollInterval(Duration.ofMillis(50)).until(() -> {
                 try (var rs = statement.executeQuery(query)) {

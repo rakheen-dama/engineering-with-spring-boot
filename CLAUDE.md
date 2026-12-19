@@ -915,10 +915,15 @@ Everything runs in small local containers, so absolute throughput isn't the stor
   (`recording=online` needs `sync=append`; `route-source=live` goes with `upload-route=false`). `SystemUnderTest` as in
   top-k; GPS and buttons carry simulated times; seams `LoseReplies` (phone `ReplyHook`), `CrashAtStep` (`ArchiveHook`),
   `TestClock`, an inline `LiveChannel`; `Redis` has a tests-only ACL user for INFO. Sweeps: the `measure` task
-  (`SweepsTest`); k6 in `load-tests/strava/measure.sh`. **Gateway stall:** streaming a ~30 KB request body through Spring
-  Cloud Gateway MVC on the JDK client hung about 1 request in 2,500 until the read timeout (writer parked in Spring
-  7.1.0's `OutputStreamPublisher`); fixed here with `bufferContent` for writes plus a 1 MB `requestSize` (`ProxyClient`,
-  `Routes`). The other gateways in the repo use the same client and are unchanged. Every time the server keeps is cut to the
+  (`SweepsTest`); k6 in `load-tests/strava/measure.sh`. `UploadSweep` forgets uploads without a new
+  chunk for 30 days. **Gateway stall:** streaming a request body of 30 KB or more through Spring Cloud Gateway MVC on the
+  JDK client hangs about 1 in 3,000 until the read timeout (a missed wake-up in `OutputStreamPublisher`,
+  spring-framework#37905, open as of 7.1.1; bodies up to 8 KB never did). Gateways that take such bodies (strava, top-k,
+  news-aggregator) have `httpclient5` on the classpath, which Boot then uses, and a `ProxyClient` that turns off its cookie
+  store, retries, decompression and 5-connection limit, and checks a pooled connection before every reuse (else the first
+  requests after a service restarts fail: strava's `GatewayRestartTest`); `ExchangeDeadline`
+  bounds the write too (the read timeout doesn't: `StuckServiceTest`). Don't cure it with `bufferContent`: whole bodies ran a 128 MB
+  gateway out of memory. The others take small JSON and keep the JDK client. Every time the server keeps is cut to the
   millisecond (`StateChange`, like `RouteCodec`): a finer start time once made each segment lose its first stretch.
   `X-Athlete-Id` is trusted, but an athlete may write only their own data (403). An activity is (athlete, id) in every table,
   archive key and event consumer, never the id alone (phones make ids, friends see them); a friendship needs both sides to

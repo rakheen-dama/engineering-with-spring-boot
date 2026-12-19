@@ -3,6 +3,7 @@ package com.engineeringwithspringboot.strava.activity.domain;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -29,12 +30,12 @@ class ActivityTable {
     }
 
     /** A new activity, unless the id is already there. */
-    void insertIfAbsent(JdbcClient db, String athleteId, UUID id, ActivityType type, StateChange started) {
+    void insertIfAbsent(JdbcClient db, String athleteId, UUID id, ActivityType type, StateChange started, Instant now) {
         db.sql("""
-                INSERT INTO activities (id, athlete_id, type, state, states, started_at)
-                VALUES (?, ?, ?, 'RECORDING', ?::jsonb, ?) ON CONFLICT DO NOTHING""")
+                INSERT INTO activities (id, athlete_id, type, state, states, started_at, received_at)
+                VALUES (?, ?, ?, 'RECORDING', ?::jsonb, ?, ?) ON CONFLICT DO NOTHING""")
                 .params(id, athleteId, type.name(), json.writeValueAsString(List.of(started)),
-                        Timestamp.from(started.at())).update();
+                        Timestamp.from(started.at()), Timestamp.from(now)).update();
     }
 
     Optional<Activity> find(JdbcClient db, String athleteId, UUID id) {

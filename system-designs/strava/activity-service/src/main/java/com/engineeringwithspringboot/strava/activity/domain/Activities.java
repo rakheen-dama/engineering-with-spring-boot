@@ -7,6 +7,7 @@ import com.engineeringwithspringboot.strava.activity.shard.Shard;
 import com.engineeringwithspringboot.strava.activity.shard.Shards;
 import com.engineeringwithspringboot.strava.activity.stats.ActivityStats;
 import java.time.Instant;
+import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -48,9 +49,10 @@ public class Activities {
     private final RouteSource source;
     private final ArchiveStorage archive;
     private final Publisher publisher;
+    private final InstantSource clock;
 
     Activities(Shards shards, Athletes athletes, ActivityTable table, ActivityStats stats, RouteStore routes,
-               RouteSource source, ArchiveStorage archive, Publisher publisher) {
+               RouteSource source, ArchiveStorage archive, Publisher publisher, InstantSource clock) {
         this.shards = shards;
         this.athletes = athletes;
         this.table = table;
@@ -59,13 +61,15 @@ public class Activities {
         this.source = source;
         this.archive = archive;
         this.publisher = publisher;
+        this.clock = clock;
     }
 
     public Activity start(String athleteId, ActivityType type, Instant at) {
         athletes.countryOf(athleteId);                       // 404 for an unknown athlete, before anything is written
         var id = ActivityIds.at(at);
         var db = shards.ofActivity(athleteId, id).db();
-        table.insertIfAbsent(db, athleteId, id, type, new StateChange(StateChange.State.STARTED, at));
+        table.insertIfAbsent(db, athleteId, id, type, new StateChange(StateChange.State.STARTED, at),
+                clock.instant());
         return table.find(db, athleteId, id).orElseThrow();
     }
 
@@ -73,7 +77,7 @@ public class Activities {
         var shard = shards.ofActivity(athleteId, id);
         shard.inTransaction(() -> {
             if (table.lock(shard.db(), athleteId, id).state() == Activity.State.RECORDING) {
-                UploadChunks.append(shard.db(), athleteId, id, points);
+                UploadChunks.append(shard.db(), athleteId, id, points, clock.instant());
             }
             return null;
         });
@@ -108,7 +112,7 @@ public class Activities {
         var shard = shards.ofActivity(athleteId, id);
         shard.inTransaction(() -> {
             if (table.takesPoints(shard.db(), athleteId, id)) {
-                UploadChunks.put(shard.db(), athleteId, id, first, points);
+                UploadChunks.put(shard.db(), athleteId, id, first, points, clock.instant());
             }
             return null;
         });
@@ -137,7 +141,7 @@ public class Activities {
                 var completed = new ActivityEvent[1];
                 var completion = shard.inTransaction(() -> {
                     table.lockId(db, athleteId, id);
-                    table.insertIfAbsent(db, athleteId, id, type, known.getFirst());
+                    table.insertIfAbsent(db, athleteId, id, type, known.getFirst(), clock.instant());
                     var current = table.lock(db, athleteId, id);
                     if (current.state() != Activity.State.RECORDING) {
                         return new Completion(current, null);   // saved before (or deleted since): a repeat

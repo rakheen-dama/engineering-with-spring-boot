@@ -47,8 +47,8 @@ class Routes {
     }
 
     /**
-     * A body sent in chunks doesn't say how long it will be, and requestSize lets it pass: 411 Length Required. The
-     * gateway takes bodies into memory ({@link ProxyClient}), so none may be without end.
+     * A body sent in chunks doesn't say how long it will be, and requestSize lets it pass: 411 Length Required, so that
+     * no service has to read one without end.
      */
     private static ServerResponse sizeKnown(ServerRequest request, HandlerFunction<ServerResponse> next)
             throws Exception {

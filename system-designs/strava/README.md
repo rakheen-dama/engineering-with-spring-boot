@@ -68,7 +68,7 @@ the database in the source; that brings back exactly the write load that recordi
 |---|---|---|
 | phone → gateway, saving | sync | 2 s connect, 10 s read; 4 attempts per request with growing, jittered pauses, then the background sync goes on every 5 s. Safe because every request may be repeated (episode 5) |
 | phone → gateway, live points | sync, best effort | 1 s connect, 2 s read, never repeated; sent from threads of their own, so recording never waits |
-| gateway → services | sync | 2 s connect, 5 s read, no retry; 502 if the service can't be reached, 504 if it is too slow |
+| gateway → services | sync | 2 s connect, 5 s read, 30 s for sending and answering together, no retry; 502 if the service can't be reached, 504 if it is too slow |
 | friend → live-service | polling | the next poll is the retry |
 | activity-service → Kafka | async, from the outbox | the relay tries again until Kafka takes it; a save waits for neither Kafka nor the consumers (`KafkaDownTest`) |
 | leaderboard-service, live-service ← Kafka | async | an event that can't be applied is tried every second until it can (Spring Kafka's default gives up after ten attempts) |
@@ -134,6 +134,8 @@ first reply to every kind of request.
   completing says how many there must be. A gap is answered with 409 and the first missing position, not saved as a
   shorter run. The phone deletes its copy only after a 200.
 - A deleted activity stays as a row, so a phone that never heard of its success can't bring it back.
+- An upload that nobody goes on with is forgotten after 30 days (`UploadSweep`). Nothing is lost if the phone does come back:
+  it still has its copy, is told that everything from point 0 is missing, and starts again (`UploadSweepTest`).
 
 **6. What a route costs.** The source counts 24 bytes a point (two coordinates and a time) and gets 547 TB a year.
 - *rows* ❌: 120 bytes a point. The prediction: a 24-byte row header, a 4-byte line pointer and 48 bytes of columns
@@ -200,7 +202,7 @@ open challenge.
 
 **12. The last 7 days, by country.**
 - *activity-scan* ❌, the source's option: activities by time in a sorted set, each with a hash, added up in the service.
-  Right, with one `HGETALL` per activity of the week: 211 commands and 23 KB a read, for 300 activities.
+  Right, with one `HGETALL` per activity of the week: 211 commands and 24 KB a read, for 300 activities.
 - *day-buckets*: one board per day, merged inside Redis (`ZUNIONSTORE`) and kept for 5 s. One script call, 0.5 KB.
 - Strava's challenge leaderboard had an O(N) `HGETALL` in one of its paths, and on good Saturdays it took Redis down. They
   moved to MySQL, partly because a board of a million athletes took a day to rebuild. `ZUNIONSTORE` is O(N) as well,
@@ -310,7 +312,7 @@ year would be about 90 (an estimate from simulated routes: real GPS is noisier i
 
 | Points per route | rows ❌ (predicted: 116) | packed |
 |---:|---:|---:|
-| 300 | 119 | 4.0 |
+| 300 | 119 | 4.1 |
 | 600 | 119 | 4.2 |
 | 3,000 | 118 | 3.8 |
 
@@ -350,9 +352,9 @@ never reused here, the worst case for day-buckets.
 
 | Activities | all time, query ❌: rows read | this week, activity-scan ❌: Redis commands | KB from Redis | day-buckets: commands | KB |
 |---:|---:|---:|---:|---:|---:|
-| 1,000 | 1,000 | 642 | 77 | 4 | 0.8 |
-| 5,000 | 5,000 | 3,116 | 371 | 4 | 0.8 |
-| 20,000 | 20,000 | 12,401 | 1,474 | 4 | 0.8 |
+| 1,000 | 1,000 | 642 | 84 | 4 | 0.8 |
+| 5,000 | 5,000 | 3,116 | 408 | 4 | 0.8 |
+| 20,000 | 20,000 | 12,401 | 1,625 | 4 | 0.8 |
 
 ### Under load
 
@@ -364,64 +366,86 @@ by the 363 a run takes.
 
 | Phones at once | per-point ❌: runs/s | requests/s | one upload: runs/s | requests/s | runs/s, ratio |
 |---:|---:|---:|---:|---:|---:|
-| 4 | 3.2 | 1,165 | 206 | 413 | 64× |
-| 16 | 5.3 | 1,930 | 321 | 641 | 60× |
-| 64 | 5.0 | 1,822 | 323 | 647 | 64× |
+| 4 | 2.3 | 819 | 195 | 390 | 86× |
+| 16 | 5.8 | 2,117 | 332 | 665 | 57× |
+| 64 | 4.6 | 1,653 | 312 | 624 | 68× |
 
-An upload carries 181 times fewer requests and saves about 60 times as many runs: each of its requests does more work.
+An upload carries 181 times fewer requests and saves 60 to 90 times as many runs: each of its requests does more work.
 
 **Friends polling a live ride (episode 8).** 32 at a time, each up to date but for the newest point.
 
 | Points so far | full-route ❌: polls/s | KB per poll | p99 | since-cursor: polls/s | KB per poll | p99 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 100 | 3,253 | 7.3 | 28 ms | 5,850 | 0.3 | 15 ms |
-| 1,000 | 655 | 71.5 | 119 ms | 6,290 | 0.4 | 13 ms |
-| 4,000 | 208 | 288 | 251 ms | 5,542 | 0.4 | 19 ms |
+| 100 | 2,989 | 7.3 | 33 ms | 5,342 | 0.3 | 17 ms |
+| 1,000 | 625 | 71.6 | 124 ms | 5,817 | 0.4 | 14 ms |
+| 4,000 | 191 | 288 | 270 ms | 6,430 | 0.4 | 12 ms |
 
 **Reading the all-time top ten (episode 11).** 32 readers at a time.
 
 | Activities | query ❌: reads/s | p50 | sorted-set: reads/s | p50 |
 |---:|---:|---:|---:|---:|
-| 1,000 | 635 | 41 ms | 6,393 | 4 ms |
-| 20,000 | 161 | 199 ms | 5,248 | 5 ms |
-| 100,000 | 32 | 997 ms | 6,146 | 4 ms |
+| 1,000 | 595 | 83 ms | 5,705 | 5 ms |
+| 20,000 | 151 | 201 ms | 5,816 | 5 ms |
+| 100,000 | 32 | 996 ms | 6,101 | 4 ms |
 
-From 20,000 on, reads × activities stays at 3.2 million: that is how many rows a second this one Postgres core adds up,
+From 20,000 on, reads × activities stays at about 3 million: so many rows a second this one Postgres core adds up,
 however they are shared out among readers. The sorted set's readers are held back by the gateway and HTTP, not by its size.
 
 
 ### A stall in the gateway
 
-The first load runs had a 504 in every few thousand uploads, with no slow query and no lock behind it.
-Sent straight to activity-service, 29,852 requests had none. Thread dumps of the gateway during a stall showed why: the
-thread passing the request body on was parked in Spring's `OutputStreamPublisher`, waiting for the JDK's `HttpClient` to
-ask for more, and nobody was going to. On the same machine, 10 of 23,792 requests stalled before the change and none of
-25,870 after it; the last load run had none in 32,446 uploads. The gateway (and the phones) now hand a body over in one
-piece (`ProxyClient`), at most 1 MB of it.
+The first load runs had a 504 in every few thousand uploads, with no slow query and no lock behind it. Sent straight to
+activity-service, 29,852 requests had none. Thread dumps of the gateway during a stall showed why: the thread passing the
+request body on was parked in Spring's `OutputStreamPublisher`, waiting for the JDK's `HttpClient` to ask for more, and
+nobody was going to. It is a missed wake-up, reported to Spring by somebody else in the same week
+([#37905](https://github.com/spring-projects/spring-framework/issues/37905), open as of 7.1.1). A body that goes out in one
+piece can't meet it, and the gateway passes bodies on in pieces of 8 KB, so size decides. With a stub behind the gateway:
 
-- A phone would have sent it again (episode 5), and the points would have been stored once. That is why it looked
-  harmless.
-- There is no automated test of it. One that sent 8,000 uploads passed with and without the fix, so it was thrown away;
-  the load run counts failures and says why each failed.
+| Body | Requests | Stalled |
+|---:|---:|---:|
+| 1, 2 and 8 KB | 200,000 each | 0 |
+| 30 KB | 200,000 | 75 |
+| 100 KB | 20,000 | 2 |
+| 1 MB | 20,000 | 6 |
 
+**The first cure was worse than the illness.** Taking each body into memory and sending it in one piece ended the stalls.
+Then 64 clients sent 1 MB each to a gateway with a 128 MB heap, as it has in `compose.yaml`: 811 of 873 requests failed, the
+gateway out of memory. The stall would have cost a phone one retry (episode 5).
+
+The gateway now uses Apache HttpClient, which writes a body on the request's own thread as it comes in (`ProxyClient`): no
+stall in 200,000 requests of 30 KB, and no failure in 4,000 of 1 MB from 64 clients on the same heap. Its defaults are a
+browser's, and five had to go: a cookie store shared by all callers, automatic retries, unpacking compressed answers, five
+connections per service, and trusting a pooled connection that was used in the last 2 s. That one showed when
+news-aggregator's suite restarted a service: the gateway sent the next requests into connections to the old instance, and
+each came back as an error (`GatewayRestartTest`). The JDK's client had been sending such requests again without a word. Looking
+before each use costs about a millisecond: with 4 phones sending point by point, the median request went from 2.8 to 4.4 ms.
+
+And a read timeout isn't enough with this client: it doesn't run while a body is being written. A service that takes the
+connection and then reads nothing kept the gateway writing, and the caller waiting, for ever. `ExchangeDeadline` ends the
+whole exchange after 30 s with a 504 (`StuckServiceTest`; a review found it).
+
+- There is no automated test of the stall. One that sent 8,000 uploads passed with and without the first cure, so it was
+  thrown away; the load run counts failures and says why each failed.
+- [top-k](../top-k) and [news-aggregator](../news-aggregator) take bodies of this size too, and have the same client now. The
+  other gateways see small JSON only and keep the JDK's.
 
 ## Memory budget
 
-Every container has a limit and every JVM an `-Xmx` (`compose.yaml`). In use: `docker stats` after a few rides, and after
+Every container has a limit and every JVM an `-Xmx` (`compose.yaml`). In use: `docker stats` after a ride, and after
 the load runs.
 
-| Container | Limit | After a few rides | After load |
+| Container | Limit | After a ride | After load |
 |---|---:|---:|---:|
-| activity-service | 512 MiB | 219 | 223 |
-| live-service | 384 MiB | 232 | 213 |
-| leaderboard-service | 448 MiB | 234 | 241 |
-| gateway | 384 MiB | 184 | 187 |
-| phone | 384 MiB | 172 | 158 |
-| Postgres | 512 MiB | 122 | 182 |
-| Kafka | 768 MiB | 383 | 411 |
-| Redis | 128 MiB | 14 | 18 |
-| RustFS | 256 MiB | 27 | 27 |
-| Jaeger | 512 MiB | 37 | 89 |
+| activity-service | 512 MiB | 231 | 219 |
+| live-service | 384 MiB | 218 | 214 |
+| leaderboard-service | 448 MiB | 249 | 246 |
+| gateway | 384 MiB | 187 | 185 |
+| phone | 384 MiB | 168 | 155 |
+| Postgres | 512 MiB | 122 | 190 |
+| Kafka | 768 MiB | 357 | 414 |
+| Redis | 128 MiB | 13 | 16 |
+| RustFS | 256 MiB | 22 | 21 |
+| Jaeger | 512 MiB | 21 | 87 |
 | **Total** | **4.2 GiB** | **1.6 GiB** | **1.7 GiB** |
 
 ## A trace
@@ -432,8 +456,6 @@ Jaeger (http://localhost:16692) shows a save as one trace: the phone's backgroun
 
 ## Known limits
 
-- A phone that starts an upload and never finishes leaves its chunks in `upload_chunks` for good. A sweep of old ones is
-  missing here; youtube's episode 5 has one.
 - The archive job assumes one instance at a time is worth having; two would do the same work twice, harmlessly.
 - Days are UTC. A real leaderboard would use the athlete's own day.
 - An athlete who moves keeps their old activities on the old country's board.
