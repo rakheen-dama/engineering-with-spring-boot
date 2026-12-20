@@ -1,0 +1,27 @@
+{{- $root := . }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: payment-system
+  labels:
+    {{- include "pay.labels" . | nindent 4 }}
+automountServiceAccountToken: false     # no service talks to the Kubernetes API
+---
+{{- range $name, $svc := .Values.services }}
+{{- if include "pay.enabled" (dict "root" $root "name" $name) }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "pay.labels" $root | nindent 4 }}
+    {{- include "pay.selector" (dict "root" $root "name" $name) | nindent 4 }}
+spec:
+  selector:
+    {{- include "pay.selector" (dict "root" $root "name" $name) | nindent 4 }}
+  ports:
+    - { name: http, port: {{ $svc.port }}, targetPort: http }
+    - { name: management, port: {{ $svc.managementPort }}, targetPort: management }   # actuator: the gateway's health view
+---
+{{- end }}
+{{- end }}

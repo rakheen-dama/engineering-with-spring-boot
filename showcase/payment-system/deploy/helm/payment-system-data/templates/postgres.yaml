@@ -1,0 +1,67 @@
+{{- $root := . }}
+{{- range $cluster := .Values.postgres.clusters }}
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: {{ .name }}
+  labels:
+    {{- include "data.labels" $root | nindent 4 }}
+spec:
+  instances: 1                           # a laptop; production is a managed, multi-AZ database
+  imageName: {{ $root.Values.postgres.image }}
+  storage:
+    size: {{ .storage }}
+  resources:
+    {{- toYaml .resources | nindent 4 }}
+  postgresql:
+    parameters:
+      {{- toYaml .parameters | nindent 6 }}
+    # "No service reads another's database", enforced by Postgres. These rules come before CloudNativePG's closing
+    # catch-all rule. A logical replication connection names its database, so Debezium's rule is an ordinary one.
+    pg_hba:
+      {{- range .databases }}
+      - host {{ . }} {{ . }} all scram-sha-256
+      {{- end }}
+      {{- with .cdc }}
+      - host {{ .database }} {{ .role }} all scram-sha-256
+      {{- end }}
+      - host all {{ join "," .databases }}{{ with .cdc }},{{ .role }}{{ end }} all reject
+  managed:
+    roles:
+      {{- range .databases }}
+      - name: {{ . }}
+        ensure: present
+        login: true
+        passwordSecret:
+          name: copperbell-db-{{ . }}
+      {{- end }}
+      {{- with .cdc }}
+      - name: {{ .role }}
+        ensure: present
+        login: true
+        replication: true
+        passwordSecret:
+          name: {{ .secret }}
+      {{- end }}
+---
+{{- range .databases }}
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: {{ $cluster.name }}-{{ . }}
+  labels:
+    {{- include "data.labels" $root | nindent 4 }}
+spec:
+  cluster:
+    name: {{ $cluster.name }}
+  name: {{ . }}
+  owner: {{ . }}
+  ensure: present
+  {{- if and $cluster.cdc (eq . $cluster.cdc.database) }}
+  permissions:
+    connect:                             # only the owner has it: CloudNativePG leaves nothing to PUBLIC here
+      - name: {{ $cluster.cdc.role }}
+  {{- end }}
+---
+{{- end }}
+{{- end }}

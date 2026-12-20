@@ -82,10 +82,16 @@ cmd_up() {
     others="$(others_running)" || exit 1
     if [ -n "$others" ]; then
         $replace || die "another showcase app is running: $(echo "$others" | tr '\n' ' ')- stop it, or run: ./k3d.sh up --replace"
+        local ns stopped=""
         while read -r where what; do
             case "$where" in
                 local) say "Stopping $what"; docker compose -p "$what" down ;;
-                k3d) say "Uninstalling $what"; hm uninstall -n "${what%%/*}" "${what##*/}" --wait ;;
+                k3d)                     # by the app's own script, once: it knows the order (Kafka's topics before Kafka)
+                    ns="${what%%/*}"
+                    [ "$ns" = "$stopped" ] && continue
+                    stopped="$ns"
+                    say "Uninstalling $ns"
+                    "$REPO_ROOT/showcase/${ns#showcase-}/deploy/k3d.sh" down </dev/null || die "could not uninstall $ns" ;;
             esac
         done <<<"$others"
     fi

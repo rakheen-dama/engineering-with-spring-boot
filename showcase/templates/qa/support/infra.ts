@@ -17,8 +17,11 @@ export function service(app: string, name: string) {
   return {
     /** Stops it cleanly (SIGTERM, graceful shutdown). */
     stop() {
-      if (env === "k3d") run("kubectl", ["--context", context, "-n", namespace, "scale", `deployment/${name}`, "--replicas=0"]);
-      else run("docker", ["stop", container]);
+      if (env === "k3d") {
+        run("kubectl", ["--context", context, "-n", namespace, "scale", `deployment/${name}`, "--replicas=0"]);
+        // `docker stop` returns once the container has ended; `scale` returns at once, and the pod answers a little longer.
+        run("kubectl", ["--context", context, "-n", namespace, "wait", "--for=delete", "pod", "-l", `app.kubernetes.io/name=${name}`, "--timeout=60s"]);
+      } else run("docker", ["stop", container]);
     },
     /** Kills it without warning (SIGKILL): no graceful shutdown, in-flight work is lost. */
     kill() {

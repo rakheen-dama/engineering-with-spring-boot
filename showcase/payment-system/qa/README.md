@@ -10,11 +10,23 @@ npx playwright test j4                           # one
 ```
 
 Run unattended ones under `caffeinate -is`: a Mac that sleeps stops the containers' clocks, not the tests'. Passwords and
-the shop's signing key come from `../.env`. J2, J5, J7 and J8 use `docker exec`, `kill`, `stop` and `start`, so they run
-on compose only. J6 waits by itself when it is within 5 minutes of midnight UTC.
+the shop's signing key come from `../.env`. J2, J5, J7 and J8 reach into the containers: with docker on compose, with kubectl
+on k3d. J6 waits by itself when it is within 5 minutes of midnight UTC.
 
 After each journey, passed or not, `support/fixtures.ts` starts whatever it had stopped, clears the faults, and makes the
 check every journey ends with: the ledger's totals are 0, and no payment has two approvals.
+
+**On k3d** (`../deploy/k3d.sh up` first), addresses and secrets come from the cluster:
+
+```bash
+QA_ENV=k3d npx playwright test
+QA_ENV=k3d node exploratory/races.mjs            # access, kills, signout and outage (redis, pause) run there too
+QA_ENV=k3d RATE=10 node exploratory/k3d-two-pods.mjs   # two pods of each service, one of each pair killed under load
+QA_ENV=k3d RATE=10 node exploratory/k3d-rollout.mjs    # every service restarted under load: which calls are lost?
+exploratory/k3d-network-policy.sh                # who can reach whom, from inside every pod
+```
+
+`cards.mjs` runs on compose only. The UI checks empty `reports/<run>/exploratory/` when they start: write other output elsewhere.
 
 Three smaller suites run **without the app**:
 

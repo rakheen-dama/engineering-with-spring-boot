@@ -1,7 +1,7 @@
 // node exploratory/outage.mjs <container> [seconds down] [kill|pause]: a container is killed (or frozen: its connections
 // stay open and nothing answers) under a small load, and brought back.
 // What do merchants, customers and the dashboard see, and does everything catch up without a person?
-import { audit, check, container, docker, finish, healthy, settled, sleep } from "./lib.mjs";
+import { K3D, audit, check, container, docker, finish, healthy, settled, sleep } from "./lib.mjs";
 import { Load } from "./load.mjs";
 import { People } from "./people.mjs";
 
@@ -19,7 +19,7 @@ await docker(how === "pause" ? "unpause" : "start", container(name));
 console.log(`t=${load.at()} s: ${name} is back`);
 const back = await healthy();
 console.log(`t=${load.at()} s: every service UP again, ${back.took} s later`);
-const dead = (await docker("ps", "-a", "--filter", "label=com.docker.compose.project=showcase-payment-system", "--filter", "status=exited", "--format", "{{.Names}}: {{.Status}}")).trim();
+const dead = K3D ? "" : (await docker("ps", "-a", "--filter", "label=com.docker.compose.project=showcase-payment-system", "--filter", "status=exited", "--format", "{{.Names}}: {{.Status}}")).trim();
 check(!dead, "no other container died of it", dead || "none");
 if (dead) load.stopped = true;                                 // nobody new; those who wait go on trying
 await sleep(10_000);

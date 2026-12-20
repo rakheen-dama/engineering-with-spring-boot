@@ -502,3 +502,19 @@ If it must shrink, take **B**. Don't take C: it removes the part of this design 
 Approved with the recommended answers: (1) a small dashboard sign-in with three seeded accounts; (2) the full version,
 scope option A, with webhook-service and Debezium; (3) the operator reviews a discrepancy with a note, and nothing in
 the dashboard moves money. First pass only: code, Compose and QA on Compose (the user's decision of the same day).
+
+## Second pass: Kubernetes (approved by the user on 2026-12-20)
+
+What "Deferred to the second pass" left open, and what was decided. Details and measurements: `deploy/DEPLOYMENT.md`.
+
+| Question | Decision |
+|---|---|
+| Debezium on Kubernetes | A plain Deployment with the image compose runs, in the app chart. payment-service goes on registering the connector over Connect's REST API. Strimzi's `KafkaConnect` was considered: it needs the plugin as an image of its own and would be a second way to register |
+| The vault's own Postgres | Yes, locally too: `vault-pg`, which only card-vault can reach |
+| Redis or Valkey | Valkey, the official chart. The gateway uses nothing that only Redis has; the frozen-cache test was repeated |
+| The slot under the operator | `payments_cdc` as a managed role with `REPLICATION`, `CONNECT` granted on `payments` alone, 512 MB of WAL kept on a 4 GiB volume. After a failover: open, a drill before production (runbook) |
+| Network policies | Both ends of every call made from one list; an empty list of peers stops the rendering |
+| Keys from a KMS, an identity provider | Not built; stated as production blockers |
+| Replicas and autoscaling | 1 pod each locally; production 2-4 by CPU for four services, 2 for reconciliation, 1 for Connect. Checked once with two pods of everything |
+| Two public addresses | `payment-system.localhost` and `demo-mugs.localhost` |
+| Readiness | Without the database and the cache, as in contention, so that an outage is answered by the app |

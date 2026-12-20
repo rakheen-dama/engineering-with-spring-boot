@@ -1,4 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
+import { BASE_URL } from "./support/env";
 
 // The same journeys run locally and on k3d: everything environment-specific comes from the environment.
 //   BASE_URL    the app's entry point (local: http://localhost:31100; k3d: http://<id>.localhost:38080)
@@ -23,7 +24,7 @@ export default defineConfig({
     ["json", { outputFile: `${reports}/results.json` }],
   ],
   use: {
-    baseURL: process.env.BASE_URL ?? "http://localhost:31100",
+    baseURL: BASE_URL,
     trace: "retain-on-failure",
     screenshot: "on",
     video: "on",

@@ -1,0 +1,105 @@
+{{- $root := . }}
+{{- range $name, $svc := .Values.services }}
+{{- if include "pay.enabled" (dict "root" $root "name" $name) }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "pay.labels" $root | nindent 4 }}
+    {{- include "pay.selector" (dict "root" $root "name" $name) | nindent 4 }}
+spec:
+  {{- if not (and $svc.autoscaling $svc.autoscaling.enabled) }}
+  replicas: {{ $svc.replicas }}
+  {{- end }}
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      {{- include "pay.selector" (dict "root" $root "name" $name) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "pay.labels" $root | nindent 8 }}
+        {{- include "pay.selector" (dict "root" $root "name" $name) | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $root.Template.BasePath "/configmaps.yaml") $root | sha256sum }}
+        prometheus.io/scrape: "true"
+        prometheus.io/path: /actuator/prometheus
+        prometheus.io/port: {{ $svc.managementPort | quote }}
+    spec:
+      serviceAccountName: payment-system
+      automountServiceAccountToken: false
+      enableServiceLinks: false          # no variables for every Service: the config is the ConfigMap, and nothing else
+      terminationGracePeriodSeconds: {{ add 35 $root.Values.preStopSeconds }}  # a graceful shutdown may take 20 s (a charge waits up to 10 s for the vault)
+      {{- if gt (int (include "pay.minReplicas" (dict "svc" $svc))) 1 }}
+      # Pods of one service on different nodes and zones where there is room; never a reason not to start one.
+      topologySpreadConstraints:
+        {{- range $key := list "kubernetes.io/hostname" "topology.kubernetes.io/zone" }}
+        - maxSkew: 1
+          topologyKey: {{ $key }}
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "pay.selector" (dict "root" $root "name" $name) | nindent 14 }}
+        {{- end }}
+      {{- end }}
+      {{- if or $svc.internetEgress (and $svc.callsCardNetwork (not $root.Values.standIns.enabled)) }}
+      # Looks up hosts outside the cluster: with Kubernetes' default ndots 5 each is first tried under every search
+      # domain. Names in the cluster (demo-shop, jaeger.observability) still use the search list.
+      dnsConfig:
+        options:
+          - { name: ndots, value: "2" }
+      {{- end }}
+      securityContext:
+        {{- toYaml $root.Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: {{ $name }}
+          image: {{ include "pay.image" (dict "root" $root "name" $name) }}
+          imagePullPolicy: {{ $root.Values.image.pullPolicy }}
+          ports:
+            - { name: http, containerPort: {{ $svc.port }} }
+            - { name: management, containerPort: {{ $svc.managementPort }} }
+          envFrom:
+            - configMapRef: { name: {{ $name }} }
+          env:
+            {{- with $svc.database }}
+            - name: {{ $svc.envPrefix }}_DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ $root.Values.secrets.prefix }}db-{{ . }}, key: password } }
+            {{- end }}
+            {{- include "pay.secretEnv" (dict "root" $root "from" $svc.secretEnv) | nindent 12 }}
+            {{- if and $svc.standInSecretEnv $root.Values.standIns.enabled }}
+            {{- include "pay.secretEnv" (dict "root" $root "from" $svc.standInSecretEnv) | nindent 12 }}
+            {{- end }}
+            {{- if and $svc.kafka $root.Values.kafka.security.jaasSecret }}
+            - name: SPRING_KAFKA_PROPERTIES_SASL_JAAS_CONFIG
+              valueFrom: { secretKeyRef: { name: {{ $root.Values.kafka.security.jaasSecret }}, key: sasl.jaas.config } }
+            {{- end }}
+          {{- if $root.Values.preStopSeconds }}
+          lifecycle:
+            preStop: { sleep: { seconds: {{ $root.Values.preStopSeconds }} } }
+          {{- end }}
+          startupProbe:                  # a JVM start and Flyway take tens of seconds
+            httpGet: { path: /actuator/health/liveness, port: management }
+            periodSeconds: 5
+            failureThreshold: 36
+          livenessProbe:
+            httpGet: { path: /actuator/health/liveness, port: management }
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:                # not the database, nor the cache: see configmaps.yaml
+            httpGet: { path: /actuator/health/traffic, port: management }
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            {{- toYaml $svc.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml $root.Values.containerSecurityContext | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: tmp, emptyDir: {} }
+---
+{{- end }}
+{{- end }}

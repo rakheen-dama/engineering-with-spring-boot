@@ -1,0 +1,43 @@
+# The public entry point: the cluster's Gateway sends <hostname> to the gateway service (UI, /api, /v1). Nothing else of
+# Copperbell is routed; every actuator stays on a management port, which no route reaches.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: payment-system
+  labels:
+    {{- include "pay.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    - name: {{ .Values.route.parentRef.name }}
+      namespace: {{ .Values.route.parentRef.namespace }}
+  hostnames: [{{ .Values.route.hostname | quote }}]
+  rules:
+    - backendRefs:
+        - name: gateway
+          port: {{ .Values.services.gateway.port }}
+      timeouts:
+        request: {{ .Values.route.requestTimeout }}
+{{- if .Values.standIns.enabled }}
+{{- if eq .Values.standIns.shopHostname .Values.route.hostname }}
+{{- fail "standIns.shopHostname must not be the dashboard's host: the shop would get its session cookie" }}
+{{- end }}
+---
+# The stand-in shop, on a host of its own: a merchant's site, not a part of Copperbell.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: demo-shop
+  labels:
+    {{- include "pay.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    - name: {{ .Values.route.parentRef.name }}
+      namespace: {{ .Values.route.parentRef.namespace }}
+  hostnames: [{{ .Values.standIns.shopHostname | quote }}]
+  rules:
+    - backendRefs:
+        - name: demo-shop
+          port: {{ (index .Values.services "demo-shop").port }}
+      timeouts:
+        request: {{ .Values.route.requestTimeout }}
+{{- end }}

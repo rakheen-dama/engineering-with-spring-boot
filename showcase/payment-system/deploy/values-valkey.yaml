@@ -1,0 +1,27 @@
+# The cache on k3d: the official Valkey chart (valkey-io/valkey-helm), installed by k3d.sh as the release `valkey` from a
+# pinned archive. Compose runs Redis 8.12.1 with the same settings; the gateway uses nothing that only Redis has (SET NX,
+# a small Lua script, Spring Session's hashes). Local only: in production this is a managed Valkey.
+image:
+  tag: 9.2.2-alpine3.25                # checked 2026-12-20
+
+fullnameOverride: valkey               # the Service's name
+
+# Nonces of signed requests and dashboard sessions. noeviction: when it is full, SET fails and the gateway refuses the
+# request; evicting live nonces would reopen the replay window. Nothing is kept on disk.
+extraConfig: |
+  maxmemory 48mb
+  maxmemory-policy noeviction
+  save ""
+  appendonly no
+
+auth:
+  enabled: true
+  usersExistingSecret: copperbell-cache  # payment-system-data makes it
+  aclUsers:
+    default:
+      permissions: "~* &* +@all"
+      passwordKey: REDIS_PASSWORD
+
+resources:
+  requests: { cpu: 25m, memory: 32Mi }
+  limits: { memory: 96Mi }

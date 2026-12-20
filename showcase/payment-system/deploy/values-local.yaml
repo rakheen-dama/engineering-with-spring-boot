@@ -1,0 +1,78 @@
+# The payment-system chart on the local k3d cluster (showcase/k3d), next to the payment-system-data chart and the Valkey
+# chart. ./k3d.sh up installs all three; DEPLOYMENT.md has the commands one by one.
+
+environment: k3d
+
+route:
+  hostname: payment-system.localhost   # http://payment-system.localhost:38080
+publicUrl: http://payment-system.localhost:38080
+sessionCookieSecure: false             # plain HTTP
+apiDocs: true
+
+jaegerUrl: http://jaeger.localhost:38080
+observability:
+  otlpTracesEndpoint: http://jaeger.observability:4318/v1/traces   # showcase/k3d/manifests/jaeger.yaml
+  tracingSampling: "1.0"
+
+database:
+  hosts:                               # the CloudNativePG clusters' read-write Services (payment-system-data)
+    payments: payments-pg-rw
+    reconciliation: payments-pg-rw
+    webhooks: payments-pg-rw
+    cardnetwork: payments-pg-rw
+    shop: payments-pg-rw
+    vault: vault-pg-rw
+
+cache:
+  host: valkey                         # values-valkey.yaml
+
+kafka:
+  bootstrapServers: payment-system-kafka-bootstrap:9092
+  replicationFactor: 1                 # one broker
+
+# The outside world. The shop has a host of its own, on another site than the dashboard's: browsers treat each
+# <name>.localhost as a site, and as a secure context, which the card fields' encryption needs.
+standIns:
+  enabled: true
+  shopHostname: demo-mugs.localhost
+  shopUrl: http://demo-mugs.localhost:38080
+
+settlement: { margin: 30s }                              # PLAN.md, "Local-only timings"
+webhooks:
+  retry: { maxAttempts: 12, base: 5s, cap: 1h }
+
+# One pod each, no HPA: the journeys kill and stop single services. The limits are compose's.
+services:
+  gateway:
+    replicas: 1
+    autoscaling: { enabled: false }
+    resources: { requests: { cpu: 100m } }
+  payment-service:
+    replicas: 1
+    autoscaling: { enabled: false }
+    resources: { requests: { cpu: 100m } }
+  card-vault:
+    replicas: 1
+    autoscaling: { enabled: false }
+    resources: { requests: { cpu: 100m } }
+  reconciliation-service:
+    replicas: 1
+    resources: { requests: { cpu: 100m } }
+  webhook-service:
+    replicas: 1
+    autoscaling: { enabled: false }
+    resources: { requests: { cpu: 100m } }
+
+connect:
+  databaseHost: payments-pg-rw
+  resources: { requests: { cpu: 100m } }
+
+networkPolicy:
+  postgres:
+    - podSelector: { matchLabels: { cnpg.io/cluster: payments-pg } }
+  vaultPostgres:
+    - podSelector: { matchLabels: { cnpg.io/cluster: vault-pg } }
+  kafka:
+    - podSelector: { matchLabels: { strimzi.io/cluster: payment-system, strimzi.io/kind: Kafka } }
+  cache:
+    - podSelector: { matchLabels: { app.kubernetes.io/name: valkey, app.kubernetes.io/instance: valkey } }

@@ -1,0 +1,115 @@
+{{- /*
+Only the calls the architecture has, both ends made from the `calls` lists in values.yaml:
+  the Gateway's proxy -> gateway (and demo-shop, the stand-in);  gateway -> every service, and every actuator (its health
+    view reads each readiness group);  payment-service -> card-vault, connect;  card-vault, reconciliation-service -> the
+    card network;  reconciliation-service -> payment-service;  demo-shop -> gateway;  webhook-service -> the internet,
+    never private ranges (and the demo shop locally)
+  the metrics' scraper (networkPolicy.metrics) -> every actuator
+  each service -> its own database server, Kafka and the cache where it uses them;  everyone -> DNS, the trace collector
+Each pod is denied everything else, in and out. The card vault is the reason: it can be called by two services and by
+nobody else, and can itself reach its own database server, the card network and the trace collector.
+*/ -}}
+{{- if .Values.networkPolicy.enabled }}
+{{- $root := . }}
+{{- $v := .Values }}
+{{- $np := .Values.networkPolicy }}
+{{- $standIns := .Values.standIns.enabled }}
+{{- range $name, $svc := .Values.services }}
+{{- if include "pay.enabled" (dict "root" $root "name" $name) }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "pay.labels" $root | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "pay.selector" (dict "root" $root "name" $name) | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    {{- if or (eq $name "gateway") (eq $name "demo-shop") }}
+    - from:                              # the cluster's Gateway
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ $np.gatewayNamespace }} } }
+      ports: [{ port: http }]
+    {{- end }}
+    {{- with $np.metrics }}
+    - from:                              # whoever scrapes /actuator/prometheus
+        {{- toYaml . | nindent 8 }}
+      ports: [{ port: management }]
+    {{- end }}
+    {{- range $caller, $callerSvc := $v.services }}
+    {{- if and (has $name $callerSvc.calls) (include "pay.enabled" (dict "root" $root "name" $caller)) }}
+    - from:
+        {{- include "pay.pods" (dict "root" $root "name" $caller) | nindent 8 }}
+      ports: [{ port: http }{{ if eq $caller "gateway" }}, { port: management }{{ end }}]
+    {{- end }}
+    {{- end }}
+  egress:
+    {{- include "pay.dns" . | nindent 4 }}
+    - to:                                # traces
+        {{- include "pay.peers" (dict "name" "otlp" "peers" $np.otlp) | nindent 8 }}
+      ports: [{ port: {{ $v.observability.otlpPort }} }]
+    {{- range $target := $svc.calls }}
+    {{- if include "pay.enabled" (dict "root" $root "name" $target) }}
+    - to:
+        {{- include "pay.pods" (dict "root" $root "name" $target) | nindent 8 }}
+      ports: [{{ if eq $target "connect" }}{ port: rest }{{ else }}{ port: http }{{ end }}{{ if eq $name "gateway" }}, { port: management }{{ end }}]
+    {{- end }}
+    {{- end }}
+    {{- if and $svc.callsCardNetwork (not $standIns) }}
+    - to:                                # the real card network
+        {{- include "pay.peers" (dict "name" "cardNetwork" "peers" $np.cardNetwork) | nindent 8 }}
+      ports: [{ port: {{ $v.cardNetwork.port }} }]
+    {{- end }}
+    {{- if $svc.database }}
+    {{- $peers := ternary "vaultPostgres" "postgres" (eq $name "card-vault") }}
+    - to:                                # its database server
+        {{- include "pay.peers" (dict "name" $peers "peers" (index $np $peers)) | nindent 8 }}
+      ports: [{ port: {{ $v.database.port }} }]
+    {{- end }}
+    {{- if $svc.kafka }}
+    - to:
+        {{- include "pay.peers" (dict "name" "kafka" "peers" $np.kafka) | nindent 8 }}
+      ports: [{ port: {{ $v.kafka.port }} }]
+    {{- end }}
+    {{- if $svc.cache }}
+    - to:
+        {{- include "pay.peers" (dict "name" "cache" "peers" $np.cache) | nindent 8 }}
+      ports: [{ port: {{ $v.cache.port }} }]
+    {{- end }}
+    {{- if $svc.internetEgress }}
+    - to:                                # merchants' endpoints
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              {{- toYaml $np.internetExcept | nindent 14 }}
+      # Any port: a merchant may register https://host:8443/..., and a closed port would look like the merchant's outage.
+    {{- end }}
+---
+{{- end }}
+{{- end }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: connect
+  labels:
+    {{- include "pay.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "pay.selector" (dict "root" . "name" "connect") | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:                              # registers the connector, and restarts it
+        {{- include "pay.pods" (dict "root" . "name" "payment-service") | nindent 8 }}
+      ports: [{ port: rest }]
+  egress:
+    {{- include "pay.dns" . | nindent 4 }}
+    - to:
+        {{- include "pay.peers" (dict "name" "postgres" "peers" $np.postgres) | nindent 8 }}
+      ports: [{ port: {{ $v.database.port }} }]
+    - to:
+        {{- include "pay.peers" (dict "name" "kafka" "peers" $np.kafka) | nindent 8 }}
+      ports: [{ port: {{ $v.kafka.port }} }]
+{{- end }}

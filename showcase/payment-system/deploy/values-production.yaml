@@ -1,0 +1,93 @@
+# The payment-system chart in production. DOCUMENTATION ONLY: never installed from this repository (showcase/CLAUDE.md).
+#
+# NOT DEPLOYABLE AS IS. DEPLOYMENT.md, "Before production", says why: the dashboard has three fixed accounts instead of an
+# identity provider, encryption keys come from the environment instead of a KMS, the card network is a stand-in's JSON
+# protocol, and calls between the pods aren't encrypted.
+# Placeholders are <ANGLE_BRACKETED>, or example.com / example CIDRs where the field must be valid to render.
+#
+#   helm upgrade --install payment-system helm/payment-system -n copperbell -f values-production.yaml --wait
+#
+# What differs from values-local.yaml:
+#   - managed Postgres (two Amazon RDS for PostgreSQL 18 instances, the card vault's apart, Multi-AZ, TLS), managed Kafka
+#     (Amazon MSK, 3 brokers, RF 3, SASL/SCRAM over TLS) and a managed cache (ElastiCache for Valkey, TLS);
+#   - credentials from an external secrets manager (External Secrets Operator syncing AWS Secrets Manager into the
+#     Secrets named in values.yaml), never from a chart;
+#   - no stand-ins, no /api/demo, no demo merchants, no address exempt from webhook-service's check;
+#   - at least two pods of each service, HPAs, production's settlement margin and webhook retries;
+#   - traces to the team's OpenTelemetry Collector, sampled at 10%. API docs off.
+
+environment: production
+
+image:
+  registry: <ACCOUNT>.dkr.ecr.<REGION>.amazonaws.com
+  repository: copperbell
+  tag: <GIT_SHA>                       # immutable tags in production; never latest
+  pullPolicy: IfNotPresent
+
+route:
+  hostname: pay.example.com            # placeholder: a host with nothing else on it (the dashboard's cookie)
+  parentRef: { name: public, namespace: gateway-system }   # the platform team's Gateway (TLS terminates there)
+publicUrl: https://pay.example.com
+
+jaegerUrl: https://tracing.example.com # placeholder: the team's trace viewer
+observability:
+  otlpTracesEndpoint: http://otel-collector.observability:4318/v1/traces
+  tracingSampling: "0.1"
+
+database:
+  jdbcParams: sslmode=require          # RDS enforces TLS (rds.force_ssl, on by default from PostgreSQL 15)
+  hosts:
+    payments: <COPPERBELL_DB>.<ID>.<REGION>.rds.amazonaws.com
+    reconciliation: <COPPERBELL_DB>.<ID>.<REGION>.rds.amazonaws.com
+    webhooks: <COPPERBELL_DB>.<ID>.<REGION>.rds.amazonaws.com
+    vault: <COPPERBELL_VAULT_DB>.<ID>.<REGION>.rds.amazonaws.com
+
+cache:
+  host: <COPPERBELL_CACHE>.<ID>.<REGION>.cache.amazonaws.com
+  tls: true                            # an AUTH token needs TLS
+
+kafka:
+  # MSK's SASL/SCRAM listener (port 9096, TLS): what the stock Kafka client supports, so the images need no extra library.
+  bootstrapServers: <b-1>.<cluster>.kafka.<REGION>.amazonaws.com:9096,<b-2>...:9096,<b-3>...:9096
+  port: 9096
+  replicationFactor: 3
+  manageTopics: true                   # the two change topics by Terraform: 3 partitions, RF 3, 7 days
+  security:
+    protocol: SASL_SSL
+    saslMechanism: SCRAM-SHA-512
+    jaasSecret: copperbell-kafka       # key sasl.jaas.config
+
+cardNetwork:
+  url: https://network.example.com     # placeholder: the adapter to the real network
+  port: 443
+
+standIns:
+  enabled: false
+
+vault:
+  shopOrigins: [https://shop.example.com]   # placeholder: the merchants' checkout pages
+  maxConcurrentCharges: 512            # 4 payment-service pods send at most 1,024 at once; 2 vault pods hold them
+services:
+  card-vault:                          # more heap for the 512: a waiting charge costs about 0.15 MB
+    resources:
+      requests: { cpu: 250m, memory: 576Mi }
+      limits: { memory: 576Mi }
+    javaToolOptions: -Xmx256m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=40m -Xss512k
+
+connect:
+  databaseHost: <COPPERBELL_DB>.<ID>.<REGION>.rds.amazonaws.com
+
+networkPolicy:
+  gatewayNamespace: gateway-system
+  postgres:
+    - ipBlock: { cidr: 10.20.32.0/23 }       # placeholder: the subnets of the main database
+  vaultPostgres:
+    - ipBlock: { cidr: 10.20.34.0/23 }       # placeholder: the vault database's own subnets
+  kafka:
+    - ipBlock: { cidr: 10.20.40.0/22 }       # placeholder: the MSK brokers' subnets
+  cache:
+    - ipBlock: { cidr: 10.20.44.0/23 }       # placeholder: the cache's subnets
+  metrics:
+    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }   # placeholder: Prometheus
+  cardNetwork:
+    - ipBlock: { cidr: 203.0.113.0/24 }      # placeholder: the card network's published addresses

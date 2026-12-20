@@ -1,0 +1,82 @@
+# Local data stores for the payment-system showcase. Needs the operators from showcase/k3d/platform.sh (CloudNativePG,
+# Strimzi). Names here are what the app chart's values-local.yaml points at.
+
+# One database and one role per service; a role may connect to its own database only (pg_hba in postgres.yaml). The
+# Secret copperbell-db-<database> holds its password. clients: the pods that may open a connection (NetworkPolicy).
+postgres:
+  image: ghcr.io/cloudnative-pg/postgresql:18.7-minimal-trixie   # compose: postgres:18.7-alpine
+  clusters:
+    - name: payments-pg
+      databases: [payments, reconciliation, webhooks, cardnetwork, shop]   # the last two: the stand-ins'
+      clients: [payment-service, reconciliation-service, webhook-service, connect, card-network, demo-shop]
+      # Debezium's user: it streams the write-ahead log (REPLICATION) and connects to the payments database only. What it
+      # may read there is granted by payment-service's migration.
+      cdc: { role: payments_cdc, database: payments, secret: copperbell-db-payments-cdc }
+      storage: 4Gi                     # the data, wal_keep_size (512 MB) and the slot's share (below)
+      resources:
+        requests: { cpu: 100m, memory: 256Mi }
+        limits: { memory: 512Mi }
+      parameters:
+        shared_buffers: 64MB
+        max_connections: "100"
+        max_slot_wal_keep_size: 512MB  # WAL kept for a Connect that is down; past it the slot is lost, not the disk filled
+        log_lock_waits: "on"
+    # Card numbers, if only for minutes, on a server nobody but card-vault can reach. Production has the same split.
+    - name: vault-pg
+      databases: [vault]
+      clients: [card-vault]
+      storage: 1Gi
+      resources:
+        requests: { cpu: 50m, memory: 192Mi }
+        limits: { memory: 384Mi }
+      parameters:
+        shared_buffers: 32MB
+        max_connections: "40"
+
+kafka:
+  cluster: payment-system              # bootstrap: payment-system-kafka-bootstrap:9092
+  version: 4.4.0                       # compose: apache/kafka:4.4.0
+  metadataVersion: 4.4-IV2
+  storage: 2Gi
+  clients: [payment-service, reconciliation-service, webhook-service, connect]
+  resources:
+    requests: { cpu: 100m, memory: 768Mi }
+    limits: { memory: 1Gi }            # compose: 768m; on k3d the memory-mapped index files count (webhooks' QA, K4)
+  heap: 384m
+  topicOperator:
+    resources:
+      requests: { cpu: 50m, memory: 192Mi }
+      limits: { memory: 384Mi }
+  # What payment-service would declare itself (StreamTopics; off on Kubernetes). Debezium writes to them; Kafka Connect
+  # creates its own three, and the connector's heartbeat topic.
+  topics:
+    - { name: payments.public.payment-intents, topicName: payments.public.payment_intents }
+    - { name: payments.public.transactions, topicName: payments.public.transactions }
+  topicPartitions: 3
+  topicRetentionMs: 604800000          # 7 days
+
+# The cache's pods: the release of the Valkey chart (../../values-valkey.yaml), which k3d.sh names like this.
+valkey:
+  release: valkey
+  clients: [gateway]
+
+# Secrets copperbell-<name>: random, made once and kept on upgrades. The keys are the environment variables' names.
+# hex: 32 random bytes as 64 hex digits, which is what the AES keys must be; everything else may be.
+secrets:
+  cache: [REDIS_PASSWORD]
+  vault: [VAULT_DATA_KEY]
+  payments: [PAYMENTS_SECRETS_KEY]
+  webhooks: [WEBHOOKS_SECRETS_KEY]
+  shop: [SHOP_SECRET_KEY]
+  dashboard: [DASHBOARD_DEMO_PASSWORD, DASHBOARD_OTHER_PASSWORD, DASHBOARD_OPERATOR_PASSWORD]
+  callers:                             # one token per caller and callee
+    - GATEWAY_TO_PAYMENTS_TOKEN
+    - GATEWAY_TO_VAULT_TOKEN
+    - GATEWAY_TO_RECONCILIATION_TOKEN
+    - GATEWAY_TO_WEBHOOKS_TOKEN
+    - GATEWAY_TO_NETWORK_TOKEN
+    - GATEWAY_TO_SHOP_TOKEN
+    - PAYMENTS_TO_VAULT_TOKEN
+    - VAULT_TO_NETWORK_TOKEN
+    - RECONCILIATION_TO_PAYMENTS_TOKEN
+    - RECONCILIATION_TO_NETWORK_TOKEN

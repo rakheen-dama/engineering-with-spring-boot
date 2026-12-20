@@ -1,5 +1,60 @@
 # QA summary: payment-system (Copperbell)
 
+## Kubernetes: k3d, 2026-12-20
+
+**Run:** 2026-12-20, 10:38–11:20 UTC, on the k3d cluster `showcase`, by the agent that wrote the charts, observer pass
+included. Another agent reviewed the charts by reading; nobody else has run them. App code as merged in #69, images rebuilt. Reports (local, not committed):
+`qa/reports/2026-12-20-k3d/` (first run, exploratory scripts) and `2026-12-20-k3d-final/` (the final charts).
+
+**8 of 8 journeys pass on the final charts (5.5 min, no retries), after a reset and an install from empty.** In the first run J8
+failed, because of the QA helper (k1). No payment was charged twice in any run, and the books agreed after each.
+
+| | Final run | Key numbers |
+|---|---|---|
+| J1 | ✅ 48.7 s | |
+| J2 | ✅ 34.7 s | 13 pods' logs, six databases on two servers |
+| J3 | ✅ 1.5 s | |
+| J4 | ✅ 50.4 s | |
+| J5 | ✅ 1.5 min | killed 776 ms after Pay, ready 10.7 s after the start, succeeded 73 s after Pay |
+| J6 | ✅ 53.7 s | |
+| J7 | ✅ 23.9 s | payment-service ready after 6.7 s, caught up 9 s after Connect's start |
+| J8 | ✅ 26.2 s | |
+
+| Also on k3d | |
+|---|---|
+| `races`, `kills`, `access`, `signout`, 11 UI checks | pass (`access` after k3) |
+| Every service on two pods: `races`, `signout`, and one pod of each pair killed at 10 customers/s | pass; 378 of 378 paid, median 0.1 s |
+| NetworkPolicies, 81 connections from inside the pods | all as intended |
+| Valkey frozen for 60 s at 20 customers/s | one run each: 2,267 of 2,533 paid with a CPU limit, 2,963 of 2,963 without (k2) |
+| 25 secret values searched in every log and in Connect's API | none found |
+| **Not run on k3d** | `cards.mjs` (J2 covers its core), Postgres and Kafka outages under load, a database failover |
+
+**Findings**
+
+| | |
+|---|---|
+| k0. Connect never started the change stream, so payment-service never got ready | fixed: CloudNativePG lets only the owner connect; the data chart now grants it to `payments_cdc` |
+| k1. J8: no error on the dashboard after reconciliation-service was stopped | the helper: `kubectl scale` returns before the pod has ended, `docker stop` after. It now waits for the pod to go, here and in `templates/qa`. The journey is unchanged |
+| k2. Slow recovery from the frozen cache, 266 customers not paid in the end (and not charged) | fixed: no CPU limits. Throttled periods went from 18-26% to none. Some calls are still refused for about 40 s (compose: 8 s); cause of the rest not looked into |
+| k3. `//demo/requests` answered 401 instead of 404: Envoy merged the slashes | fixed in the shared Gateway's policy: paths arrive as they were sent |
+| k4. The cluster's Jaeger was OOM-killed twice under load | fixed: the newest 5,000 traces, as on compose; J4 repeated after it |
+| k5. `k3d.sh down` returned while volumes were still being deleted | fixed: it waits. Down and up twice in a row: healthy both times (123 and 104 s), the slot streaming, nothing left after |
+| k6, minor. The gateway logs "Failure in @ExceptionHandler" when a session ends under other requests of it (106 lines in `signout`) | open, and on compose too (35 lines in its first run). Callers get the right 401 |
+
+**After an independent review of the charts** (by reading; one round of fixes), and all eight journeys again on the changed
+chart (8 of 8, 6.8 min, `2026-12-20-k3d-after-review/`):
+
+| | |
+|---|---|
+| r1. webhook-service accepts an endpoint on any port, but could reach 80 and 443 only | fixed: any port, public addresses only; port 853 added to the network checks |
+| r2. Nothing could scrape the metrics | fixed: `networkPolicy.metrics` |
+| r3. `up --replace` uninstalled another app's Kafka before its topics, which can leave them stuck | fixed in `k3d.sh` of all three apps and in `templates/run.sh`: the other app's own `k3d.sh down` is called. Tried with contention, both ways, and between compose and k3d |
+| r4. Calls lost while pods are replaced | better, not gone: 4 of about 4,800 calls got a 502 with a 5 s delay before shutdown, 8 of about 4,900 without (`k3d-rollout.mjs`, one run each) |
+| r5. Two pods of a service could share a node | fixed: they prefer different nodes and zones. Not testable on one node |
+| r6. A misspelt `QA_ENV` ran against compose | fixed: refused |
+
+The helpers that compose shares were changed, so J2, J5, J7, J8 and `races` were repeated there: all pass.
+
 ## Redis freeze and lost answers: local, 2026-12-18
 
 A check of the gateway's one connection to Redis, which carries everyone's sessions, nonces and sign-in counts, after the
