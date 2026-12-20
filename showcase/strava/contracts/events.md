@@ -29,5 +29,10 @@ per shard puts **every row** of `friendships`, withdrawn ones too, into the outb
 same case with nothing to tell. Told twice does no harm: the version decides. *(Decided here: PLAN.md says "looks whether the topic is empty". A
 crash after the first shard's rows would leave a topic that is neither empty nor whole.)*
 
+**The readers** notice it too: each compares the topic's id every 5 s and at its start, and goes back to the beginning when it is another one. Its old position says nothing about the new topic, and the
+versions make reading again harmless.
+
+`fellmark.activities` isn't told again: an activity that Kafka lost before leaderboard-service had read it counts on no board until it is changed (a known limit).
+
 What stays open: if Kafka **and** Redis lose everything together, live-service may take the new topic for whole before it is, so friends
 read "not out" for up to a minute, until the events come.

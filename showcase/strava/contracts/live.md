@@ -16,7 +16,7 @@ Times in `points.at` are milliseconds by the phone's clock; `heardAt` and `serve
   **1 h** ago: as long as a session lasts. Otherwise friends would read "no signal" until it expires. *(Decided here.)*
 - **The athlete reads "friends can't see you right now"** from an update that failed until one that went through.
 
-400 if: more than 100 points, columns of different lengths, a position that isn't one, a negative number, an id that isn't a UUIDv7 or whose time is more than 10 minutes ahead (it would
+400 if: more than 100 points, a `seq` of 50,000 or more (no recording is longer), columns of different lengths, a position that isn't one, a negative number, an id that isn't a UUIDv7 or whose time is more than 10 minutes ahead (it would
 keep every later activity out).
 
 ## The cursor

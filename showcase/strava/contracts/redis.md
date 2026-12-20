@@ -17,7 +17,8 @@ least every second (Lettuce's own pause grows to 30 s, which would break J5). On
 | `live:friends-copying` | the token of whoever is copying now | 60 s |
 
 **An update** (`vectors/live.json`): as the lesson's `live-add.lua`, plus `heard`. A new session's `arrivals` start at the time in microseconds. An update of
-an activity whose id sorts before the session's is ignored.
+an activity whose id sorts before the session's is ignored. A session holds at most 50,000 points: what comes after that is left out, the rest of the update counts. Without a limit one
+athlete could fill the Redis that everybody's boards are in.
 
 **A poll** is one script on five keys: the marker, what each of the two says about the other, the session, the points. In this order:
 
