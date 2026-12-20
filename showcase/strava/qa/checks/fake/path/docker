@@ -1,0 +1,16 @@
+#!/usr/bin/env node
+// Stands in for docker when the journeys run against the fake: passes the call on to it.
+import { request } from "node:http";
+let input = "";
+process.stdin.setEncoding("utf8").on("data", (d) => (input += d)).on("end", () => {
+  const call = request(new URL("/__docker", process.env.BASE_URL), { method: "POST" }, (r) => {
+    let text = "";
+    r.on("data", (d) => (text += d)).on("end", () => {
+      const { out, error } = JSON.parse(text);
+      if (error) process.stderr.write(error);
+      process.stdout.write(out ?? "");
+      process.exitCode = error ? 1 : 0;
+    });
+  });
+  call.end(JSON.stringify({ args: process.argv.slice(2), input }));
+});
