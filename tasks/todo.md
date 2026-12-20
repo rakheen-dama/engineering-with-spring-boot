@@ -1,3 +1,38 @@
+# system-designs/news-feed (design-module skill)
+
+Status: **approved 2026-12-19** (ElasticMQ as the queue; all 14 episodes, four of them beyond the source).
+Source: Hello Interview "FB News Feed"; claims checked against the DynamoDB and SQS docs, Silberstein et al. (SIGMOD 2010),
+Twitter 2013 and Facebook Multifeed. Base package `com.engineeringwithspringboot.newsfeed.<service>`. Worktree
+`.claude/worktrees/news-feed`.
+
+- [x] Skeleton: compose, gateway, three services, system-tests harness
+- [x] Ep 1 baseline; ownership, restart
+- [x] Ep 2 `feed.cursor`; ep 3 `feed.build`
+- [x] Ep 4, 4b `posts.publish` inline ❌ / after-save ❌ / stream (one option; planned as two)
+- [x] Ep 5 `feed.layout`; ep 6 `feed.jobs`
+- [x] Ep 7 `feed.celebrities`; 7b `follows.flag`
+- [x] Ep 8 `feed.on-follow`; ep 9 `feed.fanout-to`
+- [x] Ep 10 `posts.cache`; 10b `posts.cache-expiry`
+- [x] Ep 11 `feed.on-outage`
+- [x] Measurements: `measure` sweeps + k6
+- [x] Review findings (one round: four true, fixed; one not reachable; one about code already replaced)
+- [x] Verify: module and repo build, knownBroken (exactly 14 classes), compose smoke test
+- [x] Docs: README, contracts, root README, CLAUDE.md current state
+
+## Review (2026-12-19)
+
+- Deviations from the plan: episodes 4 and 4b share one option (`posts.publish` inline / after-save / stream); DynamoDB Local
+  got 768 MB (its data lives outside the heap), so the limits add up to 3.7 GB, not 3.4.
+- Found by running it, not by reading it: JDK 25.0.1 loses virtual threads' timers (JDK-8370887, fixed in 25.0.3); on-read
+  overload ran post-service out of memory, which the finished design's fallback could have done too; feed-worker was killed
+  on shutdown.
+- Found by the review: the worker's "who is active" lookup has to be a consistent read; readers queued up behind a cache
+  node that was down at startup; the celebrity flag wasn't made up for after a crash.
+- Found after the PR was opened, all fixed with a test first: a chunked body got past the gateway's size limit (security review);
+  a backfill during a page read could make a reader skip posts, and a returning reader waited 3 s for a hung follow-service
+  (CodeRabbit CLI).
+- Follow-up: strava, top-k and news-aggregator have the same connection check in their gateways, so they need JDK 25.0.3 too.
+
 # Follow-ups of system-designs/strava (2026-12-19)
 
 - [x] Which gateways stall on request bodies: all share the client; by size, 0 of 600,000 up to 8 KB, 75 of 200,000 at 30 KB

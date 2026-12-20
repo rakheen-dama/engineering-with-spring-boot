@@ -1,0 +1,72 @@
+# feed-service: everybody's feed: reading it (api) and keeping it up to date (worker). Named after the service
+# (spring.config.name), not application.yaml: the services share one classpath in system-tests.
+server:
+  port: 8103
+  tomcat:
+    accept-count: 1024     # the listen backlog: a burst of new connections waits instead of losing SYNs
+
+spring:
+  application:
+    name: feed-service
+  threads:
+    virtual:
+      enabled: true
+  docker:
+    compose:
+      file: ../compose.yaml                        # the design's compose project (ewsb-news-feed)
+      lifecycle-management: start-only
+
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: false     # traces only: Jaeger takes no metrics
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4325/v1/traces   # Jaeger in compose.yaml
+
+aws:
+  dynamodb: http://localhost:8010
+  sqs: http://localhost:9324
+  region: eu-west-1
+  access-key: feedservice      # DynamoDB Local keeps a separate set of tables for each access key
+  secret-key: local
+
+feed:
+  roles: api, worker          # bootRun does both; compose.yaml runs a container for each
+  cursor: post-id             # episode 2: timestamp ❌ | post-id
+  build: precomputed          # episode 3: on-read ❌ | precomputed
+  layout: entries             # episode 5: list ❌ | entries
+  jobs: chunks                # episode 6: whole ❌ | chunks
+  celebrities: hybrid         # episode 7: push ❌ | hybrid
+  on-follow: backfill         # episode 8: nothing ❌ | backfill
+  fanout-to: active-only      # episode 9: everyone ❌ | active-only
+  on-outage: partial          # episode 11: fail ❌ | partial
+  length: 200                 # posts put into a feed that is built or backfilled
+  chunk-size: 500             # followers per message of a large fan-out
+  retention: 30d              # a feed entry's time to live, from when the post was made
+  active-for: 30d             # without a visit for this long, a feed is no longer kept up to date
+  celebrity-list-ttl: 10s     # these two add to the minute a post may take to show up
+  celebrity-posts-ttl: 5s
+  services:
+    posts: http://localhost:8101
+    follows: http://localhost:8102
+    connect-timeout: 200ms
+    optional-timeout: 200ms   # follow-service, and celebrities' posts: without them the feed is partial, not gone
+    posts-timeout: 1s         # the posts themselves
+    bulk-timeout: 3s          # workers, and a feed built on read
+  queues:
+    fanout: feed-fanout
+    chunks: feed-fanout-chunks
+    follows: feed-follows
+    dead-letters: feed-dead-letters
+    visibility: 30s           # how long a message stays hidden from the other workers while one has it
+    follow-delay: 2s
+    attempts: 10
+    threads: 4                # per queue
+    long-poll: 5s             # how long a worker waits for a message before asking again; a shutdown waits for it too

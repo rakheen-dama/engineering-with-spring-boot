@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "post-created.schema.json",
+  "title": "PostCreated",
+  "description": "Sent to the queue feed-fanout when a post has been saved. At least once, in no particular order. Edits send nothing: feeds hold ids, and the text is read when a page is shown.",
+  "type": "object",
+  "required": [
+    "postId",
+    "authorId"
+  ],
+  "properties": {
+    "postId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "A UUIDv7: it starts with the time the post was made, so ids sort by time."
+    },
+    "authorId": {
+      "type": "string"
+    }
+  }
+}

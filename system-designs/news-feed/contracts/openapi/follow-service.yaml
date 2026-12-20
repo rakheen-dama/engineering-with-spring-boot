@@ -1,0 +1,41 @@
+openapi: 3.1.0
+info:
+  title: follow-service
+  version: "1"
+  description: Who follows whom, and which accounts are celebrities (too many followers to copy their posts to).
+paths:
+  /users/{userId}/follow:
+    put:
+      summary: Follow an account. Again is the same as once
+      parameters:
+        - { name: X-User-Id, in: header, required: true, description: "The signed-in user; stands in for a token", schema: { type: string, pattern: "^[A-Za-z0-9_-]{1,64}$" } }
+        - { name: userId, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: Following }
+        "400": { description: "Yourself, or not a user id" }
+  /internal/users/{userId}:
+    get:
+      summary: How many followers, and whether that makes them a celebrity (which they then stay)
+      parameters: [{ name: userId, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: "OK; 0 followers for an unknown account", content: { application/json: { schema: { type: object, properties: { userId: { type: string }, followers: { type: integer }, celebrity: { type: boolean } } } } } }
+  /internal/users/{userId}/followers:
+    get:
+      summary: Who follows them
+      parameters: &paging
+        - { name: userId, in: path, required: true, schema: { type: string } }
+        - { name: after, in: query, description: The last page's next, schema: { type: string } }
+        - { name: limit, in: query, required: true, schema: { type: integer, minimum: 1, maximum: 1000 } }
+      responses: &page
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { userIds: { type: array, items: { type: string } }, next: { type: [string, "null"], description: Null after the last page } } } } } }
+  /internal/users/{userId}/followees:
+    get:
+      summary: Whom they follow
+      parameters: *paging
+      responses: *page
+  /internal/users/{userId}/followed-celebrities:
+    get:
+      summary: The celebrities among those they follow. May be a few seconds behind
+      parameters: [{ name: userId, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { type: string } } } } }

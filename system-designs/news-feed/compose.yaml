@@ -1,0 +1,158 @@
+name: ewsb-news-feed
+
+# News feed: post, follow, and read what those you follow have posted (system-designs/news-feed).
+#
+#   docker compose up -d                  infra only: DynamoDB Local, an SQS stand-in, three Redis nodes, Jaeger
+#                                           (run the services with bootRun)
+#   docker compose --profile app up -d    + the services, built first with
+#                                           ./gradlew -p system-designs/news-feed bootBuildImage   (see README)
+#
+# Every container has a memory limit and every JVM an -Xmx (README "Memory budget"). Of the services only the gateway
+# (8100) is published; they talk over the compose network. The infrastructure's ports are, on 127.0.0.1, for bootRun.
+
+x-jvm: &jvm
+  # Paketo's memory calculator checks that heap + metaspace + code cache + thread stacks fit in mem_limit. Its
+  # defaults (240 MB code cache, 1 MB stacks) don't, so JAVA_TOOL_OPTIONS sizes every region.
+  BPL_JVM_THREAD_COUNT: "50"
+  MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://jaeger:4318/v1/traces
+  # Every request is traced; load-tests/news-feed traces 1 in 100, or Jaeger's memory fills up.
+  MANAGEMENT_TRACING_SAMPLING_PROBABILITY: ${TRACE_SAMPLING:-1.0}
+  AWS_DYNAMODB: http://dynamodb:8000
+  AWS_SQS: http://sqs:9324
+
+x-feed: &feed
+  FEED_SERVICES_POSTS: http://post-service:8101
+  FEED_SERVICES_FOLLOWS: http://follow-service:8102
+  # The episodes' options, switchable per run: FEED_BUILD=on-read docker compose --profile app up -d
+  FEED_CURSOR: ${FEED_CURSOR:-post-id}                         # episode 2: timestamp ❌ | post-id
+  FEED_BUILD: ${FEED_BUILD:-precomputed}                       # episode 3: on-read ❌ | precomputed
+  FEED_LAYOUT: ${FEED_LAYOUT:-entries}                         # episode 5: list ❌ | entries
+  FEED_JOBS: ${FEED_JOBS:-chunks}                              # episode 6: whole ❌ | chunks
+  FEED_CELEBRITIES: ${FEED_CELEBRITIES:-hybrid}                # episode 7: push ❌ | hybrid
+  FEED_ON_FOLLOW: ${FEED_ON_FOLLOW:-backfill}                  # episode 8: nothing ❌ | backfill
+  FEED_FANOUT_TO: ${FEED_FANOUT_TO:-active-only}               # episode 9: everyone ❌ | active-only
+  FEED_ON_OUTAGE: ${FEED_ON_OUTAGE:-partial}                   # episode 11: fail ❌ | partial
+
+services:
+  dynamodb:
+    # DynamoDB Local. Without -sharedDb every access key has its own tables: each service has its own key, so none can
+    # read another's. -inMemory: nothing survives a restart; the services create their tables when they start.
+    image: amazon/dynamodb-local:3.3.2
+    labels:
+      org.springframework.boot.ignore: true
+    command: ["-Xmx256m", "-jar", "DynamoDBLocal.jar", "-inMemory", "-disableTelemetry"]
+    ports:
+      - "127.0.0.1:8010:8000"   # 8000 is key-technologies/dynamodb's
+    mem_limit: 768m             # the data is in memory too, outside the heap
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s -o /dev/null http://localhost:8000"]     # any answer: it says 400 to a bare GET
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  sqs:
+    # ElasticMQ speaks the SQS API: visibility timeouts, long polls, delays, dead-letter queues. In memory.
+    image: softwaremill/elasticmq-native:1.7.1
+    labels:
+      org.springframework.boot.ignore: true
+    ports:
+      - "127.0.0.1:9324:9324"
+    mem_limit: 128m
+
+  # Three Redis nodes that know nothing of each other (episode 10). Only caches: no persistence, and the least
+  # recently used posts make room for new ones.
+  redis-1: &redis
+    image: redis:8.12.1-alpine
+    labels:
+      org.springframework.boot.ignore: true
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "32mb",
+              "--maxmemory-policy", "allkeys-lru"]
+    ports:
+      - "127.0.0.1:6400:6379"   # 6379 is the root compose's, 6381-6399 belong to other modules
+    mem_limit: 64m
+  redis-2:
+    <<: *redis
+    ports:
+      - "127.0.0.1:6401:6379"
+  redis-3:
+    <<: *redis
+    ports:
+      - "127.0.0.1:6402:6379"
+
+  jaeger:
+    # Trace viewer. Every service and the gateway export OTLP over HTTP to it.
+    image: jaegertracing/jaeger:2.23.0
+    labels:
+      org.springframework.boot.ignore: true
+    ports:
+      - "127.0.0.1:16693:16686"   # the UI: http://localhost:16693 (16686-16692 are the other designs')
+      - "127.0.0.1:4325:4318"     # OTLP over HTTP, for services started with bootRun (4318-4324 are theirs)
+    mem_limit: 512m               # traces are kept in memory
+
+  # ── The services (profile app) ─────────────────────────────────────
+
+  post-service:
+    profiles: [app]
+    image: ewsb-news-feed/post-service
+    depends_on:
+      dynamodb: { condition: service_healthy }
+      sqs: { condition: service_started }
+    environment:
+      <<: *jvm
+      JAVA_TOOL_OPTIONS: -Xmx192m -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=48m -Xss512k
+      POSTS_REDIS_NODES: redis://redis-1:6379,redis://redis-2:6379,redis://redis-3:6379
+      POSTS_FEED_URL: http://feed-worker:8103
+      POSTS_PUBLISH: ${POSTS_PUBLISH:-stream}                  # episodes 4, 4b: inline ❌ | after-save ❌ | stream
+      POSTS_CACHE: ${POSTS_CACHE:-redundant}                   # episode 10: none ❌ | sharded ❌ | redundant
+      POSTS_CACHE_EXPIRY: ${POSTS_CACHE_EXPIRY:-staleness}     # episode 10b: day ❌ | staleness
+    mem_limit: 448m
+
+  follow-service:
+    profiles: [app]
+    image: ewsb-news-feed/follow-service
+    depends_on:
+      dynamodb: { condition: service_healthy }
+      sqs: { condition: service_started }
+    environment:
+      <<: *jvm
+      JAVA_TOOL_OPTIONS: -Xmx128m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=40m -Xss512k
+      FOLLOWS_FLAG: ${FOLLOWS_FLAG:-on-account}                # episode 7b: on-follow ❌ | on-account
+      FOLLOWS_CELEBRITY_THRESHOLD: ${FOLLOWS_CELEBRITY_THRESHOLD:-10000}
+    mem_limit: 384m
+
+  # One image, two roles: the api answers readers, the worker writes feeds. They share feed-service's tables, so they
+  # are one service; they scale, and run out of CPU, separately.
+  feed-api: &feed-service
+    profiles: [app]
+    image: ewsb-news-feed/feed-service
+    depends_on:
+      dynamodb: { condition: service_healthy }
+      sqs: { condition: service_started }
+    environment:
+      <<: [*jvm, *feed]
+      JAVA_TOOL_OPTIONS: -Xmx192m -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=48m -Xss512k
+      FEED_ROLES: api
+    cpus: 1.0                   # on purpose: one core, so what a page costs shows in the measurements
+    mem_limit: 448m
+
+  feed-worker:
+    <<: *feed-service
+    environment:
+      <<: [*jvm, *feed]
+      JAVA_TOOL_OPTIONS: -Xmx192m -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=48m -Xss512k
+      FEED_ROLES: worker
+    stop_grace_period: 20s      # a poll of up to 5 s, and the message it may bring (Docker kills after 10 s otherwise)
+
+  gateway:
+    profiles: [app]
+    image: ewsb-news-feed/gateway
+    depends_on: [post-service, follow-service, feed-api, feed-worker]
+    environment:
+      <<: *jvm
+      JAVA_TOOL_OPTIONS: -Xmx128m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=40m -Xss512k
+      GATEWAY_SERVICES_POSTS: http://post-service:8101
+      GATEWAY_SERVICES_FOLLOWS: http://follow-service:8102
+      GATEWAY_SERVICES_FEED: http://feed-api:8103
+    ports:
+      - "127.0.0.1:8100:8100"   # the system's entry point
+    mem_limit: 384m

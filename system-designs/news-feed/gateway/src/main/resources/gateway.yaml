@@ -1,0 +1,43 @@
+# gateway: the system's entry point (Spring Cloud Gateway Server Web MVC). Named after the service
+# (spring.config.name), not application.yaml: the services share one classpath in system-tests.
+server:
+  port: 8100
+  tomcat:
+    accept-count: 1024     # the listen backlog: a burst of new connections waits instead of losing SYNs
+
+spring:
+  application:
+    name: gateway
+  threads:
+    virtual:
+      enabled: true
+  http:
+    clients:
+      # Every call through the gateway has a timeout; none is retried at the edge. The connect timeout is longer than
+      # TCP's first SYN retransmission (1 s).
+      connect-timeout: 2s
+      read-timeout: 5s
+  docker:
+    compose:
+      file: ../compose.yaml                        # the design's compose project (ewsb-news-feed)
+      lifecycle-management: start-only
+
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: false     # traces only: Jaeger takes no metrics
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4325/v1/traces   # Jaeger in compose.yaml
+
+gateway:
+  services:
+    posts: http://localhost:8101
+    follows: http://localhost:8102
+    feed: http://localhost:8103
