@@ -356,3 +356,22 @@ test("the demo is switched off during a ride: the ride keeps its screen", async 
   await page.getByTestId("finish").click();
   await expect(page.getByTestId("switcher-off")).toBeVisible();
 });
+
+test("finished without a signal, and the tab killed: friends hear of the end once the next page has saved it", async ({ phone, mock }) => {
+  await phone.open();
+  await phone.ready();
+  await phone.start({ share: true });
+  await phone.step(2);
+  await expect.poll(() => mock.live.sessions.get("ada")?.points.length).toBe(2);
+  await phone.context.setOffline(true);
+  await phone.page.getByTestId("finish").click();
+  await expect(phone.page.getByText("On this phone, waiting for signal.")).toBeVisible();
+  await phone.kill();
+  await phone.page.goto(mock.origin);
+  expect(mock.live.sessions.get("ada")!.state).toBe("RECORDING");
+  await phone.context.setOffline(false);
+  await expect.poll(() => mock.live.sessions.get("ada")!.state).toBe("FINISHED");
+  expect(mock.of("ada")).toHaveLength(1);
+  expect(mock.updates().filter((c) => c.body.state === "FINISHED").map((c) => c.as)).toEqual(["ada"]);
+  await expect.poll(phone.journal).toEqual({ recordings: [], entries: [] });
+});

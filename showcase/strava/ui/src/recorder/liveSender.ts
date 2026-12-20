@@ -4,6 +4,8 @@ import type { Send } from "./send.ts";
 const DEADLINE_MS = 2_000;
 const SILENCE_MS = 5_000;
 const MOST_POINTS = 100;
+/** As long as a session lasts: after that nobody reads "no signal" any more. */
+const END_MATTERS_MS = 3_600_000;
 
 /**
  * Tells friends where the athlete is (contracts/live.md, "What a phone sends"). Best effort, one update at a time: while one is
@@ -18,7 +20,9 @@ export class LiveSender {
   private readonly heard: (ok: boolean) => void;
   /** The server has had all points before this one. */
   private told = 0;
-  private busy = false;
+  /** The end went through. */
+  private ended = false;
+  private pumping: Promise<void> | null = null;
   private due = false;
   private stopped = false;
   private silence: ReturnType<typeof setTimeout> | undefined;
@@ -33,36 +37,44 @@ export class LiveSender {
   /** There is a new point, or a button was pressed. */
   changed() {
     this.due = true;
-    void this.pump();
+    if (!this.stopped) this.pumping ??= this.pump().finally(() => (this.pumping = null));
+  }
+
+  /** The server has the activity. If the end wasn't heard, or this page can't know, it is told once more, and not again. */
+  async tellEndAgain() {
+    await this.pumping;
+    if (!this.ended && this.now() - this.recording.lastAt < END_MATTERS_MS) await this.tell();
   }
 
   private async pump() {
-    if (this.busy || this.stopped) return;
-    this.busy = true;
     while (this.due && !this.stopped) {
       this.due = false;
       clearTimeout(this.silence);
       this.silence = setTimeout(() => this.changed(), SILENCE_MS);
-      const { activityId, athleteId, type, state, points } = this.recording;
-      const all = points.at.length;
-      const from = Math.max(this.told, all - MOST_POINTS);
-      const { distanceMeters, movingSeconds } = this.recording.figures(this.now());
-      const last = state === "FINISHED";
-      if (last) {
+      if (this.recording.state === "FINISHED") {
         this.stopped = true;
         clearTimeout(this.silence);
       }
-      const { status } = await this.send({
-        method: "POST", path: `/api/athletes/${athleteId}/live`, as: athleteId, deadlineMs: DEADLINE_MS,
-        body: { activityId, type, state, distanceMeters, movingSeconds, points: { seq: Array.from({ length: all - from }, (_, i) => from + i), ...slice(points, from, all) } },
-      });
-      const ok = status >= 200 && status < 300;
-      if (ok) {
-        this.told = all;
-        this.carried = all - from;
-      }
-      this.heard(ok);
+      await this.tell();
     }
-    this.busy = false;
+  }
+
+  /** One update, as things are now. */
+  private async tell() {
+    const { activityId, athleteId, type, state, points } = this.recording;
+    const all = points.at.length;
+    const from = Math.max(this.told, all - MOST_POINTS);
+    const { distanceMeters, movingSeconds } = this.recording.figures(this.now());
+    const { status } = await this.send({
+      method: "POST", path: `/api/athletes/${athleteId}/live`, as: athleteId, deadlineMs: DEADLINE_MS,
+      body: { activityId, type, state, distanceMeters, movingSeconds, points: { seq: Array.from({ length: all - from }, (_, i) => from + i), ...slice(points, from, all) } },
+    });
+    const ok = status >= 200 && status < 300;
+    if (ok) {
+      this.told = all;
+      this.carried = all - from;
+      this.ended = state === "FINISHED";
+    }
+    this.heard(ok);
   }
 }

@@ -76,6 +76,8 @@ export class Recorder {
   private copy: Copy | null = null;
   /** Everything recorded or gone on with in this page, until the server has it. */
   private readonly copies = new Map<string, Copy>();
+  /** Of the shared ones among them: each knows whether friends have heard of the end. */
+  private readonly senders = new Map<string, LiveSender>();
   private readonly reading = new Pause();
   private quiet: ReturnType<typeof setTimeout> | undefined;
   /** The time of the last position that came too early to count, and whether such times go up: then it is the clocks, not an echo. */
@@ -92,11 +94,15 @@ export class Recorder {
         copy.refusal = refusal;
         await copy.write();
       },
-      saved: async (saved) => {
+      saved: async (saved, recording) => {
         await this.copies.get(saved.activityId)?.close();
         this.copies.delete(saved.activityId);
         this.show({ saved });
-        await this.forget(saved.activityId);
+        const forgotten = this.forget(saved.activityId);
+        const sender = this.senders.get(saved.activityId) ?? this.senderOf(recording);
+        this.senders.delete(saved.activityId);
+        if (recording.share) void sender.tellEndAgain(); // nothing waits for it
+        await forgotten;
       },
       changed: () => this.showCopies(),
     });
@@ -262,14 +268,19 @@ export class Recorder {
     return new Copy(recording, fromJournal, this.deps.journal, this.deps.ticks, () => this.showCopies());
   }
 
+  private senderOf(recording: Recording): LiveSender {
+    return new LiveSender(recording, this.deps.send, this.deps.now, (ok) => {
+      if (this.view.recording === recording) this.show({ friendsSee: ok, liveCarried: this.live?.carried ?? null });
+    });
+  }
+
   /** From the start, or from where a page that died left it. */
   private goOn(copy: Copy) {
     const { recording } = copy;
     this.copy = copy;
     this.copies.set(recording.activityId, copy);
-    this.live = recording.share ? new LiveSender(recording, this.deps.send, this.deps.now, (ok) => {
-      if (this.view.recording === recording) this.show({ friendsSee: ok, liveCarried: this.live?.carried ?? null });
-    }) : null;
+    this.live = recording.share ? this.senderOf(recording) : null;
+    if (this.live) this.senders.set(recording.activityId, this.live);
     this.show({ recording, version: 0, noPosition: null, friendsSee: null, liveCarried: null });
     this.showCopies();
     if (recording.state === "RECORDING") this.listen();

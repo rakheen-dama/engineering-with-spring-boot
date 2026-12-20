@@ -120,7 +120,7 @@ Every error is a ProblemDetail (`application/problem+json`) with a `code`; `deta
 
 | Code | Status | From | Text |
 |---|---|---|---|
-| `invalid-request` | 400 | any | Something in the request is not right. *(and `errors: [{field, message}]`, e.g. `points.at[3]`: "must be later than the one before")* |
+| `invalid-request` | 400 | any | Something in the request is not right. *(and `errors: [{field, message}]`, e.g. `points.at[3]`: "must be later than the one before". The gateway says the same with **408** when a body stops coming; for a phone that is "again")* |
 | `path-not-plain` | 400 | any | This address can't be used. |
 | `not-signed-in` | 401 | gateway | Choose who you are first. |
 | `person-unknown` | 401 | activity-service | Nobody has this name here yet. |
@@ -168,7 +168,7 @@ Every 503 has `Retry-After: 1` (seconds; `being-rebuilt`: 2). `busy`: too many r
 |---|---|---|
 | page → gateway: saving | 15 s | recording.md, "Answers" |
 | page → gateway: a live update / a poll / anything else | 2 s / 4 s / 8 s | none: the next one is due; a button |
-| gateway → services | 2 s to connect, 5 s read, 30 s for the whole exchange | none |
+| gateway → services | 2 s to connect, 5 s read, 30 s from the first byte sent until the answer begins | none |
 | services → a database connection / Redis / storage | 1 s / 1 s / 1 s a try, 4 s in all | none / none / the SDK's |
 | waiting for a lock: a request / an event | 3 s, then 503 `busy` / 10 s, then again | |
 | relay → Kafka | 5 s | again every 200 ms |

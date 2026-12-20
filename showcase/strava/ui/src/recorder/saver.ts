@@ -40,7 +40,7 @@ export interface SaverDeps {
   load: (activityId: string) => Promise<Recording>;
   refused: (activityId: string, refusal: Refusal) => Promise<void>;
   /** The server has it: the copy may go. */
-  saved: (saved: Saved) => Promise<void>;
+  saved: (saved: Saved, recording: Recording) => Promise<void>;
   changed: () => void;
   random?: () => number;
 }
@@ -117,7 +117,7 @@ export class Saver {
       const answer = await this.ask(item, address, { type, states, points: points.at.length }, isThisActivity(item.activityId));
       if (!answer) return;
       const then = thenFor(answer.status, code(answer));
-      if (then === "go-on") return this.done(item, points.at.length, answer.json!);
+      if (then === "go-on") return this.done(item, recording, answer.json!);
       if (then === "stop") return this.refuse(item, answer);
       const missing = answer.json?.missingFrom;
       if (typeof missing !== "number" || !Number.isInteger(missing) || missing < 0 || missing >= points.at.length) break;
@@ -142,13 +142,13 @@ export class Saver {
     }
   }
 
-  private async done(item: Item, recorded: number, activity: Record<string, unknown>) {
+  private async done(item: Item, recording: Recording, activity: Record<string, unknown>) {
     const facts = Array.isArray(activity.facts) ? (activity.facts as Saved["facts"]) : [];
     try {
       await this.deps.saved({
         activityId: item.activityId, athleteId: item.athleteId, type: activity.type === "RUN" ? "RUN" : "RIDE", distanceMeters: Number(activity.distanceMeters) || 0,
-        points: recorded, requests: item.requests, deleted: activity.state === "DELETED", facts,
-      });
+        points: recording.points.at.length, requests: item.requests, deleted: activity.state === "DELETED", facts,
+      }, recording);
     } catch {
       return this.set(item, "waiting"); // the copy wouldn't go: saving it again changes nothing on the server
     }

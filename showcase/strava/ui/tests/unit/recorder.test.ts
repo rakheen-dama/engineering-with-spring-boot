@@ -517,3 +517,112 @@ test("the simulated course: 8 m/s by the clock, also when a hidden tab's timers 
   way.go(16);
   assert.notDeepEqual(way.at(), from);
 });
+
+const ends = (p: ReturnType<typeof phone>) => p.live().filter((a) => a.body.state === "FINISHED");
+
+test("the end, finished without a network: told again right after the 200, as its athlete, whoever rides by then", async (t) => {
+  const p = phone(t);
+  const r = await p.page();
+  await r.start("ada", "RIDE", true);
+  await p.ride(4);
+  p.offline();
+  await p.ride(4);
+  r.finish();
+  await settle();
+  assert.equal(ends(p).length, 1);
+  await r.start("ben", "RUN", true);
+  p.server.instead = null;
+  r.wake();
+  await settle();
+  assert.equal(ends(p).length, 2);
+  const end = ends(p)[1];
+  assert.deepEqual([end.as, end.path, end.body.points.seq, end.body.movingSeconds], ["ada", "/api/athletes/ada/live", [2, 3], 8]);
+  const saved = p.server.asked.findIndex((a) => a.method === "PUT" && a.body.points === 4);
+  assert.ok(p.server.asked.lastIndexOf(end) > p.server.asked.findLastIndex((a) => a.method === "PUT") && saved >= 0, "after the activity was saved");
+  await p.pass(60_000);
+  assert.equal(ends(p).length, 2);
+  assert.equal(r.snapshot.recording!.athleteId, "ben");
+});
+
+test("the end, after the tab was killed: the next page doesn't know, and tells it once it has saved the ride", async (t) => {
+  const p = phone(t);
+  const r = await p.page();
+  await r.start("ada", "RIDE", true);
+  await p.ride(4);
+  p.offline();
+  r.finish();
+  await settle();
+  const again = await p.page();
+  p.server.asked = [];
+  p.server.instead = null;
+  again.wake();
+  await settle();
+  assert.deepEqual(ends(p).map((a) => [a.as, a.body.points.seq, a.body.distanceMeters]), [["ada", [0, 1], 11]]);
+  assert.equal(p.journal.rows.size, 0);
+});
+
+test("the end is not told again after an hour, nor of a ride that wasn't shared, nor once it was heard", async (t) => {
+  for (const [name, share, offline, later, times] of [["59 minutes", true, true, 59 * 60_000, 1], ["an hour", true, true, 3_600_000, 0], ["not shared", false, true, 0, 0], ["heard", true, false, 0, 1]] as const) {
+    const p = phone(t);
+    const r = await p.page();
+    await r.start("ada", "RIDE", share);
+    await p.ride(4);
+    if (offline) p.offline();
+    r.finish();
+    await settle();
+    if (offline) p.server.asked = [];
+    p.clock.offset += later;
+    p.server.instead = null;
+    r.wake();
+    await settle();
+    await p.pass(10_000);
+    assert.equal(p.server.complete.size, 1, name);
+    assert.equal(ends(p).length, times, name);
+  }
+});
+
+test("the end is told again and fails again, or is never answered: saving, the journal and the next ride don't notice", async (t) => {
+  for (const answer of ["none", "never"]) {
+    const p = phone(t);
+    const r = await p.page();
+    await r.start("ada", "RIDE", true);
+    await p.ride(4);
+    p.server.instead = ({ path }) => (path.endsWith("/live") ? { status: 0, json: null } : undefined);
+    if (answer === "never") {
+      const real = p.server.send;
+      const hang: typeof real = (q) => (q.path.endsWith("/live") ? (p.server.asked.push(q as never), new Promise(() => {})) : real(q));
+      for (const sender of [(r as any).live]) sender.send = hang;
+    }
+    r.finish();
+    await settle();
+    assert.equal(p.server.complete.size, 1);
+    assert.equal(p.journal.rows.size, 0);
+    assert.deepEqual([r.snapshot.saved?.points, r.snapshot.onPhone.length], [2, 0]);
+    await p.pass(60_000);
+    assert.equal(ends(p).length, answer === "never" ? 1 : 2, "no loop");
+    assert.equal(p.server.asked.filter((a) => a.method === "PUT").length, 2);
+    assert.equal(await r.start("ada", "RUN", false), true);
+    assert.ok(r.snapshot.recording);
+  }
+});
+
+test("the end is still on its way when the 200 comes: it isn't told twice if it was heard", async (t) => {
+  const p = phone(t);
+  const r = await p.page();
+  await r.start("ada", "RIDE", true);
+  await p.ride(4);
+  let answer = () => {};
+  const held = new Promise<void>((ok) => (answer = ok));
+  const real = p.server.send;
+  (r as any).live.send = async (q: Parameters<typeof real>[0]) => {
+    await held;
+    return real(q);
+  };
+  r.finish();
+  await settle();
+  assert.equal(p.server.complete.size, 1);
+  assert.equal(p.journal.rows.size, 0);
+  answer();
+  await settle();
+  assert.equal(ends(p).length, 1);
+});
