@@ -23,7 +23,7 @@ failed, because of the QA helper (k1). No payment was charged twice in any run, 
 | Also on k3d | |
 |---|---|
 | `races`, `kills`, `access`, `signout`, 11 UI checks | pass (`access` after k3) |
-| Every service on two pods: `races`, `signout`, and one pod of each pair killed at 10 customers/s | pass; 378 of 378 paid, median 0.1 s |
+| Every service on two pods: `races`, `signout`, and one pod of each pair killed at 10 customers/s | pass. Two runs: 1,216 of 1,219 and 1,247 of 1,247 paid, median 0.2 and 0.3 s; the 3 others were told "failed" and not charged |
 | NetworkPolicies, 81 connections from inside the pods | all as intended |
 | Valkey frozen for 60 s at 20 customers/s | one run each: 2,267 of 2,533 paid with a CPU limit, 2,963 of 2,963 without (k2) |
 | 25 secret values searched in every log and in Connect's API | none found |
@@ -52,6 +52,11 @@ chart (8 of 8, 6.8 min, `2026-12-20-k3d-after-review/`):
 | r4. Calls lost while pods are replaced | better, not gone: 4 of about 4,800 calls got a 502 with a 5 s delay before shutdown, 8 of about 4,900 without (`k3d-rollout.mjs`, one run each) |
 | r5. Two pods of a service could share a node | fixed: they prefer different nodes and zones. Not testable on one node |
 | r6. A misspelt `QA_ENV` ran against compose | fixed: refused |
+
+**After the review of the pull request:** the first two-pod run (378 of 378 paid) proved less than it said. The script waited for each
+killed pod in a way that stopped its own customers, so nobody paid during the recoveries. Corrected, it gave the figures above
+(`2026-12-20-k3d-pr-review/`), and `kills` and J3 were repeated with the changed helpers. A run in between isn't counted: all 1,114
+customers were paid, but the script didn't wait for each pod to be back.
 
 The helpers that compose shares were changed, so J2, J5, J7, J8 and `races` were repeated there: all pass.
 

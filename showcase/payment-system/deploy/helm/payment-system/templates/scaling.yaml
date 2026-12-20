@@ -25,7 +25,7 @@ spec:
     # Scale up only on load that lasts: a JVM's start-up (close to a core for about a minute) must not count. Over
     # the window the HPA takes the lowest recommendation, so a spike shorter than the window adds no pod.
     scaleUp:
-      stabilizationWindowSeconds: {{ $svc.autoscaling.scaleUpStabilizationSeconds | default 180 }}
+      stabilizationWindowSeconds: {{ ternary $svc.autoscaling.scaleUpStabilizationSeconds 180 (hasKey $svc.autoscaling "scaleUpStabilizationSeconds") }}
     scaleDown:
       stabilizationWindowSeconds: 300
 ---

@@ -5,7 +5,6 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { encryptCard, freshNumber } from "../support/cards.ts";
 import { BASE_URL, password, secret } from "../support/env.ts";
-import { service } from "../support/infra.ts";
 import { sign } from "../support/signing.ts";
 import { APP, sql as rows } from "../support/stack.ts";
 
@@ -21,7 +20,10 @@ export async function docker(...args) {
   if (!K3D) return (await run("docker", args, { maxBuffer: 1 << 29 })).stdout;
   const [word, name] = [args[0], args.at(-1)], of = /^showcase-payment-system-(.+)-1$/.exec(name)?.[1];
   if (!of || !["stop", "kill", "start", "pause", "unpause"].includes(word)) throw new Error(`on k3d there is no: docker ${args.slice(0, 4).join(" ")}`);
-  return service(APP, of === "redis" ? "valkey" : of)[word]();
+  // In a process of its own: the helper waits for kubectl, and a load in this one would stand still meanwhile.
+  const code = `import { service } from ${JSON.stringify(new URL("../support/infra.ts", import.meta.url).href)}; service(${JSON.stringify(APP)}, ${JSON.stringify(of === "redis" ? "valkey" : of)}).${word}();`;
+  await run(process.execPath, ["--input-type=module", "-e", code]);
+  return "";
 }
 
 /** Rows as objects, as the database's administrator. */

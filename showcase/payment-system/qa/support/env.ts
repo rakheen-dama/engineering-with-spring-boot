@@ -30,8 +30,9 @@ function fromCluster(): Record<string, string> {
 }
 
 export function secret(name: string): string {
+  if (process.env[name]) return process.env[name];
   generated ??= K3D ? fromCluster() : existsSync(file) ? parseEnv(readFileSync(file, "utf8")) : {};
-  const value = process.env[name] ?? generated[name];
+  const value = generated[name];
   if (!value) throw new Error(`${name} is neither in the environment nor in ${K3D ? "the cluster's Secrets" : `${file} (run.sh up writes it)`}`);
   return value;
 }

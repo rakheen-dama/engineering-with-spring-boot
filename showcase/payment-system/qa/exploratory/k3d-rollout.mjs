@@ -11,22 +11,25 @@ const rolledOut = (s) => kubectl("rollout", "status", `deployment/${s}`, "--time
 const scale = (n) => { for (const s of SERVICES) kubectl("scale", `deployment/${s}`, `--replicas=${n}`); SERVICES.forEach(rolledOut); };
 
 scale(2);
-await healthy();
-const load = await new Load(Number(process.env.RATE ?? 10)).start();
-await sleep(5000);
-for (const s of SERVICES) {
-  kubectl("rollout", "restart", `deployment/${s}`);
-  // Asynchronously: execFileSync would stop this process, and with it the customers.
-  const { execFile } = await import("node:child_process");
-  await new Promise((ok, no) => execFile("kubectl", ["--context", "k3d-showcase", "-n", "showcase-payment-system", "rollout", "status", `deployment/${s}`, "--timeout=180s"], (e) => e ? no(e) : ok()));
-  await sleep(8000);                                             // the old pods end after the new ones are ready
-  console.log(`t=${load.at()} s: ${s} restarted`);
+try {
+  await healthy();
+  const load = await new Load(Number(process.env.RATE ?? 10)).start();
+  await sleep(5000);
+  for (const s of SERVICES) {
+    kubectl("rollout", "restart", `deployment/${s}`);
+    // Asynchronously: execFileSync would stop this process, and with it the customers.
+    const { execFile } = await import("node:child_process");
+    await new Promise((ok, no) => execFile("kubectl", ["--context", "k3d-showcase", "-n", "showcase-payment-system", "rollout", "status", `deployment/${s}`, "--timeout=180s"], (e) => e ? no(e) : ok()));
+    await sleep(8000);                                             // the old pods end after the new ones are ready
+    console.log(`t=${load.at()} s: ${s} restarted`);
+  }
+  await load.finish();
+  const lost = load.calls.filter((c) => c.answer !== "ok"), looks = load.looks.filter((l) => !l.answer.startsWith("200") && l.answer !== "all UP");
+  check(lost.length === 0, `merchants' calls that didn't go through, of ${load.calls.length}`, String(lost.length));
+  check(looks.length === 0, `the dashboard's, of ${load.looks.length}`, String(looks.length));
+  await settled(120);
+  audit("after the rollouts");
+} finally {
+  scale(1);                                                        // whatever happened above
 }
-await load.finish();
-const lost = load.calls.filter((c) => c.answer !== "ok"), looks = load.looks.filter((l) => !l.answer.startsWith("200") && l.answer !== "all UP");
-check(lost.length === 0, `merchants' calls that didn't go through, of ${load.calls.length}`, String(lost.length));
-check(looks.length === 0, `the dashboard's, of ${load.looks.length}`, String(looks.length));
-await settled(120);
-audit("after the rollouts");
-scale(1);
 finish();

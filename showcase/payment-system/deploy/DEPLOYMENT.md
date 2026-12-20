@@ -154,7 +154,8 @@ h upgrade --install payment-system helm/payment-system -f values-local.yaml --wa
 - **Who reaches whom:** 81 connections tried from inside every kind of pod and from one of nobody's
   (`../qa/exploratory/k3d-network-policy.sh`): the 26 that should open do, the 55 others don't.
 - **Two pods of each of Copperbell's services,** one of each pair killed in turn while 10 customers a second paid
-  (`k3d-two-pods.mjs`): 378 of 378 paid, once each, median 0.1 s, longest 13.3 s; both pods of every pair worked.
+  (`k3d-two-pods.mjs`): in two runs 1,216 of 1,219 and 1,247 of 1,247 paid, once each; median 0.2 and 0.3 s, longest 75 s.
+  The 3 others were told "failed" and weren't charged: the kill had cut their charge off before it reached the network.
 - None of the 25 generated secret values is in any pod's log or in Connect's REST API.
 
 **Memory on k3d** (`kubectl top`, right after the journeys): **3.2 GiB** for the namespace, of 6.2 GiB of limits (3.5 GiB after a later, longer run). The k3d
@@ -281,7 +282,7 @@ on them.
 |---|---|
 | Deploy | `helm upgrade --install payment-system helm/payment-system -n copperbell -f values-production.yaml --set image.tag=<GIT_SHA> --wait`. Flyway migrates on start; keep migrations additive (expand, then contract in a later release). |
 | Roll back | `helm rollback payment-system <revision> -n copperbell --wait`. Safe while the older release works with the newer schema. |
-| Rotate a database or cache password † | Change it in Secrets Manager; once External Secrets has synced it, `kubectl rollout restart` the service. For Debezium's, restart connect: the connector's config holds only a placeholder. |
+| Rotate a database or cache password † | The server has to take the new password first, then the Secret, then the pods: `ALTER ROLE … PASSWORD` on RDS, or rotate the AUTH token on ElastiCache (it can accept the old one beside the new). Put it in Secrets Manager; once External Secrets has synced it, `kubectl rollout restart` the service (for Debezium's, connect: the connector's config holds only a placeholder). Between the change on RDS and the restart, open connections go on working and new ones are refused, so do the steps together. |
 | Rotate a caller token † | Both ends read the same key, and a service accepts one token per caller. Restart both ends together, in a quiet hour: calls between an old and a new pod get 401 until both have rolled. |
 | Rotate the vault's data key † | Change `VAULT_DATA_KEY` and restart card-vault. It makes a new key pair. Cards that were typed but not yet charged can't be read any more: those customers type them again. |
 | Rotate `PAYMENTS_SECRETS_KEY` or `WEBHOOKS_SECRETS_KEY` | **Not possible today.** Every merchant's signing key (or every endpoint's secret) is encrypted with it, and there is no re-encryption. Changing it locks out every merchant. Part of moving the keys to a KMS. |

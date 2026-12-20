@@ -57,7 +57,7 @@ answer*, and pay again: the shop says it doesn't know yet, and about 20 seconds 
 of the settlement file, wait half a minute, and *Run today's file* on Reconciliation. *Behind the scenes* at the bottom
 shows the API calls, their traces, and what the backend did.
 
-**On Kubernetes:** `showcase/k3d/platform.sh up` once, then `deploy/k3d.sh up`: the same app on the local k3d
+**On Kubernetes:** `../k3d/platform.sh up` once, then `deploy/k3d.sh up` (both from this folder): the same app on the local k3d
 cluster, at http://payment-system.localhost:38080, with the shop at http://demo-mugs.localhost:38080. The card vault has a
 database server of its own there, and Valkey takes Redis's place. [deploy/DEPLOYMENT.md](deploy/DEPLOYMENT.md) has the
 production plan: environments, secrets, scaling, SLOs, a runbook and a cost estimate.
