@@ -69,7 +69,7 @@
       {"status": 411, "code": "length-required", "then": "stop"},
       {"status": 413, "code": "body-too-large", "then": "stop"},
       {"status": 415, "code": "unsupported-media-type", "then": "stop"},
-      {"status": 422, "code": null, "then": "stop"},
+      {"status": 403, "code": null, "then": "again"}, {"status": 422, "code": null, "then": "again"},
       {"status": 429, "code": null, "then": "again"},
       {"status": 431, "code": "headers-too-large", "then": "stop"},
       {"status": 500, "code": "unexpected", "then": "again"},

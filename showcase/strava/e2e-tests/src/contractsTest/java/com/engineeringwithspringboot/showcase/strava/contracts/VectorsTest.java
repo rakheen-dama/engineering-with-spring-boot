@@ -87,7 +87,8 @@ class VectorsTest {
         for (var v : read("saving").get("answers").get("cases")) {
             int status = v.get("status").asInt();
             var then = status / 100 == 2 ? "go-on" : status == 409 ? "send-from-missing"
-                    : status == 0 || status == 401 || status == 408 || status == 429 || status >= 500 ? "again" : "stop";
+                    : status == 0 || status == 401 || status == 408 || status == 429 || status >= 500
+                    || v.get("code").isNull() ? "again" : "stop";       // without a code it isn't Fellmark that refuses
             assertThat(v.get("then").asString()).as("%d", status).isEqualTo(then);
         }
     }

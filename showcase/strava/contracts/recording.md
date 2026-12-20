@@ -77,7 +77,7 @@ Bodies: 512 KB for points, 64 KB for anything else (413). A body that doesn't sa
 `vectors/saving.json`, `answers`. The same for both phones:
 
 - **2xx:** go on. **409 `points-missing`:** send again from `missingFrom`, at most 4 rounds, then as "again".
-- **Again:** no answer, 401, 408, 429, 5xx. A request is tried 4 times, given up after 15 s each (companions: 10 s), with pauses of 500 ms, 1 s, 2 s, each between half and all of it at random; then from the start of what is missing every 5 s, and at once on the browser's `online` event.
-- **Stop:** every other 4xx. The phone marks the recording `refused`, shows `detail` and the `errors`, sends nothing more for it, **keeps the copy**, and offers it as a file. Other recordings go on.
+- **Again:** no answer, 401, 408, 429, 5xx, any 4xx without a `code`. A request is tried 4 times, given up after 15 s each (companions: 10 s), with pauses of 500 ms, 1 s, 2 s, each between half and all of it at random; then from the start of what is missing every 5 s, and at once on the browser's `online` event.
+- **Stop:** every other 4xx **whose body has a `code`**: all of Fellmark's have one. A 4xx without it comes from somewhere between (a hotel's sign-in page, a company's proxy) and is "again". The phone marks the recording `refused`, shows `detail` and the `errors`, sends nothing more for it, **keeps the copy**, and offers it as a file. Other recordings go on.
 
 **The file:** `fellmark-<activityId>.json`, as in `examples/recording-file.json`.
