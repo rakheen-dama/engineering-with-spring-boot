@@ -14,6 +14,9 @@ spring:
       fail-on-unknown-properties: true             # new fields say so: @JsonIgnoreProperties(ignoreUnknown = true))
     mapper:
       allow-coercion-of-scalars: false
+    datatype:
+      enum:
+        fail-on-numbers-for-enums: true            # else 1 would be the second of them
   threads:
     virtual:
       enabled: true
@@ -53,6 +56,8 @@ spring:
         allow.auto.create.topics: false
         metadata.max.age.ms: 5000                  # notice a topic created after this consumer within seconds
         reconnect.backoff.max.ms: 1000
+        # Kafka's name may not resolve yet (its container is down): look again, for ten years. By default a start fails.
+        bootstrap.resolve.timeout.ms: 315360000000
     listener:
       concurrency: 2
       observation-enabled: true                    # continues the trace of the save
@@ -70,7 +75,7 @@ management:
         enabled: true
       group:
         readiness:
-          include: readinessState,db       # and redis, once RedisHealth exists
+          include: readinessState,db,redis
   otlp:
     metrics:
       export:

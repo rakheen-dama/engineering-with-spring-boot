@@ -18,4 +18,5 @@ tasks.withType<Test>().configureEach {
     for (dir in listOf("contracts")) {
         inputs.dir("../$dir").withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName(dir)
     }
+    inputs.file("../compose.yaml").withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("compose")
 }
