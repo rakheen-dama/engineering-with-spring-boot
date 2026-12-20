@@ -16,7 +16,7 @@ flink-kafka-clients = "4.2.0"
 # In-process embedding models for the vector-databases module (ONNX Runtime, model bundled in the jar).
 langchain4j-embeddings = "1.25.0-beta35"
 # Matches the qdrant/qdrant:v1.20.3 image of the vector-databases module.
-qdrant-client = "1.20.0"
+qdrant-client = "1.20.1"
 # The api-design module generates its gRPC stubs with it; Boot 4.2 supplies the protoc and gRPC plugin versions.
 protobuf-plugin = "0.10.1"
 # Spring Boot 4.2.0's protobuf-java.version and grpc-java.version: the code generators must match the runtime jars.
