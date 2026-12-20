@@ -1,0 +1,74 @@
+{
+  "about": "Where a friend is drawn (live.md, \"Playback\"): the steps in order, on one screen. at is the server's time in milliseconds, drawn the position 10 s before it, to 0.000001 degrees; null: nothing yet. Made with the lesson's BufferedPlayback.",
+  "delayMs": 10000,
+  "cases": [
+    {
+      "name": "nothing to draw until 10 s after the first point, then on from point to point",
+      "steps": [
+        {"at": 1796108400000, "drawn": null},
+        {"received": {"lat": [60.0], "lon": [10.0], "at": [1796108400000]}},
+        {"at": 1796108409999, "drawn": null},
+        {"at": 1796108410000, "drawn": {"lat": 60.0, "lon": 10.0}},
+        {"received": {"lat": [60.0002], "lon": [10.0004], "at": [1796108402000]}},
+        {"at": 1796108410500, "drawn": {"lat": 60.00005, "lon": 10.0001}},
+        {"at": 1796108411000, "drawn": {"lat": 60.0001, "lon": 10.0002}},
+        {"at": 1796108412000, "drawn": {"lat": 60.0002, "lon": 10.0004}},
+        {"received": {"lat": [60.0004, 60.0005], "lon": [10.0004, 10.0002], "at": [1796108404000, 1796108406000]}},
+        {"at": 1796108413500, "drawn": {"lat": 60.00035, "lon": 10.0004}},
+        {"at": 1796108414000, "drawn": {"lat": 60.0004, "lon": 10.0004}},
+        {"at": 1796108415100, "drawn": {"lat": 60.000455, "lon": 10.00029}}
+      ]
+    },
+    {
+      "name": "after the newest point it stands still; 30 s without a signal, then it goes on between the points on both sides of the hole",
+      "steps": [
+        {"received": {"lat": [60.0, 60.001], "lon": [10.0, 10.0], "at": [1796108400000, 1796108402000]}},
+        {"at": 1796108412000, "drawn": {"lat": 60.001, "lon": 10.0}},
+        {"at": 1796108414000, "drawn": {"lat": 60.001, "lon": 10.0}},
+        {"at": 1796108430000, "drawn": {"lat": 60.001, "lon": 10.0}},
+        {"received": {"lat": [60.003], "lon": [10.002], "at": [1796108432000]}},
+        {"at": 1796108432500, "drawn": {"lat": 60.00236666666667, "lon": 10.001366666666668}},
+        {"at": 1796108437000, "drawn": {"lat": 60.00266666666667, "lon": 10.001666666666667}},
+        {"at": 1796108442000, "drawn": {"lat": 60.003, "lon": 10.002}},
+        {"at": 1796108450000, "drawn": {"lat": 60.003, "lon": 10.002}}
+      ]
+    },
+    {
+      "name": "a point that was overtaken still takes its place, if its moment hasn't been drawn",
+      "steps": [
+        {"received": {"lat": [60.0, 60.002], "lon": [10.0, 10.0], "at": [1796108400000, 1796108404000]}},
+        {"at": 1796108410500, "drawn": {"lat": 60.00025, "lon": 10.0}},
+        {"received": {"lat": [60.0015], "lon": [10.001], "at": [1796108402000]}},
+        {"at": 1796108411000, "drawn": {"lat": 60.00075, "lon": 10.000499999999999}},
+        {"at": 1796108412000, "drawn": {"lat": 60.0015, "lon": 10.001}},
+        {"at": 1796108413000, "drawn": {"lat": 60.00175, "lon": 10.000499999999999}},
+        {"received": {"lat": [61.0], "lon": [11.0], "at": [1796108401000]}},
+        {"at": 1796108413000, "drawn": {"lat": 60.00175, "lon": 10.000499999999999}},
+        {"at": 1796108414000, "drawn": {"lat": 60.002, "lon": 10.0}}
+      ]
+    },
+    {
+      "name": "opened in the middle: the whole way so far comes at once",
+      "steps": [
+        {
+          "received": {
+            "lat": [60.0, 60.0002, 60.0004, 60.0006, 60.0008, 60.001],
+            "lon": [10.0, 10.0, 10.0, 10.0, 10.0, 10.0],
+            "at": [1796108400000, 1796108402000, 1796108404000, 1796108406000, 1796108408000, 1796108410000]
+          }
+        },
+        {"at": 1796108413000, "drawn": {"lat": 60.000299999999996, "lon": 10.0}},
+        {"at": 1796108416600, "drawn": {"lat": 60.000659999999996, "lon": 10.0}}
+      ]
+    }
+  ],
+  "signal": {
+    "about": "\"No signal\": serverTime - heardAt, in milliseconds, while the state is not FINISHED. Decided here, not the lesson's.",
+    "cases": [
+      {"silentMs": 0, "noSignal": false},
+      {"silentMs": 10000, "noSignal": false},
+      {"silentMs": 10001, "noSignal": true},
+      {"silentMs": 3600000, "noSignal": true}
+    ]
+  }
+}

@@ -1,0 +1,105 @@
+# live-service: friends who are out right now. Every value that differs between environments comes from an
+# environment variable (.env.example lists them); the defaults here are production's, except addresses, which are for
+# bootRun against `run.sh infra` on this machine. No secret has a default.
+server:
+  port: ${PORT:31102}
+  shutdown: graceful
+
+spring:
+  application:
+    name: live-service
+  jackson:                                        # numbers are read as sent: 1.5 is not a whole number, and "12" is
+    deserialization:                               # not a number (no silent truncation); a field the request doesn't
+      accept-float-as-int: false                   # have is refused (a client's response records that should tolerate
+      fail-on-unknown-properties: true             # new fields say so: @JsonIgnoreProperties(ignoreUnknown = true))
+    mapper:
+      allow-coercion-of-scalars: false
+  threads:
+    virtual:
+      enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 10s
+  mvc:
+    problemdetails:
+      enabled: true                                # errors are RFC 9457 ProblemDetail
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:31122}
+    admin:
+      auto-create: false                           # topics are declared in the background: a start never waits for Kafka
+      operation-timeout: 10s
+    consumer:
+      group-id: live-service
+      auto-offset-reset: earliest                  # a new group reads everything that is kept
+      enable-auto-commit: false
+      properties:
+        session.timeout.ms: 10000                  # an instance that was killed holds its partitions this long
+        heartbeat.interval.ms: 3000
+        allow.auto.create.topics: false
+        metadata.max.age.ms: 5000                  # notice a topic created after this consumer within seconds
+        reconnect.backoff.max.ms: 1000
+    listener:
+      observation-enabled: true
+
+management:
+  server:
+    port: ${MANAGEMENT_PORT:31152}   # actuator on its own port: probes and Prometheus, never on one the gateway forwards to
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState       # and redis, once RedisHealth exists: without it there is nothing to say
+  otlp:
+    metrics:
+      export:
+        enabled: false     # metrics are scraped from /actuator/prometheus; Jaeger takes traces only
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING:0.1}         # of the traces that start here; a caller's decision is followed
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTLP_TRACES_ENDPOINT:http://localhost:31131/v1/traces}
+
+logging:
+  level:
+    org.apache.kafka.clients.NetworkClient: ERROR  # else a line per try to connect while Kafka is away, twice a second
+  structured:
+    format:
+      console: ${LOG_FORMAT:ecs}                   # JSON lines with the trace id; LOG_FORMAT= for plain text
+
+springdoc:
+  api-docs:
+    enabled: ${API_DOCS_ENABLED:true}                # stated, not defaulted (springdoc warns otherwise)
+    path: /v3/api-docs
+  swagger-ui:
+    enabled: false                                 # the gateway serves one Swagger UI for every service
+
+live:
+  session-ttl: 1h                                    # after the last update: a phone that died stops being out by itself
+  finished-ttl: 5m                                   # after the end: time for friends to see the finish
+  copy-check-every: 2s                               # whether Redis has the copy of the friendships (redis.md)
+  topics:
+    friendships: fellmark.friendships
+    create: ${LIVE_CREATE_TOPICS:true}
+    replicas: ${KAFKA_REPLICATION_FACTOR:1}
+  redis:
+    host: ${REDIS_HOST:localhost}
+    port: ${REDIS_PORT:31121}
+    username: live                                   # keys live:* only (compose.yaml)
+    password: ${LIVE_REDIS_PASSWORD}
+    timeout: 1s
+    reconnect-every: 1s                              # at most; Lettuce's own pause grows to 30 s
+
+callers:                                                 # who may call this service (CallerRules says what)
+  gateway: ${GATEWAY_TO_LIVE_TOKEN}
+
+api:
+  max-body-size: ${API_MAX_BODY_SIZE:64KB}           # larger request bodies are refused with 413 (BodyLimit)
+  max-concurrent-requests: ${API_MAX_CONCURRENT_REQUESTS:100}   # refused above it (503 busy); about 0.15 MB of heap each

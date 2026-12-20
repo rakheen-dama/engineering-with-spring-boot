@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fellmark.example/events/friendship.schema.json",
+  "title": "Friendship",
+  "description": "What one athlete says about another: yes, or no longer. Two athletes are friends while both say yes. Topic fellmark.friendships (events.md). Reading it from the start gives every pair's newest state, withdrawn ones too. Consumers ignore fields they don't know.",
+  "type": "object",
+  "required": ["athleteId", "friendId", "accepted", "version"],
+  "properties": {
+    "athleteId": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,31}$", "description": "Who says it." },
+    "friendId": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,31}$", "description": "About whom." },
+    "accepted": { "type": "boolean" },
+    "version": { "type": "integer", "minimum": 1, "description": "From a sequence on athleteId's shard: of two events with the same key the higher one is newer, whatever their place in the topic. Versions of different pairs mean nothing to each other." }
+  }
+}

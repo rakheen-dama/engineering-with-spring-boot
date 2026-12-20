@@ -1,0 +1,383 @@
+{
+  "about": "What a friend's poll gets (live.md, \"The cursor\"): the steps in order, starting with nobody out. since 0 is a first poll, since \"previous\" the next of the poll before; seqs are the points of the answer, in its order. forget: Redis lost everything. Made with the lesson's live-add.lua and live-view.lua on Redis 8.12.1.",
+  "cases": [
+    {
+      "name": "in order: every point once",
+      "steps": [
+        {
+          "update": {
+            "activityId": "01a23067-3580-7000-8000-000000000000",
+            "type": "RIDE",
+            "state": "RECORDING",
+            "distanceMeters": 0,
+            "movingSeconds": 0,
+            "points": {"seq": [0], "lat": [60.0], "lon": [10.5], "at": [1796108400000]}
+          }
+        },
+        {
+          "update": {
+            "activityId": "01a23067-3580-7000-8000-000000000000",
+            "type": "RIDE",
+            "state": "RECORDING",
+            "distanceMeters": 16,
+            "movingSeconds": 2,
+            "points": {"seq": [1], "lat": [60.0001], "lon": [10.5], "at": [1796108402000]}
+          }
+        },
+        {
+          "poll": {"activity": null, "since": 0},
+          "answer": {"activityId": "01a23067-3580-7000-8000-000000000000", "state": "RECORDING", "distanceMeters": 16, "movingSeconds": 2, "seqs": [0, 1]}
+        },
+        {
+          "update": {
+            "activityId": "01a23067-3580-7000-8000-000000000000",
+            "type": "RIDE",
+            "state": "RECORDING",
+            "distanceMeters": 32,
+            "movingSeconds": 4,
+            "points": {"seq": [2], "lat": [60.0002], "lon": [10.5], "at": [1796108404000]}
+          }
+        },
+        {
+          "poll": {"activity": "01a23067-3580-7000-8000-000000000000", "since": "previous"},
+          "answer": {"activityId": "01a23067-3580-7000-8000-000000000000", "state": "RECORDING", "distanceMeters": 32, "movingSeconds": 4, "seqs": [2]}
+        },
+        {
+          "poll": {"activity": "01a23067-3580-7000-8000-000000000000", "since": "previous"},
+          "answer": {"activityId": "01a23067-3580-7000-8000-000000000000", "state": "RECORDING", "distanceMeters": 32, "movingSeconds": 4, "seqs": []}
+        }
+      ]
+    },
+    {
+      "name": "a point that was overtaken on its way still comes, after the others",
+      "steps": [
+        {
+          "update": {
+            "activityId": "01a23067-3580-7000-8000-000000000000",
+            "type": "RIDE",
+            "state": "RECORDING",
+            "distanceMeters": 0,
+            "movingSeconds": 0,
+            "points": {"seq": [0], "lat": [60.0], "lon": [10.5], "at": [1796108400000]}
+          }
+        },
+        {
+          "update": {
+            "activityId": "01a23067-3580-7000-8000-000000000000",
+            "type": "RIDE",
+            "state": "RECORDING",
+            "distanceMeters": 32,
+            "movingSeconds": 4,
+            "points": {"seq": [2], "lat": [60.0002], "lon": [10.5], "at": [1796108404000]}
+          }
+        },
+        {
+          "poll": {"activity": null, "since": 0},
+          "answer": {"activityId": "01a23067-3580-7000-8000-000000000000", "state": "RECORDING", "distanceMeters": 32, "movingSeconds": 4, "seqs": [0, 2]}
+        },
+        {
+          "update": {
+            "activityId": "01a23067-3580-7000-8000-000000000000",
+            "type": "RIDE",
+            "state": "RECORDING",
+            "distanceMeters": 16,
+            "movingSeconds": 2,
+            "points": {"seq": [1], "lat": [60.0001], "lon": [10.5], "at": [1796108402000]}
+          }
+        },
+        {
+          "update": {
+            "activityId": "01a23067-3580-7000-8000-000000000000",
+            "type": "RIDE",
+            "state": "RECORDING",
+            "distanceMeters": 48,
+            "movingSeconds": 6,
+            "points": {"seq": [3], "lat": [60.0003], "lon": [10.5], "at": [1796108406000]}
+          }
+        },
+        {
+          "poll": {"activity": "01a23067-3580-7000-8000-000000000000", "since": "previous"},
+          "answer": {"activityId": "01a23067-3580-7000-8000-000000000000", "state": "RECORDING", "distanceMeters": 48, "movingSeconds": 6, "seqs": [1, 3]}
+        }
+      ]
+    },
+    {
+      "name": "sent twice, or again with the next ones: it counts once",
+      "steps": [
+        {
+          "update": {
+            "activityId": "01a23067-3580-7000-8000-000000000000",
+            "type": "RIDE",
+            "state": "RECORDING",
+            "distanceMeters": 0,
+            "movingSeconds": 0,
+            "points": {"seq": [0], "lat": [60.0], "lon": [10.5], "at": [1796108400000]}
+          }
+        },
+        {
+          "update": {
+            "activityId": "01a23067-3580-7000-8000-000000000000",
+            "type": "RIDE",
+            "state": "RECORDING",
+            "distanceMeters": 16,
+            "movingSeconds": 2,
+            "points": {"seq": [1], "lat": [60.0001], "lon": [10.5], "at": [1796108402000]}
+          }
+        },
+        {
+          "update": {
+            "activityId": "01a23067-3580-7000-8000-000000000000",
+            "type": "RIDE",
+            "state": "RECORDING",
+            "distanceMeters": 16,
+            "movingSeconds": 2,
+            "points": {"seq": [1], "lat": [60.0001], "lon": [10.5], "at": [1796108402000]}
+          }
+        },
+        {
+          "poll": {"activity": null, "since": 0},
+          "answer": {"activityId": "01a23067-3580-7000-8000-000000000000", "state": "RECORDING", "distanceMeters": 16, "movingSeconds": 2, "seqs": [0, 1]}
+        },
+        {
+          "update": {
+            "activityId": "01a23067-3580-7000-8000-000000000000",
+            "type": "RIDE",
+            "state": "RECORDING",
+            "distanceMeters": 48,
+            "movingSeconds": 6,
+            "points": {
+              "seq": [0, 1, 2, 3],
+              "lat": [60.0, 60.0001, 60.0002, 60.0003],
+              "lon": [10.5, 10.5, 10.5, 10.5],
+              "at": [1796108400000, 1796108402000, 1796108404000, 1796108406000]
+            }
+          }
+        },
+        {
+          "poll": {"activity": "01a23067-3580-7000-8000-000000000000", "since": "previous"},
+          "answer": {"activityId": "01a23067-3580-7000-8000-000000000000", "state": "RECORDING", "distanceMeters": 48, "movingSeconds": 6, "seqs": [2, 3]}
+        },
+        {
+          "poll": {"activity": null, "since": 0},
+          "answer": {"activityId": "01a23067-3580-7000-8000-000000000000", "state": "RECORDING", "distanceMeters": 48, "movingSeconds": 6, "seqs": [0, 1, 2, 3]}
+        }
+      ]
+    },
+    {
+      "name": "paused: figures and state without points",
+      "steps": [
+        {
+          "update": {
+            "activityId": "01a23067-3580-7000-8000-000000000000",
+            "type": "RIDE",
+            "state": "RECORDING",
+            "distanceMeters": 16,
+            "movingSeconds": 2,
+            "points": {"seq": [0, 1], "lat": [60.0, 60.0001], "lon": [10.5, 10.5], "at": [1796108400000, 1796108402000]}
+          }
+        },
+        {
+          "poll": {"activity": null, "since": 0},
+          "answer": {"activityId": "01a23067-3580-7000-8000-000000000000", "state": "RECORDING", "distanceMeters": 16, "movingSeconds": 2, "seqs": [0, 1]}
+        },
+        {
+          "update": {
+            "activityId": "01a23067-3580-7000-8000-000000000000",
+            "type": "RIDE",
+            "state": "PAUSED",
+            "distanceMeters": 16,
+            "movingSeconds": 4,
+            "points": {"seq": [], "lat": [], "lon": [], "at": []}
+          }
+        },
+        {
+          "poll": {"activity": "01a23067-3580-7000-8000-000000000000", "since": "previous"},
+          "answer": {"activityId": "01a23067-3580-7000-8000-000000000000", "state": "PAUSED", "distanceMeters": 16, "movingSeconds": 4, "seqs": []}
+        },
+        {
+          "update": {
+            "activityId": "01a23067-3580-7000-8000-000000000000",
+            "type": "RIDE",
+            "state": "PAUSED",
+            "distanceMeters": 16,
+            "movingSeconds": 4,
+            "points": {"seq": [], "lat": [], "lon": [], "at": []}
+          }
+        },
+        {
+          "poll": {"activity": "01a23067-3580-7000-8000-000000000000", "since": "previous"},
+          "answer": {"activityId": "01a23067-3580-7000-8000-000000000000", "state": "PAUSED", "distanceMeters": 16, "movingSeconds": 4, "seqs": []}
+        },
+        {
+          "update": {
+            "activityId": "01a23067-3580-7000-8000-000000000000",
+            "type": "RIDE",
+            "state": "RECORDING",
+            "distanceMeters": 16,
+            "movingSeconds": 4,
+            "points": {"seq": [2], "lat": [60.0002], "lon": [10.5], "at": [1796108404000]}
+          }
+        },
+        {
+          "poll": {"activity": "01a23067-3580-7000-8000-000000000000", "since": "previous"},
+          "answer": {"activityId": "01a23067-3580-7000-8000-000000000000", "state": "RECORDING", "distanceMeters": 16, "movingSeconds": 4, "seqs": [2]}
+        }
+      ]
+    },
+    {
+      "name": "figures never go back, and nothing follows the end",
+      "steps": [
+        {
+          "update": {
+            "activityId": "01a23067-3580-7000-8000-000000000000",
+            "type": "RIDE",
+            "state": "RECORDING",
+            "distanceMeters": 32,
+            "movingSeconds": 4,
+            "points": {"seq": [0, 1, 2], "lat": [60.0, 60.0001, 60.0002], "lon": [10.5, 10.5, 10.5], "at": [1796108400000, 1796108402000, 1796108404000]}
+          }
+        },
+        {
+          "update": {
+            "activityId": "01a23067-3580-7000-8000-000000000000",
+            "type": "RIDE",
+            "state": "RECORDING",
+            "distanceMeters": 16,
+            "movingSeconds": 2,
+            "points": {"seq": [1], "lat": [60.0001], "lon": [10.5], "at": [1796108402000]}
+          }
+        },
+        {
+          "poll": {"activity": null, "since": 0},
+          "answer": {"activityId": "01a23067-3580-7000-8000-000000000000", "state": "RECORDING", "distanceMeters": 32, "movingSeconds": 4, "seqs": [0, 1, 2]}
+        },
+        {
+          "update": {
+            "activityId": "01a23067-3580-7000-8000-000000000000",
+            "type": "RIDE",
+            "state": "FINISHED",
+            "distanceMeters": 32,
+            "movingSeconds": 5,
+            "points": {"seq": [], "lat": [], "lon": [], "at": []}
+          }
+        },
+        {
+          "update": {
+            "activityId": "01a23067-3580-7000-8000-000000000000",
+            "type": "RIDE",
+            "state": "RECORDING",
+            "distanceMeters": 48,
+            "movingSeconds": 6,
+            "points": {"seq": [3], "lat": [60.0003], "lon": [10.5], "at": [1796108406000]}
+          }
+        },
+        {
+          "poll": {"activity": "01a23067-3580-7000-8000-000000000000", "since": "previous"},
+          "answer": {"activityId": "01a23067-3580-7000-8000-000000000000", "state": "FINISHED", "distanceMeters": 48, "movingSeconds": 6, "seqs": [3]}
+        }
+      ]
+    },
+    {
+      "name": "the next activity: the old cursor means nothing in it, and a late update of the old one is ignored",
+      "steps": [
+        {
+          "update": {
+            "activityId": "01a23067-3580-7000-8000-000000000000",
+            "type": "RIDE",
+            "state": "RECORDING",
+            "distanceMeters": 16,
+            "movingSeconds": 2,
+            "points": {"seq": [0, 1], "lat": [60.0, 60.0001], "lon": [10.5, 10.5], "at": [1796108400000, 1796108402000]}
+          }
+        },
+        {
+          "poll": {"activity": null, "since": 0},
+          "answer": {"activityId": "01a23067-3580-7000-8000-000000000000", "state": "RECORDING", "distanceMeters": 16, "movingSeconds": 2, "seqs": [0, 1]}
+        },
+        {
+          "update": {
+            "activityId": "01a23070-5d40-7000-8000-00000000000a",
+            "type": "RIDE",
+            "state": "RECORDING",
+            "distanceMeters": 0,
+            "movingSeconds": 0,
+            "points": {"seq": [0], "lat": [60.0], "lon": [10.5], "at": [1796109000000]}
+          }
+        },
+        {
+          "update": {
+            "activityId": "01a23067-3580-7000-8000-000000000000",
+            "type": "RIDE",
+            "state": "RECORDING",
+            "distanceMeters": 32,
+            "movingSeconds": 4,
+            "points": {"seq": [2], "lat": [60.0002], "lon": [10.5], "at": [1796108404000]}
+          }
+        },
+        {
+          "poll": {"activity": "01a23067-3580-7000-8000-000000000000", "since": "previous"},
+          "answer": {"activityId": "01a23070-5d40-7000-8000-00000000000a", "state": "RECORDING", "distanceMeters": 0, "movingSeconds": 0, "seqs": [0]}
+        },
+        {
+          "update": {
+            "activityId": "01a23070-5d40-7000-8000-00000000000a",
+            "type": "RIDE",
+            "state": "RECORDING",
+            "distanceMeters": 16,
+            "movingSeconds": 2,
+            "points": {"seq": [1], "lat": [60.0001], "lon": [10.5], "at": [1796109002000]}
+          }
+        },
+        {
+          "poll": {"activity": "01a23070-5d40-7000-8000-00000000000a", "since": "previous"},
+          "answer": {"activityId": "01a23070-5d40-7000-8000-00000000000a", "state": "RECORDING", "distanceMeters": 16, "movingSeconds": 2, "seqs": [1]}
+        }
+      ]
+    },
+    {
+      "name": "Redis lost its memory in between: the cursor still works",
+      "steps": [
+        {
+          "update": {
+            "activityId": "01a23067-3580-7000-8000-000000000000",
+            "type": "RIDE",
+            "state": "RECORDING",
+            "distanceMeters": 32,
+            "movingSeconds": 4,
+            "points": {"seq": [0, 1, 2], "lat": [60.0, 60.0001, 60.0002], "lon": [10.5, 10.5, 10.5], "at": [1796108400000, 1796108402000, 1796108404000]}
+          }
+        },
+        {
+          "poll": {"activity": null, "since": 0},
+          "answer": {"activityId": "01a23067-3580-7000-8000-000000000000", "state": "RECORDING", "distanceMeters": 32, "movingSeconds": 4, "seqs": [0, 1, 2]}
+        },
+        {"forget": true},
+        {
+          "update": {
+            "activityId": "01a23067-3580-7000-8000-000000000000",
+            "type": "RIDE",
+            "state": "RECORDING",
+            "distanceMeters": 48,
+            "movingSeconds": 6,
+            "points": {"seq": [3], "lat": [60.0003], "lon": [10.5], "at": [1796108406000]}
+          }
+        },
+        {
+          "poll": {"activity": "01a23067-3580-7000-8000-000000000000", "since": "previous"},
+          "answer": {"activityId": "01a23067-3580-7000-8000-000000000000", "state": "RECORDING", "distanceMeters": 48, "movingSeconds": 6, "seqs": [3]}
+        },
+        {
+          "poll": {"activity": null, "since": 0},
+          "answer": {"activityId": "01a23067-3580-7000-8000-000000000000", "state": "RECORDING", "distanceMeters": 48, "movingSeconds": 6, "seqs": [3]}
+        }
+      ]
+    },
+    {
+      "name": "nobody is out",
+      "steps": [
+        {"poll": {"activity": null, "since": 0}, "answer": null},
+        {"poll": {"activity": "01a23067-3580-7000-8000-000000000000", "since": 0}, "answer": null}
+      ]
+    }
+  ]
+}

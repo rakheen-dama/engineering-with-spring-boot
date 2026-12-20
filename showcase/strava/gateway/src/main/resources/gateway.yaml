@@ -1,0 +1,114 @@
+# gateway: the entry point (Spring Cloud Gateway Server Web MVC), who is calling, and the UI. Every value that differs between environments comes from an
+# environment variable (.env.example lists them); the defaults here are production's, except addresses, which are for
+# bootRun against `run.sh infra` on this machine. No secret has a default.
+server:
+  port: ${PORT:31100}
+  shutdown: graceful
+  tomcat:
+    accept-count: 1024             # a burst of new connections waits instead of losing its first packets
+    max-swallow-size: 4MB          # a body refused for its size is read to its end, so the answer arrives
+
+spring:
+  application:
+    name: gateway
+  jackson:                                        # numbers are read as sent: 1.5 is not a whole number, and "12" is
+    deserialization:                               # not a number (no silent truncation); a field the request doesn't
+      accept-float-as-int: false                   # have is refused (a client's response records that should tolerate
+      fail-on-unknown-properties: true             # new fields say so: @JsonIgnoreProperties(ignoreUnknown = true))
+    mapper:
+      allow-coercion-of-scalars: false
+  threads:
+    virtual:
+      enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 26s
+  mvc:
+    problemdetails:
+      enabled: true                                # errors are RFC 9457 ProblemDetail
+  http:
+    clients:                                       # every routed call; none is retried at the edge
+      connect-timeout: 2s                          # longer than TCP's first retransmission (1 s)
+      read-timeout: 5s
+  cloud:
+    gateway:
+      server:
+        webmvc:
+          form-filter:                             # it rebuilds form bodies; nothing here takes forms
+            enabled: false
+
+management:
+  server:
+    port: ${MANAGEMENT_PORT:31150}   # actuator on its own port: probes and Prometheus, never on one the gateway forwards to
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState
+  otlp:
+    metrics:
+      export:
+        enabled: false     # metrics are scraped from /actuator/prometheus; Jaeger takes traces only
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING:0.1}         # of the traces that start here; a caller's decision is followed
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTLP_TRACES_ENDPOINT:http://localhost:31131/v1/traces}
+
+logging:
+  structured:
+    format:
+      console: ${LOG_FORMAT:ecs}                   # JSON lines with the trace id; LOG_FORMAT= for plain text
+
+springdoc:
+  api-docs:
+    enabled: ${API_DOCS_ENABLED:true}                # stated, not defaulted (springdoc warns otherwise)
+    path: /api/docs/gateway
+  swagger-ui:
+    enabled: ${SWAGGER_UI_ENABLED:true}
+    path: /swagger-ui.html
+    urls:
+      - { name: activity-service, url: /api/docs/activity-service }
+      - { name: live-service, url: /api/docs/live-service }
+      - { name: leaderboard-service, url: /api/docs/leaderboard-service }
+      - { name: gateway, url: /api/docs/gateway }
+
+gateway:
+  demo: ${DEMO:false}                                # the switcher (a stand-in for a sign-in: whoever can open the page can act
+                                                     # as anyone), the companions and the simulated course. Off, every call that
+                                                     # needs somebody is 401. compose: true
+  exchange-timeout: 30s                              # sending a request and getting the first of its answer (ExchangeDeadline)
+  services:                                          # health-url: its actuator, on a port no route reaches
+    activity-service:
+      url: ${ACTIVITY_URL:http://localhost:31101}
+      health-url: ${ACTIVITY_HEALTH_URL:http://localhost:31151}
+      token: ${GATEWAY_TO_ACTIVITY_TOKEN}
+    live-service:
+      url: ${LIVE_URL:http://localhost:31102}
+      health-url: ${LIVE_HEALTH_URL:http://localhost:31152}
+      token: ${GATEWAY_TO_LIVE_TOKEN}
+    leaderboard-service:
+      url: ${LEADERBOARD_URL:http://localhost:31103}
+      health-url: ${LEADERBOARD_HEALTH_URL:http://localhost:31153}
+      token: ${GATEWAY_TO_LEADERBOARD_TOKEN}
+    companions:                                      # routed, and asked for its health, only with the demo on
+      url: ${COMPANIONS_URL:http://localhost:31104}
+      health-url: ${COMPANIONS_HEALTH_URL:http://localhost:31154}
+      token: ${GATEWAY_TO_COMPANIONS_TOKEN}
+  environment: ${SHOWCASE_ENV:local}
+  jaeger-url: ${JAEGER_URL:http://localhost:31130}
+  lesson-url: ${LESSON_URL:https://github.com/rakheen-dama/engineering-with-spring-boot/tree/main/system-designs/strava}
+
+api:
+  max-body-size: ${API_MAX_BODY_SIZE:64KB}           # larger request bodies are refused with 413 (BodyLimit)
+  max-points-body-size: ${API_MAX_POINTS_BODY_SIZE:512KB}       # the same for PUT .../points/{first}: 5,000 points are 170 KB
+  max-concurrent-requests: ${API_MAX_CONCURRENT_REQUESTS:200}   # a request held here costs about 0.2 MB of heap
+  max-requests-per-service: ${API_MAX_REQUESTS_PER_SERVICE:60}  # of those; three frozen services still leave 20 for the page

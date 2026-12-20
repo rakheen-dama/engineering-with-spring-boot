@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fellmark.example/events/activity.schema.json",
+  "title": "Activity",
+  "description": "How an activity stands after it was saved, corrected or deleted: not what changed. Topic fellmark.activities (events.md). A consumer keeps the highest version per (athleteId, activityId) and adds nothing up per event. Consumers ignore fields they don't know.",
+  "type": "object",
+  "required": ["activityId", "athleteId", "country", "type", "state", "endedAt", "distanceMeters", "version"],
+  "properties": {
+    "activityId": { "type": "string", "format": "uuid", "description": "Made by the phone. It names an activity only together with athleteId." },
+    "athleteId": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,31}$" },
+    "country": { "type": "string", "pattern": "^[A-Z]{2}$", "description": "The athlete's when this change was made." },
+    "type": { "enum": ["RUN", "RIDE"] },
+    "state": { "enum": ["COMPLETE", "DELETED"] },
+    "endedAt": { "type": "string", "format": "date-time", "description": "By the phone's clock: the event can come months later. Its UTC day is the day the activity counts for." },
+    "distanceMeters": { "type": "integer", "minimum": 0 },
+    "version": { "type": "integer", "minimum": 1, "description": "1 when saved, one more with every change." }
+  }
+}

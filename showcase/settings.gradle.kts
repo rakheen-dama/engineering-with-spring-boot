@@ -86,5 +86,15 @@ include(
     ":youtube:e2e-tests",
 )
 
+// strava: Fellmark, a recorder for runs and rides where the signal is poor, plus the companions, the other athletes' phones.
+include(
+    ":strava:gateway",
+    ":strava:activity-service",
+    ":strava:live-service",
+    ":strava:leaderboard-service",
+    ":strava:companions",
+    ":strava:e2e-tests",
+)
+
 // The dashboard: starts, stops and watches the apps above (127.0.0.1:31000, never deployed).
 include(":dashboard:app")
