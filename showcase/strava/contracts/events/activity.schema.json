@@ -8,7 +8,7 @@
   "properties": {
     "activityId": { "type": "string", "format": "uuid", "description": "Made by the phone. It names an activity only together with athleteId." },
     "athleteId": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,31}$" },
-    "country": { "type": "string", "pattern": "^[A-Z]{2}$", "description": "The athlete's when this change was made." },
+    "country": { "type": "string", "pattern": "^[A-Z]{2}$", "description": "The athlete's when the activity was saved. It stays the same in every later event of this activity: old activities stay on the old country's board." },
     "type": { "enum": ["RUN", "RIDE"] },
     "state": { "enum": ["COMPLETE", "DELETED"] },
     "endedAt": { "type": "string", "format": "date-time", "description": "By the phone's clock: the event can come months later. Its UTC day is the day the activity counts for." },

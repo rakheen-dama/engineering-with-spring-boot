@@ -139,7 +139,7 @@ Every error is a ProblemDetail (`application/problem+json`) with a `code`; `deta
 | `unexpected` | 500 | any | Something went wrong on our side. |
 | `upstream-unavailable` | 502 | gateway | A part of Fellmark can't be reached. *(with `service`)* |
 | `busy` | 503 | any | Too much at once. Try again shortly. |
-| `database-unavailable` | 503 | activity-service, leaderboard-service | The database isn't answering. Nothing was changed. |
+| `database-unavailable` | 503 | activity-service, leaderboard-service | The database isn't answering. Try again shortly. *(It doesn't say that nothing was changed: a connection that breaks during the commit leaves that open. Everything may be repeated.)* |
 | `storage-unavailable` | 503 | activity-service | The full route can't be loaded right now. |
 | `live-unavailable` | 503 | live-service | Following isn't available right now. |
 | `leaderboards-unavailable` | 503 | leaderboard-service | The leaderboards aren't available right now. |
@@ -199,7 +199,7 @@ The page adds its own from what it sees: "recorded 340 points, 2 requests", "jou
 | Where | Names |
 |---|---|
 | Containers | `showcase-strava-<service>-1`: `gateway`, `activity-service`, `live-service`, `leaderboard-service`, `companions`, `postgres`, `kafka`, `redis`, `rustfs`, `jaeger`; `storage-setup` has ended |
-| `activity_0` … `activity_3` | `athletes` (`id`, `name`, `country`), `friendships` (above), `activities` (`athlete_id`, `id`, `type`, `state`, `states`, `started_at`, `ended_at`, `distance_m`, `moving_s`, `elapsed_s`, `points`, `outline`, `archived`, `copied`, `version`), `upload_chunks` (`athlete_id`, `activity_id`, `first`, `points`, `data`, `received_at`), `routes` with a partition `routes_<yyyy>_<mm>` per month, `outbox`, `told_topics` |
+| `activity_0` … `activity_3` | `athletes` (`id`, `name`, `country`), `friendships` (above), `activities` (`athlete_id`, `id`, `type`, `state`, `states`, `started_at`, `ended_at`, `distance_m`, `moving_s`, `elapsed_s`, `points`, `country` (the athlete's when it was saved), `outline`, `archived`, `copied`, `version`), `upload_chunks` (`athlete_id`, `activity_id`, `first`, `points`, `data`, `received_at`), `routes` with a partition `routes_<yyyy>_<mm>` per month, `outbox`, `told_topics` |
 | `leaderboard` | `efforts` (`athlete_id`, `activity_id`, `country`, `type`, `ended_at`, `day`, `metres`, `counts`, `version`): a board is the sum of `metres` where `counts` |
 | The page | addresses `/` (record), `/feed`, `/follow/<athlete>`, `/activities/<athlete>/<activity>`, `/boards`, `/friends`; the journal in IndexedDB (recording.md) |
 

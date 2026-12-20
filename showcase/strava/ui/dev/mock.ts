@@ -25,7 +25,7 @@ export const PEOPLE = [
 const TEXTS: Record<string, string> = {
   "invalid-request": "Something in the request is not right.", "not-signed-in": "Choose who you are first.", "person-unknown": "Nobody has this name here yet.", "not-yours": "Only the athlete themself may do this.",
   "not-found": "There is nothing here.", "not-live": "Not out right now.", "points-missing": "Some points of this activity never arrived.", "already-out": "Already out.",
-  "upstream-unavailable": "A part of Fellmark can't be reached.", busy: "Too much at once. Try again shortly.", "database-unavailable": "The database isn't answering. Nothing was changed.",
+  "upstream-unavailable": "A part of Fellmark can't be reached.", busy: "Too much at once. Try again shortly.", "database-unavailable": "The database isn't answering. Try again shortly.",
   "storage-unavailable": "The full route can't be loaded right now.", "live-unavailable": "Following isn't available right now.", "leaderboards-unavailable": "The leaderboards aren't available right now.",
   "being-rebuilt": "This is being put together again. Try again in a moment.", unexpected: "Something went wrong on our side.",
 };

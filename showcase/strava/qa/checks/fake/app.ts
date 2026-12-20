@@ -105,7 +105,7 @@ function api(method: string, url: URL, who: string, body: any): any {
     const services = Object.fromEntries(["gateway", "activity-service", "live-service", "leaderboard-service", "companions"].map((s) => [s, down.has(s) || (down.has("postgres") && ["activity-service", "leaderboard-service"].includes(s)) || (s !== "gateway" && s !== "activity-service" && s !== "companions" && down.has("redis")) ? "DOWN" : "UP"]));
     return { status: Object.values(services).includes("DOWN") ? "DEGRADED" : "UP", services };
   }
-  if (down.has("postgres") && area !== "leaderboards" && what !== "live" && area !== "companions") throw new Problem(503, "database-unavailable", "The database isn't answering. Nothing was changed.");
+  if (down.has("postgres") && area !== "leaderboards" && what !== "live" && area !== "companions") throw new Problem(503, "database-unavailable", "The database isn't answering. Try again shortly.");
   if (area === "athletes" && !what && method === "PUT") PEOPLE[who] = [body.name, body.country];
   if (!PEOPLE[who]) throw new Problem(401, "not-signed-in");
   if (area === "athletes" && !what) return person(who);
