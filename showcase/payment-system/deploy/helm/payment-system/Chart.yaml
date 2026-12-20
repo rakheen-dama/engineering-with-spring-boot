@@ -1,0 +1,10 @@
+apiVersion: v2
+name: payment-system
+description: >-
+  Copperbell, the payment-system showcase: gateway (UI + API), payment-service, card-vault, reconciliation-service,
+  webhook-service, Kafka Connect with Debezium, and optionally the two stand-ins for the outside world. Installs no data
+  store: Postgres, Kafka, the cache and the trace collector come from values and existing Secrets, so the same chart runs
+  on the local k3d cluster and in production.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

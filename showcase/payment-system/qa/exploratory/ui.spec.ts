@@ -2,12 +2,16 @@ import { execFileSync } from "node:child_process";
 import type { Page } from "@playwright/test";
 import { APPROVED, DECLINED } from "../support/cards";
 import { signInAs, paymentRow } from "../support/dashboard";
-import { SHOP_URL, password } from "../support/env";
+import { BASE_URL, SHOP_URL, password } from "../support/env";
 import { expect, test } from "../support/fixtures";
 import { PAID, UNKNOWN } from "../support/shop";
 import { container } from "../support/stack";
 
-const endSessions = () => execFileSync("docker", ["exec", container("redis"), "sh", "-c", "redis-cli --scan --pattern 'copperbell:session:*' | xargs -r redis-cli del"]);
+const endSessions = () =>
+  process.env.QA_ENV === "k3d"
+    ? execFileSync("kubectl", ["--context", process.env.KUBE_CONTEXT ?? "k3d-showcase", "-n", "showcase-payment-system", "exec", "deploy/valkey", "-c", "valkey", "--", "sh", "-c",
+        "export VALKEYCLI_AUTH=$VALKEY_PROBE_PASSWORD; valkey-cli --scan --pattern 'copperbell:session:*' | xargs -r valkey-cli del"])
+    : execFileSync("docker", ["exec", container("redis"), "sh", "-c", "redis-cli --scan --pattern 'copperbell:session:*' | xargs -r redis-cli del"]);
 
 test("a double click on Pay charges once", async ({ shop, operator }) => {
   const payment = await shop.open();
@@ -122,7 +126,7 @@ test("cancel clicked twice; then the customer pays the canceled order", async ({
 
 test("keyboard only: sign in, open a payment, cancel it; dark theme stays", async ({ browser, shop }) => {
   const payment = await shop.open();
-  const context = await browser.newContext({ baseURL: "http://localhost:31100", viewport: { width: 1440, height: 900 }, colorScheme: "dark" });
+  const context = await browser.newContext({ baseURL: BASE_URL, viewport: { width: 1440, height: 900 }, colorScheme: "dark" });
   const page = await context.newPage();
   await page.goto("/");
   const tabTo = async (what: string) => {
@@ -166,7 +170,7 @@ test("settlement run clicked twice, and an odd date", async ({ openAs }) => {
 });
 
 test("signing out while the page's requests are under way leaves a browser that can sign in again", async ({ browser }) => {
-  const context = await browser.newContext({ baseURL: "http://localhost:31100" });
+  const context = await browser.newContext({ baseURL: BASE_URL });
   const page = await context.newPage();
   await page.goto("/");
   for (let round = 0; round < 6; round++) {

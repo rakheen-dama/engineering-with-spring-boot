@@ -35,7 +35,7 @@ apps:
     lesson_services: [gateway, merchant, card-vault, payment-service, network, reconciliation-service, webhook-service]
     lesson_infra: [postgres, kafka, redis, debezium-connect, jaeger]
     ui_idea: "Merchant checkout with hosted card field; payments list with state machine; reconciliation report"
-    status: deploy-plan                      # first pass done 2026-12-18: 8/8 on Compose (qa/QA.md); k3d, Helm and DEPLOYMENT.md come in the second pass
+    status: done                             # 2026-12-18: 8/8 on Compose; 2026-12-20: 8/8 on k3d, two-pod and network-policy checks (qa/QA.md)
     approved_at: 2026-12-18
     may_commit: true
     source_commit: e45821e7910c75477c2e4d5dabb97663cd06a96f

@@ -67,8 +67,11 @@ stop_other() {
     local where="$1" what="$2"
     case "$where" in
         local) say "Stopping $what"; docker compose -p "$what" down ;;
+        # By the app's own script: it knows the order (Kafka's topics before Kafka). Called once per release; from the
+        # second time on there is nothing left to do.
         k3d) say "Uninstalling $what from $K3D_CONTEXT"
-             helm uninstall --kube-context "$K3D_CONTEXT" -n "${what%%/*}" "${what##*/}" --wait ;;
+             what="${what%%/*}"
+             "$REPO_ROOT/showcase/${what#showcase-}/deploy/k3d.sh" down </dev/null || die "could not uninstall $what" ;;
     esac
 }
 

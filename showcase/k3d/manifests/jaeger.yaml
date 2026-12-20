@@ -27,6 +27,11 @@ spec:
       containers:
         - name: jaeger
           image: jaegertracing/jaeger:2.23.0
+          # The newest 5,000 traces. Without a limit (it is 100,000) an outage under load, whose failed spans carry stack
+          # traces, got it OOM-killed (payment-system's QA: on compose 2026-12-18, here 2026-12-20).
+          args: ["--set=extensions.jaeger_storage.backends.some_storage.memory.max_traces=5000"]
+          env:
+            - { name: GOMEMLIMIT, value: 420MiB }
           ports:
             - { name: ui, containerPort: 16686 }
             - { name: otlp-http, containerPort: 4318 }

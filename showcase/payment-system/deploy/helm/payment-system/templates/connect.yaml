@@ -1,0 +1,121 @@
+{{- $v := .Values }}
+{{- $name := dict "root" . "name" "connect" }}
+{{- $security := .Values.kafka.security }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: connect
+  labels:
+    {{- include "pay.labels" . | nindent 4 }}
+    {{- include "pay.selector" $name | nindent 4 }}
+spec:
+  replicas: 1
+  strategy: { type: Recreate }           # never two: a second one would join the group and take part of the work over
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      {{- include "pay.selector" $name | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "pay.labels" . | nindent 8 }}
+        {{- include "pay.selector" $name | nindent 8 }}
+    spec:
+      serviceAccountName: payment-system
+      automountServiceAccountToken: false
+      # Needed here: the image turns every variable CONNECT_* into a worker setting, and for a Service named connect
+      # Kubernetes would add CONNECT_PORT, CONNECT_SERVICE_HOST and more.
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        {{- toYaml $v.podSecurityContext | nindent 8 }}
+        runAsUser: 1001                  # the image's user `kafka`, by number so that runAsNonRoot can tell
+      containers:
+        - name: connect
+          image: {{ $v.connect.image }}
+          imagePullPolicy: IfNotPresent
+          # Load one of the image's 13 connectors instead of all. The plugin path names the folder that HOLDS plugins,
+          # hence a folder with one link (compose.yaml has the measurements).
+          command:
+            - bash
+            - -c
+            - mkdir -p /tmp/plugins && ln -sfn /kafka/connect/debezium-connector-postgres /tmp/plugins/ && exec /docker-entrypoint.sh start
+          ports:
+            - { name: rest, containerPort: {{ $v.connect.port }} }
+          env:
+            - { name: BOOTSTRAP_SERVERS, value: {{ $v.kafka.bootstrapServers | quote }} }
+            - { name: GROUP_ID, value: {{ $v.connect.groupId }} }
+            - { name: REST_PORT, value: {{ $v.connect.port | quote }} }
+            - { name: CONFIG_STORAGE_TOPIC, value: connect_configs }
+            - { name: OFFSET_STORAGE_TOPIC, value: connect_offsets }
+            - { name: STATUS_STORAGE_TOPIC, value: connect_statuses }
+            - { name: CONNECT_CONFIG_STORAGE_REPLICATION_FACTOR, value: {{ $v.kafka.replicationFactor | quote }} }
+            - { name: CONNECT_OFFSET_STORAGE_REPLICATION_FACTOR, value: {{ $v.kafka.replicationFactor | quote }} }
+            - { name: CONNECT_STATUS_STORAGE_REPLICATION_FACTOR, value: {{ $v.kafka.replicationFactor | quote }} }
+            # Save the source position every second: Debezium confirms a WAL position to the slot only after that.
+            - { name: OFFSET_FLUSH_INTERVAL_MS, value: "1000" }
+            - { name: HEAP_OPTS, value: {{ $v.connect.heapOptions | quote }} }
+            # The connector's config holds the placeholder ${env:PAYMENTS_CDC_PASSWORD}; Connect fills it in from here,
+            # so the password is neither in its config topic nor in its REST API. Only this variable may be read that way.
+            - name: PAYMENTS_CDC_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ $v.secrets.prefix }}db-payments-cdc, key: password } }
+            - { name: CONNECT_CONFIG_PROVIDERS, value: env }
+            - { name: CONNECT_CONFIG_PROVIDERS_ENV_CLASS, value: org.apache.kafka.common.config.provider.EnvVarConfigProvider }
+            - { name: CONNECT_CONFIG_PROVIDERS_ENV_PARAM_ALLOWLIST_PATTERN, value: PAYMENTS_CDC_PASSWORD }
+            - { name: CONNECT_PLUGIN_PATH, value: /tmp/plugins }
+            {{- if ne $security.protocol "PLAINTEXT" }}
+            # The worker's own topics, and the producer the connector writes with (it doesn't inherit the worker's).
+            {{- range $prefix := list "CONNECT_" "CONNECT_PRODUCER_" }}
+            - { name: {{ $prefix }}SECURITY_PROTOCOL, value: {{ $security.protocol }} }
+            {{- with $security.saslMechanism }}
+            - { name: {{ $prefix }}SASL_MECHANISM, value: {{ . }} }
+            {{- end }}
+            {{- with $security.jaasSecret }}
+            - name: {{ $prefix }}SASL_JAAS_CONFIG
+              valueFrom: { secretKeyRef: { name: {{ . }}, key: sasl.jaas.config } }
+            {{- end }}
+            {{- end }}
+            {{- end }}
+          startupProbe:
+            httpGet: { path: /, port: rest }
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            httpGet: { path: /, port: rest }
+            periodSeconds: 20
+            timeoutSeconds: 10
+            failureThreshold: 6          # slow while Kafka is away; a restart wouldn't help it then
+          readinessProbe:
+            httpGet: { path: /connectors, port: rest }
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            {{- toYaml $v.connect.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml $v.containerSecurityContext | nindent 12 }}
+          volumeMounts:                  # the start script writes its config, and Kafka's tools their logs
+            - { name: tmp, mountPath: /tmp }
+            - { name: config, mountPath: /kafka/config }
+            - { name: data, mountPath: /kafka/data }
+            - { name: logs, mountPath: /kafka/logs }
+      volumes:
+        - { name: tmp, emptyDir: {} }
+        - { name: config, emptyDir: {} }
+        - { name: data, emptyDir: {} }
+        - { name: logs, emptyDir: {} }
+---
+# Its REST API has no login: the NetworkPolicy lets payment-service in, and nobody else.
+apiVersion: v1
+kind: Service
+metadata:
+  name: connect
+  labels:
+    {{- include "pay.labels" . | nindent 4 }}
+    {{- include "pay.selector" $name | nindent 4 }}
+spec:
+  selector:
+    {{- include "pay.selector" $name | nindent 4 }}
+  ports:
+    - { name: rest, port: {{ $v.connect.port }}, targetPort: rest }

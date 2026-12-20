@@ -48,6 +48,7 @@ spec:
 # - An escaped slash (%2F, %5C) reaches the app unchanged. Envoy's default answered a bare 307 to the unescaped,
 #   dot-normalized path, so the edge rewrote what the client asked for (acct_x%2F..%2Facct_y became acct_y). The app
 #   refuses such a path itself (400 ProblemDetail), on k3d as with compose.
+# - So does a doubled slash. Envoy's default turned //x into /x (QA 2026-12-20, payment-system on k3d).
 # - Request headers up to 60 KiB pass (Envoy's default, written down here): not lower than an app's own limit
 #   (Tomcat's 8 KB, answered 431 ProblemDetail by the app). Larger ones get Envoy's own plain-text 431.
 apiVersion: gateway.envoyproxy.io/v1alpha1
@@ -62,5 +63,6 @@ spec:
       name: showcase
   path:
     escapedSlashesAction: KeepUnchanged
+    disableMergeSlashes: true
   headers:
     maxRequestHeaderLimit: 60Ki

@@ -1,0 +1,69 @@
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaNodePool
+metadata:
+  name: dual-role
+  labels:
+    {{- include "data.labels" . | nindent 4 }}
+    strimzi.io/cluster: {{ .Values.kafka.cluster }}
+spec:
+  replicas: 1                          # one node, broker and controller (KRaft); production: managed Kafka, RF 3
+  roles: [controller, broker]
+  storage:
+    type: jbod
+    volumes:
+      - id: 0
+        type: persistent-claim
+        size: {{ .Values.kafka.storage }}
+        deleteClaim: true              # goes with the release, like Postgres's: Connect's saved position and the
+        kraftMetadata: shared          # replication slot must be lost together or not at all
+  resources:
+    {{- toYaml .Values.kafka.resources | nindent 4 }}
+  jvmOptions:
+    "-Xms": {{ .Values.kafka.heap }}
+    "-Xmx": {{ .Values.kafka.heap }}
+---
+apiVersion: kafka.strimzi.io/v1
+kind: Kafka
+metadata:
+  name: {{ .Values.kafka.cluster }}
+  labels:
+    {{- include "data.labels" . | nindent 4 }}
+spec:
+  kafka:
+    version: {{ .Values.kafka.version }}
+    metadataVersion: {{ .Values.kafka.metadataVersion }}
+    listeners:
+      - name: plain
+        port: 9092
+        type: internal
+        tls: false
+        networkPolicyPeers:            # Strimzi writes the NetworkPolicy; without this, every pod may connect
+          {{- include "data.clients" .Values.kafka.clients | nindent 10 }}
+    config:
+      offsets.topic.replication.factor: 1
+      transaction.state.log.replication.factor: 1
+      transaction.state.log.min.isr: 1
+      default.replication.factor: 1
+      min.insync.replicas: 1
+      auto.create.topics.enable: false   # topics are the KafkaTopic resources below; Connect creates its own by itself
+  entityOperator:
+    topicOperator:
+      resources:
+        {{- toYaml .Values.kafka.topicOperator.resources | nindent 8 }}
+---
+{{- range .Values.kafka.topics }}
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: {{ .name }}                    # a Kubernetes name takes no underscore, the topic has one
+  labels:
+    {{- include "data.labels" $ | nindent 4 }}
+    strimzi.io/cluster: {{ $.Values.kafka.cluster }}
+spec:
+  topicName: {{ .topicName }}
+  partitions: {{ $.Values.kafka.topicPartitions }}
+  replicas: 1
+  config:
+    retention.ms: {{ $.Values.kafka.topicRetentionMs | int64 }}
+---
+{{- end }}

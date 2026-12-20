@@ -1,0 +1,263 @@
+# Defaults shared by every environment. ../../values-local.yaml (k3d) and ../../values-production.yaml (documented,
+# never installed) override what differs. The defaults are production's where the two disagree.
+
+environment: production            # SHOWCASE_ENV: the badge in the UI's top bar
+
+image:
+  registry: ""                     # empty: the images imported into k3d (showcase-payment-system/<service>)
+  repository: showcase-payment-system   # <registry>/<repository>/<service>:<tag>
+  tag: latest
+  pullPolicy: IfNotPresent
+
+# The route from the cluster's Gateway (Gateway API) to the entry point.
+route:
+  hostname: pay.example.com
+  parentRef: { name: showcase, namespace: envoy-gateway-system }
+  requestTimeout: 30s              # longer than the gateway service's own 15 s and the demo shop's 20 s
+
+publicUrl: https://pay.example.com # the same address as a browser sees it
+sessionCookieSecure: true          # false only where the address is plain HTTP (k3d)
+apiDocs: false                     # OpenAPI and Swagger UI, the operator's API included
+
+jaegerUrl: ""                      # where the UI's trace links go
+lessonUrl: https://github.com/rakheen-dama/engineering-with-spring-boot/tree/main/system-designs/payment-system
+
+observability:
+  otlpTracesEndpoint: http://otel-collector.observability:4318/v1/traces
+  otlpPort: 4318                   # the endpoint's port: what the NetworkPolicies allow
+  tracingSampling: "0.1"
+  logFormat: ecs                   # JSON lines with the trace id
+
+# Existing Secrets. Locally the payment-system-data chart makes them; in production an external secrets manager does.
+#   <prefix>db-<database>           keys username, password (payments, vault, reconciliation, webhooks, payments-cdc)
+#   <prefix>cache, vault, payments, webhooks, callers, dashboard, shop: keys named after the environment variables
+#                                   (secretEnv and standInSecretEnv under `services` say who reads which)
+secrets:
+  prefix: copperbell-
+
+database:
+  port: 5432                       # also what the NetworkPolicies allow
+  jdbcParams: ""                   # appended to every JDBC URL, e.g. sslmode=verify-full
+  # The server of each service's database. The card vault has one of its own.
+  hosts:
+    payments: postgres.example.internal
+    reconciliation: postgres.example.internal
+    webhooks: postgres.example.internal
+    vault: vault-postgres.example.internal
+
+cache:
+  host: cache.example.internal
+  port: 6379
+  tls: false
+
+kafka:
+  bootstrapServers: kafka.example.internal:9092
+  port: 9092                       # the brokers' port in bootstrapServers: what the NetworkPolicies allow
+  replicationFactor: 3             # of the topics that Connect and Debezium make for themselves
+  manageTopics: true               # the two change topics are made outside the app (Strimzi KafkaTopic, Terraform)
+  # Client security, for the services through Spring Boot's own properties and for Connect through its worker config.
+  # PLAINTEXT on k3d; SASL_SSL with SCRAM on a managed cluster. jaasSecret names an existing Secret whose key
+  # sasl.jaas.config holds the SCRAM login line (no "@" in its password: Connect's image puts it through sed).
+  security:
+    protocol: PLAINTEXT
+    saslMechanism: ""
+    jaasSecret: ""
+
+# The card network as card-vault and reconciliation-service reach it. With standIns.enabled it is the stand-in; without,
+# url is required.
+cardNetwork:
+  url: ""
+  port: 443
+
+# The outside world, played by two services (card-network, demo-shop): on for the local showcase, never in production.
+# When on, the gateway gets its /api/demo routes, payment-service makes the two demo merchants, and webhook-service may
+# call the shop although it has a private address.
+standIns:
+  enabled: false
+  shopHostname: shop.example.com   # the shop's own host: never the dashboard's, whose cookie it would get
+  shopUrl: https://shop.example.com
+
+vault:
+  shopOrigins: []                  # pages that may embed the card fields (CSP frame-ancestors); the stand-in is added
+  maxConcurrentCharges: 256        # per pod. All vault pods together must hold what all payment-service pods can send
+                                   # (256 each), or recorded charges are turned away
+
+settlement:
+  margin: 10m                      # a payment younger than this at the cutoff is left for the next file
+
+webhooks:
+  retry: { maxAttempts: 15, base: 30s, cap: 6h }
+
+# A pod that is stopped goes on serving this long before it begins to shut down: the time it takes until every node and the
+# Gateway have stopped sending it requests.
+preStopSeconds: 5
+
+podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile: { type: RuntimeDefault }
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true     # Tomcat's work files go to the /tmp emptyDir
+  capabilities: { drop: [ALL] }
+
+# One entry per Spring Boot workload.
+#   port, managementPort    every actuator is on a port of its own, so no route reaches it
+#   calls                   the services it calls: the NetworkPolicies of both ends are made from this, and nothing else
+#                           in the chart may contradict it. Stand-ins drop out when they aren't installed
+#   database, envPrefix     its database, also its role's name (a key of database.hosts) and the prefix of its <PREFIX>_DB_* variables
+#   secretEnv               Secret suffix -> the variables read from it (the keys have the same names)
+#   standInSecretEnv        the same, only with standIns.enabled
+#   resources               a CPU request and no CPU limit: see DEPLOYMENT.md, "CPU limits". Memory is limited
+#   javaToolOptions         sizes every JVM region, so that Paketo's memory calculator fits the limit (as in compose)
+services:
+  gateway:
+    replicas: 2
+    port: 8080
+    managementPort: 8081
+    calls: [payment-service, card-vault, reconciliation-service, webhook-service, card-network, demo-shop]
+    cache: true
+    secretEnv:
+      cache: [REDIS_PASSWORD]
+      callers: [GATEWAY_TO_PAYMENTS_TOKEN, GATEWAY_TO_VAULT_TOKEN, GATEWAY_TO_RECONCILIATION_TOKEN, GATEWAY_TO_WEBHOOKS_TOKEN]
+      dashboard: [DASHBOARD_DEMO_PASSWORD, DASHBOARD_OTHER_PASSWORD, DASHBOARD_OPERATOR_PASSWORD]
+    standInSecretEnv:
+      callers: [GATEWAY_TO_NETWORK_TOKEN, GATEWAY_TO_SHOP_TOKEN]
+    autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 4, cpu: 70 }
+    resources:
+      requests: { cpu: 250m, memory: 512Mi }
+      limits: { memory: 512Mi }
+    javaToolOptions: -Xmx192m -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=48m -Xss512k -XX:MaxDirectMemorySize=32m
+  payment-service:
+    replicas: 2
+    port: 8080
+    managementPort: 8081
+    calls: [card-vault, connect]
+    database: payments
+    envPrefix: PAYMENTS
+    kafka: true
+    secretEnv:
+      payments: [PAYMENTS_SECRETS_KEY]
+      callers: [PAYMENTS_TO_VAULT_TOKEN, GATEWAY_TO_PAYMENTS_TOKEN, RECONCILIATION_TO_PAYMENTS_TOKEN]
+    standInSecretEnv:
+      shop: [SHOP_SECRET_KEY]
+    autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 4, cpu: 70 }
+    resources:
+      requests: { cpu: 250m, memory: 512Mi }
+      limits: { memory: 512Mi }
+    javaToolOptions: -Xmx224m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=40m -Xss512k
+  card-vault:
+    replicas: 2
+    port: 8080
+    managementPort: 8081
+    calls: [card-network]
+    callsCardNetwork: true
+    database: vault
+    envPrefix: VAULT
+    secretEnv:
+      vault: [VAULT_DATA_KEY]
+      callers: [VAULT_TO_NETWORK_TOKEN, GATEWAY_TO_VAULT_TOKEN, PAYMENTS_TO_VAULT_TOKEN]
+    autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 4, cpu: 70 }
+    resources:
+      requests: { cpu: 250m, memory: 448Mi }
+      limits: { memory: 448Mi }
+    javaToolOptions: -Xmx160m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=40m -Xss512k
+  reconciliation-service:
+    replicas: 2                    # three partitions, inquiries claimed with a lease, one settlement run at a time
+    port: 8080
+    managementPort: 8081
+    calls: [payment-service, card-network]
+    callsCardNetwork: true
+    database: reconciliation
+    envPrefix: RECONCILIATION
+    kafka: true
+    secretEnv:
+      callers: [RECONCILIATION_TO_PAYMENTS_TOKEN, RECONCILIATION_TO_NETWORK_TOKEN, GATEWAY_TO_RECONCILIATION_TOKEN]
+    resources:
+      requests: { cpu: 250m, memory: 384Mi }
+      limits: { memory: 384Mi }
+    javaToolOptions: -Xmx160m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=40m -Xss512k
+  webhook-service:
+    replicas: 2
+    port: 8080
+    managementPort: 8081
+    calls: [demo-shop]
+    internetEgress: true           # merchants' endpoints; nothing else in the chart may leave the cluster's networks
+    database: webhooks
+    envPrefix: WEBHOOKS
+    kafka: true
+    secretEnv:
+      webhooks: [WEBHOOKS_SECRETS_KEY]
+      callers: [GATEWAY_TO_WEBHOOKS_TOKEN]
+    autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 4, cpu: 70 }
+    resources:
+      requests: { cpu: 250m, memory: 384Mi }
+      limits: { memory: 384Mi }
+    javaToolOptions: -Xmx160m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=40m -Xss512k
+  card-network:
+    standIn: true
+    replicas: 1
+    port: 8080
+    managementPort: 8081
+    calls: []
+    database: cardnetwork
+    envPrefix: CARDNETWORK
+    secretEnv:
+      callers: [VAULT_TO_NETWORK_TOKEN, RECONCILIATION_TO_NETWORK_TOKEN, GATEWAY_TO_NETWORK_TOKEN]
+    resources:
+      requests: { cpu: 100m, memory: 352Mi }
+      limits: { memory: 352Mi }
+    javaToolOptions: -Xmx128m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=40m -Xss512k
+  demo-shop:
+    standIn: true
+    replicas: 1
+    port: 8080
+    managementPort: 8081
+    calls: [gateway]
+    database: shop
+    envPrefix: SHOP
+    secretEnv:
+      shop: [SHOP_SECRET_KEY]
+      callers: [GATEWAY_TO_SHOP_TOKEN]
+    resources:
+      requests: { cpu: 100m, memory: 352Mi }
+      limits: { memory: 352Mi }
+    javaToolOptions: -Xmx128m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=40m -Xss512k
+
+# Kafka Connect with Debezium's Postgres connector: the same image as compose. A Deployment rather than Strimzi's
+# KafkaConnect, because payment-service registers the connector over Connect's REST API and restarts it when it fails.
+# It keeps its state in Kafka, so the pod can be replaced at any time. One pod: the connector has one task, and payments
+# don't wait for it.
+connect:
+  image: quay.io/debezium/connect:3.7.1.Final
+  port: 8083
+  groupId: payment-system
+  heapOptions: -Xms256m -Xmx384m
+  # The database as Connect reaches it; its role payments_cdc reads the password from <prefix>db-payments-cdc.
+  databaseHost: postgres.example.internal
+  resources:
+    requests: { cpu: 250m, memory: 1Gi }
+    limits: { memory: 1Gi }
+
+networkPolicy:
+  enabled: true
+  # Where the Gateway's proxy runs: the only source allowed to call the entry point from outside the namespace.
+  gatewayNamespace: envoy-gateway-system
+  # Peers of the data stores, the card network and the trace collector (NetworkPolicyPeer lists). An empty list that is
+  # needed stops the rendering: Kubernetes would read it as "anywhere".
+  postgres: []                     # every database but the vault's
+  vaultPostgres: []                # card-vault's alone
+  kafka: []
+  cache: []
+  metrics: []                      # who may scrape the actuators; empty: nobody
+  cardNetwork: []                  # without the stand-ins: the real network's addresses
+  otlp:
+    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: observability } }
+  # Webhooks go to the internet, never to private ranges (webhook-service's own check at connect time refuses the same;
+  # this is the second wall).
+  internetExcept:
+    - 10.0.0.0/8
+    - 172.16.0.0/12
+    - 192.168.0.0/16
+    - 169.254.0.0/16
+    - 100.64.0.0/10
+    - 127.0.0.0/8

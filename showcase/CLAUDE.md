@@ -69,13 +69,22 @@ a React UI and a deployment plan. The lesson modules are the *story*; the showca
   - `manifests/gateway.yaml`: GatewayClass `envoy` and the one Gateway, `showcase` in `envoy-gateway-system`, port 80
     for `*.localhost`, routes from every namespace. Each app adds an `HTTPRoute` for `<id>.localhost`. Its
     `ClientTrafficPolicy` `showcase-clients` keeps escaped slashes (`%2F`) unchanged, so the app refuses them itself
-    as it does under compose (Envoy's default answered a 307 to the unescaped, normalized path), and states the
+    as it does under compose (Envoy's default answered a 307 to the unescaped, normalized path), does the same for
+    doubled slashes, and states the
     header limit (60 KiB, above an app's 8 KB, so the app answers its own 431).
 - **An app on k3d:** namespace `showcase-<id>`; charts `helm/<id>` (the app) and `helm/<id>-data` (local data
   stores, which also creates the Secrets the app chart reads); `deploy/k3d.sh up [--replace] [--no-build] | down |
   reset | status` runs the documented commands (images, `k3d image import`, data chart, app chart, health) and
   refuses while another showcase app runs, like `run.sh`. Pods carry `app.kubernetes.io/name=<service>`, which the
-  QA template's `infra.ts` uses.
+  QA template's `infra.ts` uses. Learned with payment-system (its `deploy/` is the fullest example):
+  - **No CPU limits,** only requests (and memory limits). A limit of one CPU throttled the services in up to 26% of the periods.
+  - **Readiness without the database and the cache** (health group `traffic`, set from the chart), so an outage is
+    answered by the app and not by the Gateway.
+  - **CloudNativePG gives `CONNECT` on a database to its owner only:** any other role (Debezium's) needs
+    `permissions.connect` on the `Database` resource.
+  - **`enableServiceLinks: false`.** Kubernetes' `<SERVICE>_PORT` variables collide with images that read their settings
+    from variables (Kafka Connect's `CONNECT_*`).
+  - **Valkey** is a release of its own, from the official chart's archive (pinned, its digest checked by `k3d.sh`).
 - **Health for `run.sh`:** containers built by Paketo have no shell tools, so compose healthchecks cover only the
   infra. The entry point answers `/api/system/health` from every service's readiness probe; `up` waits for it.
 
