@@ -23,7 +23,7 @@ protobuf-plugin = "0.10.1"
 boot-protobuf = "4.36.2"
 boot-grpc = "1.84.1"
 # The api-gateway module: Spring Cloud 2026.0.x is built against Boot 4.2.0 (Gateway 5.1.0).
-spring-cloud = "2026.0.0"
+spring-cloud = "2026.0.1"
 # The Bucket4j version Spring Cloud Gateway 5.1.0 itself depends on.
 bucket4j = "8.23.0"
 # ML system design modules serve their exported models in the JVM (Python trains with onnxruntime 1.32.0 too).
