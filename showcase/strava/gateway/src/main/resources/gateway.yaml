@@ -5,6 +5,8 @@ server:
   port: ${PORT:31100}
   shutdown: graceful
   tomcat:
+    connection-timeout: 5s         # a phone that goes silent in the middle of a request or of its answer (and SlowPhones)
+    keep-alive-timeout: 60s        # between two requests silence is no fault
     accept-count: 1024             # a burst of new connections waits instead of losing its first packets
     max-swallow-size: 4MB          # a body refused for its size is read to its end, so the answer arrives
 
@@ -25,6 +27,9 @@ spring:
   mvc:
     problemdetails:
       enabled: true                                # errors are RFC 9457 ProblemDetail
+  servlet:
+    multipart:
+      enabled: false                               # a body is passed on as it comes, whatever it says it is
   http:
     clients:                                       # every routed call; none is retried at the edge
       connect-timeout: 2s                          # longer than TCP's first retransmission (1 s)
@@ -111,4 +116,7 @@ api:
   max-body-size: ${API_MAX_BODY_SIZE:64KB}           # larger request bodies are refused with 413 (BodyLimit)
   max-points-body-size: ${API_MAX_POINTS_BODY_SIZE:512KB}       # the same for PUT .../points/{first}: 5,000 points are 170 KB
   max-concurrent-requests: ${API_MAX_CONCURRENT_REQUESTS:200}   # a request held here costs about 0.2 MB of heap
-  max-requests-per-service: ${API_MAX_REQUESTS_PER_SERVICE:60}  # of those; three frozen services still leave 20 for the page
+  max-requests-per-service: ${API_MAX_REQUESTS_PER_SERVICE:60}  # of those; three frozen services still leave 20 for the page.
+                                                     # Half of them at most for requests with a body (ServiceShare)
+  max-body-time: 15s                                 # waiting for a body, all in all; a phone gives up then too
+  max-answer-time: 30s                               # from an answer's first byte to its last (SlowPhones)

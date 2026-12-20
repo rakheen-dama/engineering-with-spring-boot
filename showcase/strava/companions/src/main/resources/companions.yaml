@@ -72,6 +72,7 @@ companions:
   save-backoff: 500ms                                # doubled each time, with jitter
   save-again-every: 5s
   live-timeout: 2s
+  live-every: 5s                                     # an update also when nothing has happened
   history-days: 10
 
 callers:                                                 # who may call this service (CallerRules says what)
