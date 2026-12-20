@@ -21,7 +21,7 @@ export function Boards() {
   const mine = useLive<Items<Athlete>>(`/api/athletes?ids=${me}`, (a) => (a ? null : 10_000));
   const friends = useLive<Items<Friend>>("/api/friends", (f) => (f ? null : 10_000));
   const countries = [...new Set([...(mine.data?.items ?? []), ...(friends.data?.items ?? []).filter((f) => f.status === "friends").map((f) => f.athlete)].map((a) => a.country))];
-  const board = useLive<Board>(`/api/leaderboards/${type}?region=${region}&window=${window}&limit=20`, (_, error) => (outage(error) ? 2000 : 10_000));
+  const board = useLive<Board>(`/api/leaderboards/${type}?region=${region}&window=${window}&limit=20`, (_, error) => (outage(error) ? 2000 : 5000)); // an outage is told within 10 s (J5.2)
   // Never an old or a partial board: while it can't be read, it isn't shown.
   const there = board.error === null ? board.data : null;
   const state = there ? "there" : board.error === null ? "asking" : board.error instanceof ApiError && board.error.code === "being-rebuilt" ? "being-rebuilt" : "unavailable";

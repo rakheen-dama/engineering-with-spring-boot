@@ -1,21 +1,31 @@
 package com.engineeringwithspringboot.showcase.strava.activity.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import com.engineeringwithspringboot.showcase.strava.activity.support.ActivityTest;
 import com.engineeringwithspringboot.showcase.strava.activity.support.Api;
 import com.engineeringwithspringboot.showcase.strava.activity.support.Refused.Code;
 import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.UUID;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalManagementPort;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.client.RestClient;
 
 /** The doors: known callers on their own paths only, plain paths, and an error with a code for everything. */
+@ExtendWith(OutputCaptureExtension.class)
 class ErrorsTest extends ActivityTest {
 
     private static final String GATEWAY = Api.GATEWAY;
@@ -46,6 +56,28 @@ class ErrorsTest extends ActivityTest {
         api.send("GET", ada, "/api/feed", null, "X-Long", "x".repeat(20_000)).isProblem(431, "headers-too-large");
         var refused = api.get(ada, "/api/feed?limit=somebodys-secret");
         assertThat(refused.body().toString()).doesNotContain("somebodys-secret", "/api/feed");
+    }
+
+    /** A phone that loses its signal in the middle of an upload is nobody's fault: no line in the log for it, and nothing kept of it. */
+    @Test
+    void anUploadThatBreaksOffIsNoWarning(CapturedOutput output) throws Exception {
+        var ada = athlete();
+        var id = new UUID(System.currentTimeMillis() << 16 | 0x7000, 0x8000_0000_0000_0001L);
+        for (int i = 0; i < 3; i++) {
+            try (var phone = new Socket()) {
+                phone.connect(new InetSocketAddress("127.0.0.1", port));
+                phone.getOutputStream().write(("PUT /api/athletes/" + ada + "/activities/" + id + "/points/0 HTTP/1.1\r\nHost: a\r\n"
+                        + "X-Caller-Token: " + GATEWAY + "\r\nX-Athlete-Id: " + ada + "\r\nContent-Type: application/json\r\n"
+                        + "Content-Length: 34000\r\n\r\n{\"lat\":[" + "1,".repeat(3_000)).getBytes(StandardCharsets.US_ASCII));
+                phone.getOutputStream().flush();
+                Thread.sleep(200);
+                phone.setSoLinger(true, 0);                                  // a reset, as from a phone that is gone
+            }
+        }
+        api.get(ada, "/api/feed").ok();
+        await().during(Duration.ofSeconds(2)).atMost(Duration.ofSeconds(3))
+                .until(() -> output.getAll().lines().noneMatch(line -> line.contains(" WARN ") && line.contains("ApiErrors")));
+        assertThat(chunks(ada)).isZero();
     }
 
     /** contracts/README.md, "Error codes": the same status and the same words. */

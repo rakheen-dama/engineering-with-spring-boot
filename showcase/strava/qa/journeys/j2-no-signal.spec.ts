@@ -1,7 +1,7 @@
 import { expect, test } from "../support/fixtures";
 import type { Point } from "../support/geo";
 import { isEmpty, written } from "../support/journal";
-import { compare, lost, lostInCrash } from "../support/rider";
+import { compare, goneOn, lostInCrash } from "../support/rider";
 import { TEXT } from "../support/screen";
 
 // ACCEPTANCE.md J2. No signal, and the phone dies.
@@ -15,13 +15,7 @@ test("J2 no signal, and the phone dies", async ({ journey }) => {
   let given: typeof rider.recorded = [];
   let reopened: ReturnType<typeof written>;
   /** A copy that should have all of the ride: what was found after the crash as it was found, and all that was given since. */
-  const wholeRide = (points: Point[]) => {
-    const since = rider.recorded.slice(given.length);
-    const [before, after] = [points.slice(0, points.length - since.length), points.slice(points.length - since.length)];
-    expect(before, "what was found in the journal after the crash is still there").toEqual(reopened.points);
-    expect(lostInCrash(before, given, killed), "what was given before the crash").toBeNull();
-    expect(lost(after, since), "of what was given after the crash nothing is missing").toBeNull();
-  };
+  const wholeRide = (points: Point[]) => expect(goneOn(points, reopened.points, given, killed, rider.recorded.slice(given.length))).toBeNull();
 
   await test.step("1. 20 s online, 40 s offline, the tab dies, the page is opened again", async () => {
     id = await phone.start({ type: "RIDE" });

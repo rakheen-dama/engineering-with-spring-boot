@@ -174,7 +174,7 @@ Every 503 has `Retry-After: 1` (seconds; `being-rebuilt`: 2). `busy`: too many r
 | relay → Kafka | 5 s | again every 200 ms |
 | consumers | – | events.md |
 
-**Polling by the page:** following, every 2 s; friends who are out and the companions, every 5 s; the feed, friends and the open board, every 10 s, boards every 2 s while they answer 503; a route that couldn't be loaded, every 5 s. Nothing while the tab is
+**Polling by the page:** following, every 2 s; friends who are out and the companions, every 5 s; the feed and friends, every 10 s; the open board every 5 s, and every 2 s while it answers 503 (so that it says within 10 s that the boards are away, J5.2); a route that couldn't be loaded, every 5 s. Nothing while the tab is
 hidden, at once when it is shown again. Recording, live updates and saving go on in a hidden tab.
 
 ## Facts

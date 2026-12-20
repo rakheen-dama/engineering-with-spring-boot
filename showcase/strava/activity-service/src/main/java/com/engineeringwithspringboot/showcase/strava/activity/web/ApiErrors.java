@@ -6,6 +6,7 @@ import com.engineeringwithspringboot.showcase.strava.activity.support.Refused;
 import com.engineeringwithspringboot.showcase.strava.activity.support.Refused.Code;
 import io.micrometer.tracing.Tracer;
 import jakarta.servlet.http.HttpServletRequest;
+import java.io.IOException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -111,6 +112,9 @@ class ApiErrors extends ResponseEntityExceptionHandler {
         if (BodyLimit.exceeded(ex)) {
             return handleExceptionInternal(ex, problem(Code.BODY_TOO_LARGE), headers, Code.BODY_TOO_LARGE.status(), request);
         }
+        if (brokeOff(ex)) {
+            return null;                                  // the phone is gone, with its signal: nobody hears an answer, and it is no fault
+        }
         for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
             if (cause instanceof MismatchedInputException mismatch && !mismatch.getPath().isEmpty()) {
                 return invalid(ex, List.of(new FieldProblem(path(mismatch), message(mismatch))), headers, request);
@@ -120,6 +124,15 @@ class ApiErrors extends ResponseEntityExceptionHandler {
             }
         }
         return invalid(ex, List.of(new FieldProblem("body", "must be the JSON that this address takes")), headers, request);
+    }
+
+    private static boolean brokeOff(Throwable ex) {
+        for (var cause = ex; cause != null; cause = cause.getCause()) {
+            if (cause instanceof IOException) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Every problem leaves with a code and our text: Spring's repeat the path, the method or the type. */

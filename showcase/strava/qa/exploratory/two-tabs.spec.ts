@@ -1,6 +1,6 @@
 import { expect, test } from "../support/fixtures";
 import { written } from "../support/journal";
-import { lost, lostInCrash } from "../support/rider";
+import { goneOn, lostInCrash } from "../support/rider";
 import { Fellmark } from "../support/screen";
 
 // Two tabs on one phone: one records, the other says so and can't; once the first is dead the second takes over, and nothing is doubled.
@@ -33,7 +33,5 @@ test("two tabs recording", async ({ journey }) => {
   await journey.saved(phone, id, Date.now() + 10_000);
   const route = await ada.route("ada", id);
   if (had.points.length) expect(route, "the server has what the phone had").toEqual(had.points);
-  const since = rider.recorded.slice(before.length);
-  expect(route.slice(0, points.length), "what the first tab had written").toEqual(points);
-  expect(lost(route.slice(points.length), since), "and all that the second one recorded").toBeNull();
+  expect(goneOn(route, points, before, killed, rider.recorded.slice(before.length)), "what the first tab had written, and all that the second one recorded").toBeNull();
 });

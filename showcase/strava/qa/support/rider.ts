@@ -145,3 +145,17 @@ export function lostInCrash(copy: Point[], given: Fed[], killed: number): string
   if (oldest) return `one is missing from ${((killed - oldest.at) / 1000).toFixed(1)} s before the kill`;
   return invented.length || outOfOrder ? lost(copy, given) : null;
 }
+
+/**
+ * J2: a copy of a ride that went on after a crash, from what was `found` in the journal then: all of that, then everything given `since`. In between
+ * one more point is right: a browser that is asked to watch reports where it is once more, so the last position given before the kill comes back, with
+ * its own time, if the crash had cost it.
+ */
+export function goneOn(copy: Point[], found: Point[], given: Fed[], killed: number, since: Fed[]): string | null {
+  const gone = found.findIndex((p, i) => p.lat !== copy[i]?.lat || p.lon !== copy[i]?.lon || p.at !== copy[i]?.at);
+  if (gone >= 0) return `#${gone} of what was found after the crash isn't there any more`;
+  const rest = copy.slice(found.length);
+  const last = given.at(-1)!;
+  const back = rest.length > 0 && compare(found, given).missing.includes(last) && compare(rest.slice(0, 1), [last]).missing.length === 0 ? 1 : 0;
+  return lostInCrash(found, given, killed) ?? lost(rest.slice(back), since);
+}

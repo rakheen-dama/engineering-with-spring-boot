@@ -6,6 +6,7 @@ import static org.awaitility.Awaitility.await;
 import com.engineeringwithspringboot.showcase.strava.companions.support.App;
 import com.engineeringwithspringboot.showcase.strava.companions.support.PublicApi;
 import com.engineeringwithspringboot.showcase.strava.companions.support.PublicApi.Reply;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -51,6 +52,15 @@ class SeedingTest {
             assertThat(api.requests("PUT", "/api/(friends|athletes)/[a-z]+")).isEmpty();
             assertThat(api.requests("PUT", ".*/points/.*")).as("asked first").isEmpty();
             assertThat(api.requests("PUT", ".*/activities/[^/]*")).hasSize(there);
+        }
+    }
+
+    /** Each activity has an address of its own: as a label, every one would be a new series for Prometheus, for good. */
+    @Test
+    void addressesAreNoLabelsOfTheMetrics() {
+        try (var app = new App(api, folder).seeded()) {
+            assertThat(app.context.getBean(MeterRegistry.class).find("http.client.requests").timers())
+                    .isNotEmpty().extracting(timer -> timer.getId().getTag("uri")).containsOnly("none");
         }
     }
 

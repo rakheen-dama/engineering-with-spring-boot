@@ -3,6 +3,7 @@ package com.engineeringwithspringboot.showcase.strava.companions.saving;
 import com.engineeringwithspringboot.showcase.strava.companions.CompanionsProperties;
 import com.engineeringwithspringboot.showcase.strava.companions.support.Link;
 import java.io.IOException;
+import java.net.URI;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.concurrent.ThreadLocalRandom;
@@ -68,7 +69,8 @@ public class Fellmark {
 
     private Answer send(RestClient client, Link link, String athleteId, HttpMethod method, String path, Object body) {
         try {
-            var request = client.method(method).uri(path).header("X-Acting-As", athleteId);
+            // As an address, not a template: else each activity's would be a label of the metrics, a series of its own for good.
+            var request = client.method(method).uri(URI.create(path)).header("X-Acting-As", athleteId);
             if (body != null) {
                 request.body(body);
             }

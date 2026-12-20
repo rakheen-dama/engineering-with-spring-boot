@@ -28,11 +28,14 @@ class ProxyClient {
                 .withHttpClientCustomizer(client -> changeNothing(client).addExecInterceptorFirst("deadline", deadline))
                 // The default is 5 connections to a service: the sixth request would wait.
                 .withConnectionManagerCustomizer(pool -> pool
-                        .setMaxConnPerRoute(CONNECTIONS).setMaxConnTotal(CONNECTIONS))
+                        .setMaxConnPerRoute(CONNECTIONS).setMaxConnTotal(CONNECTIONS)
+                        .setDnsResolver(new Copies()))                     // copies of a service share the work
                 // Look whether the service has closed a connection before using it again. By default only after 2 s of
                 // rest, and after a restart each request sent into an old connection fails (nothing sends it again).
+                // A connection lives 30 s at most, so that a copy that was started later gets its share of the busy ones.
                 .withConnectionConfigCustomizer(connection -> connection
-                        .setValidateAfterInactivity(TimeValue.ZERO_MILLISECONDS))
+                        .setValidateAfterInactivity(TimeValue.ZERO_MILLISECONDS)
+                        .setTimeToLive(TimeValue.ofSeconds(30)))
                 .withDefaultRequestConfigCustomizer(request -> request
                         .setConnectionRequestTimeout(Timeout.ofSeconds(2)));
     }

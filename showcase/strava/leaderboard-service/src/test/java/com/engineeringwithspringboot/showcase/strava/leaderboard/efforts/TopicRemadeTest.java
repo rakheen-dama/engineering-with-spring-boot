@@ -16,6 +16,9 @@ import org.apache.kafka.common.TopicPartition;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
 import org.springframework.test.annotation.DirtiesContext;
@@ -23,6 +26,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 /** The topic is deleted, made again and filled past the old positions. An old position says nothing about the new topic. */
+@ExtendWith(OutputCaptureExtension.class)
 @DirtiesContext
 class TopicRemadeTest extends BoardTest {
 
@@ -67,7 +71,7 @@ class TopicRemadeTest extends BoardTest {
 
     /** Both consumers stand still for a moment, shorter than their session's timeout: the rebuild's lock is taken. */
     @Test
-    void whileTheListenerStandsStill() throws SQLException {
+    void whileTheListenerStandsStill(CapturedOutput output) throws SQLException {
         long before = efforts();
         long held;
         try (var latch = Postgres.connect(database); var statement = latch.createStatement()) {
@@ -82,6 +86,8 @@ class TopicRemadeTest extends BoardTest {
         assertThat(efforts()).isLessThanOrEqualTo(before + held);              // what was read of the old one counts too
         awaitApplied();
         boardsAreTrue("world", "GB");
+        assertThat(output.getAll()).as("a topic made anew is no reason for a line per fetch, nor a client's settings")
+                .doesNotContain("unknown topic or partition", "ConsumerConfig values", "AdminClientConfig values");
     }
 
     /** It wrote down an old position late, after the topic was made again, and ended. The next start has to know. */

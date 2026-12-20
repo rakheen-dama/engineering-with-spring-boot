@@ -4,7 +4,7 @@ import { askedAgainAfterReset, madeUp, uuid7 } from "../support/api";
 import { boardsOf, expected, goneAgain, judge, untold, wrong, type Asked, type Effort } from "../support/boards";
 import { columns, Course, figures, metresBetween, outlineOf, points, type Point } from "../support/geo";
 import { asPoll, longestStill, movedAfter, notOnce, notYet } from "../support/live";
-import { compare, lost, lostInCrash, Rider, type Fed } from "../support/rider";
+import { compare, goneOn, lost, lostInCrash, Rider, type Fed } from "../support/rider";
 import { cameBack, container, SERVICES, shardOf, unwell, type Container } from "../support/stack";
 import { by } from "../support/wait";
 
@@ -106,6 +106,26 @@ test("after a crash: at most the last 5, and none older than 10 s", () => {
   expect(lostInCrash(copy.slice(0, 25), fed, killed + 1500)).toContain("before the kill");
   expect(lostInCrash(copy.toSpliced(12, 1), fed, killed)).toContain("isn't one of the last");
   expect(lostInCrash([...copy, { lat: 1, lon: 1, at: killed }], fed, killed)).toContain("never given");
+});
+
+test("after a crash: all that was found and all that was given since; the last position from before may come back, and nothing else", () => {
+  const fed = given(40);
+  const copy = copyOf(fed);
+  const [before, since, killed] = [fed.slice(0, 30), fed.slice(30), fed[29].at + 500];
+  const judged = (points: Point[], found: Point[]) => goneOn(points, found, before, killed, since);
+  const found = copy.slice(0, 28); // #28 and #29 went with the tab
+  const [last, later] = [copy[29], copy.slice(30)];
+  expect(judged([...found, ...later], found)).toBeNull();
+  expect(judged([...found, last, ...later], found), "the browser reported it again").toBeNull();
+  expect(judged([...copy.slice(0, 30), ...later], copy.slice(0, 30)), "nothing was lost").toBeNull();
+  expect(judged([...found, copy[28], ...later], found), "not the one before it").toContain("never given");
+  expect(judged([...found, { ...last, at: last.at + 1000 }, ...later], found), "not with another time").toContain("never given");
+  expect(judged([...found, last, last, ...later], found), "not twice").toContain("never given");
+  expect(judged([...copy.slice(0, 30), last, ...later], copy.slice(0, 30)), "not if it was there").toContain("never given");
+  expect(judged([...found.toSpliced(5, 1), ...later], found)).toContain("#5 of what was found");
+  expect(judged([...found, last, ...later.slice(1)], found)).toContain("lost #0");
+  expect(judged([...found, ...later.slice(0, -1)], found)).toContain("lost #9");
+  expect(judged([...copy.slice(0, 24), ...later], copy.slice(0, 24))).toContain("not at most 5");
 });
 
 test("the rider: stands still around each button, presses 0.5 to 0.9 s after a position, and counts only the ridden parts", async () => {

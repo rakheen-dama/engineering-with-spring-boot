@@ -1,0 +1,117 @@
+package com.engineeringwithspringboot.showcase.strava.gateway;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse.BodyHandlers;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+
+/**
+ * Two copies of a service behind one name (compose's DNS gives every copy's address) share the work. Here the name is
+ * {@code localhost}, which has two addresses, 127.0.0.1 and ::1: a copy listens on each, on the same port.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "spring.config.name=gateway", "management.server.port=0", "management.tracing.export.enabled=false",
+        "LOG_FORMAT=", "GATEWAY_TO_ACTIVITY_TOKEN=token-activity-service", "GATEWAY_TO_LIVE_TOKEN=token-live-service",
+        "GATEWAY_TO_LEADERBOARD_TOKEN=token-leaderboard-service", "GATEWAY_TO_COMPANIONS_TOKEN=token-companions", "DEMO=true"})
+class CopiesTest {
+
+    private static final int PORT = freePort();
+    private static final AtomicInteger FIRST = new AtomicInteger();
+    private static final AtomicInteger SECOND = new AtomicInteger();
+    private static final HttpServer[] COPIES = {copy("127.0.0.1", FIRST), copy("::1", SECOND)};
+
+    @LocalServerPort
+    int port;
+
+    @DynamicPropertySource
+    static void addresses(DynamicPropertyRegistry registry) {
+        for (var service : new String[] {"ACTIVITY", "LEADERBOARD", "COMPANIONS"}) {
+            registry.add(service + "_URL", () -> "http://127.0.0.1:1");
+            registry.add(service + "_HEALTH_URL", () -> "http://127.0.0.1:1");
+        }
+        registry.add("LIVE_URL", () -> "http://localhost:" + PORT);
+        registry.add("LIVE_HEALTH_URL", () -> "http://localhost:" + PORT);
+    }
+
+    @AfterAll
+    static void stop() {
+        Arrays.stream(COPIES).forEach(copy -> copy.stop(0));
+    }
+
+    @Test
+    void twoCopiesShareTheWork() throws Exception {
+        var addresses = InetAddress.getAllByName("localhost");
+        assumeTrue(addresses.length >= 2, "localhost has one address here");
+        var http = HttpClient.newHttpClient();
+        try (var phones = Executors.newVirtualThreadPerTaskExecutor()) {
+            for (int round = 0; round < 5; round++) {
+                var answers = new ArrayList<Future<Integer>>();
+                for (int i = 0; i < 40; i++) {
+                    answers.add(phones.submit(() -> http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port
+                            + "/api/athletes/ada/live")).header("X-Acting-As", "ben").timeout(Duration.ofSeconds(10)).build(),
+                            BodyHandlers.ofString()).statusCode()));
+                }
+                for (var answer : answers) {
+                    assertThat(answer.get()).isEqualTo(200);
+                }
+            }
+        }
+        assertThat(FIRST.get() + SECOND.get()).isEqualTo(200);
+        assertThat(Math.min(FIRST.get(), SECOND.get())).as("each copy's share of 200: %d and %d", FIRST.get(), SECOND.get())
+                .isGreaterThanOrEqualTo(40);
+    }
+
+    private static HttpServer copy(String address, AtomicInteger answered) {
+        try {
+            var server = HttpServer.create(new InetSocketAddress(InetAddress.getByName(address), PORT), 100);
+            server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
+            server.createContext("/", exchange -> {
+                answered.incrementAndGet();
+                try {
+                    Thread.sleep(50);                                       // so that the requests overlap
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                var body = "{}".getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().add("Content-Type", "application/json");
+                exchange.sendResponseHeaders(200, body.length);
+                exchange.getResponseBody().write(body);
+                exchange.close();
+            });
+            server.start();
+            return server;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private static int freePort() {
+        try (var socket = new ServerSocket(0)) {
+            return socket.getLocalPort();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+}

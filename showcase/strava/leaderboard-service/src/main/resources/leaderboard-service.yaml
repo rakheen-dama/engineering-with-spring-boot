@@ -98,7 +98,8 @@ logging:
     org.springframework.jdbc.support.JdbcTransactionManager: "OFF"
     com.zaxxer.hikari.pool.ProxyConnection: ERROR
     com.zaxxer.hikari.pool.PoolBase: ERROR
-    org.apache.kafka.clients.NetworkClient: ERROR  # else a line per try to connect while Kafka is away, twice a second
+    org.apache.kafka: ERROR                        # else a line per try to connect while Kafka is away, twice a second, one per
+    # fetch while a topic is made anew, and all settings of every client that looks at the topics; the service says it once
   structured:
     format:
       console: ${LOG_FORMAT:ecs}                   # JSON lines with the trace id; LOG_FORMAT= for plain text

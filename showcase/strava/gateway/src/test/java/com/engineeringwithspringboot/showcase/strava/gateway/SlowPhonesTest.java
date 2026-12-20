@@ -88,6 +88,31 @@ class SlowPhonesTest extends EdgeTest {
         await().atMost(Duration.ofSeconds(12)).until(() -> get(SMALL, BEN).statusCode() == 200);
     }
 
+    /** The one answer that can be large is a route (50,000 points are 1.7 MB): who stops reading one holds a place as long. */
+    @Test
+    void readersOfRoutesThatStopLeaveRoomForTheFeed() throws IOException {
+        SERVICES.answer(Services.ACTIVITY, exchange -> {
+            if (exchange.getRequestURI().getPath().endsWith("/route")) {
+                large(exchange);
+            } else {
+                Services.json(exchange, 200, "{}");
+            }
+        });
+        var readers = new ArrayList<Socket>();
+        for (int i = 0; i < PLACES; i++) {
+            readers.add(open("GET " + ACTIVITY + "/route", "Accept: */*", "", 4096));
+        }
+        long until = System.nanoTime() + Duration.ofSeconds(6).toNanos();
+        while (System.nanoTime() < until) {
+            assertThat(get("/api/feed", BEN).statusCode()).as("the feed, beside readers who stopped").isEqualTo(200);
+        }
+        var heard = new ArrayList<String>();
+        for (var reader : readers) {
+            heard.add(firstLine(reader));
+        }
+        assertThat(heard).as("half of the places").filteredOn("HTTP/1.1 503"::equals).hasSize(PLACES / 2);
+    }
+
     /** Something always arrives, so nobody is silent; it just never ends. And a page that comes back after a while is welcome. */
     @Test
     void whateverTricklesHasAnEnd(CapturedOutput log) throws Exception {

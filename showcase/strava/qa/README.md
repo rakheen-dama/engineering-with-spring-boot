@@ -64,4 +64,8 @@ On the running app, nothing beside them. Each ends with 1 if something was wrong
 | `node load/crowd.ts [phones] [seconds] [what to kill] [seconds away]` | many phones save (twice, cut off, chunks in any order), share live and follow; then the books, point by point. People of its own, `qa-crowd-…`, who stay: `../run.sh reset` |
 | `node exploratory/postgres-away.ts` | Postgres away for 20 s: 503s, following and boards go on, half a ride stays |
 | `node exploratory/copies.ts` | two copies of activity-, live- and leaderboard-service under the crowd; the second ones die in the middle |
+| `node exploratory/stalled-phones.ts` | 60 uploads that fall silent, then 60 readers that stop reading: does everybody else get feed and boards |
+| `node exploratory/kafka-lost.ts` | Kafka loses all it has while friendships change, then Redis does too: nobody withdrawn sees a friend, each ride counts once. Leaves Kafka on an empty folder until the next `../run.sh up` |
+| `node exploratory/started-without.ts` | every service started while Redis, then Kafka, then Postgres is away |
+| `node exploratory/archive-killed.ts` | activity-service killed again and again while it archives, and activities deleted meanwhile |
 | `npm run explore` | two tabs recording; `run.sh down` and `up` in the middle of a ride (`npm run explore -- two-tabs`) |

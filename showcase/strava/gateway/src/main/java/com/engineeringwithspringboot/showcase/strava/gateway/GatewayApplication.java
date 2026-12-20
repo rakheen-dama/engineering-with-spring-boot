@@ -20,6 +20,8 @@ public class GatewayApplication {
     public static void main(String[] args) {
         // A name that didn't resolve (a container restarting) is looked up again after 1 s, not Java's 10.
         Security.setProperty("networkaddress.cache.negative.ttl", "1");
+        // A copy of a service that was started is known after 5 s, not Java's 30.
+        Security.setProperty("networkaddress.cache.ttl", "5");
         new SpringApplicationBuilder(GatewayApplication.class)
                 .properties("spring.config.name=" + CONFIG_NAME)
                 .run(args);

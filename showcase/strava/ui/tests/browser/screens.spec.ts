@@ -154,6 +154,20 @@ test("boards: the caller's place; while they are made again or away, no old numb
   await expect(board).toHaveAttribute("data-state", "unavailable");
 });
 
+test("the open board looks again every 5 s: an outage that begins just after a look is said within 10 s (ACCEPTANCE.md J5.2)", async ({ phone, mock }) => {
+  furnish(mock);
+  const page = await phone.open("/boards");
+  const board = page.getByTestId("board");
+  await expect(board).toHaveAttribute("data-state", "there");
+  const looks = () => mock.calls.filter((c) => c.path.startsWith("/api/leaderboards/")).length;
+  const before = looks();
+  await expect.poll(looks, { timeout: 12_000 }).toBeGreaterThan(before);
+  mock.down.leaderboard = true;
+  const down = Date.now();
+  await expect(board).toHaveAttribute("data-state", "unavailable", { timeout: 6_500 });
+  console.log(`  said ${Date.now() - down} ms after the outage began`);
+});
+
 test("friends: ask, accept, withdraw and undo; a companion goes out", async ({ phone, mock }) => {
   const page = await phone.open("/friends");
   await page.getByTestId("accept-goran").click();

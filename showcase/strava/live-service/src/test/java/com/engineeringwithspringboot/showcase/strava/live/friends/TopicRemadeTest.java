@@ -10,7 +10,11 @@ import java.io.IOException;
 import java.time.Duration;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -20,6 +24,7 @@ import org.springframework.test.context.TestPropertySource;
  * The topic is deleted, made again and filled past the old position while the listener stands still, for less than its session's
  * timeout: Kafka's client then goes on at the old position. Here it stands still because Redis doesn't answer it.
  */
+@ExtendWith(OutputCaptureExtension.class)
 @DirtiesContext
 @TestPropertySource(properties = "live.redis.timeout=20s")
 class TopicRemadeTest extends LiveTest {
@@ -43,6 +48,8 @@ class TopicRemadeTest extends LiveTest {
 
     @Autowired
     private FriendshipListener listener;
+    @Autowired
+    private KafkaListenerEndpointRegistry listeners;
 
     @Override
     protected Redis redis() {
@@ -50,7 +57,7 @@ class TopicRemadeTest extends LiveTest {
     }
 
     @Test
-    void whoWasTurnedAwayInTheNewTopicIsTurnedAway() {
+    void whoWasTurnedAwayInTheNewTopicIsTurnedAway(CapturedOutput output) {
         var ada = somebody("ada");
         var ben = somebody("ben");
         awaitCopied();
@@ -72,12 +79,18 @@ class TopicRemadeTest extends LiveTest {
         }
         await("Ben is turned away").atMost(Duration.ofSeconds(20)).until(() -> poll(ben, ada, null).status() == 404);
         assertThat(REDIS.commands().exists("live:friends-copied")).as("by the listener: Redis lost nothing").isEqualTo(1);
+        assertThat(output.getAll()).as("a topic made anew is no reason for a line per fetch, nor a client's settings")
+                .doesNotContain("unknown topic or partition", "ConsumerConfig values", "AdminClientConfig values");
     }
 
     /** What was read is taken out of Redis behind the listener's back: if it read it again, it would be there again. */
     @Test
     void theSameTopicIsNotReadAgain() {
         var ada = somebody("ada");
+        // After a topic was made anew (the test before, say) the partition comes back some seconds later, and an assignment always
+        // begins at the beginning: that is no reading again of the same topic.
+        await("the listener has its partition").atMost(Duration.ofSeconds(30)).until(() -> listeners.getListenerContainers().stream()
+                .allMatch(container -> container.getAssignedPartitions() != null && !container.getAssignedPartitions().isEmpty()));
         awaitCopied();
         says(ada, somebody("ben"), true);
         awaitApplied();
