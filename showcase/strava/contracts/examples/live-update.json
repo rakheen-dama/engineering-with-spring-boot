@@ -1,0 +1,8 @@
+{
+  "activityId": "01a23067-3580-7000-8000-00000000a0da",
+  "type": "RIDE",
+  "state": "RECORDING",
+  "distanceMeters": 32,
+  "movingSeconds": 4,
+  "points": {"seq": [2], "lat": [54.601622], "lon": [-3.13451], "at": [1796108404000]}
+}

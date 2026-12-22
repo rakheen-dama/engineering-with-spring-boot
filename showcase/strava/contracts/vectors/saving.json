@@ -1,0 +1,197 @@
+{
+  "about": "When an activity can be completed (recording.md, \"Saving\"): the chunks as they came, the count in the last request, and what it is answered: missingFrom null is 200, a number is 409 with that number. Point i of every case was recorded i x 2 s after the start. Made with the lesson's UploadChunks on Postgres.",
+  "cases": [
+    {
+      "name": "three chunks",
+      "chunks": [{"first": 0, "points": 1000}, {"first": 1000, "points": 1000}, {"first": 2000, "points": 500}],
+      "points": 2500,
+      "missingFrom": null
+    },
+    {
+      "name": "J3: the second chunk never came",
+      "chunks": [{"first": 0, "points": 1000}, {"first": 2000, "points": 500}],
+      "points": 2500,
+      "missingFrom": 1000
+    },
+    {
+      "name": "and then it came",
+      "chunks": [{"first": 0, "points": 1000}, {"first": 2000, "points": 500}, {"first": 1000, "points": 1000}],
+      "points": 2500,
+      "missingFrom": null
+    },
+    {"name": "nothing came", "chunks": [], "points": 2500, "missingFrom": 0},
+    {
+      "name": "the first chunk never came",
+      "chunks": [{"first": 1000, "points": 1000}, {"first": 2000, "points": 500}],
+      "points": 2500,
+      "missingFrom": 0
+    },
+    {
+      "name": "the last chunk never came",
+      "chunks": [{"first": 0, "points": 1000}, {"first": 1000, "points": 1000}],
+      "points": 2500,
+      "missingFrom": 2000
+    },
+    {
+      "name": "every chunk came twice",
+      "chunks": [{"first": 0, "points": 1000}, {"first": 0, "points": 1000}, {"first": 1000, "points": 700}, {"first": 1000, "points": 700}],
+      "points": 1700,
+      "missingFrom": null
+    },
+    {
+      "name": "chunks that overlap: a position counts once",
+      "chunks": [{"first": 0, "points": 1000}, {"first": 500, "points": 1000}, {"first": 1200, "points": 800}],
+      "points": 2000,
+      "missingFrom": null
+    },
+    {
+      "name": "a second, longer chunk at the same position is ignored: go on from the position named",
+      "chunks": [{"first": 0, "points": 100}, {"first": 0, "points": 200}],
+      "points": 200,
+      "missingFrom": 100
+    },
+    {"name": "a run without a single point", "chunks": [], "points": 0, "missingFrom": null}
+  ],
+  "answers": {
+    "about": "What a phone does with the answer to a request that saves (recording.md, \"Answers\"). status 0: none came. Decided here from PLAN.md, gap 8.",
+    "cases": [
+      {"status": 200, "code": null, "then": "go-on"},
+      {"status": 204, "code": null, "then": "go-on"},
+      {"status": 0, "code": null, "then": "again"},
+      {"status": 400, "code": "invalid-request", "then": "stop"},
+      {"status": 401, "code": "person-unknown", "then": "again"},
+      {"status": 401, "code": "not-signed-in", "then": "again"},
+      {"status": 403, "code": "not-yours", "then": "stop"},
+      {"status": 404, "code": "not-found", "then": "stop"},
+      {"status": 405, "code": "method-not-allowed", "then": "stop"},
+      {"status": 408, "code": null, "then": "again"},
+      {"status": 409, "code": "points-missing", "then": "send-from-missing"},
+      {"status": 411, "code": "length-required", "then": "stop"},
+      {"status": 413, "code": "body-too-large", "then": "stop"},
+      {"status": 415, "code": "unsupported-media-type", "then": "stop"},
+      {"status": 403, "code": null, "then": "again"}, {"status": 422, "code": null, "then": "again"},
+      {"status": 429, "code": null, "then": "again"},
+      {"status": 431, "code": "headers-too-large", "then": "stop"},
+      {"status": 500, "code": "unexpected", "then": "again"},
+      {"status": 502, "code": "upstream-unavailable", "then": "again"},
+      {"status": 503, "code": "busy", "then": "again"},
+      {"status": 503, "code": "database-unavailable", "then": "again"},
+      {"status": 504, "code": "upstream-timeout", "then": "again"}
+    ]
+  },
+  "dates": {
+    "about": "A time from a phone against the server's clock when the request comes, in milliseconds (minus: before). Every point, every state change and the time in the activity's id. Decided here from PLAN.md, gap 3.",
+    "cases": [
+      {"fromNowMs": 0, "accepted": true},
+      {"fromNowMs": 600000, "accepted": true},
+      {"fromNowMs": 600001, "accepted": false},
+      {"fromNowMs": 86400000, "accepted": false},
+      {"fromNowMs": -12960000000, "accepted": true},
+      {"fromNowMs": -31536000000, "accepted": true},
+      {"fromNowMs": -31536000001, "accepted": false}
+    ]
+  },
+  "refused": {
+    "about": "Chunks and completions, with a server clock shortly after. refusedAt: the request that is answered 400 invalid-request, or null. Decided here from PLAN.md, gap 3; the rules on states are the lesson's StateChange.validate.",
+    "cases": [
+      {
+        "name": "fine: the first point at the start, the last at the end",
+        "points": {"lat": [60.0, 60.0001, 60.0002], "lon": [10.5, 10.5, 10.5], "at": [1796108400000, 1796108405000, 1796108410000]},
+        "states": [{"state": "STARTED", "at": "2026-12-01T07:00:00.000Z"}, {"state": "COMPLETE", "at": "2026-12-01T07:00:10.000Z"}],
+        "refusedAt": null
+      },
+      {
+        "name": "points out of order",
+        "points": {"lat": [60.0, 60.0001, 60.0002], "lon": [10.5, 10.5, 10.5], "at": [1796108400000, 1796108406000, 1796108404000]},
+        "states": [{"state": "STARTED", "at": "2026-12-01T07:00:00.000Z"}, {"state": "COMPLETE", "at": "2026-12-01T07:00:10.000Z"}],
+        "refusedAt": "points"
+      },
+      {
+        "name": "two points at the same moment",
+        "points": {"lat": [60.0, 60.0001, 60.0002], "lon": [10.5, 10.5, 10.5], "at": [1796108400000, 1796108404000, 1796108404000]},
+        "states": [{"state": "STARTED", "at": "2026-12-01T07:00:00.000Z"}, {"state": "COMPLETE", "at": "2026-12-01T07:00:10.000Z"}],
+        "refusedAt": "points"
+      },
+      {
+        "name": "columns of different lengths",
+        "points": {"lat": [60.0, 60.1], "lon": [10.5], "at": [1796108400000, 1796108402000]},
+        "states": [{"state": "STARTED", "at": "2026-12-01T07:00:00.000Z"}, {"state": "COMPLETE", "at": "2026-12-01T07:00:10.000Z"}],
+        "refusedAt": "points"
+      },
+      {
+        "name": "a latitude beyond the pole",
+        "points": {"lat": [90.1], "lon": [10.5], "at": [1796108400000]},
+        "states": [{"state": "STARTED", "at": "2026-12-01T07:00:00.000Z"}, {"state": "COMPLETE", "at": "2026-12-01T07:00:10.000Z"}],
+        "refusedAt": "points"
+      },
+      {
+        "name": "no points in a chunk",
+        "points": {"lat": [], "lon": [], "at": []},
+        "states": [{"state": "STARTED", "at": "2026-12-01T07:00:00.000Z"}, {"state": "COMPLETE", "at": "2026-12-01T07:00:10.000Z"}],
+        "refusedAt": "points"
+      },
+      {
+        "name": "a point before the start",
+        "points": {"lat": [60.0], "lon": [10.5], "at": [1796108399999]},
+        "states": [{"state": "STARTED", "at": "2026-12-01T07:00:00.000Z"}, {"state": "COMPLETE", "at": "2026-12-01T07:00:10.000Z"}],
+        "refusedAt": "complete"
+      },
+      {
+        "name": "a point after the end",
+        "points": {"lat": [60.0, 60.0001], "lon": [10.5, 10.5], "at": [1796108400000, 1796108410001]},
+        "states": [{"state": "STARTED", "at": "2026-12-01T07:00:00.000Z"}, {"state": "COMPLETE", "at": "2026-12-01T07:00:10.000Z"}],
+        "refusedAt": "complete"
+      },
+      {
+        "name": "a point in a pause is fine",
+        "points": {"lat": [60.0, 60.0001, 60.0002], "lon": [10.5, 10.5, 10.5], "at": [1796108400000, 1796108405000, 1796108410000]},
+        "states": [
+          {"state": "STARTED", "at": "2026-12-01T07:00:00.000Z"},
+          {"state": "PAUSED", "at": "2026-12-01T07:00:04.000Z"},
+          {"state": "STARTED", "at": "2026-12-01T07:00:06.000Z"},
+          {"state": "COMPLETE", "at": "2026-12-01T07:00:10.000Z"}
+        ],
+        "refusedAt": null
+      },
+      {
+        "name": "it never ends",
+        "points": {"lat": [60.0], "lon": [10.5], "at": [1796108400000]},
+        "states": [{"state": "STARTED", "at": "2026-12-01T07:00:00.000Z"}, {"state": "PAUSED", "at": "2026-12-01T07:00:04.000Z"}],
+        "refusedAt": "complete"
+      },
+      {
+        "name": "it never starts",
+        "points": {"lat": [60.0], "lon": [10.5], "at": [1796108400000]},
+        "states": [{"state": "PAUSED", "at": "2026-12-01T07:00:00.000Z"}, {"state": "COMPLETE", "at": "2026-12-01T07:00:04.000Z"}],
+        "refusedAt": "complete"
+      },
+      {
+        "name": "states out of order",
+        "points": {"lat": [60.0], "lon": [10.5], "at": [1796108400000]},
+        "states": [
+          {"state": "STARTED", "at": "2026-12-01T07:00:00.000Z"},
+          {"state": "PAUSED", "at": "2026-12-01T07:00:06.000Z"},
+          {"state": "STARTED", "at": "2026-12-01T07:00:04.000Z"},
+          {"state": "COMPLETE", "at": "2026-12-01T07:00:10.000Z"}
+        ],
+        "refusedAt": "complete"
+      },
+      {
+        "name": "something follows the end",
+        "points": {"lat": [60.0], "lon": [10.5], "at": [1796108400000]},
+        "states": [
+          {"state": "STARTED", "at": "2026-12-01T07:00:00.000Z"},
+          {"state": "COMPLETE", "at": "2026-12-01T07:00:04.000Z"},
+          {"state": "COMPLETE", "at": "2026-12-01T07:00:10.000Z"}
+        ],
+        "refusedAt": "complete"
+      },
+      {
+        "name": "started and finished at the same moment is fine",
+        "points": {"lat": [60.0], "lon": [10.5], "at": [1796108400000]},
+        "states": [{"state": "STARTED", "at": "2026-12-01T07:00:00.000Z"}, {"state": "COMPLETE", "at": "2026-12-01T07:00:00.000Z"}],
+        "refusedAt": null
+      }
+    ]
+  }
+}

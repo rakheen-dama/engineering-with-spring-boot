@@ -1,0 +1,165 @@
+<!doctype html><meta charset="utf-8"><title>Fellmark (fake)</title>
+<nav><b data-testid="switcher"></b>
+<a href="/">Record</a> <a href="/feed">Feed</a> <a href="/boards">Boards</a> <a href="/friends">Friends</a></nav><main></main>
+<aside data-testid="behind-the-scenes"><button aria-expanded="false" onclick="this.setAttribute('aria-expanded','true');facts.hidden=false">Behind the scenes</button><p id="facts" hidden></p></aside>
+<script type="module">
+const BREAKS = [/*breaks*/], broken = (w) => BREAKS.includes(w);
+const $ = (id) => document.querySelector(`[data-testid="${id}"]`), main = document.querySelector("main"), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+navigator.serviceWorker.register("/sw.js");
+const me = () => localStorage.getItem("me") ?? "";
+const call = async (method, path, body, { as = me(), limit = 8000 } = {}) => {
+  const r = await fetch(path, { method, signal: AbortSignal.timeout(limit), headers: { "X-Acting-As": as, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body && JSON.stringify(body) }).catch(() => null);
+  return { status: r?.status ?? 0, body: r ? await r.json().catch(() => null) : null };
+};
+
+// ── The journal ──
+const db = await new Promise((ok, no) => {
+  const open = indexedDB.open("fellmark", 1);
+  open.onupgradeneeded = () => { open.result.createObjectStore("recordings", { keyPath: "activityId" }); open.result.createObjectStore("entries", { autoIncrement: true }).createIndex("activityId", "activityId"); };
+  open.onsuccess = () => ok(open.result); open.onerror = () => no(open.error);
+});
+const write = (act) => new Promise((ok, no) => { const t = db.transaction(["recordings", "entries"], "readwrite", { durability: "strict" }); act(t.objectStore("recordings"), t.objectStore("entries")); t.oncomplete = ok; t.onerror = () => no(t.error); });
+const read = (store) => new Promise((ok) => { const r = db.transaction(store).objectStore(store).getAll(); r.onsuccess = () => ok(r.result); });
+const entries = async (id) => (await read("entries")).filter((e) => e.activityId === id);
+const cols = (points) => ({ lat: points.map((p) => p.lat), lon: points.map((p) => p.lon), at: points.map((p) => p.at) });
+const rows = (c) => c.at.map((at, i) => ({ lat: c.lat[i], lon: c.lon[i], at }));
+
+// ── The recorder ──
+let now = null, unwritten = [], lastWrite = 0, mine_ = false; // mine_: this tab has the recorder's lock
+const R = 6371008.8, rad = (d) => d * Math.PI / 180;
+const metres = (a, b) => { const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lon - a.lon) / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); };
+const figures = (r, until) => {
+  let m = 0, t = 0;
+  r.states.forEach((s, i) => { if (s.state !== "STARTED") return; const from = Date.parse(s.at), to = r.states[i + 1] ? Date.parse(r.states[i + 1].at) : until; t += to - from; const part = r.points.filter((p) => p.at >= from && p.at <= to); part.slice(1).forEach((p, k) => (m += metres(part[k], p))); });
+  return { distanceMeters: Math.round(m), movingSeconds: Math.floor(t / 1000) };
+};
+const uuid7 = (at) => at.toString(16).padStart(12, "0").replace(/(.{8})/, "$1-") + crypto.randomUUID().slice(13).replace(/^-./, "-7");
+async function press(state) {
+  const at = Math.max(Date.now(), now?.points.at(-1)?.at ?? 0, Date.parse(now?.states.at(-1)?.at ?? 0));
+  const s = { state, at: new Date(at).toISOString() };
+  if (!now) { now = { activityId: uuid7(at), athleteId: me(), type: $("type-RUN").checked ? "RUN" : "RIDE", share: $("share").checked, simulated: $("simulate").checked, states: [], points: [], acked: 0 }; }
+  now.states.push(s);
+  const { activityId, athleteId, type, share } = now, points = unwritten.splice(0);
+  if (broken("forgets-after-crash") && state === "COMPLETE" && now.back) await forgetBefore(now, points.length);
+  await write((r, e) => { r.put({ activityId, athleteId, type, share, status: state === "COMPLETE" ? "finished" : "recording", refusal: null }); e.add({ activityId, states: [s], points: cols(points) }); });
+  lastWrite = Date.now(); live(); if (state === "COMPLETE") { now = null; save(); }
+  show();
+}
+// broken: what was written before the crash goes, but for the start
+async function forgetBefore(r, unwritten) {
+  const keep = r.points.slice(r.back, r.points.length - unwritten);
+  await write((_, e) => { const c = e.index("activityId").openCursor(r.activityId); let i = 0; c.onsuccess = () => { if (!c.result) return void e.add({ activityId: r.activityId, states: [], points: cols(keep) }); if (i++) c.result.delete(); c.result.continue(); }; });
+}
+const recording = () => now?.states.at(-1).state === "STARTED";
+navigator.geolocation.watchPosition(async ({ coords, timestamp }) => {
+  if (!recording() || now.simulated) return;
+  const p = { lat: Math.round(coords.latitude * 1e6) / 1e6, lon: Math.round(coords.longitude * 1e6) / 1e6, at: Math.floor(timestamp) }, last = now.points.at(-1);
+  if (p.at < Date.parse(now.states.at(-1).at) || (last && p.at < last.at + 1000)) return;
+  now.points.push(p); unwritten.push(p);
+  if (Date.now() - lastWrite >= (broken("journal-30s") ? 30000 : 8000)) { lastWrite = Date.now(); const points = cols(unwritten.splice(0)), id = now.activityId; await write((r, e) => e.add({ activityId: id, states: [], points })); }
+  live();
+}, () => {}, { enableHighAccuracy: true });
+let sending = false, cant = false, lastSent = 0;
+async function live() {
+  const r = now; if (!r?.share || sending) return;
+  sending = true; lastSent = Date.now();
+  const some = r.points.map((p, seq) => ({ ...p, seq })).slice(r.acked).slice(-100), n = r.points.length, last = r.states.at(-1).state;
+  const a = await call("POST", `/api/athletes/${r.athleteId}/live`, { activityId: r.activityId, type: r.type, state: { STARTED: "RECORDING", PAUSED: "PAUSED", COMPLETE: "FINISHED" }[last], ...figures(r, Date.now()), points: { seq: some.map((p) => p.seq), ...cols(some) } }, { as: r.athleteId, limit: 2000 });
+  sending = false; cant = a.status !== 204; if (!cant || broken("drops-the-hole")) r.acked = n;
+}
+setInterval(() => { if (now && Date.now() - lastSent > 5000) live(); tick(); }, 250);
+
+// ── Saving ──
+let saving = false;
+async function save() {
+  if (saving || !mine_) return; saving = true; let changed = false;
+  for (const r of await read("recordings")) {
+    if (r.status !== "finished" && !(broken("keeps-sending") && r.status === "refused")) continue;
+    const all = await entries(r.activityId), states = all.flatMap((e) => e.states), points = all.flatMap((e) => rows(e.points)), path = `/api/athletes/${r.athleteId}/activities/${r.activityId}`;
+    changed = true; let a = { status: 204 };
+    for (let first = 0; first < points.length && a.status === 204; first += 1000) a = await tryIt("PUT", `${path}/points/${first}`, cols(points.slice(first, first + 1000)), r.athleteId);
+    if (a.status === 204) a = await tryIt("PUT", path, { type: r.type, states, points: points.length }, r.athleteId);
+    if (a.status === 200) await write((s, e) => { s.delete(r.activityId); const c = e.index("activityId").openCursor(r.activityId); c.onsuccess = () => { if (c.result) { c.result.delete(); c.result.continue(); } }; });
+    else if (a.status >= 400 && a.status < 500 && ![401, 408, 409, 429].includes(a.status) && a.body?.code) await write((s) => s.put({ ...r, status: "refused", refusal: a.body }));
+  }
+  saving = false; if (changed && !location.pathname.slice(1)) show(); // only the page that shows it
+}
+async function tryIt(method, path, body, as) { let a; for (let i = 0; i < 4; i++) { a = await call(method, path, body, { as, limit: 15000 }); if (a.status && a.status < 500 && (a.status < 400 || a.body?.code)) return a; if (i < 3) await sleep(500 * 2 ** i * (0.5 + Math.random() / 2)); } return a; }
+setInterval(save, 5000); addEventListener("online", save);
+
+// ── The pages ──
+let leave = () => {};
+document.addEventListener("click", (e) => { const a = e.target.closest("a[href^='/']"); if (a) { e.preventDefault(); history.pushState(0, "", a.getAttribute("href")); show(); } });
+const every = (ms, f) => { let on = true; (async () => { while (on) { await f(() => on); await sleep(ms); } })(); leave = () => (on = false); };
+const put = (id, text, data = {}) => { const e = $(id); if (!e) return; if (text !== null && e.textContent !== String(text)) e.textContent = text; for (const [k, v] of Object.entries(data)) if (e.dataset[k] !== String(v)) e.dataset[k] = v; };
+async function tick() { if (!$("recorder")) return; const f = now ? figures(now, Date.now()) : { distanceMeters: 0, movingSeconds: 0 }; put("distance", f.distanceMeters, { value: f.distanceMeters }); put("moving-time", f.movingSeconds, { value: f.movingSeconds }); const e = $("friends-cant-see-you"); e.hidden = broken("notice-always") ? !now : !(cant && now && !broken("says-nothing")); }
+let shown = 0;
+async function show() {
+  leave(); leave = () => {}; const mine = ++shown, [, area, athlete, id] = location.pathname.split("/");
+  put("switcher", me() && me()[0].toUpperCase() + me().slice(1));
+  if (!me()) {
+    main.innerHTML = ["ada", "ben", "cleo", "dunja"].map((p) => `<button data-testid="be-${p}">${p}</button>`).join("");
+    for (const b of main.children) b.onclick = () => { localStorage.setItem("me", b.textContent); show(); };
+    return;
+  }
+  if (!area) {
+    const state = !mine_ ? "elsewhere" : now ? (recording() ? "RECORDING" : "PAUSED") : "ready", rest = (await read("recordings")).filter((r) => r.status !== "recording"); if (mine !== shown) return;
+    main.innerHTML = `<section data-testid="recorder" data-state="${state}"><b data-testid="distance"></b> m <b data-testid="moving-time"></b> s<p data-testid="friends-cant-see-you" hidden>Friends can’t see you right now</p>
+      ${!mine_ ? "Another tab is recording." : now ? (recording() ? `<button data-testid="pause">Pause</button>` : `<button data-testid="resume">Go on</button>`) + `<button data-testid="finish">Finish</button>` : `<label><input type="radio" name="t" data-testid="type-RUN">run</label><label><input type="radio" name="t" data-testid="type-RIDE" checked>ride</label><label><input type="checkbox" data-testid="share">share</label><label><input type="checkbox" data-testid="simulate" checked>simulate</label><button data-testid="start">Start</button>`}</section>
+      ${rest.map((r) => `<div data-testid="on-this-phone-${r.activityId}" data-status="${r.status === "refused" ? "refused" : "waiting"}">${r.status === "refused" ? `<p data-testid="refusal">${r.refusal.detail} ${(r.refusal.errors ?? []).map((e) => e.message).join()}</p><button data-testid="save-as-file" data-id="${r.activityId}">Save as a file</button>` : "On this phone, waiting for signal."}</div>`).join("")}`;
+    for (const [b, s] of [["start", "STARTED"], ["pause", "PAUSED"], ["resume", "STARTED"], ["finish", "COMPLETE"]]) if ($(b)) $(b).onclick = () => press(s);
+    for (const b of main.querySelectorAll("[data-id]")) b.onclick = async () => { const r = rest.find((x) => x.activityId === b.dataset.id), all = await entries(b.dataset.id); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify({ activityId: r.activityId, athleteId: r.athleteId, type: r.type, states: all.flatMap((e) => e.states), points: cols(all.flatMap((e) => rows(e.points))), refusal: r.refusal })])); a.download = `fellmark-${r.activityId}.json`; a.click(); };
+    tick();
+  } else if (area === "feed") {
+    main.innerHTML = `<label data-testid="feed-friends">Friends</label> <label data-testid="feed-mine">Mine</label><div id="list"></div>`;
+    every(10000, async () => { const a = await call("GET", "/api/feed"); if (a.status === 200 && mine === shown) list.innerHTML = a.body.items.map((i) => `<p data-testid="activity-${i.activityId}">${i.athlete.name} ${i.distanceMeters} m</p>`).join(""); });
+  } else if (area === "boards") {
+    main.innerHTML = `<div data-testid="board"></div>`;
+    every(2000, async () => { const a = await call("GET", "/api/leaderboards/RIDE"); put("board", a.status === 200 ? a.body.entries.map((e) => e.athleteId).join() : a.body?.detail ?? "?", { state: a.status === 200 ? "there" : a.body?.code === "being-rebuilt" ? "being-rebuilt" : "unavailable" }); });
+  } else if (area === "friends") {
+    const a = await call("GET", "/api/friends"); if (mine !== shown) return;
+    main.innerHTML = a.body.items.map((f) => `<p data-testid="friend-${f.athlete.athleteId}">${f.athlete.name} <button data-testid="withdraw-${f.athlete.athleteId}">Withdraw</button></p>`).join("");
+    for (const b of main.querySelectorAll("button")) b.onclick = () => call("DELETE", `/api/friends/${b.dataset.testid.slice(9)}`);
+  } else if (area === "activities") {
+    const a = await call("GET", `/api/athletes/${athlete}/activities/${id}`); if (mine !== shown) return;
+    if (a.status !== 200) return void (main.textContent = "There is nothing here.");
+    main.innerHTML = `<b data-testid="activity-distance" data-value="${a.body.distanceMeters}"></b><b data-testid="activity-moving" data-value="${a.body.movingSeconds}"></b><div data-testid="route" data-kind="outline" data-points="${a.body.outline.lat.length}"></div><p id="un"></p><button data-testid="change-type">Change type</button><button data-testid="delete">Delete</button><button data-testid="confirm-delete" hidden>Yes</button>`;
+    $("change-type").onclick = () => call("PATCH", `/api/athletes/${athlete}/activities/${id}`, { type: a.body.type === "RUN" ? "RIDE" : "RUN" });
+    $("delete").onclick = () => ($("confirm-delete").hidden = false);
+    $("confirm-delete").onclick = () => call("DELETE", `/api/athletes/${athlete}/activities/${id}`);
+    let full = false;
+    every(5000, async () => { if (full) return; const r = await call("GET", `/api/athletes/${athlete}/activities/${id}/route`); if (mine !== shown) return; full = r.status === 200; un.innerHTML = full && !broken("route-away-always") ? "" : `<span data-testid="route-unavailable">The full route can't be loaded right now</span>`; if (full) { put("route", null, { kind: "full", points: r.body.points.at.length }); facts.textContent = r.body.facts.map((f) => f.text).join(); } });
+  } else if (area === "follow") {
+    main.innerHTML = `<p data-testid="follow-state"></p><i data-testid="marker"></i>`;
+    let cursor = null, points = [], clock = null, drawn = 0, froze = 0;
+    const frame = () => {
+      if (mine !== shown) return; requestAnimationFrame(frame); if (!clock) return;
+      const at = clock.server + performance.now() - clock.here - 10000, i = points.findLastIndex((p) => p.at <= at); if (i < 0) return;
+      if (broken("marker-hangs") && Math.floor(at / 1000) % 20 < 2) return;
+      const [a, b] = [points[i], points[i + 1] ?? points[i]], k = b.at > a.at && !broken("marker-jumps") ? (at - a.at) / (b.at - a.at) : 0;
+      put("marker", null, { lat: a.lat + (b.lat - a.lat) * k, lon: a.lon + (b.lon - a.lon) * k });
+    };
+    frame();
+    every(2000, async () => {
+      const a = await call("GET", `/api/athletes/${athlete}/live${cursor ? `?activity=${cursor.activity}&since=${cursor.since}` : ""}`, null, { limit: 4000 }); if (mine !== shown) return;
+      if (a.status !== 200) return put("follow-state", "Not out", { state: a.status === 404 ? "not-out" : "unavailable" });
+      if (cursor?.activity !== a.body.activityId) points = [];
+      cursor = { activity: a.body.activityId, since: a.body.next }; points.push(...rows(a.body.points)); points.sort((x, y) => x.at - y.at);
+      clock = { server: Date.parse(a.body.serverTime), here: performance.now() };
+      const silent = Date.parse(a.body.serverTime) - Date.parse(a.body.heardAt) > 10000 && a.body.state !== "FINISHED";
+      put("follow-state", silent || broken("no-signal-always") ? `No signal since ${a.body.heardAt.slice(11, 16)}` : a.body.state, { state: silent ? "no-signal" : a.body.state });
+    });
+  }
+}
+addEventListener("popstate", show);
+// After a crash the recording goes on in the state it had.
+const takeOver = async () => {
+const left = (await read("recordings")).find((r) => r.status === "recording");
+mine_ = true;
+if (left) { const all = await entries(left.activityId); now = { ...left, states: all.flatMap((e) => e.states), points: all.flatMap((e) => rows(e.points)), acked: 0 }; now.back = now.points.length; lastWrite = Date.now(); }
+save(); show();
+};
+if (broken("no-lock")) takeOver();
+else navigator.locks.request("fellmark-recorder", () => (takeOver(), new Promise(() => {})));
+show();
+</script>

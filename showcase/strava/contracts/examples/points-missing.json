@@ -1,0 +1,8 @@
+{
+  "type": "about:blank",
+  "title": "Conflict",
+  "status": 409,
+  "detail": "Some points of this activity never arrived.",
+  "code": "points-missing",
+  "missingFrom": 1000
+}

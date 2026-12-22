@@ -1,0 +1,10 @@
+{
+  "type": "RIDE",
+  "states": [
+    {"state": "STARTED", "at": "2026-12-01T07:00:00.000Z"},
+    {"state": "PAUSED", "at": "2026-12-01T07:00:40.000Z"},
+    {"state": "STARTED", "at": "2026-12-01T07:01:00.000Z"},
+    {"state": "COMPLETE", "at": "2026-12-01T07:01:20.000Z"}
+  ],
+  "points": 32
+}

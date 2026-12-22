@@ -1,0 +1,544 @@
+openapi: 3.1.0
+info:
+  title: Fellmark public API
+  version: "1"
+  description: >
+    What the UI, the companions and QA call, at the gateway. The gateway looks at X-Acting-As, then forwards the path
+    unchanged to the service named by x-service, with X-Caller-Token and X-Athlete-Id. x-role says who may call it: athlete
+    (anybody who is somebody) or anyone. Without a valid X-Acting-As a call that needs one is 401 `not-signed-in`. Where the
+    path names an athlete and the call writes, it must be the caller: else 403 `not-yours`. Times are ISO 8601, UTC; points are
+    columns with milliseconds since 1970 (recording.md). Request fields that aren't listed are refused; readers ignore answer
+    fields they don't know. Every answer that came through the gateway has X-Trace-Id. Any operation may also answer 400
+    `invalid-request`, 503 (`busy`, `database-unavailable`), 502 `upstream-unavailable` and 504 `upstream-timeout`; README.md
+    lists every code.
+servers: [{ url: "http://localhost:31100" }]
+security: [{ actingAs: [] }]
+paths:
+  /api/meta:
+    get:
+      x-service: gateway
+      x-role: anyone
+      security: []
+      operationId: meta
+      summary: What this is, and where its traces are
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [app, name, environment, jaegerUrl, lessonUrl, apiDocs, demo]
+                properties:
+                  app: { const: strava }
+                  name: { const: Fellmark }
+                  environment: { type: string }
+                  jaegerUrl: { type: string, description: "a trace is at <jaegerUrl>/trace/<X-Trace-Id>" }
+                  lessonUrl: { type: string }
+                  apiDocs: { type: string }
+                  demo: { type: boolean, description: "the switcher, the companions and the simulated course. false: X-Acting-As is not believed, and every call that needs somebody is 401" }
+  /api/system/health:
+    get:
+      x-service: gateway
+      x-role: anyone
+      security: []
+      operationId: health
+      summary: Whether every service is ready; always 200
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, services]
+                properties:
+                  status: { type: string, enum: [UP, DEGRADED] }
+                  services: { type: object, additionalProperties: { type: string, enum: [UP, DOWN] }, description: "gateway, activity-service, live-service, leaderboard-service and, with the demo on, companions" }
+
+  # ── People ──
+  /api/people:
+    get:
+      x-service: activity-service
+      x-role: anyone
+      security: []
+      operationId: people
+      summary: The switcher's list
+      description: Only with the demo on (else 401 `not-signed-in`). Everybody, by name, at most 100. Empty until the companions have introduced them.
+      responses:
+        "200": { $ref: "#/components/responses/Athletes" }
+        "401": { $ref: "#/components/responses/Problem" }
+  /api/athletes:
+    get:
+      x-service: activity-service
+      x-role: athlete
+      operationId: athletes
+      summary: Names by id
+      description: For boards and live, which know ids only. Ids nobody has are left out; any order.
+      parameters:
+        - { name: ids, in: query, required: true, description: "separated by commas, at most 100: ada,ben", schema: { type: string, pattern: "^[a-z0-9-]+(,[a-z0-9-]+)*$" } }
+      responses:
+        "200": { $ref: "#/components/responses/Athletes" }
+  /api/athletes/{athleteId}:
+    parameters: [{ $ref: "#/components/parameters/AthleteId" }]
+    put:
+      x-service: activity-service
+      x-role: athlete
+      operationId: saveAthlete
+      summary: Introduce oneself, or change one's name or country
+      description: The one call that somebody unknown may make. May be repeated. Activities saved before stay on the old country's board.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, country]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 40, description: "trimmed; no control characters" }
+                country: { $ref: "#/components/schemas/Country" }
+      responses:
+        "200": { description: Saved, content: { application/json: { schema: { $ref: "#/components/schemas/Athlete" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+
+  # ── Friends ──
+  /api/friends:
+    get:
+      x-service: activity-service
+      x-role: athlete
+      operationId: friends
+      summary: The caller's friends, whom they asked, and who asks them
+      description: Friends first, then those who ask, then those asked; by name. README.md, "Friends".
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties: { items: { type: array, items: { $ref: "#/components/schemas/Friend" } } }
+        "401": { $ref: "#/components/responses/Problem" }
+  /api/friends/{friendId}:
+    parameters: [{ name: friendId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }]
+    put:
+      x-service: activity-service
+      x-role: athlete
+      operationId: befriend
+      summary: "Say yes: ask somebody, or accept who asks"
+      description: No body. May be repeated. 400 for oneself; 404 `not-found` if nobody has this id.
+      responses:
+        "200": { description: "How the two stand now: `friends` or `asked`", content: { application/json: { schema: { $ref: "#/components/schemas/Friend" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+    delete:
+      x-service: activity-service
+      x-role: athlete
+      operationId: unfriend
+      summary: "Say no: withdraw a friendship or a request, or decline one"
+      description: May be repeated, also for somebody one has nothing to do with.
+      responses:
+        "204": { description: Said }
+        "404": { $ref: "#/components/responses/Problem" }
+
+  # ── Activities ──
+  /api/feed:
+    get:
+      x-service: activity-service
+      x-role: athlete
+      operationId: feed
+      summary: Saved activities, newest first (by when they ended)
+      parameters:
+        - { name: of, in: query, schema: { type: string, enum: [friends, me], default: friends } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
+        - { name: cursor, in: query, description: "nextCursor of the page before; its content means nothing to the caller", schema: { type: string, maxLength: 200 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor, facts]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/Activity" } }
+                  nextCursor: { type: [string, "null"], description: null on the last page }
+                  facts: { $ref: "#/components/schemas/Facts" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+  /api/athletes/{athleteId}/activities/{activityId}/points/{first}:
+    parameters:
+      - { $ref: "#/components/parameters/AthleteId" }
+      - { $ref: "#/components/parameters/ActivityId" }
+      - { name: first, in: path, required: true, description: "the position of the first of these points in the recording, from 0", schema: { type: integer, minimum: 0, maximum: 49999 } }
+    put:
+      x-service: activity-service
+      x-role: athlete
+      operationId: putPoints
+      summary: "Saving, 1: points at their position (recording.md)"
+      description: May be repeated, may overlap, in any order. 512 KB at most.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Points" } } } }
+      responses:
+        "204": { description: "Stored; or the activity is complete already, and nothing happened" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "411": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
+  /api/athletes/{athleteId}/activities/{activityId}:
+    parameters: [{ $ref: "#/components/parameters/AthleteId" }, { $ref: "#/components/parameters/ActivityId" }]
+    put:
+      x-service: activity-service
+      x-role: athlete
+      operationId: completeActivity
+      summary: "Saving, 2: that was all of it (recording.md)"
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Complete" } } } }
+      responses:
+        "200": { description: "Saved, now or before. With state DELETED: deleted since, and it stays deleted", content: { application/json: { schema: { $ref: "#/components/schemas/ActivityPage" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+    get:
+      x-service: activity-service
+      x-role: athlete
+      operationId: activity
+      summary: An activity, for its athlete and their friends
+      description: "From Postgres alone, so it answers while object storage is away. The route is asked for by itself. 404 `not-found`: no such activity, not complete, deleted, or not the caller's to see."
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ActivityPage" } } } }
+        "404": { $ref: "#/components/responses/Problem" }
+    patch:
+      x-service: activity-service
+      x-role: athlete
+      operationId: correctActivity
+      summary: A run saved as a ride, or the other way round
+      description: May be repeated; the same type again changes nothing.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [type], properties: { type: { $ref: "#/components/schemas/Type" } } } } }
+      responses:
+        "200": { description: Corrected, content: { application/json: { schema: { $ref: "#/components/schemas/ActivityPage" } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+    delete:
+      x-service: activity-service
+      x-role: athlete
+      operationId: deleteActivity
+      summary: Delete it, for good
+      description: May be repeated. 404 only if the caller never saved it. Needs no object storage; a copy there goes later if it is away.
+      responses:
+        "204": { description: Deleted }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /api/athletes/{athleteId}/activities/{activityId}/route:
+    parameters: [{ $ref: "#/components/parameters/AthleteId" }, { $ref: "#/components/parameters/ActivityId" }]
+    get:
+      x-service: activity-service
+      x-role: athlete
+      operationId: route
+      summary: The whole route, for whoever may see the activity
+      description: >
+        From Postgres, or from object storage once the month is archived. 503 `storage-unavailable` when storage doesn't answer: the page keeps figures and outline, says that the full
+        route can't be loaded right now, and asks again every 5 s. To draw pauses, cut it with the activity's states.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [points, facts]
+                properties: { points: { $ref: "#/components/schemas/Points" }, facts: { $ref: "#/components/schemas/Facts" } }
+        "404": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  # ── Live ──
+  /api/live:
+    get:
+      x-service: live-service
+      x-role: athlete
+      operationId: friendsOut
+      summary: Which friends are out right now
+      description: "Those with a live session, finished ones for 5 minutes. 503 `being-rebuilt` or `live-unavailable`."
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, serverTime]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [athleteId, activityId, type, state, distanceMeters, movingSeconds, heardAt]
+                      properties:
+                        athleteId: { $ref: "#/components/schemas/Id" }
+                        activityId: { type: string, format: uuid }
+                        type: { $ref: "#/components/schemas/Type" }
+                        state: { $ref: "#/components/schemas/LiveState" }
+                        distanceMeters: { type: integer }
+                        movingSeconds: { type: integer }
+                        heardAt: { type: string, format: date-time }
+                  serverTime: { type: string, format: date-time }
+        "503": { $ref: "#/components/responses/Problem" }
+  /api/athletes/{athleteId}/live:
+    parameters: [{ $ref: "#/components/parameters/AthleteId" }]
+    post:
+      x-service: live-service
+      x-role: athlete
+      operationId: shareLive
+      summary: "Where the caller is now (live.md, \"What a phone sends\")"
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/LiveUpdate" } } } }
+      responses:
+        "204": { description: "Taken. Twice, or out of order, does no harm" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+    get:
+      x-service: live-service
+      x-role: athlete
+      operationId: follow
+      summary: "What is new since the last poll (live.md, \"The cursor\")"
+      parameters:
+        - { name: activity, in: query, description: activityId of the last answer, schema: { type: string, format: uuid } }
+        - { name: since, in: query, description: next of the last answer, schema: { type: integer, format: int64, minimum: 0, maximum: 9007199254740991, default: 0 } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/LiveView" } } } }
+        "404": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  # ── Leaderboards ──
+  /api/leaderboards/{type}:
+    get:
+      x-service: leaderboard-service
+      x-role: athlete
+      operationId: leaderboard
+      summary: A board, and the caller's place on it
+      description: "day, week and month are the last 1, 7 and 30 UTC days, today included. week and month can be 5 s old. 503 `being-rebuilt` while the boards are computed again, `leaderboards-unavailable` without Redis."
+      parameters:
+        - { name: type, in: path, required: true, schema: { $ref: "#/components/schemas/Type" } }
+        - { name: region, in: query, description: "world, or a country", schema: { type: string, pattern: "^(world|[A-Z]{2})$", default: world } }
+        - { name: window, in: query, schema: { type: string, enum: [day, week, month, all-time], default: all-time } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 10 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [type, region, window, entries, me, facts]
+                properties:
+                  type: { $ref: "#/components/schemas/Type" }
+                  region: { type: string }
+                  window: { type: string }
+                  entries: { type: array, description: "the furthest first. Equal metres: the id that sorts later comes first", items: { $ref: "#/components/schemas/Entry" } }
+                  me: { oneOf: [{ $ref: "#/components/schemas/Entry" }, { type: "null" }], description: "the caller's entry, also below the limit; null if not on this board" }
+                  facts: { $ref: "#/components/schemas/Facts" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  # ── The companions (with the demo on; a stand-in, not part of Fellmark) ──
+  /api/companions:
+    get:
+      x-service: companions
+      x-role: athlete
+      operationId: companions
+      summary: The other athletes, and what their phones are doing
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [seeded, items]
+                properties:
+                  seeded: { type: boolean, description: "people, friendships and ten days of history are there" }
+                  items: { type: array, description: by name, items: { $ref: "#/components/schemas/Companion" } }
+  /api/companions/{athleteId}/outing:
+    parameters: [{ $ref: "#/components/parameters/AthleteId" }]
+    post:
+      x-service: companions
+      x-role: athlete
+      operationId: sendOut
+      summary: Send a companion out, sharing live
+      description: "In real time from now: a point every 5 s at 3 m/s (run) or every 2 s at 8 m/s (ride). At the end it saves the activity like any phone. 404 if this isn't a companion, 409 `already-out`."
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [minutes], properties: { minutes: { type: integer, minimum: 1, maximum: 60 } } } } }
+      responses:
+        "201": { description: Out, content: { application/json: { schema: { $ref: "#/components/schemas/Companion" } } } }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+    delete:
+      x-service: companions
+      x-role: athlete
+      operationId: callBack
+      summary: "Enough: finish now, and save"
+      responses:
+        "204": { description: "Finished, or wasn't out" }
+        "404": { $ref: "#/components/responses/Problem" }
+
+components:
+  securitySchemes:
+    actingAs: { type: apiKey, in: header, name: X-Acting-As, description: "an athlete's id, e.g. ada. The switcher, a stand-in for a sign-in" }
+  parameters:
+    AthleteId: { name: athleteId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
+    ActivityId: { name: activityId, in: path, required: true, description: "a UUIDv7 made by the phone, lower case; its time is the start", schema: { type: string, format: uuid } }
+  responses:
+    Athletes:
+      description: OK
+      content:
+        application/json:
+          schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/Athlete" } } } }
+    Problem:
+      description: "An error (RFC 9457): README.md, \"Error codes\""
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
+  schemas:
+    Problem:
+      type: object
+      required: [title, status, detail, code]
+      properties:
+        type: { type: string, description: "about:blank, or not there" }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string, description: "README.md's text for the code" }
+        code: { type: string }
+        errors: { type: array, items: { type: object, required: [field, message], properties: { field: { type: string }, message: { type: string } } }, description: invalid-request }
+        service: { type: string, description: "502, 504 and the gateway's 503: who it was" }
+        missingFrom: { type: integer, description: "points-missing: the first position the server doesn't have" }
+    Id: { type: string, pattern: "^[a-z][a-z0-9-]{1,31}$" }
+    Country: { type: string, pattern: "^[A-Z]{2}$" }
+    Type: { type: string, enum: [RUN, RIDE] }
+    LiveState: { type: string, enum: [RECORDING, PAUSED, FINISHED] }
+    Athlete:
+      type: object
+      required: [athleteId, name, country]
+      properties:
+        athleteId: { $ref: "#/components/schemas/Id" }
+        name: { type: string }
+        country: { $ref: "#/components/schemas/Country" }
+    Friend:
+      type: object
+      required: [athlete, status]
+      properties:
+        athlete: { $ref: "#/components/schemas/Athlete" }
+        status: { type: string, enum: [friends, asks-you, asked] }
+    Points:
+      type: object
+      additionalProperties: false
+      description: Columns of the same length
+      required: [lat, lon, at]
+      properties:
+        lat: { type: array, maxItems: 50000, items: { type: number, minimum: -90, maximum: 90 } }
+        lon: { type: array, maxItems: 50000, items: { type: number, minimum: -180, maximum: 180 } }
+        at: { type: array, maxItems: 50000, items: { type: integer, format: int64 }, description: "milliseconds since 1970, each later than the one before" }
+    LivePoints:
+      type: object
+      additionalProperties: false
+      description: Columns of the same length
+      required: [seq, lat, lon, at]
+      properties:
+        seq: { type: array, items: { type: integer, minimum: 0, maximum: 49999 }, description: "the point's place in the recording, from 0" }
+        lat: { type: array, items: { type: number, minimum: -90, maximum: 90 } }
+        lon: { type: array, items: { type: number, minimum: -180, maximum: 180 } }
+        at: { type: array, items: { type: integer, format: int64 } }
+    StateChange:
+      type: object
+      additionalProperties: false
+      required: [state, at]
+      properties:
+        state: { type: string, enum: [STARTED, PAUSED, COMPLETE] }
+        at: { type: string, format: date-time }
+    Complete:
+      type: object
+      additionalProperties: false
+      required: [type, states, points]
+      properties:
+        type: { $ref: "#/components/schemas/Type" }
+        states: { type: array, minItems: 2, maxItems: 1000, items: { $ref: "#/components/schemas/StateChange" } }
+        points: { type: integer, minimum: 0, maximum: 50000, description: how many points the recording has }
+    Activity:
+      type: object
+      required: [activityId, athlete, type, startedAt, endedAt, distanceMeters, movingSeconds, elapsedSeconds, points, outline]
+      properties:
+        activityId: { type: string, format: uuid }
+        athlete: { $ref: "#/components/schemas/Athlete" }
+        type: { $ref: "#/components/schemas/Type" }
+        startedAt: { type: string, format: date-time }
+        endedAt: { type: string, format: date-time }
+        distanceMeters: { type: integer, description: pauses left out }
+        movingSeconds: { type: integer, description: pauses left out }
+        elapsedSeconds: { type: integer }
+        points: { type: integer }
+        outline:
+          type: object
+          description: "at most 64 points (recording.md, \"The outline\")"
+          required: [lat, lon]
+          properties: { lat: { type: array, maxItems: 64, items: { type: number } }, lon: { type: array, maxItems: 64, items: { type: number } } }
+    ActivityPage:
+      allOf:
+        - { $ref: "#/components/schemas/Activity" }
+        - type: object
+          required: [state, states, version, facts]
+          properties:
+            state: { type: string, enum: [COMPLETE, DELETED], description: DELETED only in the answer to a phone that saves it again }
+            states: { type: array, items: { $ref: "#/components/schemas/StateChange" } }
+            version: { type: integer, description: one more with every change }
+            facts: { $ref: "#/components/schemas/Facts" }
+    LiveUpdate:
+      type: object
+      additionalProperties: false
+      required: [activityId, type, state, distanceMeters, movingSeconds, points]
+      properties:
+        activityId: { type: string, format: uuid }
+        type: { $ref: "#/components/schemas/Type" }
+        state: { $ref: "#/components/schemas/LiveState" }
+        distanceMeters: { type: integer, minimum: 0 }
+        movingSeconds: { type: integer, minimum: 0 }
+        points: { $ref: "#/components/schemas/LivePoints", description: 0 to 100 }
+    LiveView:
+      type: object
+      required: [activityId, type, state, distanceMeters, movingSeconds, points, next, heardAt, serverTime]
+      properties:
+        activityId: { type: string, format: uuid }
+        type: { $ref: "#/components/schemas/Type" }
+        state: { $ref: "#/components/schemas/LiveState" }
+        distanceMeters: { type: integer }
+        movingSeconds: { type: integer }
+        points: { $ref: "#/components/schemas/LivePoints", description: "what arrived since the cursor, in the order it arrived" }
+        next: { type: integer, format: int64, description: "for the next poll's since; below 2^53" }
+        heardAt: { type: string, format: date-time, description: "when the server last heard from this phone, by the server's clock" }
+        serverTime: { type: string, format: date-time, description: now }
+    Entry:
+      type: object
+      required: [rank, athleteId, metres]
+      properties:
+        rank: { type: integer, minimum: 1 }
+        athleteId: { $ref: "#/components/schemas/Id" }
+        metres: { type: integer }
+    Companion:
+      type: object
+      required: [athlete, type, outing, unsaved]
+      properties:
+        athlete: { $ref: "#/components/schemas/Athlete" }
+        type: { $ref: "#/components/schemas/Type" }
+        outing:
+          type: [object, "null"]
+          description: null at home
+          required: [activityId, startedAt, endsAt, distanceMeters, points]
+          properties:
+            activityId: { type: string, format: uuid }
+            startedAt: { type: string, format: date-time }
+            endsAt: { type: string, format: date-time }
+            distanceMeters: { type: integer }
+            points: { type: integer }
+        unsaved: { type: integer, description: "finished activities that are still on this phone only" }
+    Facts: { type: array, items: { type: object, required: [key, text], properties: { key: { type: string }, text: { type: string } } }, description: "README.md, \"Facts\"" }

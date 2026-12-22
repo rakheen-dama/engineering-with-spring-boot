@@ -1,0 +1,104 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "./tokens.css"; /* the showcase UI kit (showcase/ui-kit/tokens.css), copied */
+
+/* The theme toggle sets data-theme on <html>; it starts from the system setting. */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/* shadcn/ui's colour slots, mapped onto the kit's tokens. The kit's --accent is the one brand colour (primary
+   buttons, links, focus); shadcn's "accent" is a hover background, so it maps to --surface-muted. */
+@theme inline {
+  --color-background: var(--bg);
+  --color-foreground: var(--text);
+  --color-card: var(--surface);
+  --color-card-foreground: var(--text);
+  --color-popover: var(--surface);
+  --color-popover-foreground: var(--text);
+  --color-primary: var(--accent);
+  --color-primary-foreground: var(--accent-contrast);
+  --color-secondary: var(--surface-muted);
+  --color-secondary-foreground: var(--text);
+  --color-muted: var(--surface-muted);
+  --color-muted-foreground: var(--text-muted);
+  --color-accent: var(--surface-muted);
+  --color-accent-foreground: var(--text);
+  --color-destructive: var(--error);
+  --color-border: var(--border);
+  --color-input: var(--border);
+  --color-ring: var(--accent);
+  --color-surface: var(--surface);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-error: var(--error);
+  --color-info: var(--info);
+  --color-pending: var(--pending);
+  --color-brand: var(--accent);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+  }
+  code, kbd, pre, .font-mono {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  }
+}
+
+/* Fellmark's own colours over the kit's: slate and mist, and one accent, the green-blue of a tarn. */
+:root {
+  --bg: #eaf0ef;
+  --surface: #fbfdfc;
+  --surface-muted: #dde7e5;
+  --border: #c3d1cf;
+  --text: #12252b;
+  --text-muted: #46595f;
+  --accent: #0a5a61;
+  --squares: #dfe8e6;
+  --fleece: #ffffff;
+  --hoof: #12252b;
+  /* Smit marks: what athletes' routes are painted in. At least 4.5:1 on the sheet, and always beside a name. */
+  --paint-0: #2350c5;
+  --paint-1: #7a3ea8;
+  --paint-2: #b3195f;
+  --paint-3: #47680c;
+  --paint-4: #2b4048;
+  /* The bar at the bottom of the window. */
+  --bar: 3.75rem;
+}
+:root[data-theme="dark"] {
+  --bg: #10232a;
+  --surface: #182f38;
+  --surface-muted: #24414c;
+  --border: #36535e;
+  --text: #e8f1ef;
+  --text-muted: #a9bec1;
+  --accent: #7ad3cf;
+  --accent-contrast: #0d2026;
+  --error: #ffa39c;
+  --squares: #213c46;
+  --fleece: #e8f1ef;
+  --hoof: #5d7c86;
+  --paint-0: #8db4ff;
+  --paint-1: #d0a8f7;
+  --paint-2: #ff92c0;
+  --paint-3: #b0cc74;
+  --paint-4: #d3dfdf;
+}
+/* Only if it takes long enough to wonder. */
+.late { animation: late 0s 1s both; }
+@keyframes late { from { visibility: hidden; } }
+
+/* On the fleece, which is light in both themes, the paint is the light theme's. */
+:root[data-theme="dark"] svg g[stroke^="var(--paint"] { --paint-0: #2350c5; --paint-1: #7a3ea8; --paint-2: #b3195f; --paint-3: #47680c; --paint-4: #2b4048; }
+
+@media (min-width: 48rem) {
+  :root { --bar: 2.5rem; }
+}

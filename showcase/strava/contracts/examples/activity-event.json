@@ -1,0 +1,10 @@
+{
+  "activityId": "01a23067-3580-7000-8000-00000000a0da",
+  "athleteId": "ada",
+  "country": "GB",
+  "type": "RIDE",
+  "state": "COMPLETE",
+  "endedAt": "2026-12-01T07:01:20Z",
+  "distanceMeters": 479,
+  "version": 1
+}

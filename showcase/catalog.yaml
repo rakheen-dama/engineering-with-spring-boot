@@ -76,6 +76,18 @@ apps:
     may_commit: true
     source_commit: null
 
+  - id: strava
+    title: "Strava: record a run anywhere, follow a friend live"
+    type: system-design
+    source: system-designs/strava
+    lesson_services: [gateway, activity-service, live-service, leaderboard-service, phone]
+    lesson_infra: [postgres, kafka, redis, rustfs, jaeger]
+    ui_idea: "The browser as the athlete's phone: records offline, survives a crash; follow a friend live; leaderboards"
+    status: deploy-plan                      # first pass done 2026-12-22: QA on Compose, 8 of 8 journeys (qa/QA.md); k3d, Helm and DEPLOYMENT.md come in the second pass
+    approved_at: 2026-12-20
+    may_commit: true
+    source_commit: 2e756f1b3479d02c56d06e3b2a62f98fd1d1b733
+
   - id: news-aggregator
     title: "News aggregator: Google News, service by service"
     type: system-design

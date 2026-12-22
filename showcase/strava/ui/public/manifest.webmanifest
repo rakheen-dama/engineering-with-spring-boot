@@ -1,0 +1,10 @@
+{
+  "name": "Fellmark",
+  "short_name": "Fellmark",
+  "description": "Records runs and rides, signal or not",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#eaf0ef",
+  "theme_color": "#0a5a61",
+  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

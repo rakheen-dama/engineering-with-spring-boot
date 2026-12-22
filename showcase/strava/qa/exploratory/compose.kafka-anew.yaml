@@ -1,0 +1,6 @@
+# For kafka-lost.ts: the same Kafka on an empty folder outside its volume, as if its disk had been lost. Nothing is deleted; the next
+# `run.sh up` puts it back on its volume, with what it had before. (A folder inside the volume would keep Kafka from starting there again.)
+services:
+  kafka:
+    environment:
+      KAFKA_LOG_DIRS: /tmp/kafka-${KAFKA_ANEW:?a name for the empty folder}
