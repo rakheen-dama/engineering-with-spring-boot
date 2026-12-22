@@ -164,14 +164,15 @@ function Phone({ view }: { view: View }) {
 }
 
 function Waiting({ item, name }: { item: Kept; name: string }) {
-  const { activityId, athleteId, type, status, refusal, onlyHere } = item;
+  const { activityId, athleteId, type, status, refusal, onlyHere, queued, figures } = item;
   const started = startOf(activityId);
-  const says: Record<Kept["status"], ReactNode> = { waiting: "On this phone, waiting for signal.", saving: "On this phone, being saved.", refused: "Only on this phone: it was refused, and won't be sent again." };
+  const says: Record<Kept["status"], ReactNode> = { waiting: queued ? "On this phone, saved after the one before it." : "On this phone, waiting for signal.", saving: "On this phone, being saved.", refused: "Only on this phone: it was refused, and won't be sent again." };
   return (
     <li data-testid={`on-this-phone-${activityId}`} data-status={status} className="flex gap-3 py-3">
       <Mark athleteId={athleteId} />
       <div className="min-w-0 flex-1 space-y-1.5 text-sm">
-        <p className="text-base font-semibold"><Name athlete={{ athleteId, name }} />, {noun(type)} of {new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" }).format(started)}, {timeOfDay(started)}</p>
+        <p className="text-base font-semibold"><Name athlete={{ athleteId, name }} />, {noun(type)} of {new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" }).format(started)}, {timeOfDay(started)}
+          {figures && <span className="font-normal text-muted-foreground tabular-nums"> · {kilometres(figures.distanceMeters)} km, {clock(figures.movingSeconds)}</span>}</p>
         <p role="status">{says[status]}</p>
         {refusal && <div data-testid="refusal" className="border-l-4 border-error/60 pl-3 [overflow-wrap:anywhere]">{refusal.detail}<Problems errors={refusal.errors} /></div>}
         {onlyHere && <p role="alert" className="font-semibold">The phone couldn't write it down, so it is in this page only. Keep this page open until it is saved, or save it as a file.</p>}

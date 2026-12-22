@@ -166,7 +166,8 @@ export class Recorder {
     void copy.write().then(() => {
       this.copy = this.live = null;
       this.show({ recording: null, busy: false, friendsSee: null, notWritten: false });
-      this.saver.add(copy.recording);
+      const { activityId, athleteId, type } = copy.recording;
+      this.saver.add({ activityId, athleteId, type, measured: copy.recording.figures(this.deps.now()) });
     });
   }
 

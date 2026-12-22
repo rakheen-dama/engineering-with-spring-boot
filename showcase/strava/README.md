@@ -189,7 +189,7 @@ All on 127.0.0.1.
 
 | Container | `mem_limit` | JVM heap | Right after `up` | After the journeys | Highest seen |
 |---|---|---|---|---|---|
-| gateway | 448m | 160m | 208 MiB | 259 MiB | 328 MiB |
+| gateway | 448m | 160m | 208 MiB | 259 MiB | 349 MiB |
 | activity-service | 512m | 256m | 250 MiB | 264 MiB | 313 MiB |
 | live-service | 384m | 128m | 229 MiB | 243 MiB | 274 MiB |
 | leaderboard-service | 448m | 192m | 249 MiB | 287 MiB | 291 MiB |
@@ -201,7 +201,8 @@ All on 127.0.0.1.
 | jaeger | 384m | – | 17 MiB | 49 MiB | 74 MiB |
 | **Total** | **4.25 GiB of limits** | | **1.6 GiB** | **1.8 GiB** | |
 
-Measured with `docker stats` every 3 to 10 s in 15 runs: the journeys and every outage above. The highest is at most 73% of its limit (gateway).
+Measured with `docker stats` every 3 to 10 s in 15 runs: the journeys and every outage above; the gateway's highest, 349 MiB, came later, in
+QA's runs with 60 phones (`qa/QA.md`). The highest is at most 78% of its limit (gateway).
 A second copy of a service needs as much again.
 
 ## Development
@@ -230,6 +231,9 @@ everything. The user journeys are Playwright specs in [`qa/`](qa/README.md), fro
 
 **Recording and saving**
 - A crash costs up to the last ten seconds.
+- Times are the phone's clock. If it is set back during a ride, positions are dropped until it has caught up again, and the page goes on saying
+  "Recording" (set back an hour: the rest of the ride is lost). If it jumps forward, the jump counts as moving time; distance and boards stay right.
+  A native app would count time with the phone's monotonic clock (`qa/QA.md`, m1 and m2).
 - A ride that Fellmark refused stays on the phone as a file to save; the page can't remove it.
 - At most 50,000 points and 1,000 button presses in one activity, not older than a year.
 - Many routes of 50,000 points opened at the same moment may get `busy` for a while.
@@ -238,6 +242,8 @@ everything. The user journeys are Playwright specs in [`qa/`](qa/README.md), fro
 **Following**
 - A friend's phone whose clock is off by more than a few seconds is drawn too early or too late. After a pause the marker glides to where the ride went on.
 - If live-service dies while it copies the friendships, following can stay "being put together" for up to a minute.
+- A withdrawn friendship reaches live-service through Kafka. Until live-service has read it, the friend can go on following: about 3 s after a
+  restart of live-service, about 15 s if Kafka was away too (`qa/QA.md`, m4). Activities and routes are never shown meanwhile: activity-service decides those.
 - live-service doesn't know people. As long as there is no sign-in, somebody who invents ids could fill the Redis that the boards are in too.
 - If Kafka and Redis lose everything together, friends may read "not out" for up to a minute.
 

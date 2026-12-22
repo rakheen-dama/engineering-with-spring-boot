@@ -26,7 +26,7 @@ test("a ride with a pause: recorded, saved, in the feed, and gone from the phone
   await page.getByTestId(`saved-${ride.page.activityId}`).getByRole("link").click();
   await expect(page.getByTestId("route")).toHaveAttribute("data-kind", "full");
   await expect(page.getByTestId("route")).toHaveAttribute("data-points", String(fed.length));
-  await page.getByRole("link", { name: "Feed" }).click();
+  await page.getByRole("link", { name: "Feed", exact: true }).click();
   await page.getByTestId("feed-mine").click();
   await expect(page.getByTestId(`activity-${ride.page.activityId}`)).toHaveAttribute("data-meters", String(ride.page.distanceMeters));
 });

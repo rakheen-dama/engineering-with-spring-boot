@@ -82,7 +82,8 @@ test("no network: four tries, then every 5 s; and at once when it is back", asyn
     await pass(ms);
     assert.equal(server.asked.length, requests);
   }
-  assert.equal(seen.join(" "), "saving waiting", "no flicker between the two");
+  // The figures, once read, are a change too; the status goes from one to the other once.
+  assert.equal(seen.filter((s, i) => s !== seen[i - 1]).join(" "), "saving waiting", "no flicker between the two");
   server.instead = null;
   saver.wake();
   await settle();
@@ -162,4 +163,43 @@ test("deleted since: the phone may forget its copy, and knows why", async (t) =>
   saver.add(r);
   await settle();
   assert.equal(saved[0].deleted, true);
+});
+
+test("no network: rides that wait their turn say so; only the one being sent is being saved, and only while answers come", async (t) => {
+  const rides = [0, 1, 2].map((i) => finished("ada", 5, T0 + i * 60_000));
+  const { server, saver, saved, pass } = setUp(t, ...rides);
+  server.instead = () => ({ status: 0, json: null });
+  const says = () => saver.list.map((i) => (i.queued ? "queued" : i.status)).join();
+  saver.add(rides[0]);
+  await settle();
+  saver.add(rides[1]);
+  saver.add(rides[2]);
+  await settle();
+  assert.equal(says(), "waiting,waiting,waiting", "nothing can be sent: every one waits for signal");
+  for (let ms = 0; ms < 20_000; ms += 250) {
+    await pass(250);
+    assert.equal(says(), "waiting,waiting,waiting", `after ${ms + 250} ms`);
+  }
+  // The signal is back: what the list says at each request.
+  const seenThen: string[] = [];
+  server.instead = () => void seenThen.push(says());
+  saver.wake();
+  await settle();
+  assert.deepEqual(seenThen.slice(0, 2), ["waiting,waiting,waiting", "saving,queued,queued"], "being saved once an answer came, the others wait their turn");
+  assert.ok(seenThen.every((s) => s.split(",").filter((x) => x === "saving").length <= 1), seenThen.join(" | "));
+  assert.equal(saved.length, 3);
+});
+
+test("a waiting ride shows its distance and moving time: from the recorder, or once it is read", async (t) => {
+  const given = finished("ada", 5);
+  const read = finished("ada", 8, T0 + 60_000);
+  const { server, saver } = setUp(t, given, read);
+  server.instead = () => ({ status: 0, json: null });
+  saver.add({ activityId: given.activityId, athleteId: "ada", type: "RUN", measured: given.figures(0) });
+  saver.add({ activityId: read.activityId, athleteId: "ada", type: "RUN" });
+  assert.deepEqual(saver.list[0].figures, { distanceMeters: given.figures(0).distanceMeters, movingSeconds: 10 });
+  assert.equal(saver.list[1].figures, null, "not read yet");
+  await settle();
+  for (let i = 0; i < 8 && !saver.list[1].figures; i++) await (mock.timers.tick(1000), settle());
+  assert.deepEqual(saver.list[1].figures, { distanceMeters: read.figures(0).distanceMeters, movingSeconds: 16 });
 });

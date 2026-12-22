@@ -68,6 +68,8 @@ class FriendshipCopy {
             } else {
                 log.info("Redis lost its memory while the friendships were copied: again");
             }
+        } catch (NotThereYet e) {
+            outages.answered();                                 // Kafka answered: activity-service makes the topic at its start
         } catch (KafkaException e) {
             outages.failed(e);
         } finally {
@@ -106,9 +108,16 @@ class FriendshipCopy {
     private List<TopicPartition> partitions(Consumer<?, ?> consumer) {
         var known = consumer.partitionsFor(topic, KAFKA_ANSWERS_WITHIN);
         if (known == null || known.isEmpty()) {
-            throw new KafkaException("the topic isn't there yet");
+            throw new NotThereYet();
         }
         return known.stream().map(p -> new TopicPartition(p.topic(), p.partition())).toList();
+    }
+
+    /** No outage: nothing is copied until the topic is there. */
+    private static final class NotThereYet extends RuntimeException {
+        NotThereYet() {
+            super("the topic isn't there yet", null, false, false);
+        }
     }
 
     private static boolean reached(Consumer<?, ?> consumer, Map<TopicPartition, Long> ends) {

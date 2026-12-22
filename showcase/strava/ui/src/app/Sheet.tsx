@@ -25,6 +25,8 @@ interface SheetProps {
   plain?: boolean;
   /** Mark its end: somebody is there now. */
   head?: boolean;
+  /** Mark its end: it is over. */
+  finished?: boolean;
   label: string;
   className?: string;
   children?: (scale: Scale | null) => React.ReactNode;
@@ -32,8 +34,11 @@ interface SheetProps {
   testId?: string;
 }
 
+/** Kept free at the bottom for the scale: nothing of the route is drawn there. */
+const SCALE_STRIP = 22;
+
 /** A route, painted on an empty sheet: there is no map behind it, so squares of a round size say how far it is. */
-export function Sheet({ line, version, breaks = NONE, paint, plain = false, head = false, label, className, children, kind, testId }: SheetProps) {
+export function Sheet({ line, version, breaks = NONE, paint, plain = false, head = false, finished = false, label, className, children, kind, testId }: SheetProps) {
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -45,7 +50,7 @@ export function Sheet({ line, version, breaks = NONE, paint, plain = false, head
   }, []);
   const { width, height } = size;
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `version` stands for what is in `line`
-  const scale = useMemo(() => fit(line, width, height, plain ? 6 : 34), [line, version, width, height, plain]);
+  const scale = useMemo(() => fit(line, width, plain ? height : height - SCALE_STRIP, plain ? 6 : 34), [line, version, width, height, plain]);
   const square = scale && !plain ? roundMetres(scale.metresPerPixel, Math.min(width, 480) / 3.5) : null;
 
   useLayoutEffect(() => {
@@ -91,6 +96,17 @@ export function Sheet({ line, version, breaks = NONE, paint, plain = false, head
     g.lineWidth = 3;
     g.fill();
     g.stroke();
+    if (finished) {
+      // The finish: filled, where the start is a ring.
+      g.beginPath();
+      g.arc(scale.x(line.lon[last]), scale.y(line.lat[last]), 6, 0, 2 * Math.PI);
+      g.fillStyle = colour(paint);
+      g.strokeStyle = colour("var(--surface)");
+      g.lineWidth = 2;
+      g.fill();
+      g.stroke();
+      return;
+    }
     if (!head) return;
     g.beginPath();
     g.arc(scale.x(line.lon[last]), scale.y(line.lat[last]), 9, 0, 2 * Math.PI);
@@ -99,16 +115,31 @@ export function Sheet({ line, version, breaks = NONE, paint, plain = false, head
     g.fill();
     g.stroke();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `version` stands for what is in `line`
-  }, [line, version, breaks, scale, theme, paint, plain, head]);
+  }, [line, version, breaks, scale, theme, paint, plain, head, finished]);
 
   return (
     <div ref={box} className={cn("relative overflow-hidden", className)} data-testid={testId} data-kind={kind} data-points={line.lat.length}>
       <canvas ref={canvas} role={label ? "img" : undefined} aria-label={label || undefined} aria-hidden={!label} className="absolute inset-0 size-full" />
-      {square && (
-        <span className="absolute bottom-2 left-3 text-xs text-muted-foreground tabular-nums">a square is {square >= 1000 ? `${square / 1000} km` : `${square} m`}</span>
+      {scale && !plain && line.lat.length > 0 && (
+        <>
+          <End at={[scale.x(line.lon[0]), scale.y(line.lat[0])]} width={width} above>Start</End>
+          {finished && line.lat.length > 1 && <End at={[scale.x(line.lon[line.lat.length - 1]), scale.y(line.lat[line.lat.length - 1])]} width={width}>Finish</End>}
+        </>
       )}
       {children?.(scale)}
+      {square && (
+        // Above the route and the marker: nothing covers it.
+        <span className="absolute bottom-1.5 left-2 z-10 rounded-sm bg-card/90 px-1 text-xs text-muted-foreground tabular-nums">a square is {square >= 1000 ? `${square / 1000} km` : `${square} m`}</span>
+      )}
     </div>
   );
 }
 const NONE: number[] = [];
+
+/** A word beside one end of the route: above the start, below the finish, so that a round trip shows both. */
+function End({ at: [x, y], width, above = false, children }: { at: [number, number]; width: number; above?: boolean; children: string }) {
+  return (
+    <span aria-hidden className="pointer-events-none absolute rounded-sm bg-card/90 px-1 text-xs font-semibold"
+      style={{ left: Math.min(Math.max(x, 28), width - 28), top: y, transform: `translate(-50%, ${above ? "calc(-100% - 10px)" : "10px"})` }}>{children}</span>
+  );
+}

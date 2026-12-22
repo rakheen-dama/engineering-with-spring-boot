@@ -50,7 +50,10 @@ export function Boards() {
             {there.entries.length === 0 ? <Quiet testId="board-empty">Nobody has been out for a {noun(type)} here in this time. The first one leads.</Quiet> : (
               <ol className="divide-y border-y">
                 {there.entries.map((e) => <Entry key={e.athleteId} entry={e} name={nameOf(e.athleteId)} most={most} me={e.athleteId === me} />)}
-                {there.me && !there.entries.some((e) => e.athleteId === me) && <Entry entry={there.me} name={nameOf(me)} most={most} me />}
+                {there.me && !there.entries.some((e) => e.athleteId === me) && <>
+                  <Gap after={there.entries.at(-1)!.rank} before={there.me.rank} />
+                  <Entry entry={there.me} name={nameOf(me)} most={most} me />
+                </>}
               </ol>
             )}
           </>
@@ -60,6 +63,13 @@ export function Boards() {
       </section>
     </div>
   );
+}
+
+/** Places that aren't shown, between the last one shown and the caller's. */
+function Gap({ after, before }: { after: number; before: number }) {
+  if (before - after < 2) return null;
+  const text = before - after === 2 ? `Place ${after + 1} is left out` : `Places ${after + 1} to ${before - 1} are left out`;
+  return <li data-testid="board-gap" className="list-none py-2 text-center text-sm text-muted-foreground"><span aria-hidden>⋮ </span>{text}</li>;
 }
 
 /** As long as it is far. */

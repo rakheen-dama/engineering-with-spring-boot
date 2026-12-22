@@ -40,7 +40,7 @@ export function ActivityScreen({ athleteId, activityId }: { athleteId: string; a
   return (
     <article className="grid gap-x-10 gap-y-5 md:grid-cols-[1.35fr_1fr] md:items-start">
       <div className="space-y-3">
-        <Sheet line={full ?? activity.outline} version={activity.version} breaks={breaks} paint={paintOf(athleteId)} testId="route" kind={full ? "full" : "outline"} label={`The route, ${kilometres(distanceMeters)} km`}
+        <Sheet line={full ?? activity.outline} version={activity.version} breaks={breaks} paint={paintOf(athleteId)} finished testId="route" kind={full ? "full" : "outline"} label={`The route, ${kilometres(distanceMeters)} km`}
           className="-mx-4 -mt-4 h-[44vh] min-h-64 border-b bg-card sm:mx-0 sm:mt-0 sm:border md:h-[min(68vh,40rem)]">
           {() => activity.points === 0 && <p className="absolute inset-0 grid place-items-center text-muted-foreground">No positions were recorded.</p>}
         </Sheet>
@@ -83,6 +83,7 @@ export function ActivityScreen({ athleteId, activityId }: { athleteId: string; a
             <Failure error={action.error} />
           </div>
         )}
+        <p><Link to="/feed" className={textLink}>Back to the feed</Link></p>
       </div>
     </article>
   );
