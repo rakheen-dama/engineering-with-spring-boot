@@ -1,0 +1,63 @@
+# The strava chart on the local k3d cluster (showcase/k3d), next to the strava-data chart and the Valkey chart. ./k3d.sh up
+# installs all three; DEPLOYMENT.md has the commands one by one.
+
+environment: k3d
+
+route:
+  hostname: strava.localhost           # http://strava.localhost:38080. Browsers take *.localhost for a safe address, which recording needs
+demo: true
+apiDocs: true
+
+jaegerUrl: http://jaeger.localhost:38080
+observability:
+  otlpTracesEndpoint: http://jaeger.observability:4318/v1/traces   # showcase/k3d/manifests/jaeger.yaml
+  tracingSampling: "1.0"
+
+database:
+  activityShards:                      # all four in the one CloudNativePG cluster (strava-data)
+    - { host: strava-pg-rw, name: activity_0 }
+    - { host: strava-pg-rw, name: activity_1 }
+    - { host: strava-pg-rw, name: activity_2 }
+    - { host: strava-pg-rw, name: activity_3 }
+  leaderboard: { host: strava-pg-rw, name: leaderboard }
+
+cache:
+  host: valkey                         # values-valkey.yaml
+  tls: false
+
+kafka:
+  bootstrapServers: strava-kafka-bootstrap:9092
+
+storage:
+  url: http://rustfs:9000
+  port: 9000
+
+archiveCron: "0 * * * * *"             # every minute, as in compose: ACCEPTANCE.md, J7
+
+# One pod each, no HPA: the journeys kill and stop single services. The limits are compose's.
+services:
+  gateway:
+    replicas: 1
+    autoscaling: { enabled: false }
+    resources: { requests: { cpu: 100m } }
+  activity-service:
+    replicas: 1
+    autoscaling: { enabled: false }
+    resources: { requests: { cpu: 100m } }
+  live-service:
+    replicas: 1
+    autoscaling: { enabled: false }
+    resources: { requests: { cpu: 100m } }
+  leaderboard-service:
+    replicas: 1
+    resources: { requests: { cpu: 100m } }
+
+networkPolicy:
+  postgres:
+    - podSelector: { matchLabels: { cnpg.io/cluster: strava-pg } }
+  kafka:
+    - podSelector: { matchLabels: { strimzi.io/cluster: strava, strimzi.io/kind: Kafka } }
+  cache:
+    - podSelector: { matchLabels: { app.kubernetes.io/name: valkey, app.kubernetes.io/instance: valkey } }
+  storage:
+    - podSelector: { matchLabels: { app.kubernetes.io/name: rustfs } }

@@ -10,7 +10,7 @@ public record LeaderboardProperties(Duration mergedFor, Duration rebuildCheckEve
     public record Topics(String activities, boolean create, int partitions, int replicas) {
     }
 
-    public record Redis(String host, int port, String username, String password, Duration timeout, Duration reconnectEvery) {
+    public record Redis(String host, int port, boolean tls, String username, String password, Duration timeout, Duration reconnectEvery) {
 
         @Override
         public String toString() {

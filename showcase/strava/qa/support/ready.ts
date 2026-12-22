@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import type { FullConfig } from "@playwright/test";
 import { Athlete, health, send } from "./api.ts";
-import { BASE_URL, PROJECT } from "./env.ts";
+import { BASE_URL, K3D, PROJECT } from "./env.ts";
 import { containers, unwell } from "./stack.ts";
 import { within } from "./wait.ts";
 
@@ -10,7 +10,7 @@ import { within } from "./wait.ts";
 export default async function isThere(config?: FullConfig) {
   if (config?.metadata.reports) mkdirSync(config.metadata.reports, { recursive: true });
   const meta = await send("GET", "/api/meta").catch(() => {
-    throw new Error(`setup: Nothing answers at ${BASE_URL}. Start Fellmark first: ../run.sh up`);
+    throw new Error(`setup: Nothing answers at ${BASE_URL}. Start Fellmark first: ${K3D ? "../deploy/k3d.sh" : "../run.sh"} up`);
   });
   if (meta.body?.app !== "strava" || !meta.body.demo) throw new Error(`setup: ${BASE_URL} is ${meta.body?.name}, demo ${meta.body?.demo ? "on" : "off"}; the journeys need Fellmark with the demo on`);
   const { status, services } = await health();

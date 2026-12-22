@@ -2,9 +2,9 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { Athlete, everyServiceIsReady, type Ride } from "../support/api.ts";
 import { boardsOf, fromActivities, fromEfforts, untold, wrongNow } from "../support/boards.ts";
-import { PROJECT } from "../support/env.ts";
+import { K3D, PROJECT } from "../support/env.ts";
 import isThere from "../support/ready.ts";
-import { cameBack, container, containers, docker } from "../support/stack.ts";
+import { cameBack, container, containers, start } from "../support/stack.ts";
 import { within } from "../support/wait.ts";
 
 // What the scripts here and in load/ share. They run with node alone, on the running app, with nothing beside them, and end with 1 if
@@ -34,7 +34,7 @@ export async function main(work: () => Promise<void>, services: string[] = [], c
   } catch (e) {
     check(false, "the script came to its end", (e as Error).message);
   } finally {
-    for (const s of services) await docker(["start", container(s)]).catch((e) => check(false, `${s} could be started again`, e.message));
+    for (const s of services) await start(s).catch((e) => check(false, `${s} could be started again`, e.message));
     await attempt("every service is ready at the end", () => within(120, "ready", everyServiceIsReady, 1000));
   }
   const back = cameBack(before, await containers());
@@ -74,6 +74,7 @@ export const sh = (...args: string[]) => execFileSync(`${APP}/run.sh`, args, { s
 
 /** Error lines and worse in the services' logs since a moment, the same ones counted together. */
 export async function logged(from: number, services = ["gateway", "activity-service", "live-service", "leaderboard-service", "companions"]) {
+  if (K3D) return console.log("logs: support/capture.sh has them on k3d");
   for (const service of services) {
     const out = execFileSync("sh", ["-c", `docker logs --since ${new Date(from).toISOString()} ${container(service)} 2>&1`], { encoding: "utf8", maxBuffer: 1 << 27 });
     const lines = out.split("\n").filter((l) => /"level":\s*"(ERROR|WARN)"|\b(ERROR|WARN)\b/.test(l)).map((l) => {

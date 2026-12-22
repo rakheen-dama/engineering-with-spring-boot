@@ -19,7 +19,7 @@ See [`catalog.yaml`](catalog.yaml) for status and ports.
 | Digital wallet | `system-designs/digital-wallet` | 🟡 runs locally ([app](digital-wallet/README.md)); Kubernetes later |
 | YouTube: upload, process, stream | `system-designs/youtube` | 🟡 runs locally ([app](youtube/README.md)); Kubernetes later |
 | YouTube top K | `system-designs/top-k` | ⚪ planned |
-| Strava: record, follow, compare | `system-designs/strava` | 🟡 runs locally ([app](strava/README.md)); Kubernetes later |
+| Strava: record, follow, compare | `system-designs/strava` | 🟢 done ([app](strava/README.md)) |
 | News aggregator | `system-designs/news-aggregator` | ⚪ planned |
 | Ticket booking | `engineering-patterns/contention` | 🟢 done ([app](contention/README.md)) |
 | Report exports | `engineering-patterns/long-running-tasks` | ⚪ planned |

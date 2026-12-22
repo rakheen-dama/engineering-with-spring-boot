@@ -1,0 +1,51 @@
+{{- $pg := .Values.postgres }}
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: {{ $pg.cluster }}
+  labels:
+    {{- include "data.labels" . | nindent 4 }}
+spec:
+  instances: 1                           # a laptop; production is a managed, multi-AZ database
+  imageName: {{ $pg.image }}
+  storage:
+    size: {{ $pg.storage }}
+  resources:
+    {{- toYaml $pg.resources | nindent 4 }}
+  postgresql:
+    parameters:
+      {{- toYaml $pg.parameters | nindent 6 }}
+    # "No service reads another's database", enforced by Postgres. These rules come before CloudNativePG's closing
+    # catch-all rule.
+    pg_hba:
+      {{- range $role, $databases := $pg.roles }}
+      - host {{ join "," $databases }} {{ $role }} all scram-sha-256
+      {{- end }}
+      - host all {{ keys $pg.roles | sortAlpha | join "," }} all reject
+  managed:
+    roles:
+      {{- range $role, $databases := $pg.roles }}
+      - name: {{ $role }}
+        ensure: present
+        login: true
+        passwordSecret:
+          name: fellmark-db-{{ $role }}
+      {{- end }}
+---
+{{- range $role, $databases := $pg.roles }}
+{{- range $databases }}
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: {{ $pg.cluster }}-{{ . | replace "_" "-" }}
+  labels:
+    {{- include "data.labels" $ | nindent 4 }}
+spec:
+  cluster:
+    name: {{ $pg.cluster }}
+  name: {{ . }}
+  owner: {{ $role }}
+  ensure: present
+---
+{{- end }}
+{{- end }}

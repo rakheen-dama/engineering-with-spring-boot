@@ -1,0 +1,10 @@
+apiVersion: v2
+name: strava
+description: >-
+  Fellmark, the strava showcase: gateway (UI + API), activity-service, live-service, leaderboard-service, and optionally
+  the companions, a stand-in for other athletes' phones. Installs no data store: Postgres, Kafka, the cache, object
+  storage and the trace collector come from values and existing Secrets, so the same chart runs on the local k3d cluster
+  and in production.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

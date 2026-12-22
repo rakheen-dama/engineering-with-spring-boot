@@ -1,0 +1,11 @@
+apiVersion: v2
+name: strava-data
+description: >-
+  Local data stores for Fellmark (the strava showcase) on the k3d cluster: a CloudNativePG cluster with activity-service's
+  four shards and leaderboard-service's database, a single-node Strimzi Kafka (KRaft) with the two topics, RustFS with a
+  Job that prepares its bucket and key, the network policies in front of them, and every Secret the app chart reads. The
+  cache is a release of its own, the official Valkey chart with values-valkey.yaml. Local only: in production these are
+  managed services (the app chart's values-production.yaml).
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

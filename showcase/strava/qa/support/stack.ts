@@ -1,28 +1,34 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { PROJECT } from "./env.ts";
+import { K3D, PROJECT } from "./env.ts";
+import * as cluster from "./cluster.ts";
 
-// What only the outside can see and do, with the names of contracts/README.md, "Names QA relies on".
+// What only the outside can see and do, with the names of contracts/README.md, "Names QA relies on". Through docker on compose; on
+// k3d the same functions go through cluster.ts.
 
 export const container = (service: string, copy = 1) => `${PROJECT}-${service}-${copy}`;
 export const SHARDS = [0, 1, 2, 3].map((n) => `activity_${n}`);
 
-/** docker, without holding up the browsers or the positions. */
-export function docker(args: string[], { input, seconds = 30 }: { input?: string; seconds?: number } = {}): Promise<string> {
+/** docker, without holding up the browsers or the positions. For compose's containers. */
+export function docker(args: string[], options: { input?: string; seconds?: number } = {}): Promise<string> {
+  if (K3D) throw new Error(`this knows compose only: docker ${args.slice(0, 2).join(" ")}`);
+  return command("docker", args, options);
+}
+export function command(name: string, args: string[], { input, seconds = 30 }: { input?: string; seconds?: number } = {}): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = execFile("docker", args, { encoding: "utf8", maxBuffer: 1 << 27, timeout: seconds * 1000 }, (error, stdout, stderr) =>
-      error ? reject(new Error(`docker ${args.slice(0, 2).join(" ")}: ${stderr.trim().slice(-500) || error.message.split("\n")[0]}`)) : resolve(stdout));
+    const child = execFile(name, args, { encoding: "utf8", maxBuffer: 1 << 27, timeout: seconds * 1000 }, (error, stdout, stderr) =>
+      error ? reject(new Error(`${name} ${args.slice(0, name === "docker" ? 2 : 8).join(" ")}: ${stderr.trim().slice(-500) || error.message.split("\n")[0]}`)) : resolve(stdout));
     child.stdin!.on("error", () => {}); // it may end before it has read everything
     child.stdin!.end(input ?? "");
   });
 }
 
-export const isRunning = async (service: string) => (await docker(["inspect", "-f", "{{.State.Running}}", container(service)])).trim() === "true";
+export const isRunning = async (service: string) => K3D ? cluster.isRunning(service) : (await docker(["inspect", "-f", "{{.State.Running}}", container(service)])).trim() === "true";
 /** SIGKILL: no graceful shutdown. Compose doesn't start it again. */
-export const kill = async (service: string, copy = 1) => void (await docker(["kill", container(service, copy)]));
+export const kill = async (service: string, copy = 1) => void (await (K3D ? cluster.kill(service, copy) : docker(["kill", container(service, copy)])));
 /** SIGTERM, with time for the services' own shutdown. */
-export const stop = async (service: string, copy = 1) => void (await docker(["stop", "-t", "30", container(service, copy)], { seconds: 60 }));
-export const start = async (service: string, copy = 1) => void (await docker(["start", container(service, copy)]));
+export const stop = async (service: string, copy = 1) => void (await (K3D ? cluster.stop(service) : docker(["stop", "-t", "30", container(service, copy)], { seconds: 60 })));
+export const start = async (service: string, copy = 1) => void (await (K3D ? cluster.start(service) : docker(["start", container(service, copy)])));
 
 /** How a container of the project stands. `health` is empty for those without a healthcheck: the gateway's /api/system/health knows about them. */
 export interface Container {
@@ -37,12 +43,14 @@ export const SERVICES = ["gateway", "activity-service", "live-service", "leaderb
 const LOOK = "{{.Name}}\t{{.State.Status}}\t{{if .State.Health}}{{.State.Health.Status}}{{end}}\t{{.RestartCount}}\t{{.State.StartedAt}}\t{{.State.ExitCode}}";
 
 export async function look(names: string[]): Promise<Container[]> {
+  if (K3D) return (await cluster.containers()).filter((c) => names.includes(c.name));
   return (await docker(["inspect", "-f", LOOK, ...names])).split("\n").filter(Boolean).map((line) => {
     const [name, status, health, restarts, startedAt, exit] = line.split("\t");
     return { name: name.replace(/^\//, ""), status, health, restarts: Number(restarts), startedAt, exit: Number(exit) };
   });
 }
 export async function containers(): Promise<Container[]> {
+  if (K3D) return cluster.containers();
   const names = (await docker(["ps", "-a", "--filter", `label=com.docker.compose.project=${PROJECT}`, "--format", "{{.Names}}"])).split("\n").filter(Boolean);
   return names.length ? look(names) : [];
 }
@@ -69,7 +77,8 @@ export const cameBack = (before: Container[], now: Container[]): string[] =>
 export async function sql(databases: string[], query: string, values: Record<string, string> = {}): Promise<string[][]> {
   const given = Object.entries(values).flatMap(([k, v]) => ["-v", `${k}=${v}`]);
   const script = databases.map((d) => `\\connect ${d}\n${query.trim().replace(/;$/, "")};\n`).join("");
-  const out = await docker(["exec", "-i", container("postgres"), "psql", "-U", "postgres", "-d", "postgres", "-X", "-q", "-A", "-t", "-F", "\t", "-v", "ON_ERROR_STOP=1", ...given], { input: script });
+  const psql = ["psql", "-U", "postgres", "-d", "postgres", "-X", "-q", "-A", "-t", "-F", "\t", "-v", "ON_ERROR_STOP=1", ...given];
+  const out = await (K3D ? cluster.inside("postgres", psql, script) : docker(["exec", "-i", container("postgres"), ...psql], { input: script }));
   return out.split("\n").filter(Boolean).map((line) => line.split("\t"));
 }
 
@@ -98,8 +107,9 @@ export const shardOf = (athlete: string) => Number(createHash("md5").update(athl
 // ── Storage ──
 /** The keys below a prefix of the bucket. */
 export async function stored(prefix: string): Promise<string[]> {
-  const xml = await docker(["exec", container("rustfs"), "sh", "-c",
-    `curl -sS --fail-with-body --max-time 10 --aws-sigv4 aws:amz:us-east-1:s3 --user "$RUSTFS_ACCESS_KEY:$RUSTFS_SECRET_KEY" "http://localhost:9000/routes?list-type=2&prefix=$1"`, "sh", prefix]);
+  const list = ["sh", "-c",
+    `curl -sS --fail-with-body --max-time 10 --aws-sigv4 aws:amz:us-east-1:s3 --user "$RUSTFS_ACCESS_KEY:$RUSTFS_SECRET_KEY" "http://localhost:9000/routes?list-type=2&prefix=$1"`, "sh", prefix];
+  const xml = await (K3D ? cluster.inside("rustfs", list) : docker(["exec", container("rustfs"), ...list]));
   if (!xml.includes("<ListBucketResult")) throw new Error(`storage didn't list ${prefix}`);
   return [...xml.matchAll(/<Key>([^<]*)<\/Key>/g)].map(([, key]) => key);
 }
