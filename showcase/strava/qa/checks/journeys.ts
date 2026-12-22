@@ -20,7 +20,7 @@ const cases: Case[] = [
   { journey: "j1", broken: "stranger-reads", says: /Expected: 404\s+Received: 200/ },
   { journey: "j1", broken: "loses-a-point", says: /lost #3/ },
   { journey: "j2", broken: "journal-30s", says: /positions are missing, not at most 5|missing from [\d.]+ s before the kill/ },
-  { journey: "j2", broken: "forgets-after-crash", says: /what was found in the journal after the crash is still there/ },
+  { journey: "j2", broken: "forgets-after-crash", says: /#\d+ of what was found after the crash isn't there any more/ },
   { journey: "j2", broken: "worker-keeps-nothing", says: /page\.goto: net::ERR_\w+ at / },
   { journey: "j3", broken: "counts-twice", says: /counted once|every saved activity is counted|the boards are right/ },
   { journey: "j3", broken: "saves-twice", says: /version/ },

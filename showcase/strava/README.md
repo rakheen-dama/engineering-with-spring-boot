@@ -124,24 +124,24 @@ Each is the lesson's tested answer; [ORIGIN.md](ORIGIN.md) has the assumptions a
 ## Measured
 
 Apple M1 Pro, Docker Desktop (13 GB, 10 CPUs), everything on this one machine, other projects' work stopped meanwhile
-(`quiet.sh`), 2026-12-20. Single runs unless it says otherwise; the scripts are in `qa/`.
+(`quiet.sh`), 2026-12-20, and again on the final images on 2026-12-22. Single runs unless it says otherwise; the scripts are in `qa/`.
 
 | | |
 |---|---|
-| `up` on an empty system with the images there | ready after 18 to 26 s, the people and their ten days seeded 2 to 5 s later (6 times) |
-| `up` with kept data / `down` | 15 to 21 s / 12 to 13 s. Seeding finds everything there and adds nothing |
-| The journeys J1 to J8 | each passed alone; then all eight in one run on a fresh system twice: 9.7 and 9.3 min, 8 of 8 both times |
+| `up` on an empty system with the images there | ready after 18 to 26 s, the people and their ten days seeded 2 to 7 s later (10 times) |
+| `up` with kept data / `down` | 15 to 21 s / 12 to 13 s (3 s when it is already running). Seeding finds everything there and adds nothing |
+| The journeys J1 to J8 | each passed alone; then all eight in one run on a fresh system four times, 8 of 8 each time: 9.7 and 9.3 min, and on the final images 10.1 and 9.2 min |
 | `down` and `up` in the middle of a shared ride | 31 s away; the ride goes on, friends follow again, no point lost |
 
-**What the journeys measured on the way** (both full runs):
+**What the journeys measured on the way** (the four full runs):
 
 | | |
 |---|---|
 | A crash in the middle of a ride (J2) | 1 of 30 positions not in the journal, and that one comes back from the browser when the page opens again |
-| A friend's marker (J4) | moves 11.4 s after the friend opens the page, then never still for more than 45 ms; again 2.8 to 2.9 s after the network is back |
-| Redis back, empty (J5) | the first board 2.0 to 2.9 s after its start; 185 to 272 answers of 503 before it, never a partial board |
-| Kafka back (J6) | the ride counted 15.3 to 17.6 s after Kafka's start; a correction on all 16 boards after 5.0 s |
-| Archiving (J7) | 8 to 32 s after saving (the job runs every minute); with storage away, figures and outline after 2.4 s; the full route 2.0 s after storage is back |
+| A friend's marker (J4) | moves 11.2 to 11.4 s after the friend opens the page, then never still for more than 71 ms; again 1.3 to 2.9 s after the network is back |
+| Redis back, empty (J5) | the first board 2.0 to 3.1 s after its start; 207 to 278 answers of 503 before it, never a partial board |
+| Kafka back (J6) | the ride counted 15.3 to 16.5 s after Kafka's start; a correction on all 16 boards after 4.9 to 5.3 s |
+| Archiving (J7) | 4 to 50 s after saving (the job runs every minute); with storage away, figures and outline after 2.4 s; the full route 2.0 to 2.2 s after storage is back |
 
 **Every container killed once** (SIGKILL), with 15 phones saving, sharing and following, and started again 8 s later
 (`qa/load/crowd.ts 15 24 <container> 8`): in all ten runs every ride was there point by point, each counted once, all 40
@@ -168,9 +168,9 @@ nothing was killed for memory.
 | activity-service killed 4 times while it archives, activities deleted meanwhile | 180 old routes in storage, no old partition left, no copy of a deleted one |
 | Kafka loses all it has while friendships change, then Redis too | nobody who was withdrawn could follow (288 polls); those accepted meanwhile could after 8.7 s; Redis' copy whole 24.7 to 29.7 s after its start |
 | Every service started while Redis, Kafka or Postgres was away | without Redis or Kafka every service starts; without Postgres the two with a database end and compose starts them again (3 and 2 times). All ready 0.2 s (Kafka), 1.8 s (Redis), 16 s (Postgres) after it is back |
-| Two copies of activity-, live- and leaderboard-service, the second ones killed in the middle | 393 and 398 rides; @@COPIES@@ |
-| 60 uploads stalled halfway at the gateway | nobody else was refused; the stalled ones got 408 after 5 s |
-| 60 readers that stopped in the middle of a route of 50,000 points | @@READERS@@ |
+| Two copies of activity-, live- and leaderboard-service, then the second ones killed in the middle (twice: kept data, a fresh system) | 369 and 398 rides on two copies, 400 and 406 with the second ones killed; both copies of live-service answered 385 to 415 of 800 polls and updates, both of activity-service 798 to 1,532 requests. Before the gateway spread connections, the second live-service got none |
+| 60 uploads stalled halfway at the gateway | 30 took every place there is for uploads and got 408 after 5.0 to 5.1 s, the other 30 `busy` at once; feed, friends, boards and who is out were never refused, the slowest answer 166 ms |
+| 60 readers that stopped in the middle of a route of 50,000 points | feed, friends, boards and who is out never refused; the slowest answer 435 ms (feed), boards and who is out at most 64 ms. Before the gateway gave routes half of a service's places, the feed was `busy` for up to 5.1 s |
 
 ## Ports and memory
 
@@ -196,12 +196,12 @@ All on 127.0.0.1.
 | companions | 384m | 128m | 207 MiB | 190 MiB | 209 MiB |
 | postgres | 512m | – | 104 MiB | 111 MiB | 178 MiB |
 | kafka | 768m | 384m | 345 MiB | 387 MiB | 419 MiB |
-| redis | 128m | – | 12 MiB | 5 MiB | 13 MiB |
+| redis | 128m | – | 12 MiB | 5 MiB | 15 MiB |
 | rustfs (storage) | 384m | – | 17 MiB | 17 MiB | 27 MiB |
 | jaeger | 384m | – | 17 MiB | 49 MiB | 74 MiB |
 | **Total** | **4.25 GiB of limits** | | **1.6 GiB** | **1.8 GiB** | |
 
-Measured with `docker stats` every 3 to 10 s in 12 runs: the journeys and every outage above. The highest is at most 73% of its limit (gateway).
+Measured with `docker stats` every 3 to 10 s in 15 runs: the journeys and every outage above. The highest is at most 73% of its limit (gateway).
 A second copy of a service needs as much again.
 
 ## Development
@@ -257,6 +257,8 @@ everything. The user journeys are Playwright specs in [`qa/`](qa/README.md), fro
 - One Postgres, one Kafka and one storage node, plain HTTP, and the secrets in `.env`. All four shards are in the one Postgres.
 - Copies of `.env` and the volumes belong together: a volume keeps the passwords it was made with.
 - Jaeger keeps the newest 5,000 traces.
+- The gateway finds copies of a service by compose's DNS, not by their readiness: a copy that has just started can be asked before it is
+  ready, and `/api/system/health` may read DOWN for about a second meanwhile (seen once, 2026-12-22). On Kubernetes a Service lists ready copies only.
 - A new build of the page shows on the second load: the first comes from the page's own cache.
 
 ## Lesson and sources
