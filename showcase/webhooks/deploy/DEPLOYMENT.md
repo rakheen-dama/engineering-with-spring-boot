@@ -144,7 +144,7 @@ consider publishing a reference to a secrets manager instead of the secret.
 | Workload | Scales how | Why it can | Watch |
 |---|---|---|---|
 | delivery-service | HPA on CPU, 2-6 | Workers claim in one `UPDATE` that re-checks each row's status, so two pods never claim the same attempt; a lease and a claim number recover and fence dead workers; Kafka consumers are bound by the 3 partitions, workers are not | consumer lag (`kafka_consumer_fetch_manager_records_lag_max`), Hikari pending (`hikaricp_connections_pending`), CPU |
-| gateway | HPA on CPU, 2-4 | Stateless | `http_server_requests_seconds` p99 and 5xx |
+| gateway | HPA on CPU, 2-4 | Stateless | `http_server_requests_seconds`: the share above 500 ms, and 5xx |
 | orders-service, subscription-service | Fixed 2 | The outbox relay runs one at a time (advisory lock); a second pod is failover, not throughput | outbox rows not sent (SQL), relay errors in logs |
 | Postgres | Vertical (instance class), then read replicas for the delivery log | One writer | CPU, connections (pool 20 per delivery pod × 6 = 120 at the HPA's maximum: size `max_connections` for it) |
 | Kafka | Partitions (3 now; more partitions = more parallel consumers) | Keyed by order id | under-replicated partitions, disk |
@@ -167,9 +167,22 @@ get none, so a node drain never blocks.
 | SLO | Target (30 days) | Measured from | Alert (multi-window burn rate) |
 |---|---|---|---|
 | API availability (gateway, `/api/**`) | 99.9% of requests not 5xx | `http_server_requests_seconds_count{status=~"5.."}` on the gateway | 2% of the budget in 1 h (14.4×), 5% in 6 h (6×) |
-| API latency | 99% under 500 ms, except endpoint registration (handshake, up to 5 s) | `http_server_requests_seconds_bucket` on the gateway | p99 above 500 ms for 15 min |
+| API latency | 99% under 500 ms, except changes to endpoints (registering one waits for a handshake, up to 5 s) | `http_server_requests_seconds_bucket{le="0.5"}` on the gateway against the count (below) | more than 1% above 500 ms for 15 min |
 | Event freshness | 99% of events recorded by delivery-service within 5 s of the change | consumer lag on `orders.events` (records and time), outbox backlog; records on `orders.events.dlt` | lag above 1,000 records or 30 s for 10 min; any dead-lettered record |
 | Delivery to healthy endpoints | 99% of first attempts within 10 s of the change | the `webhook attempt` span (outcome, status) via the tracing backend's span metrics | first-attempt p99 above 10 s for 15 min |
+
+The share of slow calls, for the latency alert:
+
+```promql
+1 - sum(rate(http_server_requests_seconds_bucket{le="0.5", uri!="UNKNOWN"}[15m])
+      unless rate(http_server_requests_seconds_bucket{method="POST", uri="/api/accounts/{accountId}/endpoints/**"}[15m]))
+  / sum(rate(http_server_requests_seconds_count{uri!="UNKNOWN"}[15m])
+      unless rate(http_server_requests_seconds_count{method="POST", uri="/api/accounts/{accountId}/endpoints/**"}[15m])) > 0.01
+```
+
+The chart asks the gateway for buckets at 100, 250 and 500 ms, 1 s and 5 s; without that Spring Boot exports counts and sums only. The gateway knows its
+routes, not the paths behind them, so every `POST` to an endpoint is left out, not only registering. `UNKNOWN` is what it refused before it chose a
+route: quick answers that would hide slow ones. Add the label your scraper gives the gateway.
 
 Not SLOs: an endpoint that fails is the merchant's outage, not ours; the breaker and the retry schedule are the
 product's answer to it. **Gap:** the services expose no gauge yet for "deliveries due but not attempted" or "dead

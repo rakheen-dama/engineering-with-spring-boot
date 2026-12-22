@@ -25,6 +25,8 @@ data:
   OTLP_TRACES_ENDPOINT: {{ $v.observability.otlpTracesEndpoint | quote }}
   API_MAX_BODY_SIZE: {{ $v.apiMaxBodySize | quote }}
   {{- if eq $name "app" }}
+  # Buckets for the latency SLO (DEPLOYMENT.md): without them there are only counts and sums.
+  MANAGEMENT_METRICS_DISTRIBUTION_SLO_HTTP_SERVER_REQUESTS: 100ms,250ms,500ms,1s,5s
   FRONTROW_DB_URL: {{ printf "jdbc:postgresql://%s:%v/%s%s" $v.database.host $v.database.port $v.database.name (ternary (printf "?%s" $v.database.jdbcParams) "" (ne $v.database.jdbcParams "")) | quote }}
   FRONTROW_DB_USER: {{ $v.database.user | quote }}
   FRONTROW_DB_POOL: {{ $v.database.poolPerPod | quote }}
