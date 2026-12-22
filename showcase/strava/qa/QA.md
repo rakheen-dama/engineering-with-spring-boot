@@ -1,5 +1,35 @@
 # QA summary: strava (Fellmark)
 
+## Run 2: k3d
+
+**Run:** 2026-12-22 (13:03 to 13:20 UTC), k3d cluster `showcase`, namespace `showcase-strava`, charts and images from branch `showcase/strava-k3d`
+(not committed then). Run by the agent that wrote the charts, so **not independent**, unlike run 1. Reports, logs and stats:
+`qa/reports/2026-12-22-k3d/` (local, not committed).
+
+**8 of 8 journeys pass (10.5 min in two halves, once, no retries).** `ACCEPTANCE.md` and the journeys are the ones of run 1; only how things are broken
+from outside is new (`support/cluster.ts`).
+
+| | Result | Key numbers (compose, run 1) |
+|---|---|---|
+| J1 a ride with a pause | ✅ 1.9 min | |
+| J2 no signal, and the phone dies | ✅ 1.4 min | 1 of 30 positions not in the journal after the crash (1 of 30) |
+| J3 the answer gets lost | ✅ 20 s | |
+| J4 following live | ✅ 1.9 min | the marker moved after 11.3 s, then never still for more than 53 ms; again 3.3 s after the network was back (11.4 s, 40 ms, 2.9 s) |
+| J5 live-service, then Redis, dies | ✅ 1.7 min | the first board 13.8 s after the cache's start (1.9 s); never a partial board |
+| J6 Kafka is away; corrections | ✅ 1.4 min | counted 34.2 s after Kafka's start (18.5 s); all 16 boards right 5.3 s after a correction, 5.1 s after deleting |
+| J7 the phone from the drawer | ✅ 1.1 min | archived after 42 s; figures, outline and notice after 1.4 s; the full route 4.1 s after storage's start |
+| J8 not yours, not possible | ✅ 40 s | 2 MB: 413, no connection reset |
+
+**In that run the cache wasn't killed but shut down** (found by a review of the helpers, confirmed in Valkey's log): Kubernetes' SIGTERM came before the SIGKILL. `support/cluster.ts` freezes
+the process first now; Valkey and RustFS then end with exit code 137 and no word of a shutdown. **J5, J6 and J7 again with that: 3 of 3.** The first board came 5.2 s after the cache's start (its probes look
+every 1 to 2 s now instead of 10; 4.1 s in a run between), a ride counted 27.9 s after Kafka's start, the full route was back 4.2 s after storage's.
+
+**Besides:** network policies (56 of 56 connections as they should be), two pods of each service with one of each pair killed (1,687 rides in four runs, each there and counted once), and what two
+pods share: `../deploy/DEPLOYMENT.md`, "Verified". No container ended by itself, no secret in a log.
+
+**Not checked on k3d:** Postgres away, `down` and `up` in the middle of a ride, Kafka's data lost, stalled phones, two tabs; more than one node; the production values (rendered
+and checked against schemas only); `REDIS_TLS` against a managed cache (tested against a Redis that speaks TLS only).
+
 ## Run 1: local, independent
 
 **Run:** 2026-12-22 (08:40 to 09:30 UTC), local (Docker Compose), commit `ca260fa`, the five images built anew (`bootBuildImage`), after

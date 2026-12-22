@@ -1,0 +1,77 @@
+# The strava chart in production. DOCUMENTATION ONLY: never installed from this repository (showcase/CLAUDE.md).
+#
+# NOT DEPLOYABLE AS IS. DEPLOYMENT.md, "Before production", says why: there is no sign-in, so every call that needs a person
+# is 401; storage takes a fixed access key instead of the pod's own identity; calls between the pods aren't encrypted.
+# Placeholders are <ANGLE_BRACKETED>, or example.com / example CIDRs where the field must be valid to render.
+#
+#   helm upgrade --install strava helm/strava -n fellmark -f values-production.yaml --wait
+#
+# What differs from values-local.yaml:
+#   - managed Postgres (Amazon RDS for PostgreSQL 18, Multi-AZ, TLS), managed Kafka (Amazon MSK, 3 brokers, RF 3, SASL/SCRAM
+#     over TLS), a managed cache (ElastiCache for Valkey, TLS, users) and Amazon S3;
+#   - credentials from an external secrets manager (External Secrets Operator syncing AWS Secrets Manager into the Secrets
+#     named in values.yaml), never from a chart;
+#   - no switcher, no companions, no simulated course, no API docs;
+#   - at least two pods of each service, HPAs, archiving once a night, traces sampled at 10%.
+
+environment: production
+
+image:
+  registry: <ACCOUNT>.dkr.ecr.<REGION>.amazonaws.com
+  repository: fellmark
+  tag: <GIT_SHA>                       # immutable tags in production; never latest
+  pullPolicy: IfNotPresent
+
+route:
+  hostname: fellmark.example.com       # placeholder. https only: a browser records on a safe address alone
+  parentRef: { name: public, namespace: gateway-system }   # the platform team's Gateway (TLS terminates there)
+
+demo: false
+apiDocs: false
+
+jaegerUrl: https://tracing.example.com # placeholder: the team's trace viewer
+observability:
+  otlpTracesEndpoint: http://otel-collector.observability:4318/v1/traces
+  tracingSampling: "0.1"
+
+database:
+  jdbcParams: sslmode=require          # RDS enforces TLS (rds.force_ssl, on by default from PostgreSQL 15)
+  activityShards:                      # one server to begin with; a shard moves to its own when the server is full
+    - { host: <FELLMARK_DB>.<ID>.<REGION>.rds.amazonaws.com, name: activity_0 }
+    - { host: <FELLMARK_DB>.<ID>.<REGION>.rds.amazonaws.com, name: activity_1 }
+    - { host: <FELLMARK_DB>.<ID>.<REGION>.rds.amazonaws.com, name: activity_2 }
+    - { host: <FELLMARK_DB>.<ID>.<REGION>.rds.amazonaws.com, name: activity_3 }
+  leaderboard: { host: <FELLMARK_DB>.<ID>.<REGION>.rds.amazonaws.com, name: leaderboard }
+
+cache:
+  host: <FELLMARK_CACHE>.<ID>.<REGION>.cache.amazonaws.com   # cluster mode off: the scripts use several keys at once
+  tls: true                            # users need it
+
+kafka:
+  # MSK's SASL/SCRAM listener (port 9096, TLS): what the stock Kafka client supports, so the images need no extra library.
+  bootstrapServers: <b-1>.<cluster>.kafka.<REGION>.amazonaws.com:9096,<b-2>...:9096,<b-3>...:9096
+  port: 9096
+  manageTopics: true                   # by Terraform: RF 3; fellmark.activities 4 partitions, 7 days; fellmark.friendships 1, compacted
+  security:
+    protocol: SASL_SSL
+    saslMechanism: SCRAM-SHA-512
+    jaasSecret: fellmark-kafka         # key sasl.jaas.config
+
+storage:
+  url: https://s3.<REGION>.amazonaws.com
+  region: <REGION>
+  bucket: <FELLMARK_ROUTES>            # private, encrypted, versioned
+  accessKey: <ACCESS_KEY_ID>           # of an IAM user that may read, write and delete in this bucket, and list it
+
+networkPolicy:
+  gatewayNamespace: gateway-system
+  postgres:
+    - ipBlock: { cidr: 10.20.32.0/23 }       # placeholder: the database's subnets
+  kafka:
+    - ipBlock: { cidr: 10.20.40.0/22 }       # placeholder: the MSK brokers' subnets
+  cache:
+    - ipBlock: { cidr: 10.20.44.0/23 }       # placeholder: the cache's subnets
+  storage:
+    - ipBlock: { cidr: 203.0.113.0/24 }      # placeholder: the region's published S3 ranges (a gateway endpoint keeps their addresses)
+  metrics:
+    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }   # placeholder: Prometheus

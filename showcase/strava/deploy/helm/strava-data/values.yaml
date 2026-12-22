@@ -1,0 +1,67 @@
+# Local data stores for the strava showcase. Needs the operators from showcase/k3d/platform.sh (CloudNativePG, Strimzi).
+# Names here are what the app chart's values-local.yaml points at. clients: the pods that may open a connection
+# (NetworkPolicy).
+
+postgres:
+  image: ghcr.io/cloudnative-pg/postgresql:18.7-minimal-trixie   # compose: postgres:18.7-alpine
+  cluster: strava-pg
+  # Role -> the databases it owns. It may connect to those and to no other (pg_hba in postgres.yaml). Its password is in the
+  # Secret fellmark-db-<role>.
+  roles:
+    activity: [activity_0, activity_1, activity_2, activity_3]
+    leaderboard: [leaderboard]
+  clients: [activity-service, leaderboard-service]
+  storage: 2Gi
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 512Mi }
+  parameters:
+    shared_buffers: 64MB
+    max_connections: "100"             # two pods of each service (20 and 8 a pod), a third while they are replaced
+    log_lock_waits: "on"
+
+kafka:
+  cluster: strava                      # bootstrap: strava-kafka-bootstrap:9092
+  version: 4.4.0                       # compose: apache/kafka:4.4.0
+  metadataVersion: 4.4-IV2
+  storage: 2Gi
+  clients: [activity-service, live-service, leaderboard-service]
+  resources:
+    requests: { cpu: 100m, memory: 768Mi }
+    limits: { memory: 1Gi }            # compose: 768m; on k3d the memory-mapped index files count (webhooks' QA, K4)
+  heap: 384m
+  topicOperator:
+    resources:
+      requests: { cpu: 50m, memory: 192Mi }
+      limits: { memory: 384Mi }
+  # What the services would declare themselves (contracts/events.md; off on Kubernetes).
+  topics:
+    fellmark.activities:
+      partitions: 4
+      config: { retention.ms: 604800000 }   # 7 days
+    fellmark.friendships:
+      partitions: 1
+      config: { cleanup.policy: compact }   # the newest event of every pair, for good
+
+# The cache's pods: the release of the Valkey chart (../../values-valkey.yaml), which k3d.sh names like this.
+valkey:
+  release: valkey
+  clients: [live-service, leaderboard-service]
+
+storage:
+  image: rustfs/rustfs:1.0.7           # as compose
+  bucket: routes
+  size: 2Gi
+  clients: [activity-service, storage-setup]
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 384Mi }
+  # The bucket, and activity-service's key for it: ../storage-setup/setup.sh, the file compose runs. A chart can't read files
+  # outside its folder, so it is passed in: --set-file storage.setupScript=../storage-setup/setup.sh
+  setupScript: ""
+
+# Secrets fellmark-<name>: random, made once and kept on upgrades. The keys are the environment variables' names.
+secrets:
+  cache: [LIVE_REDIS_PASSWORD, LEADERBOARD_REDIS_PASSWORD, DEFAULT_USER_PASSWORD]   # the last: the user `default`, who may only PING
+  storage: [STORAGE_ADMIN_SECRET, ACTIVITY_STORAGE_SECRET]
+  callers: [GATEWAY_TO_ACTIVITY_TOKEN, GATEWAY_TO_LIVE_TOKEN, GATEWAY_TO_LEADERBOARD_TOKEN, GATEWAY_TO_COMPANIONS_TOKEN]

@@ -1,9 +1,11 @@
 import { defineConfig } from "@playwright/test";
+import { K3D } from "./support/env";
 
-//   BASE_URL    the app's entry point (http://localhost:31100)
-//   QA_PROJECT  its compose project (showcase-strava)
-//   QA_RUN      the report folder's name (default <date>-local); reports go to reports/<QA_RUN>/
-const reports = `reports/${process.env.QA_RUN ?? `${new Date().toISOString().slice(0, 10)}-local`}`;
+//   QA_ENV      local (compose, the default) | k3d (../deploy/k3d.sh): where things are broken from outside, support/stack.ts
+//   BASE_URL    the app's entry point (http://localhost:31100, on k3d http://strava.localhost:38080)
+//   QA_PROJECT  its compose project, or its namespace (showcase-strava)
+//   QA_RUN      the report folder's name (default <date>-<QA_ENV>); reports go to reports/<QA_RUN>/
+const reports = `reports/${process.env.QA_RUN ?? `${new Date().toISOString().slice(0, 10)}-${K3D ? "k3d" : "local"}`}`;
 
 export default defineConfig({
   testDir: "./journeys",

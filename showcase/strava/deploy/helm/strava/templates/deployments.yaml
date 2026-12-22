@@ -1,0 +1,123 @@
+{{- $root := . }}
+{{- range $name, $svc := .Values.services }}
+{{- if include "fell.enabled" (dict "root" $root "name" $name) }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "fell.labels" $root | nindent 4 }}
+    {{- include "fell.selector" (dict "root" $root "name" $name) | nindent 4 }}
+spec:
+  {{- if not (and $svc.autoscaling $svc.autoscaling.enabled) }}
+  replicas: {{ $svc.replicas }}
+  {{- end }}
+  revisionHistoryLimit: 3
+  {{- if $svc.journals }}
+  strategy: { type: Recreate }           # two pods must not write the same journals
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "fell.selector" (dict "root" $root "name" $name) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "fell.labels" $root | nindent 8 }}
+        {{- include "fell.selector" (dict "root" $root "name" $name) | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $root.Template.BasePath "/configmaps.yaml") $root | sha256sum }}
+        prometheus.io/scrape: "true"
+        prometheus.io/path: /actuator/prometheus
+        prometheus.io/port: {{ $svc.managementPort | quote }}
+    spec:
+      serviceAccountName: strava
+      automountServiceAccountToken: false
+      enableServiceLinks: false          # no variables for every Service: the config is the ConfigMap, and nothing else
+      terminationGracePeriodSeconds: {{ add 35 $root.Values.preStopSeconds }}  # the gateway may take 26 s to finish what it has begun
+      {{- if gt (int (include "fell.minReplicas" (dict "svc" $svc))) 1 }}
+      # Pods of one service on different nodes and zones where there is room; never a reason not to start one.
+      topologySpreadConstraints:
+        {{- range $key := list "kubernetes.io/hostname" "topology.kubernetes.io/zone" }}
+        - maxSkew: 1
+          topologyKey: {{ $key }}
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "fell.selector" (dict "root" $root "name" $name) | nindent 14 }}
+        {{- end }}
+      {{- end }}
+      securityContext:
+        {{- toYaml $root.Values.podSecurityContext | nindent 8 }}
+        {{- if $svc.journals }}
+        fsGroup: 1000                    # the image's group: it must be able to write to the volume
+        {{- end }}
+      containers:
+        - name: {{ $name }}
+          image: {{ include "fell.image" (dict "root" $root "name" $name) }}
+          imagePullPolicy: {{ $root.Values.image.pullPolicy }}
+          ports:
+            - { name: http, containerPort: {{ $svc.port }} }
+            - { name: management, containerPort: {{ $svc.managementPort }} }
+          envFrom:
+            - configMapRef: { name: {{ $name }} }
+          env:
+            {{- with $svc.database }}
+            - name: {{ $svc.dbEnv }}
+              valueFrom: { secretKeyRef: { name: {{ $root.Values.secrets.prefix }}db-{{ . }}, key: password } }
+            {{- end }}
+            {{- include "fell.secretEnv" (dict "root" $root "from" $svc.secretEnv) | nindent 12 }}
+            {{- if and $svc.standInSecretEnv $root.Values.demo }}
+            {{- include "fell.secretEnv" (dict "root" $root "from" $svc.standInSecretEnv) | nindent 12 }}
+            {{- end }}
+            {{- if and $svc.kafka $root.Values.kafka.security.jaasSecret }}
+            - name: SPRING_KAFKA_PROPERTIES_SASL_JAAS_CONFIG
+              valueFrom: { secretKeyRef: { name: {{ $root.Values.kafka.security.jaasSecret }}, key: sasl.jaas.config } }
+            {{- end }}
+          {{- if $root.Values.preStopSeconds }}
+          lifecycle:
+            preStop: { sleep: { seconds: {{ $root.Values.preStopSeconds }} } }
+          {{- end }}
+          startupProbe:                  # a JVM start and Flyway take tens of seconds
+            httpGet: { path: /actuator/health/liveness, port: management }
+            periodSeconds: 5
+            failureThreshold: 36
+          livenessProbe:
+            httpGet: { path: /actuator/health/liveness, port: management }
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:                # not the databases, nor the cache: see configmaps.yaml
+            httpGet: { path: /actuator/health/traffic, port: management }
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            {{- toYaml $svc.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml $root.Values.containerSecurityContext | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            {{- if $svc.journals }}
+            - { name: journals, mountPath: /journals }
+            {{- end }}
+      volumes:
+        - { name: tmp, emptyDir: {} }
+        {{- if $svc.journals }}
+        - name: journals
+          persistentVolumeClaim: { claimName: {{ $name }}-journals }
+        {{- end }}
+---
+{{- if $svc.journals }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $name }}-journals
+  labels:
+    {{- include "fell.labels" $root | nindent 4 }}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: { requests: { storage: {{ $svc.journals }} } }
+---
+{{- end }}
+{{- end }}
+{{- end }}

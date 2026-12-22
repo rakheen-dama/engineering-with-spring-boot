@@ -1,0 +1,87 @@
+{{- /*
+Each workload's configuration as environment variables (the services read nothing else), under the names of .env.example.
+Secrets are not here: deployments.yaml takes them from existing Secrets.
+*/ -}}
+{{- $root := . }}
+{{- $v := .Values }}
+{{- range $name, $svc := .Values.services }}
+{{- if include "fell.enabled" (dict "root" $root "name" $name) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "fell.labels" $root | nindent 4 }}
+    {{- include "fell.selector" (dict "root" $root "name" $name) | nindent 4 }}
+data:
+  PORT: {{ $svc.port | quote }}
+  MANAGEMENT_PORT: {{ $svc.managementPort | quote }}
+  JAVA_TOOL_OPTIONS: {{ $svc.javaToolOptions | quote }}
+  BPL_JVM_THREAD_COUNT: "50"           # requests run on virtual threads
+  LOG_FORMAT: {{ $v.observability.logFormat | quote }}
+  TRACING_SAMPLING: {{ $v.observability.tracingSampling | quote }}
+  OTLP_TRACES_ENDPOINT: {{ $v.observability.otlpTracesEndpoint | quote }}
+  API_DOCS_ENABLED: {{ $v.apiDocs | quote }}
+  {{- /*
+  What Kubernetes probes before it sends traffic: this pod has started and isn't shutting down. The databases and the
+  cache are left out on purpose. Every pod shares them, so an outage would take all pods out of their Service at once,
+  and phones would get the Gateway's bare 503 instead of the app's own answer ("leaderboards-unavailable", which a phone
+  understands). The readiness group still has them: it is what /api/system/health shows, and what monitoring should look at.
+  */}}
+  MANAGEMENT_ENDPOINT_HEALTH_GROUP_TRAFFIC_INCLUDE: readinessState
+  {{- if $svc.kafka }}
+  KAFKA_BOOTSTRAP_SERVERS: {{ $v.kafka.bootstrapServers | quote }}
+  {{- if ne $v.kafka.security.protocol "PLAINTEXT" }}
+  SPRING_KAFKA_SECURITY_PROTOCOL: {{ $v.kafka.security.protocol | quote }}
+  {{- with $v.kafka.security.saslMechanism }}
+  SPRING_KAFKA_PROPERTIES_SASL_MECHANISM: {{ . | quote }}
+  {{- end }}
+  {{- end }}
+  {{ trimSuffix "-service" $name | upper }}_CREATE_TOPICS: {{ not $v.kafka.manageTopics | quote }}
+  {{- end }}
+  {{- if $svc.cache }}
+  REDIS_HOST: {{ $v.cache.host | quote }}
+  REDIS_PORT: {{ $v.cache.port | quote }}
+  REDIS_TLS: {{ $v.cache.tls | quote }}
+  {{- end }}
+  {{- if eq $name "gateway" }}
+  # Buckets for the latency SLO (DEPLOYMENT.md): without them there are only counts and sums.
+  MANAGEMENT_METRICS_DISTRIBUTION_SLO_HTTP_SERVER_REQUESTS: 100ms,250ms,500ms,1s,5s
+  SHOWCASE_ENV: {{ $v.environment | quote }}
+  DEMO: {{ $v.demo | quote }}
+  JAEGER_URL: {{ $v.jaegerUrl | quote }}
+  LESSON_URL: {{ $v.lessonUrl | quote }}
+  SWAGGER_UI_ENABLED: {{ $v.apiDocs | quote }}
+  {{- range $target := $svc.calls }}
+  {{- if include "fell.enabled" (dict "root" $root "name" $target) }}
+  {{- $prefix := trimSuffix "-service" $target | upper }}
+  {{ $prefix }}_URL: {{ include "fell.url" (dict "root" $root "name" $target) | quote }}
+  {{ $prefix }}_HEALTH_URL: {{ include "fell.managementUrl" (dict "root" $root "name" $target) | quote }}
+  {{- end }}
+  {{- end }}
+  {{- if not $v.demo }}
+  GATEWAY_TO_COMPANIONS_TOKEN: unused  # the setting has no default; without the demo nothing is routed there
+  {{- end }}
+  {{- end }}
+  {{- if eq $name "activity-service" }}
+  {{- $urls := list }}
+  {{- range $v.database.activityShards }}{{ $urls = append $urls (include "fell.jdbcUrl" (dict "root" $root "db" .)) }}{{ end }}
+  ACTIVITY_DB_URLS: {{ join "," $urls | quote }}
+  ACTIVITY_DB_USER: activity
+  STORAGE_URL: {{ $v.storage.url | quote }}
+  STORAGE_REGION: {{ $v.storage.region | quote }}
+  STORAGE_BUCKET: {{ $v.storage.bucket | quote }}
+  ACTIVITY_STORAGE_KEY: {{ $v.storage.accessKey | quote }}
+  ARCHIVE_CRON: {{ $v.archiveCron | quote }}
+  {{- end }}
+  {{- if eq $name "leaderboard-service" }}
+  LEADERBOARD_DB_URL: {{ include "fell.jdbcUrl" (dict "root" $root "db" $v.database.leaderboard) | quote }}
+  LEADERBOARD_DB_USER: leaderboard
+  {{- end }}
+  {{- if eq $name "companions" }}
+  FELLMARK_URL: {{ include "fell.url" (dict "root" $root "name" "gateway") | quote }}
+  JOURNAL_DIR: /journals
+  {{- end }}
+---
+{{- end }}
+{{- end }}

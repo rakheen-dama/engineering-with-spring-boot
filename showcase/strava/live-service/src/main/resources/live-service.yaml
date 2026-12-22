@@ -98,6 +98,7 @@ live:
   redis:
     host: ${REDIS_HOST:localhost}
     port: ${REDIS_PORT:31121}
+    tls: ${REDIS_TLS:false}                          # true: the server's certificate and its name are checked
     username: live                                   # keys live:* only (compose.yaml)
     password: ${LIVE_REDIS_PASSWORD}
     timeout: 1s

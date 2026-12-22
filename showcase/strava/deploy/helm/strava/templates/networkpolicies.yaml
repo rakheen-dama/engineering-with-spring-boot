@@ -1,0 +1,66 @@
+{{- /*
+Only the calls the architecture has, both ends made from the `calls` lists in values.yaml:
+  the Gateway's proxy -> gateway;  gateway -> every service, and every actuator (its health view reads each readiness
+    group);  the companions -> gateway, like any phone, and nothing behind it
+  the metrics' scraper (networkPolicy.metrics) -> every actuator
+  each service -> the stores it uses;  everyone -> DNS, the trace collector
+Each pod is denied everything else, in and out. Fellmark's services can't call each other: they meet in Kafka.
+*/ -}}
+{{- if .Values.networkPolicy.enabled }}
+{{- $root := . }}
+{{- $v := .Values }}
+{{- $np := .Values.networkPolicy }}
+{{- range $name, $svc := .Values.services }}
+{{- if include "fell.enabled" (dict "root" $root "name" $name) }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "fell.labels" $root | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "fell.selector" (dict "root" $root "name" $name) | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    {{- if eq $name "gateway" }}
+    - from:                              # the cluster's Gateway
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ $np.gatewayNamespace }} } }
+      ports: [{ port: http }]
+    {{- end }}
+    {{- with $np.metrics }}
+    - from:                              # whoever scrapes /actuator/prometheus
+        {{- toYaml . | nindent 8 }}
+      ports: [{ port: management }]
+    {{- end }}
+    {{- range $caller, $callerSvc := $v.services }}
+    {{- if and (has $name $callerSvc.calls) (include "fell.enabled" (dict "root" $root "name" $caller)) }}
+    - from:
+        {{- include "fell.pods" (dict "root" $root "name" $caller) | nindent 8 }}
+      ports: [{ port: http }{{ if eq $caller "gateway" }}, { port: management }{{ end }}]
+    {{- end }}
+    {{- end }}
+  egress:
+    {{- include "fell.dns" . | nindent 4 }}
+    - to:                                # traces
+        {{- include "fell.peers" (dict "name" "otlp" "peers" $np.otlp) | nindent 8 }}
+      ports: [{ port: {{ $v.observability.otlpPort }} }]
+    {{- range $target := $svc.calls }}
+    {{- if include "fell.enabled" (dict "root" $root "name" $target) }}
+    - to:
+        {{- include "fell.pods" (dict "root" $root "name" $target) | nindent 8 }}
+      ports: [{ port: http }{{ if eq $name "gateway" }}, { port: management }{{ end }}]
+    {{- end }}
+    {{- end }}
+    {{- range $store, $port := dict "postgres" $v.database.port "kafka" $v.kafka.port "cache" $v.cache.port "storage" $v.storage.port }}
+    {{- if index $svc (ternary "database" $store (eq $store "postgres")) }}
+    - to:                                # {{ $store }}
+        {{- include "fell.peers" (dict "name" $store "peers" (index $np $store)) | nindent 8 }}
+      ports: [{ port: {{ $port }} }]
+    {{- end }}
+    {{- end }}
+---
+{{- end }}
+{{- end }}
+{{- end }}

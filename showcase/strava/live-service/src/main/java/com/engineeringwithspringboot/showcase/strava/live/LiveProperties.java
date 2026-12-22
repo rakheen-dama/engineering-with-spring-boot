@@ -10,7 +10,7 @@ public record LiveProperties(Duration sessionTtl, Duration finishedTtl, Duration
     public record Topics(String friendships, boolean create, int replicas) {
     }
 
-    public record Redis(String host, int port, String username, String password, Duration timeout, Duration reconnectEvery) {
+    public record Redis(String host, int port, boolean tls, String username, String password, Duration timeout, Duration reconnectEvery) {
 
         @Override
         public String toString() {

@@ -68,7 +68,7 @@ public class Redis implements DisposableBean {
                         .queryTimeoutMillis(redis.timeout().toMillis())
                         .resolveCache(new DefaultDnsCache(0, REMEMBER_ADDRESS, REMEMBER_ADDRESS))))
                 .build();
-        client = RedisClient.create(resources, RedisURI.builder().withHost(redis.host()).withPort(redis.port())
+        client = RedisClient.create(resources, RedisURI.builder().withHost(redis.host()).withPort(redis.port()).withSsl(redis.tls())
                 .withAuthentication(redis.username(), redis.password().toCharArray()).withTimeout(redis.timeout()).build());
         client.setOptions(ClientOptions.builder().autoReconnect(false).disconnectedBehavior(DisconnectedBehavior.REJECT_COMMANDS)
                 .socketOptions(SocketOptions.builder().connectTimeout(redis.timeout()).build()).build());

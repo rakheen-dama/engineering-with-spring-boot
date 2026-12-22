@@ -13,7 +13,8 @@ npx playwright test j4                           # one
   is noted on the test ("slow"); an error that begins with `setup:` is the machine's or the test's fault, not the app's.
 - **One at a time, no retries.** They share the app, and J5 to J7 kill parts of it.
 - Reports, with a video and a last picture of every device, are in `reports/<date>-local/` (`QA_RUN` names another one).
-- Compose only. `QA_PROJECT` and `BASE_URL` name another project or address.
+- On compose, or with `QA_ENV=k3d` on the k3d cluster (`../deploy/k3d.sh up`): `support/stack.ts` breaks and reads things through docker, `support/cluster.ts` the same
+  through kubectl. The other scripts in `exploratory/` know compose only, and `k3d-*.sh` k3d only. `QA_PROJECT` and `BASE_URL` name another project or address.
 
 ## What they leave behind
 

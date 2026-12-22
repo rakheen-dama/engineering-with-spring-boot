@@ -84,7 +84,13 @@ a React UI and a deployment plan. The lesson modules are the *story*; the showca
     `permissions.connect` on the `Database` resource.
   - **`enableServiceLinks: false`.** Kubernetes' `<SERVICE>_PORT` variables collide with images that read their settings
     from variables (Kafka Connect's `CONNECT_*`).
-  - **Valkey** is a release of its own, from the official chart's archive (pinned, its digest checked by `k3d.sh`).
+  - **Valkey** is a release of its own, from the official chart's archive (pinned, its digest checked by `k3d.sh`). Its probes sign in as
+    the user `default`: with that user `off` the pod never gets ready. Give it `resetkeys resetchannels -@all +ping` (strava).
+  - **Killing things from QA** (strava's `qa/support/cluster.ts`): freeze the process through containerd, scale down, then SIGKILL it.
+    Killed first, the kubelet has started it again before the scale-down arrives; scaled down first, Valkey shuts down politely on SIGTERM.
+    A real kill ends with exit code 137. Kafka: `strimzi.io/pause-reconciliation` counts on the `Kafka` resource, but not on its
+    `StrimziPodSet`; empty the set's `spec.pods` too, and put them back. The label `strimzi.io/kind=Kafka` is on the topic operator as well;
+    `strimzi.io/component-type=kafka` is the broker alone.
 - **Health for `run.sh`:** containers built by Paketo have no shell tools, so compose healthchecks cover only the
   infra. The entry point answers `/api/system/health` from every service's readiness probe; `up` waits for it.
 

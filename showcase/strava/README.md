@@ -46,7 +46,8 @@ behind, and never stops. Then switch the first browser offline in its developer 
 Finish it, and it says "On this phone, waiting for signal" until you are online. As Ben, send a companion out under *Friends* and follow them.
 *Behind the scenes* at the bottom shows the API calls, their traces, and what phone and backend did.
 
-**Kubernetes** (Helm charts, `DEPLOYMENT.md`, the cost estimate) comes in a later pass.
+**On Kubernetes:** `deploy/k3d.sh up` installs it on the local k3d cluster, at http://strava.localhost:38080. [`deploy/DEPLOYMENT.md`](deploy/DEPLOYMENT.md) has the
+charts, the production plan (never installed), a runbook and a cost estimate.
 
 ## Architecture
 

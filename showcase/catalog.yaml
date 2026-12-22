@@ -83,7 +83,7 @@ apps:
     lesson_services: [gateway, activity-service, live-service, leaderboard-service, phone]
     lesson_infra: [postgres, kafka, redis, rustfs, jaeger]
     ui_idea: "The browser as the athlete's phone: records offline, survives a crash; follow a friend live; leaderboards"
-    status: deploy-plan                      # first pass done 2026-12-22: QA on Compose, 8 of 8 journeys (qa/QA.md); k3d, Helm and DEPLOYMENT.md come in the second pass
+    status: done                             # 2026-12-22: 8/8 on Compose and 8/8 on k3d, two-pod and network-policy checks (qa/QA.md)
     approved_at: 2026-12-20
     may_commit: true
     source_commit: 2e756f1b3479d02c56d06e3b2a62f98fd1d1b733
