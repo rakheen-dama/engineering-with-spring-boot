@@ -10,8 +10,10 @@ export QA_ENV=k3d QA_LOGS=no
 kc() { kubectl --context k3d-showcase -n showcase-strava "$@"; }
 all="gateway activity-service live-service leaderboard-service"
 scale() {
-    for s in $all; do kc scale "deployment/$s" --replicas="$1" >/dev/null; done
-    for s in $all; do kc rollout status "deployment/$s" --timeout=180s >/dev/null; done
+    local bad=0            # all of them are tried, also when it puts them back
+    for s in $all; do kc scale "deployment/$s" --replicas="$1" >/dev/null || bad=1; done
+    for s in $all; do kc rollout status "deployment/$s" --timeout=180s >/dev/null || bad=1; done
+    return $bad
 }
 answered() {   # requests each pod has answered, by its own metrics
     for s in $all; do
@@ -21,7 +23,7 @@ answered() {   # requests each pod has answered, by its own metrics
     done
 }
 trap 'scale 1' EXIT
-scale 2
+scale 2 || { echo "not two pods of every service: nothing tested" >&2; exit 2; }
 node load/crowd.ts "${1:-20}" "${2:-45}" activity-service:2,live-service:2,leaderboard-service:2 10; three=$?
 answered
 echo "── the gateway"

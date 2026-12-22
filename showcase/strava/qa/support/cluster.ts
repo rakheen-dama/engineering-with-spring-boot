@@ -82,8 +82,12 @@ export async function start(service: string) {
   if (service === "kafka") {
     if (brokers) await listed(brokers);
     await ours(["annotate", `kafka.kafka.strimzi.io/${KAFKA}`, pause(false)]);
-  } else if (!(await isRunning(service))) await scale(service, 1); // else kill() left the other copies alone
-  await until(`${service} runs`, 60, () => isRunning(service));
+  } else {
+    // What is wanted, not what runs: a pod on its way out may still run. Above 0, kill() has left the other copies alone.
+    const wanted = await ours(["get", `deployment/${deployment(service)}`, "-o", "jsonpath={.spec.replicas}"]);
+    if (wanted.trim() === "0") await scale(service, 1);
+  }
+  await until(`${service} runs`, 60, async () => (await podsOf(pods(service))).some((p) => running(p) && !p.metadata.deletionTimestamp));
 }
 
 const scale = (service: string, copies: number) => ours(["scale", `deployment/${deployment(service)}`, `--replicas=${copies}`]);
