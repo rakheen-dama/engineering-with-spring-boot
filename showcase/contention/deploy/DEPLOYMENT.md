@@ -120,7 +120,7 @@ names in `.env.example`. A changed ConfigMap rolls the Deployment (checksum anno
 
 | What | Scales how | Why it can | Watch |
 |---|---|---|---|
-| app | HPA on CPU, 2–6 pods | Stateless: every hold, lock and limit is a row in Postgres. The sweeper and the retention job run in every pod, one at a time (advisory lock) | p99 and 5xx (`http_server_requests_seconds`), `hikaricp_connections_pending` |
+| app | HPA on CPU, 2–6 pods | Stateless: every hold, lock and limit is a row in Postgres. The sweeper and the retention job run in every pod, one at a time (advisory lock) | the share of slow holds and payments, and 5xx (`http_server_requests_seconds`), `hikaricp_connections_pending` |
 | Postgres | Vertically | One writer | CPU, connections, lock waits (`log_lock_waits`) |
 
 **The database is the ceiling.** The rule, which the chart checks and refuses to render without:
@@ -157,8 +157,17 @@ known time is over before an autoscaler reacts: raise `minReplicas` beforehand.
 | SLO | Target (30 days) | Measured from | Alert |
 |---|---|---|---|
 | Availability of `/api/**` | 99.9% of requests not 5xx | `http_server_requests_seconds_count{status=~"5.."}` | 2% of the budget in 1 h (14.4×), 5% in 6 h (6×) |
-| Holding and paying | 99% under 1 s | `http_server_requests_seconds_bucket` for `/holds` and `/pay` | p99 above 1 s for 10 min |
+| Holding and paying | 99% under 1 s | `http_server_requests_seconds_bucket{le="1.0"}` for `/holds` and `/pay` against the count (below) | more than 1% above 1 s for 10 min |
 | Correctness | no seat with two tickets, books that add up | `GET /api/events/{id}/stats` (`ok`) for events on sale | any `ok: false`: page at once |
+
+The share of slow holds and payments:
+
+```promql
+1 - sum(rate(http_server_requests_seconds_bucket{le="1.0", method="POST", uri=~"/api/events/[{]id[}]/holds|/api/orders/[{]id[}]/pay"}[10m]))
+  / sum(rate(http_server_requests_seconds_count{method="POST", uri=~"/api/events/[{]id[}]/holds|/api/orders/[{]id[}]/pay"}[10m])) > 0.01
+```
+
+The chart asks the app for buckets at 100, 250 and 500 ms, 1 s and 5 s; without that Spring Boot exports counts and sums only.
 
 Refusals (409, 422) are answers, not errors; a busy sale has thousands (`frontrow_holds_total{outcome}`). Alert as well
 on **any** increase of `frontrow_retries_total`: no path should deadlock, so one means that the lock order was broken.

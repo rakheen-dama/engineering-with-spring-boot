@@ -48,6 +48,8 @@ data:
   CARD_NETWORK_URL: {{ include "pay.cardNetworkUrl" $root | quote }}
   {{- end }}
   {{- if eq $name "gateway" }}
+  # Buckets for the latency SLO (DEPLOYMENT.md): without them there are only counts and sums.
+  MANAGEMENT_METRICS_DISTRIBUTION_SLO_HTTP_SERVER_REQUESTS: 100ms,250ms,500ms,1s,5s
   SHOWCASE_ENV: {{ $v.environment | quote }}
   JAEGER_URL: {{ $v.jaegerUrl | quote }}
   LESSON_URL: {{ $v.lessonUrl | quote }}

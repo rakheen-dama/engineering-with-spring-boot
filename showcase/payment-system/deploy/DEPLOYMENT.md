@@ -215,7 +215,7 @@ The same page warns that a slot nobody reads can fill the disk: set `max_slot_wa
 
 | Workload | Scales how | Why it can | Watch |
 |---|---|---|---|
-| gateway | HPA on CPU, 2-4 | Sessions, nonces and sign-in counts are in the cache | `http_server_requests_seconds` p99 and 5xx, `api_requests_refused_total` |
+| gateway | HPA on CPU, 2-4 | Sessions, nonces and sign-in counts are in the cache | `http_server_requests_seconds`: the share above 500 ms, and 5xx; `api_requests_refused_total` |
 | payment-service | HPA on CPU, 2-4 | A charge is claimed by a conditional update and its idempotency key; the sweeper claims with `SKIP LOCKED`. Registering the connector twice changes nothing | refused requests, `hikaricp_connections_pending`, charges `pending` for over a minute |
 | card-vault | HPA on CPU, 2-4 | One key pair for all pods, made under a lock | refused charges: they were recorded already |
 | webhook-service | HPA on CPU, 2-4 | Deliveries are claimed with leases | oldest pending delivery, consumer lag |
@@ -259,11 +259,21 @@ if the platform's rules demand a limit, start from 2 CPUs and measure.
 | SLO | Target (30 days) | Measured from | Alert |
 |---|---|---|---|
 | API availability (gateway, `/v1` and `/api`) | 99.95% of requests not 5xx | `http_server_requests_seconds_count{status=~"5.."}` on the gateway | 2% of the budget in 1 h (14.4×), 5% in 6 h (6×) |
-| API latency, all but charges | 99% under 500 ms | `http_server_requests_seconds_bucket` on the gateway | p99 above 500 ms for 15 min |
+| API latency, all but charges | 99% under 500 ms | `http_server_requests_seconds_bucket{le="0.5"}` on the gateway against the count (below) | more than 1% above 500 ms for 15 min |
 | Charges get an answer | 99.5% end `succeeded` or `failed` at once, not `unknown` | `transactions` settled by `network` against all | below 98% for 10 min: look at the card network first |
 | Unknown charges are settled | 99% within 5 min | `inquiries` still open, by age | any open for over 15 min |
 | Change-stream freshness | 99% of changes in the history within 5 s | consumer lag of the two groups; the slot's waiting bytes | lag above 30 s for 10 min |
 | Webhooks | 99% of first attempts within 10 s | `deliveries`: due and not attempted | oldest over 1 min for 10 min |
+
+The share of slow calls, for the latency alert:
+
+```promql
+1 - sum(rate(http_server_requests_seconds_bucket{le="0.5", uri!~"UNKNOWN|/v1/payment-intents/[{]id[}]/transactions"}[15m]))
+  / sum(rate(http_server_requests_seconds_count{uri!~"UNKNOWN|/v1/payment-intents/[{]id[}]/transactions"}[15m])) > 0.01
+```
+
+The chart asks the gateway for buckets at 100, 250 and 500 ms, 1 s and 5 s; without that Spring Boot exports counts and sums only. Charges wait for the card network, so they are left out.
+`UNKNOWN` is what the gateway refused before it chose a route (a bad signature, `busy`): quick answers that would hide slow ones. The query takes the gateway's series only: add the label your scraper gives it.
 
 **Not a budget, but a page at once:** a payment with two approvals; a ledger whose total isn't zero; a `failed` settlement run;
 the slot's waiting WAL above 256 MB, half of what is kept (about 24 minutes at 25 payments a second). Past 512 MB Postgres
