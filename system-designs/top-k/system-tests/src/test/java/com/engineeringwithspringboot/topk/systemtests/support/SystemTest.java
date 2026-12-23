@@ -42,7 +42,7 @@ public abstract class SystemTest {
                 .bean(Service.COUNTER, clock).bean(Service.TOPK, clock).bean(Service.INGEST, clock);
         configure(builder);
         system = builder.start();
-        api = new Api(system.uri(Service.GATEWAY));
+        api = new Api(system.uri(Service.GATEWAY), system.countsRequestsOnce());
         counter = new Counter(system);
     }
 

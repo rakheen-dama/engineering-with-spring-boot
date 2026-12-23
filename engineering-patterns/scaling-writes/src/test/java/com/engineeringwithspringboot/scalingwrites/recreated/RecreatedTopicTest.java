@@ -6,6 +6,7 @@ import static org.awaitility.Awaitility.await;
 import com.engineeringwithspringboot.scalingwrites.EngagementContractSupport;
 import com.engineeringwithspringboot.scalingwrites.Race;
 import com.engineeringwithspringboot.scalingwrites.kafka.Topics;
+import com.engineeringwithspringboot.scalingwrites.kafka.TopicsReady;
 import java.time.Duration;
 import java.util.List;
 import org.apache.kafka.clients.admin.Admin;
@@ -24,6 +25,9 @@ class RecreatedTopicTest extends EngagementContractSupport {
 
     @Autowired
     Admin admin;
+
+    @Autowired
+    TopicsReady topicsReady;
 
     @Autowired
     KafkaListenerEndpointRegistry listeners;
@@ -61,10 +65,12 @@ class RecreatedTopicTest extends EngagementContractSupport {
         admin.deleteTopics(List.of(topic)).all().get();
         await().atMost(Duration.ofSeconds(30))
                 .until(() -> !admin.listTopics().names().get().contains(topic));
+        var created = List.of(new NewTopic(topic, 8, (short) 1));
         // Deletion finishes in the background: retry until the name is free.
         await().atMost(Duration.ofSeconds(30)).ignoreExceptions().until(() -> {
-            admin.createTopics(List.of(new NewTopic(topic, 8, (short) 1))).all().get();
+            admin.createTopics(created).all().get();
             return true;
         });
+        assertThat(topicsReady.await(created)).as("the new topic's leaders are serving").isTrue();
     }
 }

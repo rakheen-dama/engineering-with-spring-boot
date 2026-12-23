@@ -1,6 +1,8 @@
 package com.engineeringwithspringboot.scalingwrites.kafka;
 
 import com.engineeringwithspringboot.scalingwrites.ScalingWritesProperties;
+import java.time.Duration;
+import java.util.List;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.springframework.context.annotation.Bean;
@@ -16,8 +18,17 @@ class KafkaConfig {
 
     @Bean
     KafkaAdmin.NewTopics topics(ScalingWritesProperties props) {
+        return new KafkaAdmin.NewTopics(all(props).toArray(NewTopic[]::new));
+    }
+
+    @Bean
+    TopicsReady topicsReady(Admin admin, ScalingWritesProperties props) {
+        return new TopicsReady(admin, all(props), Duration.ofSeconds(30));
+    }
+
+    private static List<NewTopic> all(ScalingWritesProperties props) {
         int partitions = props.partitions();
-        return new KafkaAdmin.NewTopics(
+        return List.of(
                 topic(Topics.QUEUED, partitions),
                 topic(Topics.BATCH_LOG, partitions),
                 topic(Topics.SHED, partitions),

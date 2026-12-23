@@ -353,6 +353,8 @@ Everything runs in small local containers, so absolute throughput isn't the stor
   `scaling_writes` (the compose DB's `public` Flyway history belongs to multi-step-processes).
   k6 results are in its README (`load-tests/scaling-writes/measure.sh` + burst/overload/hot-post scripts).
   Offsets in Postgres carry the Kafka topic id; offsets from a recreated topic are forgotten on assignment.
+  `TopicsReady` holds the app's start until every partition's leader answers ListOffsets: a burst onto a just-created
+  topic wedged the idempotent producer in CI (2026-12-21).
 - **`long-running-tasks`** (episodes 1–8): build green. `knownBroken` fails in exactly eight classes
   (SyncAcceptance, QueuedNoSweeperHandoff, QueuedLiveness, FixedLeaseLiveness, HeartbeatPoison, DlqDuplicate,
   IdempotentBackpressure, BoundedMixedWorkload). Jobs live in Postgres (schema `long_running_tasks`); Redis carries

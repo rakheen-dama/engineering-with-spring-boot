@@ -25,9 +25,12 @@ public final class RowsRead {
                 rs.next();
                 before = "backend_start < '" + rs.getString(1) + "'";
             }
-            system.bean(Service.LEADERBOARD, HikariDataSource.class).getHikariPoolMXBean().softEvictConnections();
+            var pool = system.bean(Service.LEADERBOARD, HikariDataSource.class).getHikariPoolMXBean();
             var query = "SELECT count(*) " + of + " AND " + before;
             await().atMost(Duration.ofSeconds(10)).pollInterval(Duration.ofMillis(50)).until(() -> {
+                // Every time: a connection the pool is still opening (it refills in the background) isn't in the pool
+                // yet, so one eviction can miss it, and it would stay open.
+                pool.softEvictConnections();
                 try (var rs = statement.executeQuery(query)) {
                     rs.next();
                     return rs.getLong(1) == 0;
