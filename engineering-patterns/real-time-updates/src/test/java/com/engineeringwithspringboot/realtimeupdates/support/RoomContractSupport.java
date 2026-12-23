@@ -6,6 +6,9 @@ import com.engineeringwithspringboot.realtimeupdates.client.RoomClient;
 import com.engineeringwithspringboot.realtimeupdates.client.Transports;
 import com.engineeringwithspringboot.realtimeupdates.messages.Message;
 import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -26,6 +29,8 @@ public abstract class RoomContractSupport {
 
     @Autowired
     protected JdbcClient jdbc;
+
+    private static final HttpClient NO_REDIRECTS = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
 
     private final List<RoomClient> clients = new ArrayList<>();
 
@@ -64,6 +69,22 @@ public abstract class RoomContractSupport {
     /** Push connections the app holds for this room. */
     protected int subscribers(URI instance, long roomId) {
         return Integer.parseInt(Http.get(instance.resolve("/rooms/%d/subscribers".formatted(roomId))));
+    }
+
+    /**
+     * Which instance owns the room, as {@code asked} sees it: its presence without following
+     * redirects, where a 307 names the owner. With a fan-out that has no owners, always {@code asked}.
+     */
+    protected static URI ownerOf(URI asked, long room) {
+        try {
+            var response = NO_REDIRECTS.send(HttpRequest.newBuilder(asked.resolve("/rooms/%d/presence".formatted(room))).build(),
+                    HttpResponse.BodyHandlers.discarding());
+            if (response.statusCode() == 200) return asked;
+            var location = URI.create(response.headers().firstValue("Location").orElseThrow());
+            return URI.create(location.getScheme() + "://" + location.getAuthority());
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /** Waits for a condition, but returns false instead of throwing: the assertion after it explains the failure. */

@@ -2,7 +2,7 @@
 
 > Status: 🧪 7 episodes, build green. `knownBroken` fails in exactly seven classes
 > (NaivePollDelivery, PollLatency, NaiveSseResume, PlainSocketZombie, InProcessMultiInstance,
-> PubSubOwnership, ModuloOwnership). Measured once (single run, numbers in [Results](#results)).
+> PubSubOwnership, ModuloPlacement). Measured once (single run, numbers in [Results](#results)).
 
 ## The problem
 
@@ -92,7 +92,7 @@ POST /messages ──► Postgres: rooms.last_seq++ and INSERT (one tx)
 | 4 | Server-Sent Events + resume | `sse-naive` ❌, `sse` | One long response, one `id:`/`data:` event per message. Streams end all the time; the browser reconnects with `Last-Event-ID`. `sse-naive` ignores it and loses the 5 messages posted while the client was away; `sse` replays after that id. | ✅ |
 | 5 | WebSockets + heartbeats | `websocket-naive` ❌, `websocket` | Both directions on one connection (post over the socket, get an ack with the seq). A client that goes silent without closing (a phone in a tunnel) stays registered forever on `websocket-naive`; `websocket` pings every interval and drops a connection that hasn't answered within the timeout. | ✅ |
 | 6 | Hop 2: pub/sub across instances | fan-out `in-process` ❌, `pubsub` | Two instances. With the in-process fan-out, clients on B never see a message posted on A. Redis Pub/Sub (channel per room) reaches every instance with a client in the room. Then B is shut down mid-stream: its clients resume on A without losing anything. | ✅ |
-| 7 | Hop 2: one owner per room (consistent hashing) | fan-out `pubsub` ❌, `modulo` ❌, `ring` | Per-room state (presence) is only whole if all of a room's connections are on one instance. With `pubsub` each instance knows 1 of 3 users. `modulo` gives each room one owner, but 3 → 4 instances moves 142 of 200 rooms. A hash ring with 100 points per instance moves 32–52 of 200 (10 runs) and loses no messages. A stream or long poll on the wrong instance gets a `307` to the owner; a WebSocket can't count on that (RFC 6455 allows a client to follow a redirect during the handshake but doesn't require it, and browsers fail on anything but 101), so it is accepted and closed with code `4307` and the owner's address as the reason. | ✅ |
+| 7 | Hop 2: one owner per room (consistent hashing) | fan-out `pubsub` ❌, `modulo` ❌, `ring` | Per-room state (presence) is only whole if all of a room's connections are on one instance. With `pubsub` each instance knows 1 of 3 users. `modulo` gives each room one owner, but 3 → 4 instances moves about 75% of the rooms (142 of 200 in one live run). A hash ring with 100 points per instance moves about 25% (2,496 of 10,000; 32–52 of 200 in 10 live runs, where the instances' random ports change the placement each time). Either way only the rooms that move are cut, and no messages are lost. A stream or long poll on the wrong instance gets a `307` to the owner; a WebSocket can't count on that (RFC 6455 allows a client to follow a redirect during the handshake but doesn't require it, and browsers fail on anything but 101), so it is accepted and closed with code `4307` and the owner's address as the reason. | ✅ |
 
 Not built: WebRTC (peer-to-peer media between browsers; there is nothing a JVM test can show
 about it), and the L4 vs L7 load balancer discussion. Celebrity fan-out (one update to millions)
@@ -107,7 +107,9 @@ is [scaling-writes episode 9](../scaling-writes/README.md) (`live-hierarchical`)
 | `ResumeContractTest` | Receive 5, lose the connection, 5 are posted, come back, 1 more: all 11, once each, in order | sse-naive ❌, poll, long-poll, sse, websocket |
 | `ZombieContractTest` | A client that completes the handshake then never reads or answers a ping again: the server stops counting it within 5 s; the healthy client is never dropped and still receives | websocket-naive ❌, websocket |
 | `MultiInstanceContractTest` | Two instances, two SSE clients on each. 10 posts to A reach all four within 5 s; B shuts down, its clients reconnect to A while 10 more are posted: all four have all 20, in order | in-process ❌, pubsub |
-| `OwnershipContractTest` | (a) 3 instances, 30 rooms, 3 users per room each on a different instance: any instance reports all 3 as present. (b) 200 rooms, messages flowing, a 4th instance starts: ≤ 35% of rooms have their connection moved, and every client ends with every message | pubsub ❌, modulo ❌, ring |
+| `OwnershipContractTest` | (a) 3 instances, 30 rooms, 3 users per room each on a different instance: any instance reports all 3 as present. (b) 200 rooms, messages flowing, a 4th instance starts: the server cuts exactly the rooms whose owner changed, and every client ends with every message | pubsub ❌ (a), modulo, ring |
+| `PlacementContractTest` | The placement alone, 10,000 rooms and fixed instance names (so the same answer every run): 3 → 4 instances changes the owner of ≤ 35% of rooms, and the 4th instance gets ≥ 15% | modulo ❌, ring |
+| `MembershipTest` | A heartbeat still under way when its instance leaves doesn't add the instance back | modulo, ring |
 | `RingRedirectTest` | Under `ring`, 10 rooms, every client starting on one instance (which owns only some rooms): long polls and WebSockets end up on each room's owner (each socket held by the owner, none elsewhere) and every client has its messages within 2 s (asserted), well under the 25 s long-poll timeout; 300 ms later still exactly the committed ones, in order. The first room is chosen so its owner is another instance | long-poll, websocket |
 | `WebSocketTwoWayTest` | A message sent over the socket is stored, acked with its seq, and reaches the other client | websocket |
 

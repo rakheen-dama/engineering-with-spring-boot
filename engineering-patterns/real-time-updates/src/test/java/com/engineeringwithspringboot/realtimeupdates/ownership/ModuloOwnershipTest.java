@@ -1,9 +1,9 @@
 package com.engineeringwithspringboot.realtimeupdates.ownership;
 
-import org.junit.jupiter.api.Tag;
-
-/** Episode 7: hash mod N puts each room on one owner, but 3 -> 4 instances moves about 75% of the rooms. Expected to FAIL. */
-@Tag("known-broken")
+/**
+ * Episode 7: hash mod N also gives each room one owner, and moving loses nothing, so it passes here.
+ * What it gets wrong is how many rooms move: {@link ModuloPlacementTest}.
+ */
 class ModuloOwnershipTest extends OwnershipContractTest {
 
     @Override

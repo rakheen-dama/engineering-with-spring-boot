@@ -29,6 +29,7 @@ class Membership {
     private volatile String self;
     private volatile List<String> members = List.of();
     private volatile ScheduledFuture<?> heartbeat;
+    private boolean left;
 
     Membership(StringRedisTemplate redis, TaskScheduler scheduler, RealTimeProperties properties) {
         this.redis = redis;
@@ -47,15 +48,20 @@ class Membership {
      * Leave before streams are ended (LocalSubscribers). The others only notice at their next
      * beat, so for up to one interval they may still redirect a client here; it gets a 503 or a
      * refused connection and retries.
+     *
+     * <p>Cancelling doesn't stop a beat that is already under way: it finishes before the removal,
+     * or finds {@code left} set. Otherwise it could add this instance back.
      */
     @EventListener(ContextClosedEvent.class)
     @Order(0)
-    void leave() {
+    synchronized void leave() {
+        left = true;
         if (heartbeat != null) heartbeat.cancel(false);
         if (self != null) redis.opsForZSet().remove(KEY, self);
     }
 
     private synchronized void beat() {
+        if (left) return;
         long now = System.currentTimeMillis();
         var zset = redis.opsForZSet();
         zset.add(KEY, self, now + settings.ttl().toMillis());
