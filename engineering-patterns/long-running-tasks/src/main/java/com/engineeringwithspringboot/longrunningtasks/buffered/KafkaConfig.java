@@ -22,14 +22,10 @@ class KafkaConfig {
         return TopicBuilder.name(buffered.topic()).partitions(buffered.partitions()).replicas(1).build();
     }
 
-    @Bean(destroyMethod = "close")
-    Admin kafkaAdminClient(KafkaAdmin kafkaAdmin) {
-        return Admin.create(kafkaAdmin.getConfigurationProperties());
-    }
-
     @Bean
-    TopicsReady topicsReady(Admin admin, NewTopic exportJobsTopic) {
-        return new TopicsReady(admin, List.of(exportJobsTopic), Duration.ofSeconds(30));
+    TopicsReady topicsReady(KafkaAdmin kafkaAdmin, NewTopic exportJobsTopic) {
+        return new TopicsReady(() -> Admin.create(kafkaAdmin.getConfigurationProperties()), List.of(exportJobsTopic),
+                Duration.ofSeconds(30));
     }
 
     /**

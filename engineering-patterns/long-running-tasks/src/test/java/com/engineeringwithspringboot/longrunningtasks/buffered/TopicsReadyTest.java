@@ -1,6 +1,7 @@
 package com.engineeringwithspringboot.longrunningtasks.buffered;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
@@ -36,7 +37,7 @@ class TopicsReadyTest {
         when(served.all()).thenReturn(KafkaFuture.completedFuture(Map.of()));
         when(admin.listOffsets(any())).thenReturn(unknown, notLeader, served);
 
-        assertThat(new TopicsReady(admin, TOPICS, Duration.ofSeconds(10)).await(TOPICS)).isTrue();
+        assertThat(new TopicsReady(() -> admin, TOPICS, Duration.ofSeconds(10)).await()).isTrue();
         verify(admin, times(3)).listOffsets(any());
     }
 
@@ -45,7 +46,7 @@ class TopicsReadyTest {
         var notLeader = refused(new NotLeaderOrFollowerException());
         when(admin.listOffsets(any())).thenReturn(notLeader);
 
-        assertThat(new TopicsReady(admin, TOPICS, Duration.ofMillis(300)).await(TOPICS)).isFalse();
+        assertThat(new TopicsReady(() -> admin, TOPICS, Duration.ofMillis(300)).await()).isFalse();
     }
 
     /** Strategies that don't use Kafka must still work, so not even a permanent refusal stops the start. */
@@ -54,11 +55,20 @@ class TopicsReadyTest {
         var denied = refused(new TopicAuthorizationException("export-jobs"));
         when(admin.listOffsets(any())).thenReturn(denied);
 
-        var ready = new TopicsReady(admin, TOPICS, Duration.ofSeconds(10));
+        var ready = new TopicsReady(() -> admin, TOPICS, Duration.ofSeconds(10));
         ready.start();
 
         assertThat(ready.isRunning()).isTrue();
         verify(admin, times(1)).listOffsets(any()); // and it isn't asked again: the answer won't change
+    }
+
+    /** Nothing listens on port 1. Closing the client must not wait for the call that got no answer. */
+    @Test
+    void aBrokerThatIsDownCostsNoMoreThanTheTimeAllowed() {
+        var ready = new TopicsReady(() -> Admin.create(Map.of("bootstrap.servers", "localhost:1")), TOPICS, Duration.ofSeconds(1));
+
+        assertTimeoutPreemptively(Duration.ofSeconds(10), ready::start);
+        assertThat(ready.isRunning()).isTrue();
     }
 
     private static ListOffsetsResult refused(Exception reason) throws Exception {

@@ -16,7 +16,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.context.SmartLifecycle;
 
 /**
- * Holds the app's start until every topic's partitions can be written to.
+ * Holds the app's start until every partition it declares can be written to. (An older topic may have more; only a
+ * topic just created has the gap below, and that one has exactly the declared partitions.)
  *
  * <p>Kafka reports a topic as created before its partition leaders serve it. A producer that sends
  * several batches in that gap can have the first refused (NOT_LEADER_OR_FOLLOWER) and a later one
@@ -44,7 +45,7 @@ public class TopicsReady implements SmartLifecycle {
     /** Without Kafka the app still starts: only the strategies that use it fail. */
     @Override
     public void start() {
-        if (await(topics)) log.info("Kafka topics are ready: every partition has a serving leader");
+        if (await(topics)) log.info("Kafka topics are ready: every declared partition has a serving leader");
         else log.warn("Kafka topics not known to be ready (waited at most {}); the first writes may be refused", atMost);
         running = true;
     }

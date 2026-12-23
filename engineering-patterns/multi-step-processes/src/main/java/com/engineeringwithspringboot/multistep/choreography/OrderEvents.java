@@ -49,14 +49,10 @@ public class OrderEvents {
         return new NewTopic(TOPIC, 6, (short) 1);
     }
 
-    @Bean(destroyMethod = "close")
-    Admin kafkaAdminClient(KafkaAdmin kafkaAdmin) {
-        return Admin.create(kafkaAdmin.getConfigurationProperties());
-    }
-
     @Bean
-    TopicsReady topicsReady(Admin admin, NewTopic orderEventsTopic) {
-        return new TopicsReady(admin, List.of(orderEventsTopic), Duration.ofSeconds(30));
+    TopicsReady topicsReady(KafkaAdmin kafkaAdmin, NewTopic orderEventsTopic) {
+        return new TopicsReady(() -> Admin.create(kafkaAdmin.getConfigurationProperties()), List.of(orderEventsTopic),
+                Duration.ofSeconds(30));
     }
 
     /**
