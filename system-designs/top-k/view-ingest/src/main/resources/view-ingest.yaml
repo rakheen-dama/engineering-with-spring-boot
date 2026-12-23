@@ -48,6 +48,7 @@ ingest:
   # One deadline: handing a request's views to the producer, and their acknowledgements. A send started just before
   # it can still block up to max.block.ms (1 s), and the transaction's commit or abort up to 1 s more: an answer
   # within 2 + 1 + 1 = 4 s, under the gateway's 5 s read timeout. A late outcome is resent with the same key.
+  # The first producer starts before the service takes requests (SenderWarmUp); concurrent requests start more.
   # On a cold start the deadline also covers a new producer's initTransactions() (up to max.block.ms); if that fails,
   # the producer is closed within 1 s (TransactionalSends): about 1 + 1 = 2 s, inside the same 4 s.
   send-timeout: 2s

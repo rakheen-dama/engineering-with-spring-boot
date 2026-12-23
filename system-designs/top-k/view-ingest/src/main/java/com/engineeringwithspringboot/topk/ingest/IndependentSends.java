@@ -41,4 +41,9 @@ final class IndependentSends implements ViewSender {
         }
         deadline.await(sends);
     }
+
+    @Override
+    public void warmUp() {
+        kafka.partitionsFor(properties.topic());
+    }
 }

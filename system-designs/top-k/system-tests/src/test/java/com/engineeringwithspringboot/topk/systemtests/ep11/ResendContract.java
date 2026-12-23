@@ -43,7 +43,7 @@ abstract class ResendContract extends SystemTest {
         return Instant.parse("2026-12-01T10:10:00Z");
     }
 
-    /** The first request also starts view-ingest's producer and may get a 503; the tests count on their first 202. */
+    /** On a slow broker the first request can still get a 503; the tests count on their first 202, so this one is sent before. */
     @BeforeAll
     void startTheProducer() {
         send(views("v-first", 1, at("09:05")));
