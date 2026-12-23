@@ -41,15 +41,15 @@ public class TopicsReady implements SmartLifecycle {
         this.atMost = atMost;
     }
 
-    /** Without Kafka the app still starts, as it did before: only the strategies that use it fail. */
+    /** Without Kafka the app still starts: only the strategies that use it fail. */
     @Override
     public void start() {
         if (await(topics)) log.info("Kafka topics are ready: every partition has a serving leader");
-        else log.warn("Kafka topics not ready after {}; the first writes may be refused", atMost);
+        else log.warn("Kafka topics not known to be ready (waited at most {}); the first writes may be refused", atMost);
         running = true;
     }
 
-    /** Returns false if some partition still had no serving leader after the time allowed. */
+    /** Returns false if some partition had no serving leader in the time allowed, or Kafka won't say (access denied). */
     public boolean await(Collection<NewTopic> topics) {
         var latest = new HashMap<TopicPartition, OffsetSpec>();
         for (var topic : topics) {
@@ -63,7 +63,10 @@ public class TopicsReady implements SmartLifecycle {
                     return true;
                 } catch (ExecutionException e) {
                     // "Not leader" and "unknown topic" come back to us: the Admin client doesn't retry them.
-                    if (!(e.getCause() instanceof RetriableException)) throw new IllegalStateException(e.getCause());
+                    if (!(e.getCause() instanceof RetriableException)) {
+                        log.warn("Kafka refused to say whether the topics are ready", e.getCause());
+                        return false;
+                    }
                     Thread.sleep(50);
                 }
             }

@@ -17,6 +17,7 @@ import org.apache.kafka.clients.admin.ListOffsetsResult;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.common.KafkaFuture;
 import org.apache.kafka.common.errors.NotLeaderOrFollowerException;
+import org.apache.kafka.common.errors.TopicAuthorizationException;
 import org.apache.kafka.common.errors.UnknownTopicOrPartitionException;
 import org.junit.jupiter.api.Test;
 
@@ -45,6 +46,19 @@ class TopicsReadyTest {
         when(admin.listOffsets(any())).thenReturn(notLeader);
 
         assertThat(new TopicsReady(admin, TOPICS, Duration.ofMillis(300)).await(TOPICS)).isFalse();
+    }
+
+    /** Strategies that don't use Kafka must still work, so not even a permanent refusal stops the start. */
+    @Test
+    void aDeniedTopicDoesNotStopTheApp() throws Exception {
+        var denied = refused(new TopicAuthorizationException("likes"));
+        when(admin.listOffsets(any())).thenReturn(denied);
+
+        var ready = new TopicsReady(admin, TOPICS, Duration.ofSeconds(10));
+        ready.start();
+
+        assertThat(ready.isRunning()).isTrue();
+        verify(admin, times(1)).listOffsets(any()); // and it isn't asked again: the answer won't change
     }
 
     private static ListOffsetsResult refused(Exception reason) throws Exception {
