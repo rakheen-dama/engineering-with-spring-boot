@@ -48,8 +48,11 @@ class RecreatedTopicTest extends EngagementContractSupport {
         // stopped first: while it is subscribed, the broker would auto-create the topic it asks for.)
         var writer = listeners.getListenerContainer("batch-writer");
         writer.stop();
-        recreate(Topics.HOT_SPLIT);
-        writer.start();
+        try {
+            recreate(Topics.HOT_SPLIT);
+        } finally {
+            writer.start();   // other tests share this context, and with it the writer
+        }
 
         like(post, 50);
         await().atMost(Duration.ofSeconds(60)).untilAsserted(() ->

@@ -10,7 +10,6 @@ import com.engineeringwithspringboot.topk.systemtests.support.Workload;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -41,12 +40,6 @@ abstract class ResendContract extends SystemTest {
     @Override
     protected Instant start() {
         return Instant.parse("2026-12-01T10:10:00Z");
-    }
-
-    /** On a slow broker the first request can still get a 503; the tests count on their first 202, so this one is sent before. */
-    @BeforeAll
-    void startTheProducer() {
-        send(views("v-first", 1, at("09:05")));
     }
 
     @Test
