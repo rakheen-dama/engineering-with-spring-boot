@@ -296,6 +296,10 @@ throughput. That would take four servers with four disks.
 - **Layers (ep 9):** each layer adds up to one window of delay. The root is
   exactly-once because it keeps its offsets in Postgres, and its snapshots
   carry absolute totals, so a redelivered batch can safely publish one again.
+- **A brand-new topic isn't writable yet when Kafka says it exists.** A burst sent in that gap can
+  wedge an idempotent producer: one batch is refused (`NOT_LEADER_OR_FOLLOWER`), a later one accepted,
+  and the first is then `OUT_OF_ORDER_SEQUENCE_NUMBER` until it expires after 2 minutes. It failed a CI
+  run (570 of 2,000 likes rejected). `TopicsReady` holds the app's start until every partition's leader answers.
 - **Offsets in Postgres (ep 4):** they outlive the topic they came from. Each
   row stores the Kafka topic id. When partitions are assigned, offsets from an
   older topic of the same name (deleted and created again) are forgotten, and
