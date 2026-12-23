@@ -1,6 +1,7 @@
 package com.engineeringwithspringboot.topk.systemtests.support;
 
 import java.net.URI;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -23,24 +24,35 @@ public final class Api {
         }
     }
 
-    private final RestClient http;
+    private static final Duration KEEP_SENDING = Duration.ofSeconds(30);
 
-    public Api(URI gateway) {
+    private final RestClient http;
+    private final boolean resends;
+
+    /** {@code resends}: whether a request may be sent again after a 503, i.e. the system counts a key once. */
+    public Api(URI gateway, boolean resends) {
+        this.resends = resends;
         this.http = RestClient.builder().baseUrl(gateway.toString()).requestFactory(Http.timeouts()).build();
     }
 
     /**
      * Sends views as a player does, in batches of up to 5,000: one request each, with an {@code Idempotency-Key} of
-     * its own (202 once Kafka has them).
+     * its own (202 once Kafka has them). A 503 says "send again with the same key", which a cold start can answer
+     * (the first request also starts view-ingest's transactional producer, within 1 s), so a player does.
      */
     public void send(List<View> views) {
         for (int i = 0; i < views.size(); i += 5000) {
-            var batch = views.subList(i, Math.min(views.size(), i + 5000)).stream()
-                    .map(v -> Map.of("videoId", v.videoId(), "viewerId", v.viewerId(),
-                            "viewedAt", v.viewedAt().toString()))
-                    .toList();
-            http.post().uri("/v1/views").header("Idempotency-Key", UUID.randomUUID().toString()).body(batch)
-                    .retrieve().toBodilessEntity();
+            var batch = views.subList(i, Math.min(views.size(), i + 5000));
+            var key = UUID.randomUUID().toString();
+            long giveUp = System.nanoTime() + KEEP_SENDING.toNanos();
+            int status = send(batch, key);
+            while (status == 503 && resends && System.nanoTime() < giveUp) {
+                System.out.println("503 for " + batch.size() + " views: sending them again with the same key");
+                status = send(batch, key);
+            }
+            if (status != 202) {
+                throw new AssertionError("sending " + batch.size() + " views answered " + status);
+            }
         }
     }
 

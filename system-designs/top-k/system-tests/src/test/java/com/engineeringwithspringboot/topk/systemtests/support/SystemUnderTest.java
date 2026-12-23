@@ -111,6 +111,12 @@ public final class SystemUnderTest implements AutoCloseable {
         return options.shards;
     }
 
+    /** Whether a request sent twice with one key counts once (episode 11): the default, unless a test turns it off. */
+    public boolean countsRequestsOnce() {
+        return options.properties.getOrDefault(Service.COUNTER, Map.of())
+                .getOrDefault("counter.dedupe", "request-key").equals("request-key");
+    }
+
     /** A superuser connection to one of counter-service's shards in this system (to read what Postgres reports). */
     public java.sql.Connection shard(int index) throws SQLException {
         return java.sql.DriverManager.getConnection(Infra.jdbcUrl(shardDatabase(index)), "postgres", "postgres");
