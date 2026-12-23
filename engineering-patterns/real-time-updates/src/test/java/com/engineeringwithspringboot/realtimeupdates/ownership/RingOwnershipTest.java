@@ -1,6 +1,6 @@
 package com.engineeringwithspringboot.realtimeupdates.ownership;
 
-/** Episode 7: consistent hashing; one owner per room, and 3 -> 4 instances moves about a quarter of them. */
+/** Episode 7: consistent hashing; one owner per room, and only the rooms that change owner are cut. */
 class RingOwnershipTest extends OwnershipContractTest {
 
     @Override

@@ -366,7 +366,7 @@ Everything runs in small local containers, so absolute throughput isn't the stor
   unbounded burst limps (OOM refusals, slower drain) rather than locking up; the lockup is shown by the contract test.
 - **`real-time-updates`** (episodes 1–7): build green. `knownBroken` fails in exactly seven classes
   (NaivePollDelivery, PollLatency, NaiveSseResume, PlainSocketZombie, InProcessMultiInstance, PubSubOwnership,
-  ModuloOwnership). Two interfaces for the two hops: `Delivery` (hop 1, `?strategy=`: poll-naive → poll → long-poll
+  ModuloPlacement). Two interfaces for the two hops: `Delivery` (hop 1, `?strategy=`: poll-naive → poll → long-poll
   → sse-naive/sse → websocket-naive/websocket) and `Fanout` (hop 2, `realtime.fanout`: in-process → pubsub → modulo/ring).
   Postgres is the log; each room's `seq` is bumped under its row lock, and `SeqCursor` (subscribe first, then replay
   after the cursor) makes reordered or lost pushes harmless. Episodes 6–7 start extra app contexts (`AppInstance`,

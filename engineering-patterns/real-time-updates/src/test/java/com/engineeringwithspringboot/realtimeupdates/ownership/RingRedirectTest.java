@@ -8,9 +8,6 @@ import com.engineeringwithspringboot.realtimeupdates.client.Transports;
 import com.engineeringwithspringboot.realtimeupdates.support.AppInstance;
 import com.engineeringwithspringboot.realtimeupdates.support.RoomContractSupport;
 import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -123,19 +120,7 @@ class RingRedirectTest extends RoomContractSupport {
         softly.assertAll();
     }
 
-    private static final HttpClient NO_REDIRECTS = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build();
-
-    /** Asks instance 0 for the room's presence without following redirects: 307 names the owner. */
     private URI ownerOf(long room) {
-        var first = instances.get(0).base();
-        try {
-            var response = NO_REDIRECTS.send(HttpRequest.newBuilder(first.resolve("/rooms/%d/presence".formatted(room))).build(),
-                    HttpResponse.BodyHandlers.discarding());
-            if (response.statusCode() == 200) return first;
-            var location = URI.create(response.headers().firstValue("Location").orElseThrow());
-            return URI.create(location.getScheme() + "://" + location.getAuthority());
-        } catch (Exception e) {
-            throw new IllegalStateException(e);
-        }
+        return ownerOf(instances.get(0).base(), room);
     }
 }

@@ -9,12 +9,14 @@ import java.net.URI;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -28,14 +30,21 @@ import tools.jackson.core.type.TypeReference;
  * <ol>
  *   <li><b>Presence is whole</b>: 3 instances, 30 rooms, 3 users per room, each user connecting to
  *       a different instance. Asking any instance for a room's presence returns all 3 users.</li>
- *   <li><b>Scaling out is cheap and safe</b>: 3 instances, 200 rooms with one client each, messages
- *       flowing. A 4th instance starts. At most 35% of the rooms may have their connection moved
- *       (cut by the server), and once things settle every client has every message.</li>
+ *   <li><b>Scaling out is safe</b>: 3 instances, 200 rooms with one client each, messages flowing.
+ *       A 4th instance starts. The server cuts the connections of exactly the rooms whose owner
+ *       changed, and once things settle every client has every message.</li>
  * </ol>
+ * How many rooms change owner is {@link PlacementContractTest}'s question. It can't be asked here:
+ * the hash covers the instances' addresses, whose ports are random, so the share differs per run.
  */
 public abstract class OwnershipContractTest extends RoomContractSupport {
 
-    static final double MAX_MOVED = 0.35;
+    /**
+     * Only a change of owner may end a stream here. On a starved machine a run can outlast the 60 s
+     * stream timeout, and a heartbeat can come later than the test profile's 1 s membership ttl
+     * (every instance shares this JVM); either would cut connections that nothing moved.
+     */
+    private static final String[] ONLY_MOVES_END_STREAMS = {"realtime.sse-timeout=10m", "realtime.membership.ttl=1m"};
 
     @Autowired
     ApplicationContext shared;
@@ -53,7 +62,7 @@ public abstract class OwnershipContractTest extends RoomContractSupport {
 
     @BeforeEach
     void startThreeInstances() {
-        for (int i = 0; i < 3; i++) instances.add(AppInstance.start(shared, fanout()));
+        for (int i = 0; i < 3; i++) instances.add(startInstance());
         awaitMembers(3);
     }
 
@@ -89,10 +98,11 @@ public abstract class OwnershipContractTest extends RoomContractSupport {
     }
 
     @Test
-    void scalingOutMovesFewRoomsAndLosesNothing() throws Exception {
+    void scalingOutCutsOnlyTheRoomsThatMovedAndLosesNothing() throws Exception {
         var clients = new ArrayList<RoomClient>();
         for (int r = 0; r < 200; r++) clients.add(client(newRoom(), this::anyInstance, "user"));
         for (var client : clients) client.awaitConnected();
+        var ownersBefore = owners(clients);
 
         var stop = new AtomicBoolean();
         var posting = Thread.ofVirtual().start(() -> {
@@ -107,7 +117,7 @@ public abstract class OwnershipContractTest extends RoomContractSupport {
             }
         });
 
-        instances.add(AppInstance.start(shared, fanout())); // scale out: 3 -> 4
+        instances.add(startInstance()); // scale out: 3 -> 4
         awaitMembers(4);
         awaitQuiet(clients);
         stop.set(true);
@@ -117,11 +127,13 @@ public abstract class OwnershipContractTest extends RoomContractSupport {
         for (var client : clients) Http.post(anyInstance(), strategy(), client.roomId(), "alice", "settled-" + client.roomId());
 
         var softly = new SoftAssertions();
-        long moved = clients.stream().filter(c -> c.serverEndedConnections() > 0).count();
-        System.out.printf("[%s] rooms moved by scaling 3 -> 4: %d of %d%n", fanout(), moved, clients.size());
-        softly.assertThat(moved / (double) clients.size())
-                .as("share of rooms whose connection was moved (%d of %d)", moved, clients.size())
-                .isLessThanOrEqualTo(MAX_MOVED);
+        var ownersAfter = owners(clients);
+        var moved = ownersBefore.keySet().stream()
+                .filter(room -> !ownersBefore.get(room).equals(ownersAfter.get(room))).collect(Collectors.toSet());
+        System.out.printf("[%s] rooms moved by scaling 3 -> 4: %d of %d%n", fanout(), moved.size(), clients.size());
+        eventually(Duration.ofSeconds(10), () -> cutRooms(clients).equals(moved));
+        softly.assertThat(cutRooms(clients)).as("rooms whose connection was cut, against rooms whose owner changed")
+                .containsExactlyInAnyOrderElementsOf(moved);
         for (var client : clients) {
             var committed = committedIds(client.roomId());
             eventually(Duration.ofSeconds(10), () -> client.receivedIds().size() >= committed.size());
@@ -132,6 +144,20 @@ public abstract class OwnershipContractTest extends RoomContractSupport {
             softly.assertThat(client.receivedIds()).as("room %d: received vs committed", client.roomId()).isEqualTo(committed);
         }
         softly.assertAll();
+    }
+
+    private AppInstance startInstance() {
+        return AppInstance.start(shared, fanout(), ONLY_MOVES_END_STREAMS);
+    }
+
+    /** Each client's room and its owner, as the first instance sees it. */
+    private Map<Long, URI> owners(List<RoomClient> clients) {
+        var asked = instances.get(0).base();
+        return clients.stream().collect(Collectors.toMap(RoomClient::roomId, c -> ownerOf(asked, c.roomId())));
+    }
+
+    private static Set<Long> cutRooms(List<RoomClient> clients) {
+        return clients.stream().filter(c -> c.serverEndedConnections() > 0).map(RoomClient::roomId).collect(Collectors.toSet());
     }
 
     /** The load balancer: round robin over the instances that are up. */

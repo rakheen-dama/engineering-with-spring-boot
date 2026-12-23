@@ -25,8 +25,11 @@ public final class AppInstance implements AutoCloseable {
         this.base = URI.create("http://localhost:" + context.getEnvironment().getRequiredProperty("local.server.port"));
     }
 
-    /** Starts an instance with {@code realtime.fanout = fanout}, on the containers {@code shared} uses. */
-    public static AppInstance start(ApplicationContext shared, String fanout) {
+    /**
+     * Starts an instance with {@code realtime.fanout = fanout}, on the containers {@code shared} uses.
+     * {@code settings} are extra {@code key=value} properties.
+     */
+    public static AppInstance start(ApplicationContext shared, String fanout, String... settings) {
         var db = shared.getBean(JdbcConnectionDetails.class);
         var redis = shared.getBean(DataRedisConnectionDetails.class).getStandalone();
         var properties = new LinkedHashMap<String, String>(Map.of(
@@ -40,6 +43,10 @@ public final class AppInstance implements AutoCloseable {
                 "spring.docker.compose.enabled", "false",
                 "server.port", "0",
                 "realtime.fanout", fanout));
+        for (var setting : settings) {
+            var pair = setting.split("=", 2);
+            properties.put(pair[0], pair[1]);
+        }
         // Command-line arguments outrank application.yaml.
         var args = properties.entrySet().stream().map(e -> "--" + e.getKey() + "=" + e.getValue()).toArray(String[]::new);
         return new AppInstance(new SpringApplicationBuilder(RealTimeUpdatesApplication.class).profiles("test").run(args));
