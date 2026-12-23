@@ -132,8 +132,6 @@ public abstract class OwnershipContractTest extends RoomContractSupport {
                 .filter(room -> !ownersBefore.get(room).equals(ownersAfter.get(room))).collect(Collectors.toSet());
         System.out.printf("[%s] rooms moved by scaling 3 -> 4: %d of %d%n", fanout(), moved.size(), clients.size());
         eventually(Duration.ofSeconds(10), () -> cutRooms(clients).equals(moved));
-        softly.assertThat(cutRooms(clients)).as("rooms whose connection was cut, against rooms whose owner changed")
-                .containsExactlyInAnyOrderElementsOf(moved);
         for (var client : clients) {
             var committed = committedIds(client.roomId());
             eventually(Duration.ofSeconds(10), () -> client.receivedIds().size() >= committed.size());
@@ -143,6 +141,9 @@ public abstract class OwnershipContractTest extends RoomContractSupport {
             var committed = committedIds(client.roomId());
             softly.assertThat(client.receivedIds()).as("room %d: received vs committed", client.roomId()).isEqualTo(committed);
         }
+        // Last, so that a late cut counts too.
+        softly.assertThat(cutRooms(clients)).as("rooms whose connection was cut, against rooms whose owner changed")
+                .containsExactlyInAnyOrderElementsOf(moved);
         softly.assertAll();
     }
 

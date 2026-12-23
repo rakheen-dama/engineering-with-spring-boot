@@ -109,6 +109,7 @@ is [scaling-writes episode 9](../scaling-writes/README.md) (`live-hierarchical`)
 | `MultiInstanceContractTest` | Two instances, two SSE clients on each. 10 posts to A reach all four within 5 s; B shuts down, its clients reconnect to A while 10 more are posted: all four have all 20, in order | in-process ❌, pubsub |
 | `OwnershipContractTest` | (a) 3 instances, 30 rooms, 3 users per room each on a different instance: any instance reports all 3 as present. (b) 200 rooms, messages flowing, a 4th instance starts: the server cuts exactly the rooms whose owner changed, and every client ends with every message | pubsub ❌ (a), modulo, ring |
 | `PlacementContractTest` | The placement alone, 10,000 rooms and fixed instance names (so the same answer every run): 3 → 4 instances changes the owner of ≤ 35% of rooms, and the 4th instance gets ≥ 15% | modulo ❌, ring |
+| `MembershipTest` | A heartbeat still under way when its instance leaves doesn't add the instance back | modulo, ring |
 | `RingRedirectTest` | Under `ring`, 10 rooms, every client starting on one instance (which owns only some rooms): long polls and WebSockets end up on each room's owner (each socket held by the owner, none elsewhere) and every client has its messages within 2 s (asserted), well under the 25 s long-poll timeout; 300 ms later still exactly the committed ones, in order. The first room is chosen so its owner is another instance | long-poll, websocket |
 | `WebSocketTwoWayTest` | A message sent over the socket is stored, acked with its seq, and reaches the other client | websocket |
 
