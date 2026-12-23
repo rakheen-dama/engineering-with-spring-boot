@@ -49,7 +49,7 @@ class TopicsReadyTest {
         assertThat(new TopicsReady(() -> admin, TOPICS, Duration.ofMillis(300)).await()).isFalse();
     }
 
-    /** Strategies that don't use Kafka must still work, so not even a permanent refusal stops the start. */
+    /** Strategies that don't use Kafka must still work, so a permanent refusal doesn't stop the start either. */
     @Test
     void aDeniedTopicDoesNotStopTheApp() throws Exception {
         var denied = refused(new TopicAuthorizationException("export-jobs"));

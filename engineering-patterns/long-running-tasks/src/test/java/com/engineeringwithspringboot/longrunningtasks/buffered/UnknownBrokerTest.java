@@ -10,13 +10,14 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.kafka.core.KafkaAdmin;
 
 /**
- * A broker address that doesn't resolve makes a Kafka client's constructor throw. Waiting for the topics must not turn
- * that into an app that can't start: what doesn't use Kafka still works.
+ * A broker address that doesn't resolve makes a Kafka client's constructor throw. The wait for the topics logs that and
+ * goes on, so an instance with its workers off still starts. (With workers on, the relay's own listener stops the start:
+ * a wrong address is a wrong setting, not an outage.)
  */
 class UnknownBrokerTest {
 
     @Test
-    void theAppStartsWithoutABrokerItCanFind() {
+    void theWaitForTheTopicsDoesNotStopTheStart() {
         new ApplicationContextRunner()
                 .withUserConfiguration(Properties.class)
                 .withBean(KafkaAdmin.class, () -> new KafkaAdmin(Map.of("bootstrap.servers", "no-such-broker.invalid:9092")))

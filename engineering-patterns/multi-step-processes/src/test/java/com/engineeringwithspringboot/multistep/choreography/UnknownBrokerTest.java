@@ -11,13 +11,14 @@ import org.springframework.kafka.core.KafkaTemplate;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * A broker address that doesn't resolve makes a Kafka client's constructor throw. Waiting for the topics must not turn
- * that into an app that can't start: what doesn't use Kafka still works.
+ * A broker address that doesn't resolve makes a Kafka client's constructor throw. The wait for the topics logs that and
+ * goes on: it adds no failure of its own. (The workers' listeners, not loaded here, do stop the start: a wrong address
+ * is a wrong setting, not an outage.)
  */
 class UnknownBrokerTest {
 
     @Test
-    void theAppStartsWithoutABrokerItCanFind() {
+    void theWaitForTheTopicsDoesNotStopTheStart() {
         new ApplicationContextRunner()
                 .withBean(KafkaTemplate.class, () -> mock(KafkaTemplate.class))
                 .withBean(JsonMapper.class, () -> JsonMapper.builder().build())

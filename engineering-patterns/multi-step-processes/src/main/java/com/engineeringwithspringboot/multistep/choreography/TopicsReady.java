@@ -44,7 +44,7 @@ class TopicsReady implements SmartLifecycle {
         this.atMost = atMost;
     }
 
-    /** Without Kafka the app still starts: only the strategies that use it fail. */
+    /** With Kafka down the app still starts, after the time allowed: only the strategies that use it fail. */
     @Override
     public void start() {
         if (await()) log.info("Kafka topics are ready: every declared partition has a serving leader");
