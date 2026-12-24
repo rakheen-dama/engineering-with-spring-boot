@@ -6,10 +6,22 @@ import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
 
+/**
+ * After a write, the next reader sees it. Each test reads the product before it writes, so a strategy that keeps a copy
+ * holds the old answer by then: with nothing to go stale, a strategy that never evicts would pass too. The read is in
+ * the tests, not in a {@code @BeforeEach}: subclasses flush Redis in theirs, which runs after this class's.
+ */
 public abstract class FreshnessContractTest extends ProductReadContractTest {
+
+    private void readBeforeTheWrite() {
+        var view = strategy(strategy()).getProduct(productId);
+        assertThat(view.price()).as("price before the write").isEqualByComparingTo("29.99");
+        assertThat(view.reviewCount()).as("review count before the write").isEqualTo(3);
+    }
 
     @Test
     void afterPriceUpdate_readerGetsNewPrice() {
+        readBeforeTheWrite();
         var newPrice = new BigDecimal("49.99");
         jdbc.sql("UPDATE product SET price = :price, version = version + 1, updated_at = now() WHERE id = :id")
                 .param("price", newPrice).param("id", productId).update();
@@ -23,6 +35,7 @@ public abstract class FreshnessContractTest extends ProductReadContractTest {
 
     @Test
     void afterNewReview_ratingsReflectIt() {
+        readBeforeTheWrite();
         jdbc.sql("INSERT INTO review (product_id, rating, comment) VALUES (:pid, 1, 'Terrible')")
                 .param("pid", productId).update();
 
