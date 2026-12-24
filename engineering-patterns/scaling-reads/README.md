@@ -53,10 +53,12 @@ on update rather than versioning it; `product.version` exists, and keys that car
 | Contract | Asserts |
 |----------|---------|
 | `ProductReadContractTest` | Correct `ProductView` fields; `ProductNotFoundException` for unknown id |
-| `FreshnessContractTest` | After price update + `onProductUpdated`, reader sees new price; after new review, count and average update |
+| `FreshnessContractTest` | With the old answer already read (so a cache holds it): after price update + `onProductUpdated`, reader sees new price; after new review, count and average update |
+| `VersionedCacheStrategyTest` (extra) | A second read is served by the cache: it still shows the old price when the row changed without an eviction |
 | `StampedeContractTest` | 20 readers, held at `CacheMissGate` until all of them have missed the cold cache, hit the DB at most `maxDbReadsOnStampede()` times (1 for both; `stampede-naive` makes 20) |
 | `CoalescedCacheStrategyTest` (extra) | A reader held between its cache miss and the in-flight map while another reader loads, fills and leaves: 1 DB read in all |
 | `HotKeyContractTest` | 100 reads for one product use at least `minDistinctKeys()` distinct cache keys |
+| `FanoutCacheStrategyTest` (extra) | With all 8 copies filled, an update leaves none of them |
 
 The stampede races go through `stampede/CacheMissGate`, called right after a cache miss: it does nothing in the app;
 the tests' `HeldMissGate` holds readers there. Without it the race depended on the scheduler: with one CPU (CI
