@@ -76,6 +76,12 @@ final class TransactionalSends implements ViewSender, DisposableBean {
         });
     }
 
+    /** An empty transaction: the producer registers its id, fetches the metadata, and is kept for the next request. */
+    @Override
+    public void warmUp() {
+        kafka.executeInTransaction(ops -> ops.partitionsFor(properties.topic()));
+    }
+
     @Override
     public void destroy() {
         producers.destroy();

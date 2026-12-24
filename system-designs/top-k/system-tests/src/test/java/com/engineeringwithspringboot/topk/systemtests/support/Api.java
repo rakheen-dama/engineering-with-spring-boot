@@ -37,8 +37,8 @@ public final class Api {
 
     /**
      * Sends views as a player does, in batches of up to 5,000: one request each, with an {@code Idempotency-Key} of
-     * its own (202 once Kafka has them). A 503 says "send again with the same key", which a cold start can answer
-     * (the first request also starts view-ingest's transactional producer, within 1 s), so a player does.
+     * its own (202 once Kafka has them). A 503 says "send again with the same key", which a slow broker can answer
+     * at any time (a producer's start has 1 s, a request 2 s), so a player does.
      */
     public void send(List<View> views) {
         for (int i = 0; i < views.size(); i += 5000) {

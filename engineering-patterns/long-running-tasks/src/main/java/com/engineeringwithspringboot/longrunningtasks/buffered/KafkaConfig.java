@@ -1,10 +1,14 @@
 package com.engineeringwithspringboot.longrunningtasks.buffered;
 
 import com.engineeringwithspringboot.longrunningtasks.LongTasksProperties;
+import java.time.Duration;
+import java.util.List;
+import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.config.TopicBuilder;
+import org.springframework.kafka.core.KafkaAdmin;
 import org.springframework.kafka.listener.CommonErrorHandler;
 import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.util.backoff.FixedBackOff;
@@ -16,6 +20,12 @@ class KafkaConfig {
     NewTopic exportJobsTopic(LongTasksProperties properties) {
         var buffered = properties.buffered();
         return TopicBuilder.name(buffered.topic()).partitions(buffered.partitions()).replicas(1).build();
+    }
+
+    @Bean
+    TopicsReady topicsReady(KafkaAdmin kafkaAdmin, NewTopic exportJobsTopic) {
+        return new TopicsReady(() -> Admin.create(kafkaAdmin.getConfigurationProperties()), List.of(exportJobsTopic),
+                Duration.ofSeconds(30));
     }
 
     /**

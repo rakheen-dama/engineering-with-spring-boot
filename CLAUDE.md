@@ -354,7 +354,8 @@ Everything runs in small local containers, so absolute throughput isn't the stor
   k6 results are in its README (`load-tests/scaling-writes/measure.sh` + burst/overload/hot-post scripts).
   Offsets in Postgres carry the Kafka topic id; offsets from a recreated topic are forgotten on assignment.
   `TopicsReady` holds the app's start until every partition's leader answers ListOffsets: a burst onto a just-created
-  topic wedged the idempotent producer in CI (2026-12-21).
+  topic wedged the idempotent producer in CI (2026-12-21). long-running-tasks and multi-step-processes have the same class;
+  relays that send one record at a time don't need it.
 - **`long-running-tasks`** (episodes 1–8): build green. `knownBroken` fails in exactly eight classes
   (SyncAcceptance, QueuedNoSweeperHandoff, QueuedLiveness, FixedLeaseLiveness, HeartbeatPoison, DlqDuplicate,
   IdempotentBackpressure, BoundedMixedWorkload). Jobs live in Postgres (schema `long_running_tasks`); Redis carries

@@ -1,9 +1,13 @@
 package com.engineeringwithspringboot.multistep.choreography;
 
+import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.ExecutionException;
+import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.kafka.core.KafkaAdmin;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.listener.CommonErrorHandler;
 import org.springframework.kafka.listener.DefaultErrorHandler;
@@ -43,6 +47,12 @@ public class OrderEvents {
     @Bean
     NewTopic orderEventsTopic() {
         return new NewTopic(TOPIC, 6, (short) 1);
+    }
+
+    @Bean
+    TopicsReady topicsReady(KafkaAdmin kafkaAdmin, NewTopic orderEventsTopic) {
+        return new TopicsReady(() -> Admin.create(kafkaAdmin.getConfigurationProperties()), List.of(orderEventsTopic),
+                Duration.ofSeconds(30));
     }
 
     /**
