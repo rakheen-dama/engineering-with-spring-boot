@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Outcome",
+  "description": "What has become of a run. The order isn't kept: compare attempts, and DONE is final.",
+  "type": "object",
+  "required": ["runId", "status", "attempt"],
+  "properties": {
+    "runId": { "type": "string" },
+    "status": { "enum": ["RUNNING", "RETRYING", "DONE", "FAILED", "SKIPPED"], "description": "FAILED is only sent by the re-send option; otherwise the dead-letter queue says so." },
+    "attempt": { "type": "integer", "minimum": 1, "description": "The message's receive count." },
+    "error": { "type": ["string", "null"], "maxLength": 300 }
+  }
+}

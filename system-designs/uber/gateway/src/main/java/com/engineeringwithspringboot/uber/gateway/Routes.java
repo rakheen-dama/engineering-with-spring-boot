@@ -1,6 +1,5 @@
 package com.engineeringwithspringboot.uber.gateway;
 
-import static org.springframework.cloud.gateway.server.mvc.filter.BeforeFilterFunctions.requestSize;
 import static org.springframework.cloud.gateway.server.mvc.filter.BeforeFilterFunctions.uri;
 import static org.springframework.cloud.gateway.server.mvc.handler.GatewayRouterFunctions.route;
 import static org.springframework.cloud.gateway.server.mvc.handler.HandlerFunctions.http;
@@ -21,10 +20,7 @@ import org.springframework.web.servlet.function.ServerResponse;
 @Configuration
 class Routes {
 
-    /**
-     * The largest request of this API is a fare with two places: under 200 bytes. This looks at the length a request
-     * declares; {@link ChunkedBodies} at those that declare none.
-     */
+    /** The largest request of this API is a fare with two places: under 200 bytes. {@link SmallBodies} sees to it. */
     static final DataSize MAX_BODY = DataSize.ofKilobytes(8);
 
     @Bean
@@ -32,11 +28,11 @@ class Routes {
         var services = properties.services();
         return route("driver-location")
                 .route(method(HttpMethod.POST).and(path("/v1/drivers/location")), http())
-                .before(requestSize(MAX_BODY)).before(uri(services.location()))
+                .before(uri(services.location()))
                 .build()
             .and(route("rides")
                 .route(path("/v1/fares", "/v1/rides", "/v1/rides/**"), http())
-                .before(requestSize(MAX_BODY)).before(uri(services.ride()))
+                .before(uri(services.ride()))
                 .build());
     }
 }

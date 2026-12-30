@@ -979,6 +979,28 @@ Everything runs in small local containers, so absolute throughput isn't the stor
   assignment `greedy` unless a test says otherwise, offers last 2–3 s, `TestClock` for location-service only, `MATCHING_2` = a
   second instance. In load runs wait 32 s after sending drivers home (`surge.js`), or offers go to ghosts. Measured 1.7 GiB in use with
   `--profile app`, 2.7 GiB after the bursts (4.3 GiB of limits). Results in its README (`load-tests/uber/measure.sh`).
+- **`system-designs/job-scheduler`** (episodes 1–12 + 2b, 3b, 3c, 4b, 7b, 12b; Hello Interview's Job Scheduler breakdown; 3b, 3c, 5, 6,
+  7b, 11 and 12b are not in the source): build green. `knownBroken` fails in exactly twenty-two classes (EvaluateAll, Scan, OnCompletion, Utc,
+  AtHandOver, NoSpread, RandomSpread, PollAndRun, LookAhead, InWorker, MarkThenSend, IgnoreFailed, CurrentHour, Hour, AllReadAll, Short, Long, ReSend, None, CheckTable,
+  LastArrival, Shared; all `*Test`, in `system-tests`). Compose project `ewsb-job-scheduler`: `amazon/dynamodb-local:3.3.2` on 8011
+  (no `-sharedDb`: an access key per service), `softwaremill/elasticmq-native:1.7.1` on 9325, Jaeger UI 16695 / OTLP 4327;
+  `--profile app` adds gateway 7400 (published), schedule-api and schedule-watcher (one image, `schedule.roles=api|watcher`, 7401),
+  worker-service 7403 and the `outside` stand-in 7404 (published: make a task fail or hang, `/calls`, `/stats`). Services: schedule
+  (`jobs`; `runs`: key `due_hour` = UTC hour + `#shard`, shard = job id's hash, sort key `due_job` = epoch ms + `.` + job id, index
+  `by-user`; `watcher-shards`: a lease, cursor and `polled_at` per shard, a heartbeat item per watcher), worker (`job-locks`: for jobs with `overlap: skip`, a lease per job held by
+  the run's SQS message id across its attempts and extended by the heartbeat; the ❌ `done-runs`; creates the `runs-*` queues, schedule creates `outcomes`). A run's id is `<jobId>@<due ms>`: written twice is
+  written once, and it is the idempotency key. A poll reads from the shard's cursor (last poll less `slack`) to `look-ahead`
+  (6 min, polls every 5); `HandOver` writes a recurring job's next run before it sends this one. Whoever writes a run to send it at once
+  claims it (`claimed_until`, 10 s); a poll that finds claimed or refused runs keeps its cursor before them and comes back soon.
+  Lost runs of recurring jobs: only the latest missed one runs, the first is marked MISSED. `outcomes` are applied by one number
+  (`news`: attempt, then step; DONE is final); FAILED comes from the dead-letter queue. `bucket` is a reserved word in DynamoDB
+  expressions. Spring's `CronExpression` returns 02:30 twice in the night the clocks go back (`Timing`). SQS refuses some
+  characters (U+FFFF), so message bodies are escaped to ASCII. A job's `windowMinutes` moves its runs by an offset hashed from its id (`Timing`): anything random there forks the job
+  after a crash. Options: `schedule.due|by-user|next-run|zone|overlap|spread|dispatch|waiting|
+  hand-over|catch-up|run-key|watchers|outcomes`, `worker.visibility|retry|effects|queues`. System tests: `SimulatedTime` (a clock only
+  the test moves, `Watcher.tick()` by hand, `tick-every: 0s` = no loop) for contracts about minutes and hours; `Sent` (an
+  `SqsInterceptor`) records what SQS took and makes batches fail; `Deaths` throws an `Error` where a worker dies; `Node` lists
+  instances. Measured 1.1 GiB in use with `--profile app`, 1.5 GiB after the bursts (3.4 GB of limits). Results in its README (`load-tests/job-scheduler/measure.sh`).
 - Never "fix" a failing contract test by weakening it. Fix the strategy, or document
   a real trade-off in the module README.
 - Next: key-technologies module ZooKeeper, with the `tech-module` skill (its own named compose project);

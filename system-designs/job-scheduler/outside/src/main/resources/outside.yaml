@@ -1,0 +1,31 @@
+# outside: stands in for the mail, payout and report systems the jobs call. Named after the service
+# (spring.config.name), not application.yaml: the services share one classpath in system-tests.
+server:
+  port: 7404
+  tomcat:
+    accept-count: 1024     # the listen backlog: a burst of new connections waits instead of losing SYNs
+
+spring:
+  application:
+    name: outside
+  threads:
+    virtual:
+      enabled: true
+  docker:
+    compose:
+      file: ../compose.yaml                        # the design's compose project (ewsb-job-scheduler)
+      lifecycle-management: start-only
+
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: false     # traces only: Jaeger takes no metrics
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4327/v1/traces   # Jaeger in compose.yaml
