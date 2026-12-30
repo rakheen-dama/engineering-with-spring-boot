@@ -1,0 +1,8 @@
+{
+  "type": "about:blank",
+  "title": "Conflict",
+  "status": 409,
+  "detail": "This ride has moved on.",
+  "code": "ride-changed",
+  "rideStatus": "MATCHED"
+}

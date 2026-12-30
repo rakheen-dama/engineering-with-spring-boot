@@ -1,0 +1,3 @@
+# Settings the Temporal server reads while it runs. The file has to exist; this one says what is the default anyway.
+limit.maxIDLength:
+  - value: 255

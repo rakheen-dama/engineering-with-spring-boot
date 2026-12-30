@@ -1,0 +1,7 @@
+{
+  "offer": null,
+  "ride": null,
+  "restingUntil": "2026-12-30T09:02:13.250Z",
+  "serverTime": "2026-12-30T09:00:14.000Z",
+  "facts": [{"key": "resting", "text": "Offer not answered: left alone until {at}", "at": "2026-12-30T09:02:13.250Z"}]
+}

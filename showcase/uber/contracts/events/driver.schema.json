@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kerbline.example/events/driver.schema.json",
+  "title": "Driver",
+  "description": "Whether a driver is on a ride: how things stand, not what changed. Topic uber.drivers, key driverId (events.md). Delivered at least once; a consumer keeps the highest version per driver, and does the same version again again. Consumers ignore fields they don't know.",
+  "type": "object",
+  "required": ["driverId", "busy", "version"],
+  "properties": {
+    "driverId": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,31}$" },
+    "busy": { "type": "boolean", "description": "On a ride. An open offer is not an event: ride-service refuses a second one itself." },
+    "version": { "type": "integer", "minimum": 0, "description": "One more each time the driver gets onto a ride or off it. 0: never been on one (told on `back`)." }
+  }
+}

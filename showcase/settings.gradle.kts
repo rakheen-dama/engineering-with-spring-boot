@@ -96,5 +96,15 @@ include(
     ":strava:e2e-tests",
 )
 
+// uber: Kerbline, ride hailing for one city, plus the city, the stand-in for other drivers, push and maps.
+include(
+    ":uber:gateway",
+    ":uber:ride-service",
+    ":uber:location-service",
+    ":uber:matching-service",
+    ":uber:city",
+    ":uber:e2e-tests",
+)
+
 // The dashboard: starts, stops and watches the apps above (127.0.0.1:31000, never deployed).
 include(":dashboard:app")

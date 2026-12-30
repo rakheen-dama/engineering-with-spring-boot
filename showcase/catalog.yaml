@@ -88,6 +88,18 @@ apps:
     may_commit: true
     source_commit: 2e756f1b3479d02c56d06e3b2a62f98fd1d1b733
 
+  - id: uber
+    title: "Uber: a driver for every rider, one offer at a time"
+    type: system-design
+    source: system-designs/uber
+    lesson_services: [gateway, ride-service, location-service, matching-service, city]
+    lesson_infra: [postgres, kafka, redis, temporal, jaeger]
+    ui_idea: "The browser as the rider's and the driver's phone: price, search, offer with a countdown; dispatch map with regions and searches"
+    status: building
+    approved_at: 2026-12-30
+    may_commit: true                         # 2026-12-30: local checkpoints on showcase/uber; pushing and a PR are not agreed yet
+    source_commit: f33bf034
+
   - id: news-aggregator
     title: "News aggregator: Google News, service by service"
     type: system-design

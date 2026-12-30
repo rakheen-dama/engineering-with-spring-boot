@@ -1,0 +1,128 @@
+# matching-service: a driver for every ride. Every value that differs between environments comes from an
+# environment variable (.env.example lists them); the defaults here are production's, except addresses, which are for
+# bootRun against `run.sh infra` on this machine. No secret has a default.
+server:
+  port: ${PORT:31103}
+  address: 127.0.0.1             # nobody calls it: this port has nothing, and is reached from nowhere
+  shutdown: graceful
+
+spring:
+  application:
+    name: matching-service
+  jackson:                                        # numbers are read as sent: 1.5 is not a whole number, and "12" is
+    deserialization:                               # not a number (no silent truncation); a field the request doesn't
+      accept-float-as-int: false                   # have is refused (a client's response records that should tolerate
+      fail-on-unknown-properties: true             # new fields say so: @JsonIgnoreProperties(ignoreUnknown = true))
+    mapper:
+      allow-coercion-of-scalars: false
+    datatype:
+      enum:
+        fail-on-numbers-for-enums: true            # else 1 would be the second of them
+  threads:
+    virtual:
+      enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 10s
+  mvc:
+    problemdetails:
+      enabled: true                                # errors are RFC 9457 ProblemDetail
+  http:
+    clients:                                       # every call to another service
+      connect-timeout: 1s
+      read-timeout: 2s
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:31122}
+    admin:
+      auto-create: false                           # topics are declared in the background: a start never waits for Kafka
+      operation-timeout: 10s
+      properties:
+        request.timeout.ms: 2000
+        default.api.timeout.ms: 5000               # else closing the client waits a minute for what nobody answers
+    consumer:
+      group-id: matching-service
+      auto-offset-reset: earliest                  # a new group reads everything that is kept
+      enable-auto-commit: false
+      properties:
+        session.timeout.ms: 10000                  # an instance that was killed holds its partitions this long
+        heartbeat.interval.ms: 3000
+        allow.auto.create.topics: false
+        metadata.max.age.ms: 5000                  # notice a topic created after this consumer within seconds
+        reconnect.backoff.max.ms: 1000
+        # Kafka's name may not resolve yet (its container is down): look again, for ten years. By default a start fails.
+        bootstrap.resolve.timeout.ms: 315360000000
+    listener:
+      ack-mode: record                             # the position is committed after each event
+      immediate-stop: true                         # stopping: the event in hand is finished, those behind it are read again
+      observation-enabled: true
+
+management:
+  server:
+    port: ${MANAGEMENT_PORT:31153}   # actuator on its own port: probes and Prometheus, never on one the gateway forwards to
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,temporal   # without it no search goes on; without Kafka none begins
+  otlp:
+    metrics:
+      export:
+        enabled: false     # metrics are scraped from /actuator/prometheus; Jaeger takes traces only
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING:0.1}         # of the traces that start here; a caller's decision is followed
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTLP_TRACES_ENDPOINT:http://localhost:31131/v1/traces}
+
+logging:
+  level:
+    org.apache.kafka: ERROR                        # else a line per try to connect while Kafka is away, twice a second
+    io.temporal.internal.worker: ERROR             # a line for every poller, every second, while Temporal is away: TemporalLink
+    io.temporal.internal.activity: ERROR           # says it once
+    io.temporal.internal.sync.DeterministicRunnerImpl: ERROR   # a stack trace for every timer that a search didn't need any more
+    io.grpc.internal.ManagedChannelImpl: ERROR     # and a stack trace at every probe while its name doesn't resolve
+  structured:
+    format:
+      console: ${LOG_FORMAT:ecs}                   # JSON lines with the trace id; LOG_FORMAT= for plain text
+
+springdoc:
+  api-docs:
+    enabled: false                                 # it has no API
+  swagger-ui:
+    enabled: false
+
+matching:
+  topics:
+    requests: uber.ride-requests
+    updates: uber.ride-updates
+    create: ${MATCHING_CREATE_TOPICS:true}           # false where topics are managed elsewhere
+    partitions: 4
+    replicas: ${KAFKA_REPLICATION_FACTOR:1}
+  temporal:
+    address: ${TEMPORAL_ADDRESS:localhost:31126}
+    namespace: ${TEMPORAL_NAMESPACE:kerbline}
+    task-queue: matching
+  search:                                            # the rules of a search (contracts/matching.md); it keeps those it began with
+    batch-window: 2s
+    pause: 1s
+    radius-metres: 3000
+    max-radius-metres: 10000                         # doubled up to this when nobody is there
+    candidates: 10
+    least-offer: 5s                                  # nobody is asked with less time than this
+  ride:                                              # ride-service: makes offers, and has the last word about them
+    url: ${RIDE_URL:http://localhost:31101}
+    token: ${MATCHING_TO_RIDE_TOKEN}
+  location:                                          # location-service: who is near
+    url: ${LOCATION_URL:http://localhost:31102}
+    token: ${MATCHING_TO_LOCATION_TOKEN}
+  city:                                              # the push provider
+    url: ${CITY_URL:http://localhost:31104}
+    token: ${MATCHING_TO_CITY_TOKEN}

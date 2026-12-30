@@ -1,0 +1,24 @@
+{
+  "rideId": "8c1f6f0e-3c0b-4f0e-9a55-0d6c5f1f2a01",
+  "status": "MATCHED",
+  "riderName": "Ada",
+  "driver": {"name": "Dee", "car": "Blue Toyota Corolla", "plate": "KRB 104"},
+  "pickup": {"lat": -26.2041, "lng": 28.448121},
+  "destination": {"lat": -26.177128, "lng": 28.488203},
+  "metres": 6500,
+  "seconds": 783,
+  "cents": 1046,
+  "currency": "USD",
+  "requestedAt": "2026-12-30T09:00:00.120Z",
+  "matchBy": "2026-12-30T09:01:00.120Z",
+  "matchedAt": "2026-12-30T09:00:05.480Z",
+  "pickedUpAt": null,
+  "endedAt": null,
+  "cancelledBy": null,
+  "asked": 1,
+  "serverTime": "2026-12-30T09:00:06.010Z",
+  "facts": [
+    {"key": "region", "text": "Region 85bcc223fffffff, shard 2 of 3; 1 region asked"},
+    {"key": "asked", "text": "1 driver asked"}
+  ]
+}
