@@ -1,0 +1,87 @@
+openapi: 3.1.0
+info:
+  title: Job scheduler
+  version: "1"
+  description: Create jobs, and see how their runs are doing. X-User-Id says who is asking (signing in is out of scope).
+paths:
+  /v1/jobs:
+    post:
+      summary: Create a job
+      parameters: [{ $ref: "#/components/parameters/User" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [task]
+              properties:
+                task: { enum: [send-email, pay-out, build-report] }
+                parameters: { type: object, description: At most 4,096 characters of JSON }
+                at: { type: string, format: date-time, description: "Run once, at this time; at most ten years ahead" }
+                cron: { type: string, description: "Run again and again: five fields as in Unix, or six with the seconds first", examples: ["0 10 * * *"] }
+                zone: { type: string, default: UTC, description: The time zone of cron, examples: [Europe/Berlin] }
+                overlap: { enum: [allow, skip], default: allow, description: "Only with cron: what to do if the job's last run is still going" }
+                windowMinutes: { type: integer, minimum: 0, maximum: 1440, default: 0, description: "Only with at or cron: may start that much later" }
+              description: Neither at nor cron means now
+      responses:
+        "201":
+          description: Saved. Its first run is on its way, or will be found when it is due
+          headers: { Location: { schema: { type: string } } }
+          content: { application/json: { schema: { $ref: "#/components/schemas/Job" } } }
+        "400": { description: "An unknown task or zone, a cron expression that is wrong or never due, a time in the past, a window or an overlap that isn't one" }
+        "413": { description: More than 8 KB }
+  /v1/jobs/{jobId}:
+    get:
+      summary: One of the user's jobs
+      parameters:
+        - $ref: "#/components/parameters/User"
+        - { name: jobId, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: The definition, content: { application/json: { schema: { $ref: "#/components/schemas/Job" } } } }
+        "404": { description: No such job, or somebody else's }
+  /v1/runs:
+    get:
+      summary: The user's runs, the latest due first
+      parameters:
+        - $ref: "#/components/parameters/User"
+        - { name: status, in: query, schema: { $ref: "#/components/schemas/Status" } }
+        - { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+        - { name: before, in: query, description: The last page's next, schema: { type: string } }
+      responses:
+        "200":
+          description: A page. With a status, it can hold fewer runs than asked for and still have a next one
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  runs: { type: array, items: { $ref: "#/components/schemas/Run" } }
+                  next: { type: [string, "null"] }
+components:
+  parameters:
+    User: { name: X-User-Id, in: header, required: true, schema: { type: string } }
+  schemas:
+    Status: { enum: [PENDING, SENT, RUNNING, RETRYING, DONE, FAILED, MISSED, SKIPPED] }
+    Job:
+      type: object
+      properties:
+        jobId: { type: string }
+        task: { type: string }
+        parameters: { type: object }
+        at: { type: [string, "null"], format: date-time }
+        cron: { type: [string, "null"] }
+        zone: { type: [string, "null"] }
+        overlap: { enum: [allow, skip] }
+        windowMinutes: { type: integer }
+        createdAt: { type: string, format: date-time }
+    Run:
+      type: object
+      properties:
+        runId: { type: string }
+        jobId: { type: string }
+        task: { type: string }
+        due: { type: string, format: date-time }
+        status: { $ref: "#/components/schemas/Status" }
+        attempt: { type: integer }
+        error: { type: [string, "null"] }

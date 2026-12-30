@@ -1,3 +1,39 @@
+# system-designs/job-scheduler (design-module skill)
+
+Status: **approved 2026-12-30** (all 16 episodes; DynamoDB and SQS as in the source; Uber #88 merged first).
+Source: Hello Interview "Job Scheduler"; claims checked against the SQS and DynamoDB docs, Google's SRE book, Kubernetes
+CronJob, EventBridge Scheduler and RabbitMQ. Base package `com.engineeringwithspringboot.jobscheduler.<service>`. Worktree
+`.claude/worktrees/job-scheduler`. Ports 7400-7404, 8011, 9325, 16695, 4327.
+
+- [x] Skeleton: compose, gateway, schedule-service (api, watcher), worker-service, outside, system-tests harness
+- [x] Ep 1 baseline; ownership; the real two seconds (`timing`)
+- [x] Ep 2 `schedule.due`; 2b `schedule.by-user`
+- [x] Ep 3 `schedule.next-run`; 3b `schedule.zone`
+- [x] Ep 4 `schedule.dispatch`; 4b `schedule.waiting`
+- [x] Ep 5 `schedule.hand-over`; ep 6 `schedule.catch-up`
+- [x] Ep 7 `schedule.run-key`; 7b `schedule.watchers`
+- [x] Ep 8 `worker.visibility`; ep 9 `worker.retry`; ep 10 `worker.effects`
+- [x] Ep 11 `schedule.outcomes`; ep 12 `worker.queues`
+- [x] Measurements: poll interval, shards, watchers; k6 burst due in one second
+- [x] Review (one round), then freeze
+- [x] Verify: the design's build, the whole repo compiled (its full test run is CI's), knownBroken (exactly 19 classes), compose smoke test, memory, one trace
+- [x] Docs: README, contracts, root README, CLAUDE.md current state
+
+## Review (2026-12-30)
+
+- As planned: 16 episodes, 19 ❌ classes, ports, services. Nothing merged or split differently. No new library.
+- Wrong in the plan: "polling often costs little, the same runs are read either way". Every poll reads the slack again, so
+  polling every 2 s reads each run 30 times (README "Results").
+- Found by a failing contract: the API and a poll could both send the same run (eight attempts instead of four); a claim of
+  10 s prevents it.
+- Found by the trace: the API read its new job back with an eventually consistent read, which DynamoDB Local always answers.
+- Follow-ups, asked for on the same day: episode 3c `schedule.overlap` (jobs that want one run at a time) and 12b
+  `schedule.spread` (a window, for jobs that are all due at midnight). 22 ❌ classes with them. Their review found four things, all
+  fixed, tests first: the lock could lapse before a retry, a second message could release it, and two tests didn't test their fix.
+- Found by the review (nine, all fixed, a failing test first where one could be written): that claim made a refused run of a job for every minute MISSED; two
+  watchers catching up at once could end a recurring job; `@daily` was a 500; a redirect counted as success; U+FFFF in the
+  parameters could have blocked a shard; one contract depended on thread timing.
+
 # system-designs/news-feed (design-module skill)
 
 Status: **approved 2026-12-19** (ElasticMQ as the queue; all 14 episodes, four of them beyond the source).

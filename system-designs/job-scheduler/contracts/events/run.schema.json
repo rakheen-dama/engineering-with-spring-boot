@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Run",
+  "description": "One time a job runs, with everything a worker needs for it.",
+  "type": "object",
+  "required": ["runId", "jobId", "userId", "task", "parameters", "due"],
+  "properties": {
+    "runId": { "type": "string", "description": "<jobId>@<due in epoch milliseconds>. The same with every delivery and every attempt: use it as the idempotency key." },
+    "jobId": { "type": "string" },
+    "userId": { "type": "string" },
+    "task": { "type": "string", "examples": ["send-email", "pay-out", "build-report"] },
+    "parameters": { "type": "string", "contentMediaType": "application/json", "maxLength": 4096 },
+    "due": { "type": "string", "format": "date-time", "description": "Don't start before it." },
+    "overlap": { "enum": ["ALLOW", "SKIP"], "default": "ALLOW", "description": "SKIP: don't start while another run of the job is going." }
+  }
+}

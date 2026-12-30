@@ -1,0 +1,40 @@
+# gateway: the system's entry point (Spring Cloud Gateway Server Web MVC).
+server:
+  port: 7400
+  tomcat:
+    accept-count: 1024     # the listen backlog: a burst of new connections waits instead of losing SYNs
+
+spring:
+  application:
+    name: gateway
+  threads:
+    virtual:
+      enabled: true
+  http:
+    clients:
+      # Every call through the gateway has a timeout; none is retried at the edge: creating a job twice is two jobs.
+      connect-timeout: 2s
+      read-timeout: 5s
+  docker:
+    compose:
+      file: ../compose.yaml                        # the design's compose project (ewsb-job-scheduler)
+      lifecycle-management: start-only
+
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: false     # traces only: Jaeger takes no metrics
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4327/v1/traces   # Jaeger in compose.yaml
+
+gateway:
+  in-flight: 200           # requests on their way to a service at once; more wait, up to 5 s
+  services:
+    schedule: http://localhost:7401

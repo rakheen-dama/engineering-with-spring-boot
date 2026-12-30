@@ -1,0 +1,136 @@
+name: ewsb-job-scheduler
+
+# Job scheduler: run this now, on Friday, or every day at ten (system-designs/job-scheduler).
+#
+#   docker compose up -d                  infra only: DynamoDB Local, an SQS stand-in, Jaeger
+#                                           (run the services with bootRun)
+#   docker compose --profile app up -d    + the services, built first with
+#                                           ./gradlew -p system-designs/job-scheduler bootBuildImage   (see README)
+#
+# Every container has a memory limit and every JVM an -Xmx (README "Memory budget"). Of the services only the gateway
+# (7400) and the outside world's buttons (7404) are published. The infrastructure's ports are, on 127.0.0.1, for bootRun.
+
+x-jvm: &jvm
+  # Paketo's memory calculator checks that heap + metaspace + code cache + thread stacks fit in mem_limit. Its
+  # defaults (240 MB code cache, 1 MB stacks) don't, so JAVA_TOOL_OPTIONS sizes every region.
+  BPL_JVM_THREAD_COUNT: "50"
+  MANAGEMENT_OPENTELEMETRY_TRACING_EXPORT_OTLP_ENDPOINT: http://jaeger:4318/v1/traces
+  # Every request is traced; load-tests/job-scheduler traces 1 in 100, or Jaeger's memory fills up.
+  MANAGEMENT_TRACING_SAMPLING_PROBABILITY: ${TRACE_SAMPLING:-1.0}
+  AWS_DYNAMODB: http://dynamodb:8000
+  AWS_SQS: http://sqs:9324
+
+x-schedule: &schedule
+  # The episodes' options, switchable per run: SCHEDULE_DISPATCH=look-ahead docker compose --profile app up -d
+  SCHEDULE_DUE: ${SCHEDULE_DUE:-runs}                          # episode 2: evaluate-all ❌ | runs
+  SCHEDULE_BY_USER: ${SCHEDULE_BY_USER:-index}                 # episode 2b: scan ❌ | index
+  SCHEDULE_NEXT_RUN: ${SCHEDULE_NEXT_RUN:-on-hand-over}        # episode 3: on-completion ❌ | on-hand-over
+  SCHEDULE_ZONE: ${SCHEDULE_ZONE:-job}                         # episode 3b: utc ❌ | job
+  SCHEDULE_OVERLAP: ${SCHEDULE_OVERLAP:-at-start}              # episode 3c: at-hand-over ❌ | at-start
+  SCHEDULE_DISPATCH: ${SCHEDULE_DISPATCH:-look-ahead-and-direct}   # episode 4: poll-and-run ❌ | look-ahead ❌
+  SCHEDULE_WAITING: ${SCHEDULE_WAITING:-delayed}               # episode 4b: in-worker ❌ | delayed
+  SCHEDULE_HAND_OVER: ${SCHEDULE_HAND_OVER:-send-then-mark}    # episode 5: mark-then-send ❌ | ignore-failed ❌
+  SCHEDULE_CATCH_UP: ${SCHEDULE_CATCH_UP:-from-cursor}         # episode 6: current-hour ❌ | from-cursor
+  SCHEDULE_RUN_KEY: ${SCHEDULE_RUN_KEY:-hour-and-shard}        # episode 7: hour ❌ | hour-and-shard
+  SCHEDULE_WATCHERS: ${SCHEDULE_WATCHERS:-leased-shards}       # episode 7b: all-read-all ❌ | leased-shards
+  SCHEDULE_OUTCOMES: ${SCHEDULE_OUTCOMES:-by-attempt}          # episode 11: last-arrival ❌ | by-attempt
+  SCHEDULE_SPREAD: ${SCHEDULE_SPREAD:-by-job}                  # episode 12b: none ❌ | random ❌ | by-job
+
+services:
+  dynamodb:
+    # DynamoDB Local. Without -sharedDb every access key has its own tables: each service has its own key, so neither
+    # can read the other's. -inMemory: nothing survives a restart; the services create their tables when they start.
+    image: amazon/dynamodb-local:3.3.2
+    labels:
+      org.springframework.boot.ignore: true
+    command: ["-Xmx256m", "-jar", "DynamoDBLocal.jar", "-inMemory", "-disableTelemetry"]
+    ports:
+      - "127.0.0.1:8011:8000"   # 8000 is key-technologies/dynamodb's, 8010 news-feed's
+    mem_limit: 768m             # the data is in memory too, outside the heap
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s -o /dev/null http://localhost:8000"]     # any answer: it says 400 to a bare GET
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  sqs:
+    # ElasticMQ speaks the SQS API: delays, visibility timeouts, receive counts, dead-letter queues. In memory.
+    image: softwaremill/elasticmq-native:1.7.1
+    labels:
+      org.springframework.boot.ignore: true
+    ports:
+      - "127.0.0.1:9325:9324"   # 9324 is news-feed's
+    mem_limit: 128m
+
+  jaeger:
+    # Trace viewer. Every service and the gateway export OTLP over HTTP to it.
+    image: jaegertracing/jaeger:2.23.0
+    labels:
+      org.springframework.boot.ignore: true
+    ports:
+      - "127.0.0.1:16695:16686"   # the UI: http://localhost:16695 (16686-16694 are the other designs')
+      - "127.0.0.1:4327:4318"     # OTLP over HTTP, for services started with bootRun (4318-4326 are theirs)
+    mem_limit: 512m               # traces are kept in memory
+
+  # ── The services (profile app) ─────────────────────────────────────
+
+  # One image, two roles: the api answers users, the watcher hands over the runs that are due. They share
+  # schedule-service's tables, so they are one service; users and the clock load them separately.
+  schedule-api: &schedule-service
+    profiles: [app]
+    image: ewsb-job-scheduler/schedule-service
+    depends_on:
+      dynamodb: { condition: service_healthy }
+      sqs: { condition: service_started }
+    environment:
+      <<: [*jvm, *schedule]
+      JAVA_TOOL_OPTIONS: -Xmx192m -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=48m -Xss512k
+      SCHEDULE_ROLES: api
+    mem_limit: 448m
+
+  schedule-watcher:               # docker compose --profile app up -d --scale schedule-watcher=3    (episode 7b)
+    <<: *schedule-service
+    environment:
+      <<: [*jvm, *schedule]
+      JAVA_TOOL_OPTIONS: -Xmx192m -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=48m -Xss512k
+      SCHEDULE_ROLES: watcher
+
+  worker-service:                 # --scale worker-service=2 works too
+    profiles: [app]
+    image: ewsb-job-scheduler/worker-service
+    depends_on:
+      dynamodb: { condition: service_healthy }
+      sqs: { condition: service_started }
+    environment:
+      <<: *jvm
+      JAVA_TOOL_OPTIONS: -Xmx192m -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=48m -Xss512k
+      WORKER_VISIBILITY: ${WORKER_VISIBILITY:-heartbeat}       # episode 8: short ❌ | long ❌ | heartbeat
+      WORKER_RETRY: ${WORKER_RETRY:-visibility}                # episode 9: re-send ❌ | visibility
+      WORKER_EFFECTS: ${WORKER_EFFECTS:-idempotency-key}       # episode 10: none ❌ | check-table ❌
+      WORKER_QUEUES: ${WORKER_QUEUES:-by-class}                # episode 12: shared ❌ | by-class
+      WORKER_FAST_SLOTS: ${WORKER_FAST_SLOTS:-16}
+      WORKER_OUTSIDE: http://outside:7404
+    stop_grace_period: 20s        # a poll of up to 5 s, and the run it may bring (Docker kills after 10 s otherwise)
+    mem_limit: 448m
+
+  outside:                        # not part of the system: the mail, payout and report systems the jobs call
+    profiles: [app]
+    image: ewsb-job-scheduler/outside
+    environment:
+      <<: *jvm
+      JAVA_TOOL_OPTIONS: -Xmx96m -XX:MaxMetaspaceSize=96m -XX:ReservedCodeCacheSize=40m -Xss512k
+    ports:
+      - "127.0.0.1:7404:7404"     # make a task fail or hang, and see what arrived (README)
+    mem_limit: 320m
+
+  gateway:
+    profiles: [app]
+    image: ewsb-job-scheduler/gateway
+    depends_on: [schedule-api, schedule-watcher, worker-service]
+    environment:
+      <<: *jvm
+      JAVA_TOOL_OPTIONS: -Xmx128m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=40m -Xss512k
+      GATEWAY_SERVICES_SCHEDULE: http://schedule-api:7401
+    ports:
+      - "127.0.0.1:7400:7400"     # the system's entry point
+    mem_limit: 384m
