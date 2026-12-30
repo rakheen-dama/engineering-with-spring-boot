@@ -36,7 +36,7 @@ CronJob, EventBridge Scheduler and RabbitMQ. Base package `com.engineeringwithsp
 - Found after the PR was opened, fixed with a failing test first: a slow sender held one of the gateway's places, and users saw
   internal addresses in a run's error (security review); a late worker could release the next one's lock, workers didn't start on
   queues with other settings, and `evaluate-all` ❌ dropped a run with every poll (CodeRabbit CLI).
-- Follow-up: system-designs/uber's gateway has the same slow-sender gap (`ChunkedBodies` reads only chunked bodies first).
+- system-designs/uber's gateway had the same slow-sender gap, for as long as its 5 s timeout: fixed on this branch too.
 
 # system-designs/news-feed (design-module skill)
 

@@ -67,7 +67,7 @@ own, so matching-service makes that call.
 
 | Arrow | Kind | Timeout / retries |
 |---|---|---|
-| gateway → services | sync: a person is waiting | 2 s connect, 5 s read, no retry; 502 if the service can't be reached, 504 if it is too slow. At most 200 requests at once; more wait up to 5 s, then 503 |
+| gateway → services | sync: a person is waiting | 2 s connect, 5 s read, no retry; 502 if the service can't be reached, 504 if it is too slow. At most 200 requests at once; more wait up to 5 s, then 503. A request's body is read before it gets a place, so a slow sender holds none (`SlowSenderTest`) |
 | ride-service → maps | sync: without it there is no price | 1 s connect, 2 s read, asked twice at most, then 503 |
 | matching-service → location-service, ride-service | sync: the next step needs the answer | 1 s connect, 2 s read. A search that fails is looked at again after a second; an offer is repeated under the same id until the ride's minute is over |
 | matching-service → push | sync, best effort | the same timeouts, two attempts. A lost push looks like a driver who doesn't answer |
