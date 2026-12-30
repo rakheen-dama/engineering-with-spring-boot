@@ -10,7 +10,6 @@ import io.netty.resolver.dns.DnsAddressResolverGroup;
 import io.netty.resolver.dns.DnsNameResolverBuilder;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -52,12 +51,10 @@ public class RedisServers implements DisposableBean {
         return all;
     }
 
-    /** All at the same time: one that doesn't answer keeps nobody from the others. */
-    @Scheduled(fixedDelayString = "${location.redis.reconnect-every}")
+    /** Each on its own, and nobody waits for them: one that stands still keeps the others from nothing. */
+    @Scheduled(fixedRateString = "${location.redis.reconnect-every}")
     void connect() {
-        try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
-            all.forEach(redis -> threads.submit(redis::connect));
-        }
+        all.forEach(redis -> Thread.ofVirtual().name("connecting to " + redis).start(redis::connect));
     }
 
     @Override

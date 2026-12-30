@@ -12,6 +12,7 @@ import io.temporal.serviceclient.WorkflowServiceStubs;
 import io.temporal.worker.WorkerFactory;
 import io.temporal.worker.WorkerFactoryOptions;
 import io.temporal.worker.WorkerOptions;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -33,8 +34,9 @@ class Workers implements SmartLifecycle {
     private final WorkerFactory factory;
     private Thread starting;
 
-    Workers(MatchingProperties properties, SearchSteps steps, OpenTracingOptions tracing) {
-        this.service = WorkflowServiceStubs.newServiceStubs(TemporalLink.options(properties).build());
+    Workers(MatchingProperties properties, SearchSteps steps, OpenTracingOptions tracing, Polls polls) {
+        this.service = WorkflowServiceStubs.newServiceStubs(
+                TemporalLink.options(properties).setGrpcClientInterceptors(List.of(polls)).build());
         var client = WorkflowClient.newInstance(service,
                 WorkflowClientOptions.newBuilder().setNamespace(properties.temporal().namespace()).build());
         this.factory = WorkerFactory.newInstance(client, WorkerFactoryOptions.newBuilder()

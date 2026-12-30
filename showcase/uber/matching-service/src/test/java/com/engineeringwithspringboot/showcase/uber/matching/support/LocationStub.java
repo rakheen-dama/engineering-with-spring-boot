@@ -1,5 +1,6 @@
 package com.engineeringwithspringboot.showcase.uber.matching.support;
 
+import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -39,7 +40,12 @@ public final class LocationStub extends Stub {
     }
 
     public long searches(int area) {
-        return calls().stream().filter(call -> call.query().contains("lat=" + (double) area + "&")).count();
+        return searchTimes(area).size();
+    }
+
+    /** When somebody looked for drivers there. */
+    public List<Instant> searchTimes(int area) {
+        return calls().stream().filter(call -> call.query().contains("lat=" + (double) area + "&")).map(Call::at).toList();
     }
 
     @Override

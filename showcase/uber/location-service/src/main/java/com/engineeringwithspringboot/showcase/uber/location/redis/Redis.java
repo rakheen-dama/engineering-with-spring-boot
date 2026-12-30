@@ -17,6 +17,7 @@ import io.lettuce.core.resource.ClientResources;
 import java.util.List;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
@@ -45,6 +46,7 @@ public final class Redis {
 
     private final RedisClient client;
     private final AtomicReference<StatefulRedisConnection<String, String>> current = new AtomicReference<>();
+    private final AtomicBoolean trying = new AtomicBoolean();
     private final String name;
     private final OutageLog outages;
     private final AtomicLong lastRefusal = new AtomicLong(System.nanoTime() - QUIET_AFTER_REFUSAL - 1);
@@ -64,9 +66,9 @@ public final class Redis {
         });
     }
 
-    /** Tries, if nobody is connected. */
+    /** Tries, if nobody is connected and nobody is trying. */
     void connect() {
-        if (current.get() != null) {
+        if (current.get() != null || !trying.compareAndSet(false, true)) {
             return;
         }
         try {
@@ -79,6 +81,8 @@ public final class Redis {
             }
         } catch (RedisException e) {
             outages.failed(e);
+        } finally {
+            trying.set(false);
         }
     }
 

@@ -56,10 +56,23 @@ public final class Instance implements AutoCloseable {
     }
 
     private Instance awaitHealth(String which) {
-        await(which + ", see " + log).atMost(Duration.ofSeconds(60)).pollInterval(Duration.ofMillis(100)).ignoreExceptions().until(() ->
-                HTTP.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + managementPort + "/actuator/health/" + which))
-                        .timeout(Duration.ofSeconds(5)).build(), BodyHandlers.discarding()).statusCode() == 200);
+        await(which + ", see " + log).atMost(Duration.ofSeconds(60)).pollInterval(Duration.ofMillis(100)).until(() -> isUp(which));
         return this;
+    }
+
+    public boolean isReady() {
+        return isUp("readiness");
+    }
+
+    private boolean isUp(String which) {
+        try {
+            return HTTP.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + managementPort + "/actuator/health/" + which))
+                    .timeout(Duration.ofSeconds(5)).build(), BodyHandlers.discarding()).statusCode() == 200;
+        } catch (IOException e) {
+            return false;                                            // not listening yet
+        } catch (InterruptedException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /** SIGKILL. */

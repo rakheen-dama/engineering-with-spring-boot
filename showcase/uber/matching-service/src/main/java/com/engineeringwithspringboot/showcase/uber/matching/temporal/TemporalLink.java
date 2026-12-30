@@ -20,7 +20,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * Temporal, for calls that somebody waits for: one try, 3 s. (Workers need a connection of their own that is patient: they ask
- * for work and wait.) Also the readiness check: without Temporal no search goes on.
+ * for work and wait.) Also the readiness check: no search goes on
+ * without Temporal, or while the workers don't ask it for work.
  */
 @Component("temporalHealthIndicator")
 class TemporalLink implements HealthIndicator, AutoCloseable {
@@ -31,8 +32,10 @@ class TemporalLink implements HealthIndicator, AutoCloseable {
     private final WorkflowServiceStubs service;
     private final WorkflowClient client;
     private final String namespace;
+    private final Polls polls;
 
-    TemporalLink(MatchingProperties properties, OpenTracingOptions tracing) {
+    TemporalLink(MatchingProperties properties, OpenTracingOptions tracing, Polls polls) {
+        this.polls = polls;
         this.namespace = properties.temporal().namespace();
         this.service = WorkflowServiceStubs.newServiceStubs(options(properties)
                 .setRpcTimeout(LIMIT).setRpcQueryTimeout(LIMIT)
@@ -44,7 +47,7 @@ class TemporalLink implements HealthIndicator, AutoCloseable {
 
     static WorkflowServiceStubsOptions.Builder options(MatchingProperties properties) {
         return WorkflowServiceStubsOptions.newBuilder().setTarget(properties.temporal().address())
-                .setConnectionBackoffResetFrequency(Duration.ofSeconds(2));       // else up to two minutes after an outage
+                .setConnectionBackoffResetFrequency(Duration.ofSeconds(1));       // else up to two minutes after an outage
     }
 
     /** For what is started and signalled from here. */
@@ -62,7 +65,7 @@ class TemporalLink implements HealthIndicator, AutoCloseable {
             service.blockingStub().withDeadlineAfter(2, TimeUnit.SECONDS)
                     .describeNamespace(DescribeNamespaceRequest.newBuilder().setNamespace(namespace).build());
             log.answered();
-            return Health.up().build();
+            return polls.asking() ? Health.up().build() : Health.down().build();
         } catch (StatusRuntimeException e) {
             log.failed(e);
             return Health.down().build();

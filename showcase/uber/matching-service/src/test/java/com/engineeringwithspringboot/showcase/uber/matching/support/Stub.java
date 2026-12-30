@@ -7,6 +7,7 @@ import java.io.UncheckedIOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
@@ -18,7 +19,7 @@ public abstract class Stub implements AutoCloseable {
 
     static final JsonMapper JSON = JsonMapper.builder().build();
 
-    public record Call(String method, String path, String query, JsonNode body, String traceparent) {
+    public record Call(String method, String path, String query, JsonNode body, String traceparent, Instant at) {
     }
 
     record Reply(int status, Object body) {
@@ -51,7 +52,8 @@ public abstract class Stub implements AutoCloseable {
             var sent = exchange.getRequestBody().readAllBytes();
             var uri = exchange.getRequestURI();
             var call = new Call(exchange.getRequestMethod(), uri.getPath(), uri.getQuery() == null ? "" : uri.getQuery(),
-                    sent.length == 0 ? null : JSON.readTree(sent), exchange.getRequestHeaders().getFirst("traceparent"));
+                    sent.length == 0 ? null : JSON.readTree(sent), exchange.getRequestHeaders().getFirst("traceparent"),
+                    Instant.now());
             Reply reply;
             if (!token.equals(exchange.getRequestHeaders().getFirst("X-Caller-Token"))) {
                 reply = Reply.problem(401, "caller-unknown");

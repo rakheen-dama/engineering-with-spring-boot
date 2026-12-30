@@ -1,7 +1,20 @@
 package com.engineeringwithspringboot.showcase.uber.matching.support;
 
+import static org.awaitility.Awaitility.await;
+
+import io.temporal.api.enums.v1.TaskQueueType;
+import io.temporal.api.taskqueue.v1.TaskQueue;
+import io.temporal.api.workflowservice.v1.DescribeTaskQueueRequest;
+import io.temporal.client.WorkflowClient;
+import io.temporal.client.WorkflowClientOptions;
+import io.temporal.client.WorkflowOptions;
+import io.temporal.serviceclient.RpcRetryOptions;
+import io.temporal.serviceclient.WorkflowServiceStubs;
+import io.temporal.serviceclient.WorkflowServiceStubsOptions;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.function.Function;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.Network;
 import org.testcontainers.containers.startupcheck.OneShotStartupCheckStrategy;
@@ -89,6 +102,37 @@ public final class Temporal {
     /** After {@link #kill}: with everything it knew. */
     public void startAgain() {
         Containers.start(server);
+    }
+
+    /** Waits until it takes a new workflow (on a queue that nobody works on), and says when that was. */
+    public Instant awaitTakesWorkflows() {
+        return ask(service -> {
+            var client = WorkflowClient.newInstance(service, WorkflowClientOptions.newBuilder().setNamespace("kerbline").build());
+            await("Temporal takes workflows").atMost(Duration.ofSeconds(60)).pollInterval(Duration.ofMillis(100)).ignoreExceptions().until(() -> {
+                client.newUntypedWorkflowStub("Nobodys", WorkflowOptions.newBuilder().setTaskQueue("nobodys")
+                        .setWorkflowExecutionTimeout(Duration.ofSeconds(1)).build()).start();
+                return true;
+            });
+            return Instant.now();
+        });
+    }
+
+    /** How many ask for workflow tasks of this queue. A server that has just started knows only of those who asked since. */
+    public int pollers(String taskQueue) {
+        return ask(service -> service.blockingStub().describeTaskQueue(DescribeTaskQueueRequest.newBuilder().setNamespace("kerbline")
+                .setTaskQueue(TaskQueue.newBuilder().setName(taskQueue)).setTaskQueueType(TaskQueueType.TASK_QUEUE_TYPE_WORKFLOW).build())
+                .getPollersCount());
+    }
+
+    private <T> T ask(Function<WorkflowServiceStubs, T> question) {
+        var service = WorkflowServiceStubs.newServiceStubs(WorkflowServiceStubsOptions.newBuilder().setTarget(address())
+                .setRpcTimeout(Duration.ofSeconds(2)).setConnectionBackoffResetFrequency(Duration.ofMillis(200))
+                .setRpcRetryOptions(RpcRetryOptions.newBuilder().setMaximumAttempts(1).build()).build());
+        try {
+            return question.apply(service);
+        } finally {
+            service.shutdownNow();
+        }
     }
 
     public void stop() {
