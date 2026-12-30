@@ -955,6 +955,30 @@ Everything runs in small local containers, so absolute throughput isn't the stor
   lost (JDK-8370887), and the gateways' check of pooled connections (news-feed, strava, top-k, news-aggregator) then hangs now and
   then. Measured 1.2 GiB idle, 1.5 GiB after load with `--profile app` (3.7 GB of limits). Results in its README
   (`load-tests/news-feed/measure.sh`: the `measure` task's sweeps, k6 pages and viral).
+- **`system-designs/uber`** (episodes 1–11 + 3b, 5b, 7b; Hello Interview's Uber breakdown; episodes 7b, resting silent drivers, and
+  11, batched matching as Uber does it, are not in the source): build green. `knownBroken` fails in exactly nineteen classes (InsertRequest, Table, GistBatched, NoExpiry,
+  FixedPings, DistanceOnlyPings, MemoryLock, StatusLock, TrustLock, DirectHandoff, CommitAfterMatch, ThreadEngine, DelayQueueNaive, AskAgain,
+  IgnoreAvailability, GiveUp, ByDriver, HomeCell, Greedy; all `*Test`, in `system-tests`). Compose project `ewsb-uber`:
+  `postgres:18.7-alpine` on 5463 (databases `rides`, `locations`; `earthdistance` goes into template1: only a superuser may install
+  it), `apache/kafka:4.4.0` on 9103, three independent `redis:8.12.1-alpine` on 6403–6405 (ACL users `location` → `geo:*`, on the
+  first also `matching` → `match:*`), `temporalio/temporal:1.10.1` dev server **in memory** on 7263 / UI 8263 (with a file on a
+  volume it took 5–10 signals a second), Jaeger UI 16694 / OTLP 4326; `--profile app` adds gateway 8200 (published), ride-service 8201 and
+  location-service 8202 (`cpus: 1.0` each), matching-service 8203 and the `city` stand-in 8204 (published: drivers' phones, push,
+  maps). Services: ride (fares, rides, offers, `drivers` rows with the offer lease `offer_until` and the ride; every change locks the
+  ride's row, then the driver's; outbox → `uber.ride-requests`, `uber.ride-updates`, `uber.drivers`), location (Lua scripts; a region =
+  one H3 cell of resolution 5 = one GEO key + one seen-times sorted set on one shard; a hash per driver, on a shard of its own
+  choosing, knows their region and whether they are on a ride; `com.uber:h3` ships native code), matching (no data: `Engine`
+  thread/delay queue/workflow over the same `Steps`; `Hunt` = asked, busy, radius; a full refusal looks further down the list at once,
+  only an empty search widens). Options: `rides.request|assign|handoff|no-answer` (`rest`: a lease still in the row after its time was never answered, so the
+  driver is left out for `rides.rest`, 2 min; only with the lease), `location.store|expiry|availability|sharding`,
+  `matching.engine|intake|offer-lock|on-empty|assignment` (`commit-after-match` needs engine `thread`; `batched` is ignored by engines
+  other than `workflow`), `city.pings`. Batches: one `BatchWorkflow` per region; riders send their place, the `pair` activity searches
+  for as many drivers as there are riders and leaves out whom ride-service says are taken (`/internal/drivers/taken`).
+  Signalling a workflow that has ended throws an `ApplicationFailure` (NOT_FOUND), not `SignalExternalWorkflowException`: catch
+  `TemporalException`. The gateway passes on at most 200 requests at once (`InFlight`) and has 256 MB of heap. System tests:
+  assignment `greedy` unless a test says otherwise, offers last 2–3 s, `TestClock` for location-service only, `MATCHING_2` = a
+  second instance. In load runs wait 32 s after sending drivers home (`surge.js`), or offers go to ghosts. Measured 1.7 GiB in use with
+  `--profile app`, 2.7 GiB after the bursts (4.3 GiB of limits). Results in its README (`load-tests/uber/measure.sh`).
 - Never "fix" a failing contract test by weakening it. Fix the strategy, or document
   a real trade-off in the module README.
 - Next: key-technologies module ZooKeeper, with the `tech-module` skill (its own named compose project);

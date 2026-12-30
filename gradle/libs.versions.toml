@@ -3,6 +3,8 @@
 spring-boot = "4.2.0"
 aws-sdk = "2.60.4"
 temporal = "1.42.0"
+# Uber's hexagonal grid (system-designs/uber episode 10). Ships native code for macOS and Linux, arm64 and x64.
+h3 = "4.6.0"
 dbos = "1.4.0"
 debezium = "3.7.1.Final"
 # Spring Boot 4.2.0's kafka.version. Debezium 3.7.1 would pull Kafka 4.3.x; the multi-step module aligns it with Boot's.
@@ -39,6 +41,7 @@ flink-cep = { module = "org.apache.flink:flink-cep", version.ref = "flink" }
 flink-connector-kafka = { module = "org.apache.flink:flink-connector-kafka", version.ref = "flink-connector-kafka" }
 spring-boot-gradle-plugin = { module = "org.springframework.boot:spring-boot-gradle-plugin", version.ref = "spring-boot" }
 aws-bom = { module = "software.amazon.awssdk:bom", version.ref = "aws-sdk" }
+h3 = { module = "com.uber:h3", version.ref = "h3" }
 temporal-sdk = { module = "io.temporal:temporal-sdk", version.ref = "temporal" }
 temporal-testing = { module = "io.temporal:temporal-testing", version.ref = "temporal" }
 temporal-opentracing = { module = "io.temporal:temporal-opentracing", version.ref = "temporal" }

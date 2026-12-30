@@ -1,0 +1,43 @@
+openapi: 3.1.0
+info:
+  title: location-service
+  version: "1"
+  description: Where every driver is now. Nothing here is kept.
+paths:
+  /v1/drivers/location:
+    post:
+      summary: A phone says where it is
+      parameters: [{ name: X-User-Id, in: header, required: true, description: "The driver. Never taken from the body", schema: { type: string } }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [session, seq, lat, lng]
+              properties:
+                session: { type: string, maxLength: 40, description: Made up when the app starts }
+                seq: { type: integer, description: "Counts this session's pings: a late one is told from a new one" }
+                lat: { type: number, minimum: -85.05112878, maximum: 85.05112878 }
+                lng: { type: number, minimum: -180, maximum: 180 }
+      responses:
+        "204": { description: "Noted, or ignored because a newer one was here first" }
+        "503": { description: "Not noted. Don't repeat it: the next one is newer" }
+  /internal/drivers/nearby:
+    get:
+      summary: Who is near, nearest first, without those on a ride
+      parameters:
+        - { name: lat, in: query, required: true, schema: { type: number } }
+        - { name: lng, in: query, required: true, schema: { type: number } }
+        - { name: radiusMetres, in: query, required: true, schema: { type: integer, maximum: 50000 } }
+        - { name: limit, in: query, required: true, schema: { type: integer, maximum: 1000 } }
+      responses:
+        "200":
+          description: A driver who has just got a ride may still be in it
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  region: { type: string, description: "The H3 cell of the place asked about; matching groups riders by it (episode 11)" }
+                  drivers: { type: array, items: { type: object, properties: { driverId: { type: string }, metres: { type: number } } } }
+        "503": { description: "A shard that is needed did not answer. That isn't the same as nobody being there" }

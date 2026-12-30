@@ -1,0 +1,39 @@
+# city: the outside world. Drivers with phones, the push provider and the maps API.
+server:
+  port: 8204
+  tomcat:
+    accept-count: 1024     # the listen backlog: a burst of new connections waits instead of losing SYNs
+
+spring:
+  application:
+    name: city
+  threads:
+    virtual:
+      enabled: true
+  docker:
+    compose:
+      file: ../compose.yaml                        # the design's compose project (ewsb-uber)
+      lifecycle-management: start-only
+
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: false     # traces only: Jaeger takes no metrics
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4326/v1/traces   # Jaeger in compose.yaml
+
+city:
+  gateway-url: http://localhost:8200
+  pings: adaptive             # episode 4: fixed ❌ | distance-only ❌ | adaptive
+  ping-every: 5s              # fixed
+  ping-metres: 100            # distance-only, adaptive: a ping before the last one is this far off
+  heartbeat: 20s              # adaptive: at least this often, below location-service's forget-after
+  auto-drive: true            # simulated drivers move and ping by themselves; the contracts drive them by hand
+  think-time: 2s              # before a driver answers an offer
