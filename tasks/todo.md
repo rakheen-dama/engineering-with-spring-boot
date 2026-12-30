@@ -33,6 +33,10 @@ CronJob, EventBridge Scheduler and RabbitMQ. Base package `com.engineeringwithsp
 - Found by the review (nine, all fixed, a failing test first where one could be written): that claim made a refused run of a job for every minute MISSED; two
   watchers catching up at once could end a recurring job; `@daily` was a 500; a redirect counted as success; U+FFFF in the
   parameters could have blocked a shard; one contract depended on thread timing.
+- Found after the PR was opened, fixed with a failing test first: a slow sender held one of the gateway's places, and users saw
+  internal addresses in a run's error (security review); a late worker could release the next one's lock, workers didn't start on
+  queues with other settings, and `evaluate-all` ❌ dropped a run with every poll (CodeRabbit CLI).
+- Follow-up: system-designs/uber's gateway has the same slow-sender gap (`ChunkedBodies` reads only chunked bodies first).
 
 # system-designs/news-feed (design-module skill)
 

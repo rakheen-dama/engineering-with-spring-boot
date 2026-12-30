@@ -5,6 +5,7 @@ import java.util.Map;
 import org.springframework.stereotype.Component;
 import software.amazon.awssdk.services.sqs.SqsClient;
 import software.amazon.awssdk.services.sqs.model.QueueAttributeName;
+import software.amazon.awssdk.services.sqs.model.QueueDoesNotExistException;
 
 /**
  * worker-service reads the queues of runs, so it makes them. A run that has been received as often as it may be and
@@ -25,7 +26,18 @@ class Queues {
                 QueueAttributeName.VISIBILITY_TIMEOUT, String.valueOf(properties.visibilityTimeout().toSeconds()),
                 QueueAttributeName.REDRIVE_POLICY, "{\"deadLetterTargetArn\":\"" + arn + "\",\"maxReceiveCount\":"
                         + properties.attempts() + "}");
-        this.fast = sqs.createQueue(b -> b.queueName(names.fast()).attributes(attributes)).queueUrl();
-        this.slow = sqs.createQueue(b -> b.queueName(names.slow()).attributes(attributes)).queueUrl();
+        this.fast = queue(sqs, names.fast(), attributes);
+        this.slow = queue(sqs, names.slow(), attributes);
+    }
+
+    /** One that is there may have other settings, from before the last deploy; createQueue would refuse to change them. */
+    private static String queue(SqsClient sqs, String name, Map<QueueAttributeName, String> attributes) {
+        try {
+            var url = sqs.getQueueUrl(b -> b.queueName(name)).queueUrl();
+            sqs.setQueueAttributes(b -> b.queueUrl(url).attributes(attributes));
+            return url;
+        } catch (QueueDoesNotExistException first) {
+            return sqs.createQueue(b -> b.queueName(name).attributes(attributes)).queueUrl();
+        }
     }
 }

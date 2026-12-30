@@ -21,7 +21,10 @@ public final class Infra {
             .withStartupAttempts(3);
 
     static final GenericContainer<?> SQS = new GenericContainer<>("softwaremill/elasticmq-native:1.7.1")
-            .withExposedPorts(9324).waitingFor(Wait.forLogMessage(".*ElasticMQ server .* started.*", 1));
+            .withExposedPorts(9324).waitingFor(Wait.forHttp("/health")
+                    .withStartupTimeout(Duration.ofSeconds(30)))
+            // Once it said that it had started, and never answered.
+            .withStartupAttempts(3);
 
     static {
         Startables.deepStart(Stream.of(DYNAMODB, SQS)).join();

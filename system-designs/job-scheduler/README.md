@@ -206,7 +206,7 @@ without it, runs may overlap).
 **9. Giving up.** A payout that will never work.
 - *re-send* ❌: a new message each time, whose receive count says one. No pause grows, and nobody gives up.
 - *visibility*: the same message, hidden for 5, 25 and 125 s. After the fourth attempt SQS moves it to the dead-letter
-  queue, schedule-service reads that, and Ada sees FAILED with the last error. It also works for a task that kills its worker,
+  queue, schedule-service reads that, and Ada sees FAILED with the last error (in words meant for her: `ErrorsShownTest`). It also works for a task that kills its worker,
   where there is no exception to catch and nobody left to count.
 
 **10. Twice, but only one email.** The worker dies right after sending.
@@ -418,8 +418,9 @@ average of 13 to 18. Take the shape from it, not the seconds.)
 
 ## Known limits
 
-- **"One at a time" is a lease.** A worker that stops for longer than its lease and then goes on can still have two runs at work
-  for a moment. Nobody can promise more without the other side's help.
+- **"One at a time" is a lease.** A worker that stops for longer than its lease and then goes on, or that can't reach DynamoDB to
+  renew it, can still have two runs at work for a while. Nobody can promise more without the other side's help: it would have to
+  turn away whoever comes with an older lock.
 - **Everybody's midnight** is only spread for jobs that have a window; the others start as fast as there are slots (see "All at once").
 - **In flight.** Above an average run of 12 s at 10,000 a second, `runs-slow` would have to become several queues.
 - **The number of shards** can't be changed while runs are waiting: a run's key is worked out from it.
@@ -427,7 +428,8 @@ average of 13 to 18. Take the shape from it, not the seconds.)
 - **A long outage costs a query for every shard and hour**, 24 × 100 for a day.
 - Creating a job has no idempotency key: a client that tries again creates two
   ([api-design, episode 5](../../core-concepts/api-design) adds one).
-- No sign-in: `X-User-Id` is trusted. Every error is tried again, also those that will never go away, such as a 400.
+- No sign-in: `X-User-Id` is trusted. The gateway passes on 200 requests at once and reads each body first, so a slow sender
+  holds no place, though still a connection. Every error is tried again, also those that will never go away, such as a 400.
 - Runs are kept for ever; the source would move them to S3 after a year.
 
 ## Built in more depth in

@@ -41,7 +41,7 @@ class DueRuns {
         for (var job : jobs.all()) {
             if (keys.shard(job.jobId()) == shard) {
                 timesOf(job, from, to).stream().map(time -> Run.of(job, time, null))
-                        .filter(runs::putIfAbsent).forEach(due::add);
+                        .filter(run -> runs.putIfAbsent(run) || runs.isPending(run)).forEach(due::add);
             }
         }
         return due;

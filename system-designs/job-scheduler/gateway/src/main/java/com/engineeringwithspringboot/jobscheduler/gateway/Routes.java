@@ -1,6 +1,5 @@
 package com.engineeringwithspringboot.jobscheduler.gateway;
 
-import static org.springframework.cloud.gateway.server.mvc.filter.BeforeFilterFunctions.requestSize;
 import static org.springframework.cloud.gateway.server.mvc.filter.BeforeFilterFunctions.uri;
 import static org.springframework.cloud.gateway.server.mvc.handler.GatewayRouterFunctions.route;
 import static org.springframework.cloud.gateway.server.mvc.handler.HandlerFunctions.http;
@@ -21,10 +20,7 @@ import org.springframework.web.servlet.function.ServerResponse;
 @Configuration
 class Routes {
 
-    /**
-     * A job's parameters are at most 4 KB. This looks at the length a request declares; {@link ChunkedBodies} at those
-     * that declare none.
-     */
+    /** A job's parameters are at most 4 KB. {@link SmallBodies} sees to it. */
     static final DataSize MAX_BODY = DataSize.ofKilobytes(8);
 
     @Bean
@@ -32,7 +28,7 @@ class Routes {
         var schedule = properties.services().schedule();
         return route("jobs")
                 .route(path("/v1/jobs", "/v1/jobs/*"), http())
-                .before(requestSize(MAX_BODY)).before(uri(schedule))
+                .before(uri(schedule))
                 .build()
             .and(route("runs")
                 .route(method(HttpMethod.GET).and(path("/v1/runs")), http())

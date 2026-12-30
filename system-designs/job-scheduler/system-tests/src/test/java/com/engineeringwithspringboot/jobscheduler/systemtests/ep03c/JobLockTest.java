@@ -90,7 +90,7 @@ class JobLockTest extends SystemTest {
     private void lockForAnother(String job) {
         system.bean(Node.WORKER, DynamoDbClient.class).putItem(b -> b.tableName("job-locks").item(Map.of(
                 "job_id", AttributeValue.fromS(job), "run_id", AttributeValue.fromS(job + "@another"),
-                "message_id", AttributeValue.fromS("another"), "lease_until", AttributeValue.fromN(
+                "message_id", AttributeValue.fromS("another"), "attempt", AttributeValue.fromN("1"), "lease_until", AttributeValue.fromN(
                         Long.toString(Instant.now().plus(Duration.ofMinutes(5)).toEpochMilli())))));
     }
 }

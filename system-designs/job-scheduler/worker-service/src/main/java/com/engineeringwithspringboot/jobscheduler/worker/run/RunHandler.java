@@ -2,6 +2,7 @@ package com.engineeringwithspringboot.jobscheduler.worker.run;
 
 import com.engineeringwithspringboot.jobscheduler.worker.WorkerProperties;
 import com.engineeringwithspringboot.jobscheduler.worker.effects.Effects;
+import com.engineeringwithspringboot.jobscheduler.worker.effects.TaskFailed;
 import com.engineeringwithspringboot.jobscheduler.worker.trace.TraceContexts;
 import java.time.Duration;
 import java.time.InstantSource;
@@ -56,8 +57,11 @@ class RunHandler {
                 retries.failed(received, failure);
             } else if (lock == JobLocks.Answer.MINE) {
                 outcomes.report(received, Outcomes.Status.DONE, null);       // before the delete: at least once, here too
-                received.delete();
-                locks.release(received);
+                try {
+                    received.delete();
+                } finally {
+                    locks.release(received);                                 // the run is over, whatever SQS says
+                }
             } else {
                 giveWay(received, lock);
             }
@@ -72,7 +76,7 @@ class RunHandler {
             } else {
                 // Not skipped: it has been at work before, and lost its lock while it waited to be tried again.
                 outcomes.report(received, Outcomes.Status.FAILED,
-                        new IllegalStateException("another run of the job began before this one could be tried again"));
+                        new TaskFailed("another run of the job began before this one could be tried again"));
             }
         }                                         // otherwise the run's other message will say what becomes of it
         received.delete();

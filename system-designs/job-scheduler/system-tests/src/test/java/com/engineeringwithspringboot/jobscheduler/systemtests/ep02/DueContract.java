@@ -42,6 +42,14 @@ abstract class DueContract extends SimulatedTime {
         assertThat(read).as("items read").isLessThanOrEqualTo(3 * 2);                // each run, and its job
     }
 
+    /** Not the episode's point, but both options have to get this right. */
+    @Test
+    void aRecurringJobGoesOn() {
+        var job = api.cron("bob", "send-email", "minutely", "* * * * *", "UTC");
+        pass(Duration.ofMinutes(12));
+        assertThat(sent.of(job).stream().map(m -> m.due()).distinct()).hasSizeGreaterThanOrEqualTo(12);
+    }
+
     private long itemsRead() {
         return meter().cost("Query runs").items() + meter().cost("Scan jobs").items()
                 + meter().cost("BatchGetItem jobs").items();

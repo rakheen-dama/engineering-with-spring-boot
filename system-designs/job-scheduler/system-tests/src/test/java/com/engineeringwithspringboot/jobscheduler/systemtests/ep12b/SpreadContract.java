@@ -59,6 +59,7 @@ abstract class SpreadContract extends SimulatedTime {
                 Map.of("cron", "0 * * * *", "windowMinutes", WINDOW.toMinutes()));
         var from = clock.instant().truncatedTo(ChronoUnit.HOURS).plus(1, ChronoUnit.HOURS);
         while (sent.of(job).isEmpty()) {
+            assertThat(clock.instant()).as("the first run was never sent").isBefore(from.plus(WINDOW));
             sent.dieAfterSending();                                                // until it was this job's run
             minuteByMinute(Duration.ofMinutes(1));
         }

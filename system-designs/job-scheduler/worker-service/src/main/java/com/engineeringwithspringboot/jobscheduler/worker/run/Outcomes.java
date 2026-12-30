@@ -1,6 +1,7 @@
 package com.engineeringwithspringboot.jobscheduler.worker.run;
 
 import com.engineeringwithspringboot.jobscheduler.worker.WorkerProperties;
+import com.engineeringwithspringboot.jobscheduler.worker.effects.TaskFailed;
 import com.engineeringwithspringboot.jobscheduler.worker.trace.TraceContexts;
 import java.util.Map;
 import org.springframework.stereotype.Component;
@@ -38,7 +39,8 @@ class Outcomes {
         if (url == null) {
             url = sqs.getQueueUrl(b -> b.queueName(queue)).queueUrl();
         }
-        var text = error == null ? null : String.valueOf(error.getMessage());
+        // Users read this. What isn't written for them stays in the log.
+        var text = error == null ? null : error instanceof TaskFailed ? error.getMessage() : "something went wrong";
         var body = json.writeValueAsString(new Outcome(received.run().runId(), status, received.attempt(),
                 text == null ? null : text.substring(0, Math.min(text.length(), LONGEST_ERROR))));
         var traceparent = traces.current();

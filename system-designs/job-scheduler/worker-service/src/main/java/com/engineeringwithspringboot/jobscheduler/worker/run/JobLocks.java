@@ -32,6 +32,9 @@ class JobLocks {
 
     private static final Logger log = LoggerFactory.getLogger(JobLocks.class);
 
+    /** By this attempt: a worker that was too slow may find that the next one has the message, and the lock, by now. */
+    private static final String HELD = "message_id = :me AND attempt = :attempt";
+
     private final DynamoDbClient dynamoDb;
     private final InstantSource clock;
     private final Duration grace;
@@ -49,7 +52,8 @@ class JobLocks {
         try {
             dynamoDb.putItem(b -> b.tableName(Schema.LOCKS)
                     .item(Map.of("job_id", s(received.run().jobId()), "run_id", s(received.run().runId()),
-                            "message_id", me(received), "lease_until", in(time.plus(grace))))
+                            "message_id", me(received), "attempt", attempt(received),
+                            "lease_until", in(time.plus(grace))))
                     .conditionExpression("attribute_not_exists(job_id) OR message_id = :me OR lease_until <= :now")
                     .expressionAttributeValues(Map.of(":me", me(received), ":now", in(Duration.ZERO)))
                     .returnValuesOnConditionCheckFailure(ReturnValuesOnConditionCheckFailure.ALL_OLD));
@@ -66,13 +70,15 @@ class JobLocks {
      */
     void extend(Received received, Duration time) {
         onlyIfMine(received, () -> dynamoDb.updateItem(b -> b.tableName(Schema.LOCKS).key(key(received))
-                .updateExpression("SET lease_until = :until").conditionExpression("message_id = :me")
-                .expressionAttributeValues(Map.of(":me", me(received), ":until", in(time.plus(grace))))));
+                .updateExpression("SET lease_until = :until").conditionExpression(HELD)
+                .expressionAttributeValues(Map.of(":me", me(received), ":attempt", attempt(received),
+                        ":until", in(time.plus(grace))))));
     }
 
     void release(Received received) {
         onlyIfMine(received, () -> dynamoDb.deleteItem(b -> b.tableName(Schema.LOCKS).key(key(received))
-                .conditionExpression("message_id = :me").expressionAttributeValues(Map.of(":me", me(received)))));
+                .conditionExpression(HELD)
+                .expressionAttributeValues(Map.of(":me", me(received), ":attempt", attempt(received)))));
     }
 
     /** If it doesn't work, the lease runs out by itself: the run it belongs to is not worse off. */
@@ -95,6 +101,10 @@ class JobLocks {
 
     private static AttributeValue me(Received received) {
         return s(received.message().messageId());
+    }
+
+    private static AttributeValue attempt(Received received) {
+        return AttributeValue.fromN(Integer.toString(received.attempt()));
     }
 
     private static AttributeValue s(String value) {

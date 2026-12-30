@@ -16,23 +16,27 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * A body sent in chunks doesn't say how long it will be, and {@code requestSize} lets it pass, however long. Refusing it
- * would lock out ordinary clients (Spring's RestClient sends small JSON that way). So it is read here, up to the limit:
- * 413 if there is more. These bodies are 8 KB at most; don't do this where they are large.
+ * Reads a request's body before {@link InFlight} gives it a place, so that somebody who sends theirs slowly, or never,
+ * holds a connection and not a place. More than the limit is a 413, also for a body sent in chunks, which doesn't say how
+ * long it will be. These bodies are 8 KB at most; don't do this where they are large.
  */
 @Component
 @Order(1)
-class ChunkedBodies extends OncePerRequestFilter {
+class SmallBodies extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return request.getHeader(HttpHeaders.TRANSFER_ENCODING) == null;
+        return request.getHeader(HttpHeaders.TRANSFER_ENCODING) == null && request.getContentLengthLong() <= 0;
     }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         int most = (int) Routes.MAX_BODY.toBytes();
+        if (request.getContentLengthLong() > most) {
+            response.sendError(HttpStatus.CONTENT_TOO_LARGE.value());
+            return;
+        }
         byte[] body = request.getInputStream().readNBytes(most + 1);
         if (body.length > most) {
             response.sendError(HttpStatus.CONTENT_TOO_LARGE.value());
