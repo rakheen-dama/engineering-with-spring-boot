@@ -3,6 +3,8 @@ package com.engineeringwithspringboot.showcase.uber.ride.rides;
 import static com.engineeringwithspringboot.showcase.uber.ride.rides.RideStatus.MATCHING;
 
 import com.engineeringwithspringboot.showcase.uber.ride.events.RideEvents;
+import com.engineeringwithspringboot.showcase.uber.ride.support.ConnectionPool;
+import com.engineeringwithspringboot.showcase.uber.ride.support.Deadline;
 import com.engineeringwithspringboot.showcase.uber.ride.support.Refused;
 import com.engineeringwithspringboot.showcase.uber.ride.support.Refused.Code;
 import com.engineeringwithspringboot.showcase.uber.ride.support.Times;
@@ -12,8 +14,12 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.TransactionException;
 
 /** Putting a ride to a driver, and what becomes of that (contracts/rides.md). */
 @Component
@@ -32,6 +38,9 @@ class Offers {
 
         static final Found UNKNOWN = new Found(null, null, null, null);
     }
+
+    private static final Logger log = LoggerFactory.getLogger(Offers.class);
+    private static final int TRIES = 4;
 
     private final JdbcClient db;
     private final Transactions transactions;
@@ -64,6 +73,7 @@ class Offers {
                     .param(rideId).query(Boolean.class).single()) {
                 throw new Refused(Code.OFFER_OPEN);
             }
+            drivers.lock(driverId);
             if (db.sql("SELECT match_by - this_moment() < interval '5 seconds' FROM rides WHERE id = ?").param(rideId).query(Boolean.class)
                     .single()) {
                 throw new Refused(Code.TOO_LATE);
@@ -111,11 +121,26 @@ class Offers {
                 return states.now(driverId);
             });
         } catch (Refused tooLate) {
-            transactions.run(() -> {
-                drivers.release(driverId, offerId);
-                return null;
-            });
+            endRest(driverId, offerId);
             throw tooLate;
+        }
+    }
+
+    /**
+     * Tried again as long as the answer can wait. If it can't be done, they rest until they say something again; what the phone
+     * must hear is the refusal.
+     */
+    private void endRest(String driverId, UUID offerId) {
+        for (int i = 0; i < TRIES && Deadline.millisLeft() > ConnectionPool.WAIT; i++) {
+            try {
+                transactions.run(() -> {
+                    drivers.release(driverId, offerId);
+                    return null;
+                });
+                return;
+            } catch (DataAccessException | TransactionException e) {
+                log.warn("a rest couldn't be ended (try {}): {}", i + 1, e.getMostSpecificCause().getMessage());
+            }
         }
     }
 

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import com.engineeringwithspringboot.showcase.uber.ride.support.Api;
+import com.engineeringwithspringboot.showcase.uber.ride.support.DatabaseLog;
 import com.engineeringwithspringboot.showcase.uber.ride.support.Postgres;
 import com.engineeringwithspringboot.showcase.uber.ride.support.RideTest;
 import com.engineeringwithspringboot.showcase.uber.ride.support.Together;
@@ -48,6 +49,8 @@ class DatabaseTest extends RideTest {
 
     @Autowired
     DataSource database;
+    @Autowired
+    DatabaseLog databaseLog;
 
     private final List<Supplier<Api.Reply>> requests = new ArrayList<>();
 
@@ -140,8 +143,10 @@ class DatabaseTest extends RideTest {
     }
 
     @Test
-    void crowded() throws SQLException {
+    void crowded(CapturedOutput output) throws SQLException {
         var ada = rider();
+        databaseLog.answered();                                      // whatever the other tests have done to it
+        int before = output.getAll().length();
         var pool = database.unwrap(HikariDataSource.class);
         var taken = new ArrayList<Connection>();
         try {
@@ -150,11 +155,16 @@ class DatabaseTest extends RideTest {
             }
             isProblem(api.get(ada, "/api/me"), 503, "busy");
             assertThat(ready()).as("the database is there").isTrue();
+            // Long enough for every job to find no connection, more than once.
+            await().during(Duration.ofSeconds(7)).atMost(Duration.ofSeconds(8)).until(() -> !output.getAll().substring(before).contains("Postgres"));
+            assertThat(output.getAll().substring(before)).doesNotContain("\tat ");
+            assertThat(output.getAll().substring(before).split("sending events", -1)).as("one line about the relay that waits").hasSize(2);
         } finally {
             for (var connection : taken) {
                 connection.close();
             }
         }
         assertThat(api.get(ada, "/api/me").status()).isEqualTo(200);
+        assertThat(output.getAll().substring(before)).doesNotContain("Postgres");
     }
 }

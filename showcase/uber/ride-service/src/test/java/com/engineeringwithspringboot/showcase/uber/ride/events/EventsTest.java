@@ -16,9 +16,6 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
-import java.util.stream.IntStream;
-import org.apache.kafka.clients.admin.NewTopic;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -186,51 +183,23 @@ class EventsTest extends RideTest {
         await().atMost(Duration.ofSeconds(20)).ignoreExceptions().until(() -> KAFKA.ends(REQUESTS).size() + KAFKA.ends(UPDATES).size() + KAFKA.ends(DRIVERS).size() == 12);
     }
 
-    /**
-     * Gap 11. One of the three topics is gone: nothing is sent, to the other two either, and no transaction waits for it. Once it
-     * has been made again a surge goes out to it at once, and nothing gets stuck.
-     */
+    /** All of Kafka's data is lost while the service runs: it makes its topics again, as agreed, and nothing waits for a restart. */
     @Test
-    void aTopicThatHasJustBeenMade(CapturedOutput output) throws Exception {
+    void topicsThatAreLostAreMadeAgain() throws Exception {
         awaitSent();
-        for (int round = 0; round < 3; round++) {
-            int nth = round;
+        for (var lost : List.of(List.of(REQUESTS, UPDATES, DRIVERS), List.of(REQUESTS))) {
             try (var admin = KAFKA.admin()) {
-                admin.deleteTopics(List.of(DRIVERS)).all().get();
-                surge(nth, 1);
-                await("the relay has noticed").atMost(Duration.ofSeconds(20)).until(() -> times(output, "Kafka isn't answering") > nth);
-                long before = total(UPDATES);
-                surge(nth, 1_500);
-                noTransactionStaysOpen();
-                assertThat(total(UPDATES)).as("nothing before every leader answers").isEqualTo(before);
-                await().atMost(Duration.ofSeconds(20)).pollInterval(Duration.ofMillis(20)).ignoreExceptions().until(() -> {
-                    admin.createTopics(List.of(new NewTopic(DRIVERS, 4, (short) 1).configs(Map.of("retention.ms", "86400000")))).all().get();
-                    return true;
-                });
+                admin.deleteTopics(lost).all().get();
             }
-            await("a surge onto a new topic").atMost(Duration.ofSeconds(20)).until(() -> waiting() == 0);
-            assertThat(times(output, "Kafka isn't answering")).as("the first try goes through").isEqualTo(nth + 1);
-            for (int key = 0; key < 10; key++) {
-                int of = key;
-                assertThat(KAFKA.read(DRIVERS, "surge-" + nth + "-" + key).stream()
-                        .map(m -> Api.JSON.readTree(m.value()).required("n").asInt()).filter(n -> n > 1))
-                        .containsExactlyElementsOf(IntStream.rangeClosed(2, 1_500).filter(n -> n % 10 == of).boxed().toList());
-            }
+            var ride = matched(rider(), driver());
+            awaitSent();
+            assertThat(told(REQUESTS, ride, "ride-request")).isNotEmpty();
+            assertThat(updates(ride)).isNotEmpty();
+            theTopicsAreAsAgreed();
         }
     }
 
     private static int times(CapturedOutput output, String text) {
         return output.getAll().split(text, -1).length - 1;
-    }
-
-    private static long total(String topic) {
-        return KAFKA.ends(topic).values().stream().mapToLong(Long::longValue).sum();
-    }
-
-    private void surge(int round, int events) {
-        db.sql("""
-                INSERT INTO outbox (topic, key, payload)
-                SELECT topic, 'surge-' || ? || '-' || n % 10, '{"n": ' || n || '}'
-                FROM generate_series(1, ?) AS n, unnest(ARRAY['uber.ride-updates', 'uber.drivers']) AS topic ORDER BY n""").params(round, events).update();
     }
 }

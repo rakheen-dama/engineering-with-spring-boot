@@ -10,6 +10,7 @@ import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.OffsetSpec;
 import org.apache.kafka.common.KafkaException;
 import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.errors.UnknownTopicOrPartitionException;
 import org.slf4j.LoggerFactory;
 import org.springframework.kafka.core.KafkaAdmin;
 import org.springframework.kafka.core.ProducerFactory;
@@ -30,6 +31,7 @@ class Broker {
     private final List<String> topics;
     private final OutageLog log = new OutageLog(LoggerFactory.getLogger(Broker.class), "Kafka");
     private boolean answering;
+    private boolean topicMissing;
     private long nextLook = System.nanoTime();
 
     Broker(KafkaAdmin settings, ProducerFactory<String, String> producers, RideProperties properties) {
@@ -51,6 +53,11 @@ class Broker {
         return answering;
     }
 
+    /** Kafka is there, and one of the topics isn't: what {@link #ready} found the last time it looked. */
+    synchronized boolean topicMissing() {
+        return topicMissing;
+    }
+
     /** A batch wasn't taken: look again before the next one, which goes out with a producer that knows nothing of this one. */
     synchronized void failed(Throwable why) {
         answering = false;
@@ -60,6 +67,7 @@ class Broker {
 
     private boolean everyLeaderAnswers() {
         Admin admin = null;
+        topicMissing = false;
         try {
             admin = Admin.create(settings.getConfigurationProperties());
             var latest = new HashMap<TopicPartition, OffsetSpec>();
@@ -69,6 +77,7 @@ class Broker {
             log.answered();
             return true;
         } catch (ExecutionException | KafkaException e) {
+            topicMissing = e.getCause() instanceof UnknownTopicOrPartitionException;
             log.failed(e);
             return false;
         } catch (InterruptedException e) {

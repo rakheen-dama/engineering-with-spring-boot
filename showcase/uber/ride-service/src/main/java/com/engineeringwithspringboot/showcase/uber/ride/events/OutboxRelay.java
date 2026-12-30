@@ -61,9 +61,20 @@ class OutboxRelay {
         log.round("sending events", () -> {
             boolean more = db.sql("SELECT EXISTS (SELECT FROM outbox)").query(Boolean.class).single();
             while (more) {
-                more = topics.declared() && broker.ready() && batch();
+                more = ready() && batch();
             }
         });
+    }
+
+    private boolean ready() {
+        if (!topics.declared()) {
+            return false;
+        }
+        boolean ready = broker.ready();
+        if (!ready && broker.topicMissing()) {
+            topics.lost();
+        }
+        return ready;
     }
 
     /** Whether there may be more to send at once. */

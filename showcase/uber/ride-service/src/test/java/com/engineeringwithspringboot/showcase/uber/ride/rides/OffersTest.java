@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.engineeringwithspringboot.showcase.uber.ride.support.Api;
 import com.engineeringwithspringboot.showcase.uber.ride.support.Contract;
+import com.engineeringwithspringboot.showcase.uber.ride.support.Postgres;
 import com.engineeringwithspringboot.showcase.uber.ride.support.Races;
 import com.engineeringwithspringboot.showcase.uber.ride.support.RideTest;
 import com.engineeringwithspringboot.showcase.uber.ride.support.Together;
@@ -11,6 +12,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 
 /** One offer at a time, and what silence, an answer and a failed push mean for the next one. */
@@ -103,6 +105,54 @@ class OffersTest extends RideTest {
         var back = api.post(driver, "/api/driver/back", null).ok();
         Contract.fits("post", "/api/driver/back", back);
         return back;
+    }
+
+    /** Somebody else has the driver's row for a while. The offer lasts ten seconds from when it is theirs, not from before. */
+    @Test
+    void theClockIsReadOnceTheDriversRowIsHeld() throws Exception {
+        var dee = driver();
+        var ride = ride(rider());
+        var id = UUID.randomUUID();
+        assertThat(whileTheRowIsHeld(dee, 1_500, () -> offer(ride, id, dee)).status()).isEqualTo(200);
+        assertThat(count("SELECT extract(epoch FROM expires_at - offered_at) * 1000 FROM offers WHERE id = ?", id)).isEqualTo(10_000);
+
+        var eli = driver();
+        var last = ride(rider());
+        db.sql("UPDATE rides SET match_by = this_moment() + interval '6 seconds' WHERE id = ?").param(last).update();
+        isProblem(whileTheRowIsHeld(eli, 1_500, () -> offer(last, UUID.randomUUID(), eli)), 409, "too-late");
+        assertThat(row(eli)).isEqualTo("- -");
+    }
+
+    /** The yes came too late, and the row that says "rest" can't be emptied at once: it is tried again, and the phone hears the refusal. */
+    @Test
+    void aRefusedYesEndsTheRestAlsoIfThatTakesAnotherTry() throws Exception {
+        var eli = driver();
+        var silent = offered(ride(rider()), eli);
+        ended(silent, 5);
+        isProblem(whileTheRowIsHeld(eli, 3_400, () -> answer(eli, silent, "ACCEPT")), 409, "offer-over");
+        assertThat(row(eli)).isEqualTo("- -");
+
+        var again = offered(ride(rider()), eli);
+        ended(again, 5);
+        long began = System.nanoTime();
+        isProblem(whileTheRowIsHeld(eli, 7_000, () -> {
+            var answer = answer(eli, again, "ACCEPT");
+            assertThat(Duration.ofNanos(System.nanoTime() - began)).as("before the gateway gives up").isLessThan(Duration.ofMillis(4_900));
+            return answer;
+        }), 409, "offer-over");
+        assertThat(row(eli)).as("they rest until they say something").isEqualTo(again + " -");
+        api.post(eli, "/api/driver/back", null).ok();
+    }
+
+    private Api.Reply whileTheRowIsHeld(String driver, int millis, Supplier<Api.Reply> request) throws Exception {
+        try (var holder = Postgres.connect("rides"); var statement = holder.createStatement()) {
+            holder.setAutoCommit(false);
+            statement.execute("SELECT 1 FROM drivers WHERE driver_id = '" + driver + "' FOR UPDATE");
+            var answer = Together.start(1, i -> request.get());
+            Thread.sleep(millis);
+            holder.commit();
+            return Together.results(answer).getFirst();
+        }
     }
 
     /** The phone was in a tunnel: the yes to Ada arrives after Dee has got an offer from Ben. */

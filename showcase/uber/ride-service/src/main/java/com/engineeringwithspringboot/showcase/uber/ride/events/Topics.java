@@ -11,7 +11,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * Declares this service's topics, as their readers do with the same settings: whoever comes first (contracts/events.md). In the
- * background and again until Kafka answers, because a start never waits for it. Off where topics are managed elsewhere.
+ * background and again until Kafka answers, because a start never waits for it; and once more if one of them is lost while the
+ * service runs. Off where topics are managed elsewhere.
  */
 @Component
 class Topics {
@@ -31,6 +32,11 @@ class Topics {
     /** Until then nothing is sent. */
     boolean declared() {
         return declared;
+    }
+
+    /** One of them isn't there any more. */
+    void lost() {
+        declared = !topics.create();
     }
 
     @Scheduled(fixedDelay = 5_000)

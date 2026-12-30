@@ -19,7 +19,8 @@ public final class ConnectionPool extends DelegatingDataSource implements AutoCl
 
     /** What contracts/README.md, "Timeouts", gives an answer of the database, in ms. */
     static final long ANSWER = 3_500;
-    private static final long WAIT = 1_000;
+    /** How long a request waits for a free connection, in ms; with less left it gets none. */
+    public static final long WAIT = 1_000;
 
     private final HikariDataSource pool;
 
@@ -39,11 +40,19 @@ public final class ConnectionPool extends DelegatingDataSource implements AutoCl
             throw new Crowded();
         }
         try {
-            var connection = pool.getConnection();
-            connection.setNetworkTimeout(Runnable::run, (int) millisLeft());           // the pool sets it back
-            return connection;
+            return limited(pool.getConnection());
         } catch (SQLTransientConnectionException e) {
             throw complete() ? new Crowded() : e;
+        }
+    }
+
+    private static Connection limited(Connection connection) throws SQLException {
+        try {
+            connection.setNetworkTimeout(Runnable::run, (int) millisLeft());           // the pool sets it back
+            return connection;
+        } catch (SQLException | RuntimeException e) {
+            connection.close();
+            throw e;
         }
     }
 

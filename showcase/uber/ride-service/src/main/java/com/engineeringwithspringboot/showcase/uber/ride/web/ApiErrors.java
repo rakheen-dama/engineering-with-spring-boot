@@ -194,7 +194,7 @@ class ApiErrors extends ResponseEntityExceptionHandler {
         return new FieldProblem(field, error.getDefaultMessage());
     }
 
-    /** {@code points.lat[2]}, from Jackson's path to the value it couldn't read. */
+    /** {@code driverIds[2]}, from Jackson's path to the value it couldn't read. */
     private static String path(JacksonException e) {
         var path = new StringBuilder();
         for (var ref : e.getPath()) {

@@ -33,7 +33,15 @@ class Drivers {
         this.events = events;
     }
 
-    /** The driver is this offer's, for ten seconds or until {@code matchBy}; nobody has to end that. Empty: not free. */
+    /** The driver's row until the end of the transaction. What is decided about it by the clock is decided after this. */
+    void lock(String driverId) {
+        db.sql("SELECT driver_id FROM drivers WHERE driver_id = ? FOR UPDATE").param(driverId).query(String.class).optional();
+    }
+
+    /**
+     * The driver is this offer's, for ten seconds or until {@code matchBy}; nobody has to end that. Empty: not free. After
+     * {@link #lock}, or the ten seconds begin before the row is theirs.
+     */
     Optional<Held> lease(String driverId, UUID offerId, Instant matchBy) {
         return db.sql("""
                         UPDATE drivers SET offer_id = :offer, offer_until = LEAST(this_moment() + interval '10 seconds', :matchBy)
@@ -72,9 +80,10 @@ class Drivers {
 
     /** Ends a rest, never an open offer, and says once more how the driver stands, for a copy that has missed it. */
     void back(String driverId) {
+        lock(driverId);
         db.sql("UPDATE drivers SET offer_id = NULL, offer_until = NULL WHERE driver_id = ? AND offer_until <= this_moment()").param(driverId)
                 .update();
-        db.sql("SELECT ride_id IS NOT NULL AS busy, version FROM drivers WHERE driver_id = ? FOR UPDATE").param(driverId)
+        db.sql("SELECT ride_id IS NOT NULL AS busy, version FROM drivers WHERE driver_id = ?").param(driverId)
                 .query(row -> {
                     events.driver(driverId, row.getBoolean("busy"), row.getLong("version"));
                 });
