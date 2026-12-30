@@ -13,7 +13,7 @@ A region is the H3 cell of **resolution 5** a place is in, about 250 km². A reg
 
 | Key | On | What | Expires |
 |---|---|---|---|
-| `geo:driver:<driver>` | the driver's shard | hash: `session`, `seq`, `lat`, `lng`, `region`, `at` (ms of the last ping), `ended` (the last session that went off duty), `busy` (1 or 0), `version` | 24 h after the last ping or event |
+| `geo:driver:<driver>` | the driver's shard | hash: `session`, `seq`, `lat`, `lng`, `region`, `at` (ms of the last ping), `ended` (the last session that went off duty), `left` (the region it was in, so that `off` said again returns it), `busy` (1 or 0), `version` | 24 h after the last ping or event |
 | `geo:region:<region>:positions` | the region's shard | GEO: free drivers | 10 min after the last ping there |
 | `geo:region:<region>:seen` | the region's shard | sorted set: the same drivers, scored by when they were last seen (ms) | the same |
 | `geo:gone:<driver>` | the shard of the region they were in | the session that went off duty | 30 s |

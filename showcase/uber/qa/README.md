@@ -49,7 +49,7 @@ How a criterion is read where that isn't obvious:
 
 - `npm run checks`: the support code by itself, with what is right and what isn't. Seconds.
 - `npm run checks:journeys`: the journeys themselves against `checks/fake/`, a small Kerbline after the contracts with a stand-in for `docker`. Whole, all pass; with one thing broken (a second open offer, a doubled ride, an offer
-  that stays on the screen, …: the list is in `checks/journeys.ts`) the journey about it must fail, for that reason, and leave nothing stopped. It says nothing about the app. About 10 minutes, four at a time (`QA_AT_ONCE`).
+  that stays on the screen, …: the list is in `checks/journeys.ts`) the journey about it must fail, for that reason, and leave nothing stopped. It says nothing about the app. The scripts below are tried the same way. About 15 minutes, four at a time (`QA_AT_ONCE`).
 
 ## Not journeys
 

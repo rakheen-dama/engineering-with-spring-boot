@@ -6,6 +6,7 @@ import static org.awaitility.Awaitility.await;
 import com.engineeringwithspringboot.showcase.uber.ride.support.Api;
 import com.engineeringwithspringboot.showcase.uber.ride.support.Contract;
 import com.engineeringwithspringboot.showcase.uber.ride.support.Kafka;
+import com.engineeringwithspringboot.showcase.uber.ride.support.Neighbours;
 import com.engineeringwithspringboot.showcase.uber.ride.support.Postgres;
 import com.engineeringwithspringboot.showcase.uber.ride.support.RideTest;
 import com.networknt.schema.InputFormat;
@@ -31,8 +32,7 @@ import org.springframework.test.context.TestPropertySource;
 /** contracts/events.md: what is told and what isn't, whatever happens to Kafka. With a Kafka and a database of its own. */
 @ExtendWith(OutputCaptureExtension.class)
 @DirtiesContext
-@TestPropertySource(properties = {"management.tracing.export.enabled=true", "TRACING_SAMPLING=1.0",
-        "OTLP_TRACES_ENDPOINT=http://127.0.0.1:9/v1/traces"})
+@TestPropertySource(properties = {"management.tracing.export.enabled=true", "TRACING_SAMPLING=1.0"})
 class EventsTest extends RideTest {
 
     private static final String REQUESTS = "uber.ride-requests";
@@ -49,6 +49,7 @@ class EventsTest extends RideTest {
     static void own(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", () -> Postgres.url(DATABASE));
         registry.add("spring.kafka.bootstrap-servers", KAFKA::address);
+        registry.add("OTLP_TRACES_ENDPOINT", () -> Neighbours.url() + "/v1/traces");
     }
 
     @AfterAll

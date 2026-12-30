@@ -59,7 +59,7 @@ Every step locks the ride first. "Again" is the same step repeated: it answers 2
 
 - **Cancel against accept, cancel against pickup** (gap 4): whoever has the ride's row first wins, the other one gets 409 `ride-changed` with the `rideStatus` it has now. The `while` is what makes "exactly one wins" true: without it, a cancellation of the search that comes
   just after an acceptance would cancel the match. *(Decided here.)*
-- **Cancelling a search** sets an open offer to `WITHDRAWN` and empties its driver's row if it still holds that offer: they can be asked at once. Event `CANCELLED`.
+- **Cancelling a search** sets an open offer to `WITHDRAWN` (with `answered_at`, as every outcome) and empties its driver's row if it still holds that offer: they can be asked at once. Event `CANCELLED`.
 - **Cancelling a match, and completing** free the driver (`ride_id` null, `version` + 1, event on `uber.drivers`), only if `ride_id` is still this ride: a `complete` said twice doesn't free them from their next one.
 - `driver_id` stays on a ride that was cancelled after the match, so its driver can still read it. `ended_at` is set by the last step.
 

@@ -34,7 +34,7 @@ public final class Neighbours {
     private Neighbours() {
     }
 
-    static String url() {
+    public static String url() {
         return "http://127.0.0.1:" + SERVER.getAddress().getPort();
     }
 
@@ -63,6 +63,12 @@ public final class Neighbours {
             server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
             server.createContext("/maps/route", exchange -> answer(exchange, maps));
             server.createContext("/internal/drivers/", exchange -> answer(exchange, positions));
+            server.createContext("/v1/traces", exchange -> {                 // Jaeger, for tests that trace and don't look
+                try (exchange) {
+                    exchange.getRequestBody().readAllBytes();
+                    exchange.sendResponseHeaders(200, -1);
+                }
+            });
             server.start();
             return server;
         } catch (IOException e) {
