@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { everyServiceIsReady } from "../support/api";
 import { expect, test } from "../support/fixtures";
-import { by, left, named, within } from "../support/wait";
+import { by, named, within } from "../support/wait";
 import { RUN_SH } from "./run-sh";
 
 // `run.sh down` and `run.sh up` in the middle of a search (gap 2). The search ends with its minute, whatever was down meanwhile; nobody is
@@ -26,11 +26,15 @@ test("down and up in the middle of a search", async ({ journey }) => {
   await eli.isAsked(id, at + 60_000);
   dee.answers(id, "accept", at + 60_000).catch(() => {}); // if it is quick enough to find her within the minute
   const down = Date.now();
-  await run("down");
-  await expect(ada.app.seen("not-answering"), "Ada reads that Kerbline isn't answering").toBeVisible({ timeout: 20_000 });
-  await run("up", "--no-build");
+  try {
+    await run("down");
+    await expect(ada.app.seen("not-answering"), "Ada reads that Kerbline isn't answering").toBeVisible({ timeout: 20_000 });
+  } finally {
+    // Whatever happened: nobody is left without the app.
+    await run("up", "--no-build");
+    await journey.lookAgain();
+  }
   await within(60, "every service is ready", everyServiceIsReady);
-  await journey.lookAgain();
   const back = Date.now();
   console.log(`  down and up took ${((back - down) / 1000).toFixed(0)} s`);
 
@@ -40,7 +44,7 @@ test("down and up in the middle of a search", async ({ journey }) => {
   });
   console.log(`  her search ended as ${ended.status}`);
   if (ended.status === "NO_DRIVERS") {
-    await expect(ada.app.seen("nobody-found"), "and she reads it, without touching the page").toBeVisible({ timeout: left(Date.now() + 15_000) });
+    await expect(ada.app.seen("nobody-found"), "and she reads it, without touching the page").toBeVisible({ timeout: 15_000 });
     const asked = (await journey.offers(id)).length;
     await named(Date.now() + 15_000); // as long as J5.3
     expect(await journey.offers(id), "nobody is asked for it later").toHaveLength(asked);

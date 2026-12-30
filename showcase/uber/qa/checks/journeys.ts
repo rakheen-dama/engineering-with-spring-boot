@@ -1,8 +1,11 @@
 // The journeys against the fake Kerbline: whole, each must pass; with one thing broken, the journey that is about it must fail, and for that
 // reason. Shows that a journey can fail. Says nothing about the app.
 //   node checks/journeys.ts [part of a case's name …]      QA_AT_ONCE=4
+//   node checks/journeys.ts --ui [part of a case's name …]
+// --ui: the real page (../ui/dist, built before) on the fake's API, instead of the fake's own page: do the names of the page and of the journeys fit?
+// Then the whole ones that have a page, unless names are given; what is broken in the fake's own page isn't broken there.
 import { spawn } from "node:child_process";
-import { mkdirSync, openSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, openSync, readFileSync } from "node:fs";
 
 interface Case {
   journey: string;
@@ -12,13 +15,15 @@ interface Case {
   /** What its failure must say. */
   says?: RegExp;
   config?: string;
-  /** One of the scripts instead of a journey. */
+  /** One of the scripts instead of a journey: without a page, but for the hidden tab. */
   script?: string[];
 }
 const explore = "exploratory/playwright.config.ts";
 const cases: Case[] = [
   ...["j0", "j1", "j2", "j3", "j4", "j5", "j6", "j7", "j8"].map((journey) => ({ journey })),
   { journey: "j1", broken: "slow-offer", says: /Dee sees the offer within 6 s/ },
+  { journey: "j1", broken: "slow-offer,slow-answer", says: /Dee sees the offer within 6 s/ },
+  { journey: "j1", broken: "row-late", says: /Dee sees the offer within 6 s: offers has it too/ },
   { journey: "j1", broken: "slow-polls", says: /Ada is matched within 4 s/ },
   { journey: "j1", broken: "wrong-plate", says: /within 4 s Ada sees Dee's name, car and plate/ },
   { journey: "j1", broken: "car-stands", says: /the car on Ada's map moves towards the pickup/ },
@@ -37,6 +42,7 @@ const cases: Case[] = [
   { journey: "j3", broken: "other-order", says: /aren't asked in that order, but: finn/ },
   { journey: "j3", broken: "slow-search", says: /Ada is matched within 30 s/ },
   { journey: "j3", broken: "no-rest", says: /Eli isn't|Dee sees the offer|dee is asked/i },
+  { journey: "j3", broken: "rest-is-last", says: /Eli isn't asked, not even last/ },
   { journey: "j3", broken: "back-does-nothing", says: /Eli doesn't rest any more/ },
   { journey: "j3", broken: "no-end", says: /is WITHDRAWN and has no answered_at/ },
   { journey: "j4", broken: "offer-stays", says: /the offer leaves Dee's screen within 4 s/ },
@@ -53,6 +59,7 @@ const cases: Case[] = [
   { journey: "j5", broken: "search-lost", says: /Dee sees the offer|Ada is matched before the ride's minute is over/ },
   { journey: "j5", broken: "never-closes", says: /within 65 s Ben reads that nobody was found/ },
   { journey: "j5", broken: "old-ride", says: /nobody was offered the old ride/ },
+  { journey: "j5", broken: "deaf", says: /a new request reaches a driver within 6 s/ },
   { journey: "j6", broken: "pickup-needs-redis", says: /the pickup works/ },
   { journey: "j6", broken: "car-unsaid", says: /it doesn't know where the car is/ },
   { journey: "j6", broken: "redis-slow", says: /Ada is matched within 20 s of the start/ },
@@ -64,6 +71,7 @@ const cases: Case[] = [
   { journey: "j7", broken: "push-slow", says: /Ada is matched within 12 s of that/ },
   { journey: "j8", broken: "one-unsettled", says: /every rider has heard how it ended/ },
   { journey: "j8", broken: "settled-late", says: /within 65 s/ },
+  { journey: "j8", broken: "trickle", says: /requested at the same moment: all within 3 s/ },
   { journey: "j8", broken: "few", says: /at least 90 are matched/ },
   { journey: "j8", broken: "driver-two-rides", says: /no driver had two rides at once/ },
   { journey: "j8", broken: "driver-two-offers", says: /no driver had two offers open at once/ },
@@ -79,18 +87,23 @@ const cases: Case[] = [
   { journey: "temporal-away", script: ["exploratory/temporal-away.ts"], broken: "old-ride", says: /WRONG nobody was offered Ben's old ride/ },
   { journey: "one-redis-away", script: ["exploratory/one-redis-away.ts"] },
   { journey: "one-redis-away", script: ["exploratory/one-redis-away.ts"], broken: "hides-outage", says: /WRONG Eli's \(his own server\) pings say 503/ },
+  { journey: "matching-crash", script: ["exploratory/matching-crash.ts"] },
+  { journey: "matching-crash", script: ["exploratory/matching-crash.ts", "1"], broken: "long-session", says: /WRONG time 1: a request at the moment of the crash reaches a driver within 13 s: 4\d/ },
   { journey: "copies", script: ["exploratory/copies.ts", "30"] },
   { journey: "hidden-tab", script: ["exploratory/hidden-tab.ts"] },
   { journey: "hidden-tab", script: ["exploratory/hidden-tab.ts"], broken: "phone-in-page", says: /WRONG hidden for 75 s, Dee is found all the time/ },
   { journey: "down-up", config: explore },
+  { journey: "down-up", config: explore, broken: "outage-unsaid", says: /Ada reads that Kerbline isn't answering/ }, // and leaves everything running
   { journey: "down-up", config: explore, broken: "search-lost", fine: true }, // then ride-service closes the ride after its minute
   { journey: "down-up", config: explore, broken: "search-lost,never-closes", says: /Ada's search is over/ },
 ];
 const nameOf = (c: Case) => `${c.journey} ${c.broken ?? "whole"}`;
 const here = import.meta.dirname;
 const PORTS = Number(process.env.QA_PORTS ?? 31390);
-const wanted = process.argv.slice(2);
-const chosen = cases.filter((c) => !wanted.length || wanted.some((w) => nameOf(c).includes(w)));
+const UI = process.argv[2] === "--ui" ? `${here}/../../ui/dist` : undefined;
+const wanted = process.argv.slice(UI ? 3 : 2);
+const chosen = cases.filter((c) => (wanted.length ? wanted.some((w) => nameOf(c).includes(w)) : !UI || (!c.broken && (!c.script || c.journey === "hidden-tab"))));
+if (UI && !existsSync(`${UI}/index.html`)) throw new Error("setup: ../ui/dist isn't there: build the page first");
 
 const ask = async (url: string, args: string[]) => (await (await fetch(`${url}/__docker`, { method: "POST", body: JSON.stringify({ args, input: "" }) })).json()).out as string;
 /** The fake's containers that are down: whatever became of a journey, it has started them again. */
@@ -103,9 +116,9 @@ async function stopped(url: string): Promise<string> {
 
 async function run(c: Case, port: number): Promise<string | null> {
   const BASE_URL = `http://localhost:${port}`;
-  const folder = `reports/checks/${nameOf(c).replace(" ", "-")}`;
+  const folder = `reports/checks/${UI ? "ui-" : ""}${nameOf(c).replace(" ", "-")}`;
   mkdirSync(`${here}/../${folder}`, { recursive: true });
-  const env = { ...process.env, BASE_URL, QA_RUN: folder.replace("reports/", ""), QA_PROJECT: "showcase-uber", QA_RUN_SH: `${here}/fake/path/run.sh`, PATH: `${here}/fake/path:${process.env.PATH}`, FORCE_COLOR: "0" };
+  const env = { ...process.env, BASE_URL, QA_RUN: folder.replace("reports/", ""), QA_PROJECT: "showcase-uber", QA_RUN_SH: `${here}/fake/path/run.sh`, PATH: `${here}/fake/path:${process.env.PATH}`, FORCE_COLOR: "0", ...(UI ? { QA_UI: UI } : {}) };
   const log = openSync(`${here}/../${folder}/log.txt`, "w");
   const fake = spawn(process.execPath, [`${here}/fake/app.ts`, String(port), c.broken === "wrong-project" ? "" : (c.broken ?? "")], { env, stdio: ["ignore", "pipe", log] });
   try {

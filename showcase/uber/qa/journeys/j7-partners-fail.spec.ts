@@ -59,8 +59,8 @@ test("J7 partners fail", async ({ journey }) => {
       const tried = await journey.offers(id);
       expect(tried.length, "setup: somebody would have been asked").toBeGreaterThan(0);
       expect(tried.map((o) => o.outcome), "setup: and nobody could accept").not.toContain("ACCEPTED");
-      const back = await gwen.partner("push", true);
-      await ada.isMatched(id, back + 12_000, "Ada is matched within 12 s of that");
+      const back = Date.now();
+      await Promise.all([ada.isMatched(id, back + 12_000, "Ada is matched within 12 s of that"), gwen.partner("push", true)]);
       console.log(`  J7.2: ${((Date.now() - back) / 1000).toFixed(1)} s after the pushes were back, of 12; ${tried.length} offers were withdrawn before`);
       await yes;
     } finally {

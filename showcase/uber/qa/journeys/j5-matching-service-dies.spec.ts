@@ -1,6 +1,6 @@
 import { ready } from "../support/api";
 import { expect, test } from "../support/fixtures";
-import { left, named, within } from "../support/wait";
+import { first, left, named, within } from "../support/wait";
 
 // ACCEPTANCE.md J5. Matching-service dies. Triggered from outside.
 
@@ -24,7 +24,7 @@ test("J5 matching-service dies", async ({ journey }) => {
     expect(offers.map((o) => o.driver), "Eli isn't asked twice").toEqual(["eli", "dee"]);
     const row = await journey.ride(id);
     expect(row.matchedAt! < row.matchBy && row.driver === "dee").toBe(true);
-    // Both can be asked again: otherwise "nobody was offered that old ride" in step 3 would say nothing.
+    // Both can be asked again: step 3 needs somebody who may be.
     await dee.app.by("pick-up").click();
     await dee.app.by("finish").click();
     await within(10, "Ada's ride is over", async () => (await journey.ride(id)).status === "COMPLETED");
@@ -36,20 +36,29 @@ test("J5 matching-service dies", async ({ journey }) => {
   await test.step("2. it is killed, and Ben requests", async () => {
     await ben.getPrice();
     await journey.kill("matching-service");
-    const { id, at } = await ben.request();
-    old = id;
-    await expect(ben.app.by("nobody-found"), "within 65 s Ben reads that nobody was found").toBeVisible({ timeout: left(at + 65_000) });
+    const why = "within 65 s Ben reads that nobody was found";
+    await expect(ben.app.by("nobody-found"), "setup: his screen doesn't say so yet").toBeHidden();
+    const { id, at } = ben.pressRequest();
+    await expect(ben.app.by("nobody-found"), why).toBeVisible({ timeout: left(at + 65_000, why) });
+    old = await id;
     console.log(`  J5.2: after ${((Date.now() - at) / 1000).toFixed(1)} s of 65`);
-    expect(await journey.ride(id)).toMatchObject({ status: "NO_DRIVERS", driver: null });
+    expect(await journey.ride(old)).toMatchObject({ status: "NO_DRIVERS", driver: null });
   });
 
-  await test.step("3. it is back, and nobody is offered that old ride", async () => {
+  await test.step("3. it is back, and nobody is offered that old ride, but a new one", async () => {
     await journey.start("matching-service");
     await within(90, "matching-service is up", () => ready("matching-service"));
     await named(Date.now() + 15_000);
     expect(await journey.offers(old), "nobody was offered the old ride").toEqual([]);
     for (const driver of [eli, dee]) await expect(driver.app.offer(), `${driver.who}'s screen has no offer`).toBeHidden();
     const free = (await journey.gwen.free(journey.area)).drivers.map((d) => d.driverId).sort();
-    expect(free, "setup: both were there to be asked").toEqual(["dee", "eli"]);
+    expect(free, "setup: both are there to be asked").toEqual(["dee", "eli"]);
+
+    // Nobody was asked: that says something only if matching-service works again, and its health doesn't know about Kafka. Neither of the two rests or
+    // has a ride, so one of them is asked within an offer's way, 3 s; with J1.1's limit.
+    await ada.getPrice();
+    const { id, at } = ada.pressRequest();
+    await first([eli, dee].map((d) => d.isAsked(id, at + 6000)), "a new request reaches a driver within 6 s");
+    expect(await journey.offers(old), "and still nobody is offered the old one").toEqual([]);
   });
 });

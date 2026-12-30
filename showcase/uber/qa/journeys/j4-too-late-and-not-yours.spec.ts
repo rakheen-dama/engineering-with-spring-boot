@@ -19,10 +19,10 @@ test("J4 too late, and not yours", async ({ journey }) => {
     await ada.getPrice();
     const adas = await ada.request();
     const offer = await dee.isAsked(adas.id, adas.at + 60_000);
-    const cancelled = await ada.cancel();
+    const { done, at } = ada.pressCancel();
     const [, asked] = await Promise.all([
-      dee.app.gone(dee.app.offer({ offer }), cancelled + 4000, "the offer leaves Dee's screen within 4 s"),
-      ben.request(),
+      dee.app.gone(dee.app.offer({ offer }), at + 4000, "the offer leaves Dee's screen within 4 s"),
+      done.then(() => ben.request()),
     ]);
     bens = asked.id;
     await dee.isAsked(bens, asked.at + 60_000, "Dee is asked for Ben");
@@ -64,8 +64,9 @@ test("J4 too late, and not yours", async ({ journey }) => {
     await dee.answers(adas.id, "accept", adas.at + 60_000);
     await ada.isMatched(adas.id, adas.at + 60_000);
     await ben.getPrice();
-    const cancelled = await ada.cancel();
-    await expect(dee.app.by("ride-cancelled"), "Dee is told within 4 s").toBeVisible({ timeout: left(cancelled + 4000) });
+    await expect(dee.app.by("ride-cancelled"), "setup: Dee's screen doesn't say so yet").toBeHidden();
+    const { done, at } = ada.pressCancel();
+    await Promise.all([done, expect(dee.app.by("ride-cancelled"), "Dee is told within 4 s").toBeVisible({ timeout: left(at + 4000, "Dee is told within 4 s") })]);
     const next = await ben.request();
     await dee.isAsked(next.id, next.at + 60_000, "the next request reaches Dee");
     await ben.cancel();

@@ -1,6 +1,6 @@
 import { rideHasTwoOffers } from "../support/books";
 import { expect, test } from "../support/fixtures";
-import { by } from "../support/wait";
+import { by, named } from "../support/wait";
 
 // ACCEPTANCE.md J3. Silence isn't a no.
 
@@ -40,9 +40,12 @@ test("J3 silence isn't a no", async ({ journey }) => {
     const { id, at } = await ben.request();
     bens = id;
     expect((await journey.ride(id)).requestedAt - elisOfferRanOut, "setup: less than 2 minutes after Eli's offer ran out").toBeLessThan(120_000);
-    await dee.isAsked(id, at + 60_000);
-    // Eli stands nearest: if he didn't rest, he would have been asked before her.
-    expect((await journey.offers(id)).map((o) => o.driver), "Eli isn't").toEqual(["dee"]);
+    await dee.answers(id, "decline", at + 60_000);
+    // Eli stands nearest: if he didn't rest, he would have been asked before her. And if he only came last, he would be asked now: from one offer
+    // to the next it is 2.5 s, and 3.5 s with a round that found nobody (ACCEPTANCE.md, "How the limits add up").
+    await named(Date.now() + 6000);
+    expect((await journey.offers(id)).map((o) => [o.driver, o.outcome]), "Eli isn't asked, not even last").toEqual([["dee", "DECLINED"]]);
+    expect((await journey.ride(id)).status, "setup: and Ben's search goes on").toBe("MATCHING");
     await expect(eli.app.offer(), "and his screen has no offer").toBeHidden();
   });
 

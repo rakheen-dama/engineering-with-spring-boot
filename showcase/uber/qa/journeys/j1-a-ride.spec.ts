@@ -16,18 +16,19 @@ test("J1 a ride", async ({ journey }) => {
   await test.step("1. Dee is on duty 400 m away, and Ada requests", async () => {
     await dee.onDuty(400);
     price = await ada.getPrice();
-    const asked = await ada.request();
-    ride = asked.id;
-    await dee.isAsked(ride, asked.at + 6000, "Dee sees the offer within 6 s");
+    const { id, at } = ada.pressRequest();
+    await dee.isAsked(id, at + 6000, "Dee sees the offer within 6 s");
+    ride = await id;
   });
 
   await test.step("2. Dee accepts, and drives to the pickup", async () => {
-    const accepted = Date.now();
-    await dee.app.by("accept").click();
     const [name, car, plate] = CARS.dee;
-    await ada.sees(ride, "MATCHED", accepted + 4000, "Ada is matched within 4 s");
-    for (const [id, text] of [["driver-name", name], ["driver-car", car], ["driver-plate", plate]] as const)
-      await expect(ada.app.seen(id), "within 4 s Ada sees Dee's name, car and plate").toContainText(text, { timeout: left(accepted + 4000) });
+    const [why, by4] = ["within 4 s Ada sees Dee's name, car and plate", Date.now() + 4000];
+    await Promise.all([
+      dee.app.by("accept").click(),
+      ada.sees(ride, "MATCHED", by4, "Ada is matched within 4 s"),
+      ...([["driver-name", name], ["driver-car", car], ["driver-plate", plate]] as const).map(([id, text]) => expect(ada.app.seen(id), why).toContainText(text, { timeout: left(by4, why) })),
+    ]);
 
     // Dee drives at 12 m/s, and her car moves on the map at least every 10 s (ACCEPTANCE.md, "How the limits add up").
     const first = await by(Date.now() + 10_000, "the car is on Ada's map", () => ada.app.car(), 100);

@@ -30,7 +30,7 @@ If a run was ended from outside: `docker start showcase-uber-<service>-1`.
 | `support/infra.ts` | docker, and `rides`, `offers`, `drivers` through psql. The database's times are compared with each other only, never with this machine's clock |
 | `support/api.ts` | the API as one person; `sameMoment`: every request has a connection of its own and has sent all but its last byte, then the last bytes go out in one go |
 | `support/people.ts` | riders, drivers and the dispatcher at their screens. "On duty": a position was answered with 204; "asked": the screen shows the offer **and** `offers` has it; "matched": the rider's screen shows it with the driver |
-| `support/screen.ts` | **everything assumed about the pages.** What the contracts leave open is marked `ASSUMED` |
+| `support/screen.ts` | **everything the journeys know about the pages**: the contracts' test ids, and what the UI does where those leave something open |
 | `support/fixtures.ts` | `journey`: a browser context for each person, killing and starting, the end |
 | `support/road.ts` | clearing the road, and a driver's phone without a screen for the scripts |
 | `support/geo.ts`, `wait.ts`, `ready.ts`, `env.ts` | places by `vectors/regions.json`; deadlines; is everything there; addresses |
@@ -39,15 +39,18 @@ If a run was ended from outside: `docker start showcase-uber-<service>-1`.
 How a criterion is read where that isn't obvious:
 
 - **J2.3:** the second tab was open before the ride: a new one shows the ride at once and has no form.
-- **J3.2, J5.3:** "isn't asked" is checked where they would have been asked first: Eli stands nearest. Before J5.2 Ada's ride is finished and Eli is back, so somebody is there who could be offered Ben's old ride.
+- **A limit is watched from the press,** not from the answer to it; one that is over when it is looked at fails, whatever the screen shows.
+- **J3.2:** Eli stands nearest, so he would have been asked first. Then Dee declines and 6 s pass: he isn't asked last, either.
+- **J5.3:** that nobody was offered Ben's old ride says something only if matching-service works again: after the 15 s Ada requests, and Eli or Dee, both free, is asked within J1.1's 6 s.
 - **J4.2:** first through the API, after the offer's end, because its card has left the screen by then. Then on the screen: Dee presses in the last second, and the network brings it 0.2 s after the end.
 - **J4.4:** which of the two last bytes goes out first alternates.
 - **J7.2:** `restingUntil` and the driver's row are looked at every 250 ms, from before the outage until after the match.
-- **J8:** judged by the city's `startedAt` and `settledAt`, and again by the rows of `rides`; "ever" is until the last ride is over.
+- **J8:** judged by the city's `startedAt` and `settledAt`, and again by the rows of `rides`; "ever" is until the last ride is over. The 100 requests came "at the same moment" if their `requested_at` lie within 3 s: an estimate, reasoned in the spec; the run prints what it was.
 
 ## Can they fail?
 
 - `npm run checks`: the support code by itself, with what is right and what isn't. Seconds.
+- `npm run checks:ui`: the journeys with the real page (`../ui/dist`, built before) on the fake's API: do the names of both fit? About 3 minutes.
 - `npm run checks:journeys`: the journeys themselves against `checks/fake/`, a small Kerbline after the contracts with a stand-in for `docker`. Whole, all pass; with one thing broken (a second open offer, a doubled ride, an offer
   that stays on the screen, …: the list is in `checks/journeys.ts`) the journey about it must fail, for that reason, and leave nothing stopped. It says nothing about the app. The scripts below are tried the same way. About 15 minutes, four at a time (`QA_AT_ONCE`).
 
@@ -62,6 +65,7 @@ On the running app, nothing beside them. Each ends with 1 if something was wrong
 | `node exploratory/kafka-away.ts [seconds]` | Kafka away: requests wait |
 | `node exploratory/temporal-away.ts` | Temporal away: an open offer can be accepted, a new request is closed after its minute |
 | `node exploratory/one-redis-away.ts` | one of three servers away: what needs it waits, the rest goes on |
+| `node exploratory/matching-crash.ts [times=2]` | a request at the moment of a crash of matching-service reaches a driver within 13 s (gap 15) |
 | `node exploratory/copies.ts [riders=60]` | two copies of each service but the city; the second ones die in the middle of a burst |
 | `node exploratory/hidden-tab.ts [seconds=75]` | a driver's page in a hidden tab of a real Chrome (`CHROME`) |
 | `npm run explore` | `run.sh down` and `up` in the middle of a search |

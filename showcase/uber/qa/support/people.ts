@@ -45,29 +45,39 @@ export class Rider extends Somebody {
     await this.app.askForPrice(pickup, destinationOf(pickup));
     return this.app.price();
   }
-  /** Presses "request" at that price. `at` is the moment of the press. */
-  async request(): Promise<{ id: string; at: number }> {
+  /**
+   * Presses "request" at that price. `at` is the moment of the press; the ride's id follows once the screen has it. A limit that runs from the
+   * press is watched from the press, not from the answer: hand `id` on as it is.
+   */
+  pressRequest(): { id: Promise<string>; at: number } {
     const at = Date.now();
-    await this.app.by("request").click();
-    return { id: await this.app.rideOnScreen(), at };
+    const id = this.app.by("request").click().then(() => this.app.rideOnScreen());
+    id.catch(() => {}); // whoever waits for it hears of it
+    return { id, at };
+  }
+  async request(): Promise<{ id: string; at: number }> {
+    const { id, at } = this.pressRequest();
+    return { id: await id, at };
   }
   async rides() {
     await this.getPrice();
     return this.request();
   }
-  async cancel(): Promise<number> {
+  /** `at` is the moment of the press, for a limit that runs from it. */
+  pressCancel(): { done: Promise<void>; at: number } {
     const at = Date.now();
-    await this.app.by("cancel").click();
-    return at;
+    const done = this.app.by("cancel").click();
+    done.catch(() => {});
+    return { done, at };
   }
+  cancel = () => this.pressCancel().done;
   /** The screen shows this ride in this state. */
   async sees(ride: string, status: RideStatus, deadline: number, why = `${PEOPLE[this.who]} sees ${status}`) {
-    await expect(this.app.ride(ride, status), why).toBeVisible({ timeout: left(deadline) });
+    await expect(this.app.ride(ride, status), why).toBeVisible({ timeout: left(deadline, why) });
   }
   /** "Matched": the screen shows it, with the driver. */
   async isMatched(ride: string, deadline: number, why = `${PEOPLE[this.who]} is matched`): Promise<string> {
-    await this.sees(ride, "MATCHED", deadline, why);
-    await expect(this.app.seen("driver-name"), why).toHaveText(/\S/, { timeout: left(deadline) });
+    await Promise.all([this.sees(ride, "MATCHED", deadline, why), expect(this.app.seen("driver-name"), why).toHaveText(/\S/, { timeout: left(deadline, why) })]);
     return (await this.app.by("driver-name").innerText()).trim();
   }
 }
@@ -96,16 +106,24 @@ export class Driver extends Somebody {
     await expect(this.app.by("duty")).toHaveAttribute("data-state", "on");
   }
 
-  /** The screen shows an offer for this ride, by then. Returns the offer. */
-  async sees(ride: string, deadline: number, why = `${PEOPLE[this.who]} sees the offer`): Promise<string> {
-    const card = this.app.offer({ ride });
-    await expect(card, why).toBeVisible({ timeout: left(deadline) });
-    return (await card.getAttribute("data-offer"))!;
+  /** The screen shows an offer for this ride, by then. Returns the offer. While the ride's id isn't known yet, any card is waited for, and must be this ride's. */
+  async sees(ride: string | Promise<string>, deadline: number, why = `${PEOPLE[this.who]} sees the offer`): Promise<string> {
+    const card = this.app.offer(typeof ride === "string" ? { ride } : {});
+    await expect(card, why).toBeVisible({ timeout: left(deadline, why) });
+    const [offer, of] = [await card.getAttribute("data-offer"), await card.getAttribute("data-ride")];
+    expect(of, `${why}: for this ride`).toBe(await ride);
+    return offer!;
   }
-  /** "Asked": the screen shows it, and `offers` has it. */
-  async isAsked(ride: string, deadline: number, why = `${PEOPLE[this.who]} is asked`): Promise<string> {
-    const offer = await this.sees(ride, deadline, why);
-    await by(Math.max(deadline, Date.now() + 2000), `${why}: offers has it too`, async () => (await offersSince(0)).some((o) => o.id === offer && o.ride === ride && o.driver === this.who));
+  /** "Asked": the screen shows it, and `offers` has it, both by then. */
+  async isAsked(ride: string | Promise<string>, deadline: number, why = `${PEOPLE[this.who]} is asked`): Promise<string> {
+    const [offer, row] = await Promise.all([
+      this.sees(ride, deadline, why),
+      by(deadline, `${why}: offers has it too`, async () => {
+        const id = await ride;
+        return (await offersSince(0)).findLast((o) => o.ride === id && o.driver === this.who);
+      }),
+    ]);
+    expect(offer, `${why}: the screen and offers have the same one`).toBe(row.id);
     return offer;
   }
   /** Answers as soon as the screen shows the offer: well within the second that ACCEPTANCE.md gives them. */

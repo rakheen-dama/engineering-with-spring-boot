@@ -5,7 +5,7 @@ import { typed, type Place } from "./geo.ts";
 import { left, within } from "./wait.ts";
 
 // Kerbline's pages. Everything the journeys assume about the UI is in this file: the test ids and addresses of contracts/README.md, "Names QA
-// relies on", and where those leave something open, an assumption marked ASSUMED.
+// relies on", and where those leave something open, what the UI does.
 
 export const PEOPLE = { ada: "Ada", ben: "Ben", cas: "Cas", dee: "Dee", eli: "Eli", finn: "Finn", gwen: "Gwen" } as const;
 export type Who = keyof typeof PEOPLE;
@@ -32,14 +32,14 @@ export class Kerbline {
   async open(address: string) {
     await this.page.goto(address, { waitUntil: "domcontentloaded" });
   }
-  /** Within the page, as a person goes: a phone on duty stays on duty. ASSUMED: there is a link to each of these addresses. */
+  /** Within the page, as a person goes: a phone on duty stays on duty. There is a link to each of these addresses. */
   async go(to: "/" | "/trips" | "/drive" | "/dispatch") {
     await this.page.locator(`a[href="${to}"]`).first().click();
     await expect(this.page).toHaveURL(new URL(to, BASE_URL).href);
   }
 
   /**
-   * Who is using this browser. ASSUMED, as in the other showcases: somebody new is asked first, with a button `be-<person>` each; otherwise
+   * Who is using this browser. As in the other showcases, somebody new is asked first, with a button `be-<person>` each; otherwise
    * `switcher` opens a list with `person-<person>`, or is a <select>. Then `switcher` shows the name, and it outlives a reload.
    */
   async actAs(who: Who) {
@@ -56,7 +56,7 @@ export class Kerbline {
 
   // ── Ride ──
 
-  /** ASSUMED: a place that was typed counts once the field is left. */
+  /** A place that was typed counts once the field is left. */
   private async type(field: string, place: Place) {
     await this.by(field).fill(typed(place));
     await this.by(field).blur();
@@ -98,7 +98,7 @@ export class Kerbline {
 
   // ── Dispatch ──
 
-  /** ASSUMED: a checkbox, a switch, or a button with aria-pressed; on means that the partner answers. If it says neither, it is pressed. */
+  /** A switch (or a checkbox, or a button with aria-pressed); on means that the partner answers. */
   async switchPartner(which: "maps" | "push", answering: boolean) {
     const toggle = this.by(`${which}-switch`);
     await expect(toggle).toBeEnabled({ timeout: 15_000 });
@@ -108,6 +108,6 @@ export class Kerbline {
 
   /** Gone from the screen by then. */
   async gone(what: Locator, deadline: number, why: string) {
-    await expect(what, why).toBeHidden({ timeout: left(deadline) });
+    await expect(what, why).toBeHidden({ timeout: left(deadline, why) });
   }
 }

@@ -1,8 +1,9 @@
 // A small Kerbline after contracts/, all in memory: so that the journeys can be tried without the app, and be shown to fail when one thing is
 // broken. Not the app, and no model for it.
-//   node checks/fake/app.ts <port> [what is broken, by commas]
+//   node checks/fake/app.ts <port> [what is broken, by commas]      QA_UI=<a folder with the built page, instead of the fake's own>
 import { createHash, randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { extname, join, normalize } from "node:path";
 import { createServer, type ServerResponse } from "node:http";
 import { away, metresBetween, type Area, type Place } from "../../support/geo.ts";
 import { PROJECT } from "../../support/env.ts";
@@ -37,7 +38,7 @@ const down = new Set<string>();
 const started = new Map(SERVICES.map((s) => [s, Date.now() - 60_000]));
 const restarts = new Map<string, number>();
 const copies = new Map<string, number>();
-let looks = 0;
+let [looks, matchingStarts] = [0, 0];
 /** Some seconds after its start a service is ready. */
 const up = (service: string, after = 0) => !down.has(service) && Date.now() - started.get(service)! >= after;
 const shard = (name: string) => Number(createHash("md5").update(name).digest().readBigUInt64BE() % 3n);
@@ -97,7 +98,7 @@ function create(who: string, fare: Fare): [number, any] {
   const at = Date.now();
   const ride: Ride = { id: randomUUID(), fare, rider: who, status: "MATCHING", driver: null, by: null, requested: at, matchBy: at + 60_000, matched: null, pickedUp: null, ended: null };
   rides.push(ride);
-  searches.set(ride.id, { asked: new Set(), next: at + (broken("slow-offer") ? 7000 : 1200), known: false });
+  searches.set(ride.id, { asked: new Set(), next: at + (broken("slow-offer") ? 7000 : broken("row-late") ? 5000 : 1200), known: false });
   return [201, page(ride)];
 }
 
@@ -148,10 +149,11 @@ setInterval(() => {
 // ── matching-service: every search looks for its nearest driver ──
 const asksTwo = (s: Search) => (broken("two-at-once") || (broken("concert-two-offers") && s.asked.size < 2));
 setInterval(() => {
-  const works = up("matching-service", 3000) && up("temporal", 1500) && up("ride-service") && up("postgres", 1500);
+  const deaf = broken("deaf") && matchingStarts >= 2; // healthy, and hears nothing new
+  const works = !deaf && up("matching-service", 3000) && up("temporal", 1500) && up("ride-service") && up("postgres", 1500);
   for (const [id, s] of searches) {
     const r = rides.find((r) => r.id === id)!;
-    s.known ||= up("kafka", 1500);
+    s.known ||= up("kafka", 1500) && (!broken("long-session") || Date.now() - started.get("matching-service")! > 42_000);
     if (!works || !s.known || Date.now() < s.next) continue;
     const reborn = Math.max(started.get("matching-service")!, started.get("temporal")!) > r.requested;
     if (r.status !== "MATCHING" && !(broken("old-ride") && r.status === "NO_DRIVERS" && reborn)) {
@@ -168,10 +170,11 @@ setInterval(() => {
     if (!near(r.fare.pickup).asked3km.every((a) => redis(a.shard))) continue;
     const free = [...drivers].flatMap(([id, d]) => {
       const resting = d.until !== null && d.until + ((broken("no-rest") || broken("asks-again")) && d.until <= Date.now() ? 0 : REST) > Date.now();
-      const busy = (d.ride !== null || resting) && !(broken("driver-two-offers") && /^sim-[45]\d$/.test(id) && d.until! > Date.now());
+      const last = broken("rest-is-last") && resting && d.until! <= Date.now(); // asked, but after everybody else
+      const busy = (d.ride !== null || (resting && !last)) && !(broken("driver-two-offers") && /^sim-[45]\d$/.test(id) && d.until! > Date.now());
       if (!d.place || Date.now() - d.seen > 30_000 || busy || s.asked.has(id)) return [];
-      return [{ id, d, metres: metresBetween(d.place, r.fare.pickup) }];
-    }).filter((f) => f.metres <= 10_000).sort((a, b) => a.metres - b.metres);
+      return [{ id, d, last, metres: metresBetween(d.place, r.fare.pickup) }];
+    }).filter((f) => f.metres <= 10_000).sort((a, b) => Number(a.last) - Number(b.last) || a.metres - b.metres);
     const chosen = broken("other-order") ? free.at(-1) : free[0];
     if (!chosen || (broken("few") && /fan-\d*[05]$/.test(r.rider)) || (broken("one-unsettled") && r.rider === "fan-0")) {
       s.next = Date.now() + 1000;
@@ -258,7 +261,9 @@ async function api(method: string, url: URL, who: string, body: any): Promise<[n
       concert = { riders: body.riders, requested: body.riders, matched: 0, nobody: 0, failed: 0, startedAt: iso(from), settledAt: null, from };
       for (let i = 0; i < body.riders; i++) {
         PEOPLE[`fan-${i}`] = [`Fan ${i}`];
-        request(`fan-${i}`, { id: randomUUID(), rider: `fan-${i}`, pickup: away(body.at, Math.random() * 300, Math.random() * 360), destination: away(body.at, 5000), metres: 6500, seconds: 783, cents: 1046 });
+        const requests = () => request(`fan-${i}`, { id: randomUUID(), rider: `fan-${i}`, pickup: away(body.at, Math.random() * 300, Math.random() * 360), destination: away(body.at, 5000), metres: 6500, seconds: 783, cents: 1046 });
+        if (broken("trickle")) setTimeout(requests, i * 60);
+        else requests();
       }
     }
     return [id === "concert" ? 202 : 200, city()];
@@ -362,6 +367,7 @@ function docker(args: string[], input: string): string {
   const start = (s: string) => {
     down.delete(s);
     started.set(s, Date.now());
+    if (s === "matching-service") matchingStarts++;
   };
   if (verb === "run.sh") {
     if (args[1] === "down") stopAll();
@@ -405,7 +411,7 @@ function docker(args: string[], input: string): string {
   const ms = (at: number | null) => (at === null ? "" : at.toFixed(3));
   const rows = (() => {
     if (label === "now") return [[ms(Date.now())]];
-    if (label === "offers") return offers.filter((o) => o.offered >= Number(given.since)).map((o) => [o.id, o.ride.id, o.driver, ms(o.offered), ms(o.expires), ms(o.answered), o.outcome ?? ""]);
+    if (label === "offers") return offers.filter((o) => o.offered >= Number(given.since) && (!broken("row-late") || o.offered < Date.now() - 1300)).map((o) => [o.id, o.ride.id, o.driver, ms(o.offered), ms(o.expires), ms(o.answered), o.outcome ?? ""]);
     if (label === "rides") return rides.filter((r) => r.requested >= Number(given.since)).map((r) => [r.id, r.fare.id, r.rider, r.status, r.driver ?? "", ms(r.requested), ms(r.matchBy), ms(r.matched), ms(r.ended)]);
     if (label === "ride-row") return rides.filter((r) => r.id === given.ride).map((r) => [JSON.stringify(r)]);
     if (label === "rests") return [[drivers.get(given.driver)!.until !== null && drivers.get(given.driver)!.until! <= Date.now() ? "1" : "0"]];
@@ -414,10 +420,17 @@ function docker(args: string[], input: string): string {
   return rows.map((r) => r.join("\t")).join("\n") + "\n";
 }
 
+const TYPES: Record<string, string> = { ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2" };
+/** A file of the built page; any other address is the page. */
+function built(folder: string, path: string): [string, Buffer] {
+  const file = join(folder, normalize(path));
+  if (path !== "/" && existsSync(file) && statSync(file).isFile()) return [TYPES[extname(file)] ?? "application/octet-stream", readFileSync(file)];
+  return ["text/html", readFileSync(join(folder, "index.html"))];
+}
 const file = (name: string) => readFileSync(`${import.meta.dirname}/${name}`, "utf8");
 createServer((request, response) => {
   const url = new URL(request.url!, `http://localhost:${port}`);
-  const answer = (status: number, type: string, text?: string) => void response.writeHead(status, { "Content-Type": type, "Cache-Control": "no-cache" }).end(text);
+  const answer = (status: number, type: string, text?: string | Buffer) => void response.writeHead(status, { "Content-Type": type, "Cache-Control": "no-cache" }).end(text);
   const parts: Buffer[] = [];
   request.on("data", (d) => parts.push(d)).on("end", async () => {
     const body = Buffer.concat(parts).toString();
@@ -431,6 +444,7 @@ createServer((request, response) => {
     }
     const forged = broken("forged-header") && request.headers["x-user-id"];
     const who = String(forged || (request.headers["x-acting-as"] ?? ""));
+    if (process.env.QA_UI && !url.pathname.startsWith("/api")) return answer(200, ...built(process.env.QA_UI, url.pathname));
     if (url.pathname === "/phone.js") return answer(200, "text/javascript", file("phone.js"));
     if (!url.pathname.startsWith("/api")) return answer(200, "text/html", file("page.html").replace("[/*breaks*/]", JSON.stringify([...breaks])));
     if (url.pathname === "/api/driver/push") {
@@ -443,6 +457,7 @@ createServer((request, response) => {
     }
     try {
       const [status, result] = await api(request.method!, url, who, body ? JSON.parse(body) : null);
+      if (broken("slow-answer") && request.method === "POST" && url.pathname === "/api/rides") await new Promise((r) => setTimeout(r, 7200));
       return answer(status, "application/json", result === undefined ? undefined : JSON.stringify(result));
     } catch (e) {
       if (!(e instanceof Problem)) console.error(e);

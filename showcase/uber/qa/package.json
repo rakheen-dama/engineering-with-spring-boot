@@ -9,6 +9,7 @@
     "test": "playwright test",
     "checks": "playwright test -c checks/playwright.config.ts",
     "checks:journeys": "node checks/journeys.ts",
+    "checks:ui": "node checks/journeys.ts --ui",
     "explore": "playwright test -c exploratory/playwright.config.ts",
     "typecheck": "tsc --noEmit -p .",
     "report": "playwright show-report"

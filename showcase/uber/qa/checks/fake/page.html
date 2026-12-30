@@ -162,7 +162,7 @@ async function open() {
 (async () => {
   for (;;) {
     await wait(broken("slow-polls") ? 8000 : 1000);
-    if (rideId) await call("GET", `/api/rides/${rideId}`).then(({ status, body }) => { show($("not-answering"), status !== 200); if (status === 200) showRide(body); }, () => {});
+    if (rideId) await call("GET", `/api/rides/${rideId}`).then(({ status, body }) => { show($("not-answering"), status !== 200 && !broken("outage-unsaid")); if (status === 200) showRide(body); }, () => {});
     if (offer || driving) await look();
   }
 })();

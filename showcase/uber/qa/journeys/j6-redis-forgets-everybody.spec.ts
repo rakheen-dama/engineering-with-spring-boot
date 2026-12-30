@@ -1,7 +1,7 @@
 import { expect, test } from "../support/fixtures";
 import { REDIS } from "../support/infra";
 import { TEXT } from "../support/screen";
-import { by, named } from "../support/wait";
+import { by, first, named } from "../support/wait";
 
 // ACCEPTANCE.md J6. Redis forgets everybody. Triggered from outside.
 
@@ -15,7 +15,7 @@ test("J6 Redis forgets everybody", async ({ journey }) => {
   await test.step("1. all three servers die while Ada is on her way", async () => {
     const { id, at } = await ada.rides();
     // One of the two: whoever is asked says yes.
-    const his = await Promise.any([dee, finn].map((d) => d.answers(id, "accept", at + 60_000).then(() => d)));
+    const his = await first([dee, finn].map((d) => d.answers(id, "accept", at + 60_000).then(() => d)), "one of the two is asked");
     await ada.isMatched(id, at + 60_000);
     await expect(ada.app.seen("car"), "setup: Ada sees the car").toHaveAttribute("data-lat", /\d/);
     await expect(ada.app.by("car-unavailable"), "and the page doesn't say otherwise").toBeHidden();
@@ -36,8 +36,8 @@ test("J6 Redis forgets everybody", async ({ journey }) => {
     for (const s of says) s.catch(() => {}); // only one of them is asked
     await named(at + 10_000);
     expect(await journey.ride(id), "setup: nobody was found without Redis").toMatchObject({ status: "MATCHING" });
-    const [started] = await Promise.all(REDIS.map((s) => journey.start(s)));
-    await ada.isMatched(id, started + 20_000, "Ada is matched within 20 s of the start");
+    const started = Date.now();
+    await Promise.all([ada.isMatched(id, started + 20_000, "Ada is matched within 20 s of the start"), ...REDIS.map((s) => journey.start(s))]);
     console.log(`  J6.2: ${((Date.now() - started) / 1000).toFixed(1)} s after the start, of 20`);
   });
 });

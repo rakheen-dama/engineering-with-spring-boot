@@ -7,6 +7,13 @@ import { within } from "../support/wait";
 
 test.use({ where: "J8" });
 
+/**
+ * The hundred requests come together, by the database's clock. The city sends them in one go; ride-service has 10 connections, and a request waits
+ * for one for 1 s at most. Whoever gets none is told `busy` and asks again after 0.5 s (contracts/phone.md): 1 + 0.5 + 1 s, and 0.5 s for
+ * the way there and back. An estimate, until it has been measured. Far below the 10 s of an offer, so all the searches are open at once.
+ */
+const TOGETHER = 3;
+
 test("J8 the concert is over", async ({ journey }) => {
   const { gwen } = await journey.dispatcher();
   const at = { lat: journey.area.lat, lng: journey.area.lng };
@@ -38,6 +45,9 @@ test("J8 the concert is over", async ({ journey }) => {
 
     const rides = await journey.rides();
     expect(rides, "a hundred rides").toHaveLength(100);
+    const spread = (Math.max(...rides.map((r) => r.requestedAt)) - Math.min(...rides.map((r) => r.requestedAt))) / 1000;
+    console.log(`  J8: the 100 requests came within ${spread.toFixed(2)} s`);
+    expect(spread, `requested at the same moment: all within ${TOGETHER} s`).toBeLessThanOrEqual(TOGETHER);
     expect(notSettled(rides, 65), "and the database says the same").toEqual([]);
     expect(rides.filter((r) => r.matchedAt !== null).length).toBeGreaterThanOrEqual(90);
   });

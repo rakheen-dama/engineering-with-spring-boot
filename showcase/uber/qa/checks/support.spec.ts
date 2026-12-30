@@ -6,7 +6,7 @@ import { sameMoment } from "../support/api";
 import { driverHasTwoOffers, driverHasTwoRides, neverTwo, notSettled, overlaps, rideHasTwoOffers } from "../support/books";
 import { area, away, destinationOf, metresBetween, typed } from "../support/geo";
 import { cameBack, container, SERVICES, SETUP, unwell, type Container, type OfferRow, type RideRow } from "../support/infra";
-import { by } from "../support/wait";
+import { by, first, left } from "../support/wait";
 
 // What the checks of the journeys are made of: that each says yes to what is right and no to what isn't.
 
@@ -74,6 +74,21 @@ test("waiting ends at its deadline, and an answer that comes after it is none", 
   await expect(by(Date.now() + 200, "the moon is full", () => { throw new Error("cloudy"); }, 50)).rejects.toThrow(/the moon is full \(last error: cloudy\)/);
   expect(await by(Date.now() + 500, "at once", () => "yes")).toBe("yes");
   await expect(by(Date.now() + 100, "a slow yes", () => new Promise<boolean>((r) => setTimeout(() => r(true), 300)))).rejects.toThrow(/after the deadline/);
+});
+
+test("a limit that is over gets no last look, and says by how much", async () => {
+  const ms = left(Date.now() + 1000, "the moon is full");
+  expect(ms > 900 && ms <= 1000).toBe(true);
+  expect(() => left(Date.now() - 1300, "the moon is full")).toThrow(/the limit was over 1\.3 s before it could be looked at: the moon is full/);
+  let looks = 0;
+  await expect(by(Date.now() - 1300, "the moon is full", () => ++looks)).rejects.toThrow(/over 1\.3 s before/);
+  expect(looks).toBe(0);
+});
+
+test("the first of some, or why none", async () => {
+  const no = (why: string) => Promise.reject(new Error(why));
+  expect(await first([no("asleep"), Promise.resolve("eli")], "somebody")).toBe("eli");
+  await expect(first([no("asleep"), no("away")], "somebody is asked")).rejects.toThrow("somebody is asked: asleep; away");
 });
 
 const listening = async (server: Server) => {

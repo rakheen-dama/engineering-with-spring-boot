@@ -25,7 +25,7 @@ async function loseFirstAnswer(page: Page) {
 
 test("J2 the double tap", async ({ journey }) => {
   const [ada, dee] = [await journey.rider("ada"), await journey.driver("dee")];
-  // ASSUMED: a tab that was open before the ride still has its form. A new one would show the ride at once (step 4).
+  // A tab that was open before the ride still has its form. A new one would show the ride at once (step 4).
   const secondTab = await ada.newTab(ridePage(journey.area));
   await dee.onDuty(300);
   let ride = "";
