@@ -9,9 +9,17 @@ import com.engineeringwithspringboot.uber.systemtests.support.Infra;
 import com.engineeringwithspringboot.uber.systemtests.support.Service;
 import com.engineeringwithspringboot.uber.systemtests.support.SystemTest;
 import com.engineeringwithspringboot.uber.systemtests.support.SystemUnderTest;
+import com.engineeringwithspringboot.uber.city.Place;
 import io.lettuce.core.RedisClient;
 import io.lettuce.core.RedisURI;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.sql.DriverManager;
+import java.time.Duration;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.MethodOrderer;
@@ -78,6 +86,27 @@ class WholeSystemTest extends SystemTest {
                 Map.of()).status()).isEqualTo(404);
         assertThat(api.call(HttpMethod.POST, "ada", "/internal/matches", Map.of()).status()).isEqualTo(404);
         assertThat(api.call(HttpMethod.POST, "ada", "/v1/fares", "x".repeat(10_000)).status()).isEqualTo(413);
+        assertThat(sentInChunks("/v1/fares")).as("too long, without saying so").isEqualTo(413);
+    }
+
+    private int sentInChunks(String path) {
+        var request = HttpRequest.newBuilder(URI.create(system.uri(Service.GATEWAY) + path)).header("X-User-Id", "ada")
+                .header("Content-Type", "application/json").timeout(Duration.ofSeconds(10))
+                .POST(HttpRequest.BodyPublishers.ofInputStream(() -> new ByteArrayInputStream(new byte[100_000]))).build();
+        try (var http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()) {
+            return http.send(request, HttpResponse.BodyHandlers.discarding()).statusCode();
+        } catch (IOException | InterruptedException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** To the other side of the world: 26 million metres by road, and 90 times that is no int. */
+    @Test
+    @Order(4)
+    void theLongestTripHasAPrice() {
+        var fare = api.call(HttpMethod.POST, "ada", "/v1/fares", Map.of("pickup", CENTRE,
+                "destination", new Place(-CENTRE.lat(), CENTRE.lng() - 180)));
+        assertThat(fare.json().get("cents").asInt()).isGreaterThan(2_000_000);
     }
 
     @Test

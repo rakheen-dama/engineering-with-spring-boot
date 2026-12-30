@@ -7,6 +7,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -17,6 +18,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * their own, and the end of a gateway with 128 MB (load-tests/uber). A waiting request is a small object.
  */
 @Component
+@Order(2)                            // after the body has been read: a slow sender holds no place
 class InFlight extends OncePerRequestFilter {
 
     private static final long WAIT_SECONDS = 5;

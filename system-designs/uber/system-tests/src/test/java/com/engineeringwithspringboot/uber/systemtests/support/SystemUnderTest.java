@@ -126,6 +126,11 @@ public final class SystemUnderTest implements AutoCloseable {
         return "match:s" + id + ":";
     }
 
+    /** matching-service's task queue, which all its workflow ids begin with. */
+    public String taskQueue() {
+        return "matching-s" + id;
+    }
+
     public Connection rides() throws SQLException {
         return Infra.superuser(ridesDatabase());
     }
@@ -210,7 +215,7 @@ public final class SystemUnderTest implements AutoCloseable {
                 p.put("matching.retry-every", "200ms");
                 p.put("matching.assignment", "greedy");          // each episode shows one thing; 11 and WholeSystem batch
                 p.put("matching.temporal.target", Infra.temporal());
-                p.put("matching.temporal.task-queue", "matching-s" + id);
+                p.put("matching.temporal.task-queue", taskQueue());
                 p.put("matching.redis.uri", Infra.redis(0));
                 p.put("matching.redis.prefix", matchPrefix());
                 p.put("matching.location-url", uri(Service.LOCATION).toString());

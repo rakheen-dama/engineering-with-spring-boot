@@ -6,6 +6,9 @@ import static org.awaitility.Awaitility.await;
 import com.engineeringwithspringboot.uber.city.Place;
 import com.engineeringwithspringboot.uber.city.phone.Phone;
 import com.engineeringwithspringboot.uber.city.phone.Phones;
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.ServerSocket;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.function.Supplier;
@@ -54,6 +57,14 @@ public abstract class SystemTest {
         var phone = system.bean(Service.CITY, Phones.class).driver(driverId, place);
         assertThat(phone.ping(clock.instant())).as("the ping of " + driverId).isTrue();
         return phone;
+    }
+
+    /** In the place of a service that is stopped: takes one call on its port, and hangs up. */
+    protected void hangUpOnce(Service stopped) throws IOException {
+        try (var port = new ServerSocket(system.uri(stopped).getPort(), 1, InetAddress.getByName("127.0.0.1"))) {
+            port.setSoTimeout(10_000);
+            port.accept().close();
+        }
     }
 
     /** Waits until {@code actual} equals {@code expected}. A read that fails meanwhile counts as "not yet". */

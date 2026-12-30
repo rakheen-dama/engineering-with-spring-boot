@@ -8,7 +8,7 @@ CREATE TABLE fares (
     dest_lng    double precision NOT NULL,
     metres      integer          NOT NULL,
     seconds     integer          NOT NULL,
-    cents       integer          NOT NULL,
+    cents       integer          NOT NULL CHECK (cents > 0),
     expires_at  timestamptz      NOT NULL
 );
 

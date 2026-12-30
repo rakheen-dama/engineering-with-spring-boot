@@ -108,6 +108,9 @@ public class MatchWorkflowImpl implements MatchWorkflow {
             return closed ? List.of() : own;
         }
         var driver = chosen.remove(round);
+        if (BatchWorkflow.FAILED.equals(driver)) {
+            return own;
+        }
         return driver == null ? List.of() : List.of(new Candidate(driver, 0));
     }
 

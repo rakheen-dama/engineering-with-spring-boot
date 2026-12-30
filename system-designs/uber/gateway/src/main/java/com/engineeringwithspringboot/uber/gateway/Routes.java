@@ -21,8 +21,11 @@ import org.springframework.web.servlet.function.ServerResponse;
 @Configuration
 class Routes {
 
-    /** The largest request of this API is a fare with two places: under 200 bytes. */
-    private static final DataSize MAX_BODY = DataSize.ofKilobytes(8);
+    /**
+     * The largest request of this API is a fare with two places: under 200 bytes. This looks at the length a request
+     * declares; {@link ChunkedBodies} at those that declare none.
+     */
+    static final DataSize MAX_BODY = DataSize.ofKilobytes(8);
 
     @Bean
     RouterFunction<ServerResponse> apiRoutes(GatewayProperties properties) {

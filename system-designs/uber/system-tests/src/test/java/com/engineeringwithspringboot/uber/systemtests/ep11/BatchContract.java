@@ -32,7 +32,8 @@ abstract class BatchContract extends SystemTest {
 
     @Override
     protected void configure(SystemUnderTest.Builder system) {
-        system.set(Service.MATCHING, "matching.assignment", assignment()).set(Service.MATCHING, "matching.batch-window", "4s");
+        system.set(Service.MATCHING, "matching.assignment", assignment()).set(Service.MATCHING, "matching.batch-window", "4s")
+                .set(Service.RIDE, "rides.match-within", "40s");
     }
 
     @Test

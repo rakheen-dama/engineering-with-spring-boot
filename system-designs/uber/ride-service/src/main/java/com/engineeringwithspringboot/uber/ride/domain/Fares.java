@@ -22,7 +22,7 @@ public class Fares {
 
     public Fare estimate(String riderId, Place pickup, Place destination) {
         var route = maps.route(pickup, destination);
-        int cents = 200 + route.metres() * 90 / 1000 + route.seconds() * 20 / 60;
+        int cents = Math.toIntExact(200 + route.metres() * 90L / 1000 + route.seconds() * 20L / 60);
         var id = UUID.randomUUID();
         var expiresAt = db.sql("""
                         INSERT INTO fares (id, rider_id, pickup_lat, pickup_lng, dest_lat, dest_lng, metres, seconds,

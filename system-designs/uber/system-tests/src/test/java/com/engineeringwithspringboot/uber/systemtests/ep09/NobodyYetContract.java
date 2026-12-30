@@ -5,8 +5,6 @@ import com.engineeringwithspringboot.uber.systemtests.support.Service;
 import com.engineeringwithspringboot.uber.systemtests.support.SystemTest;
 import com.engineeringwithspringboot.uber.systemtests.support.SystemUnderTest;
 import java.io.IOException;
-import java.net.InetAddress;
-import java.net.ServerSocket;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 
@@ -26,7 +24,7 @@ abstract class NobodyYetContract extends SystemTest {
         driver("eli", place);
         system.stop(Service.LOCATION);
         var ride = api.ride("ben", place);
-        aSearchFails();
+        hangUpOnce(Service.LOCATION);                          // a search has failed
         system.start(Service.LOCATION);
         eventually("it is back, and so is the driver", Duration.ofSeconds(25), () -> api.status("ben", ride), "MATCHED");
     }
@@ -40,13 +38,5 @@ abstract class NobodyYetContract extends SystemTest {
         Thread.sleep(1_000);
         dee.ping(clock.instant());
         eventually("the driver is seen again", Duration.ofSeconds(20), () -> api.status("ada", ride), "MATCHED");
-    }
-
-    /** Takes matching-service's call on location-service's port, and hangs up. */
-    private void aSearchFails() throws IOException {
-        try (var port = new ServerSocket(system.uri(Service.LOCATION).getPort(), 1, InetAddress.getByName("127.0.0.1"))) {
-            port.setSoTimeout(10_000);
-            port.accept().close();
-        }
     }
 }

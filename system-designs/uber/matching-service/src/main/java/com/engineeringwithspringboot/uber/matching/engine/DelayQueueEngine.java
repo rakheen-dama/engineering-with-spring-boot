@@ -127,25 +127,22 @@ public class DelayQueueEngine implements Engine, SmartLifecycle {
         var hunt = new Hunt(rules, redis.commands().smembers(asked(rideId)),
                 Integer.parseInt(state.getOrDefault("radius", String.valueOf(rules.radiusMetres()))));
         long window = Math.min(rules.offerWindowMillis(), left);
+        if (state.containsKey("pending")) {
+            // The last turn ended in the middle of an offer: the call failed, or the instance died. Nobody knows whether
+            // the driver was asked, so the same offer is made again. If it had been made, ride-service says so.
+            var pending = state.get("pending").split("\\|", 2);
+            var offerId = UUID.fromString(pending[0]);
+            var result = offer(ride, turn, offerId, pending[1], window, hunt);
+            if (result == OfferResult.RIDE_CLOSED || result == OfferResult.OFFERED && steps.outcome(offerId) == null) {
+                return;
+            }
+        }
         for (var candidates = hunt.fresh(nearby(ride, hunt)); !candidates.isEmpty();
              candidates = hunt.fresh(nearby(ride, hunt))) {          // all of them busy: the next ones, at once
             for (var candidate : candidates) {
-                var offerId = UUID.randomUUID();
-                // Before the driver is asked: they may say no at once, and if this instance dies now they aren't
-                // asked a second time.
-                redis.commands().sadd(asked(rideId), candidate.driverId());
-                redis.commands().hset(state(rideId), "offer", offerId.toString());
-                var result = steps.offer(ride, offerId, candidate.driverId(), window);
-                if (result == OfferResult.RIDE_CLOSED) {
-                    closed(rideId);
+                if (offer(ride, turn, UUID.randomUUID(), candidate.driverId(), window, hunt) != OfferResult.DRIVER_BUSY) {
                     return;
                 }
-                if (result == OfferResult.OFFERED) {
-                    again(rideId, turn, window);
-                    return;
-                }
-                redis.commands().srem(asked(rideId), candidate.driverId());
-                hunt.busy(candidate.driverId());
             }
         }
         if (!rules.keepLooking()) {
@@ -156,6 +153,26 @@ public class DelayQueueEngine implements Engine, SmartLifecycle {
         hunt.nobody();
         redis.commands().hset(state(rideId), "radius", String.valueOf(hunt.radius()));
         again(rideId, turn, rules.retryMillis());
+    }
+
+    private OfferResult offer(RideRequest ride, long turn, UUID offerId, String driverId, long window, Hunt hunt) {
+        var rideId = ride.rideId();
+        // Written down before the driver is asked: they may say no at once, and the call may fail halfway.
+        redis.commands().hset(state(rideId), Map.of("offer", offerId.toString(), "pending", offerId + "|" + driverId));
+        var result = steps.offer(ride, offerId, driverId, window);
+        if (result == OfferResult.RIDE_CLOSED) {
+            closed(rideId);
+            return result;
+        }
+        if (result == OfferResult.OFFERED) {
+            hunt.asked(driverId);
+            redis.commands().sadd(asked(rideId), driverId);
+            again(rideId, turn, window);
+        } else {
+            hunt.busy(driverId);
+        }
+        redis.commands().hdel(state(rideId), "pending");
+        return result;
     }
 
     private void again(UUID rideId, long turn, long inMillis) {

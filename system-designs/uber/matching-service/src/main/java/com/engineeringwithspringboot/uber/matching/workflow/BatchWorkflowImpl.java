@@ -11,7 +11,6 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Objects;
 
 /**
  * Waits for the window, chooses for everybody at once, answers them, and ends when nobody came meanwhile. A rider who
@@ -50,7 +49,7 @@ public class BatchWorkflowImpl implements BatchWorkflow {
                 answers.add(Async.procedure(() -> answer(idPrefix, rider, driver)));
             }
             Promise.allOf(answers).get();
-            drivers.stream().filter(Objects::nonNull).forEach(justChosen::add);
+            drivers.stream().filter(driver -> driver != null && !driver.equals(FAILED)).forEach(justChosen::add);
         } while (!waiting.isEmpty());
     }
 
@@ -61,7 +60,7 @@ public class BatchWorkflowImpl implements BatchWorkflow {
                             .setRetryOptions(RetryOptions.newBuilder().setMaximumAttempts(1).build()).build())
                     .pair(riders, List.copyOf(justChosen));
         } catch (ActivityFailure e) {
-            return Collections.nCopies(riders.size(), null);      // they look again, each for themselves
+            return Collections.nCopies(riders.size(), FAILED);      // they go on, each for themselves
         }
     }
 

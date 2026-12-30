@@ -81,10 +81,13 @@ Kafka 9103, Redis 6403-6405, Temporal 7263 / UI 8263, Jaeger 16694 / OTLP 4326.
   topics, so that commit-after-match fails for its reason only. Not in the plan: `/internal/drivers/taken`, a limit on requests in
   flight in the gateway, 256 MB of heap for it, Temporal's dev server in memory in compose.
 - Found by contracts: a search whose nearest ten all refuse asked the same ten again; earthdistance needs a superuser.
-- Found by the load runs, not by contracts: batches served ten riders per window (now `aCrowdIsServedInOneOrTwoWindows`), one
+- Found by the load runs, not by contracts: batches served ten riders per window (now `aCrowdIsServedInAFewRounds`), one
   cancellation ended a region's batch (`whoeverLeavesDoesNotHoldUpTheLine`), the gateway ran out of memory at 500 requests.
 - Found by review: an endless batch history (continue-as-new), the delay queue recorded an offer after sending it, three contracts
   that could pass without testing their claim.
+- After the PR was opened (#88): a price that overflowed on the longest trips and chunked bodies past the size limit (security review), an
+  offer that failed on its way lost the driver with `delay-queue`, a failed pairing looked like "nobody for you" (CodeRabbit CLI),
+  and two batch tests that asserted seconds failed on CI: they now count failed batches and rounds, as Temporal reports them.
 - Episode 7b came out of the bursts: with `rest`, 100 of 100 and 498 of 500 riders are matched (83 and 398 before).
 
 # system-designs/strava (design-module skill)

@@ -20,7 +20,7 @@ public interface MatchWorkflow {
     @SignalMethod
     void closed();
 
-    /** Episode 11: the region's batch has chosen a driver for this ride, or nobody ({@code null}). */
+    /** Episode 11: the region's batch has chosen a driver for this ride, nobody ({@code null}), or FAILED to choose. */
     @SignalMethod
     void chosen(String round, String driverId);
 }

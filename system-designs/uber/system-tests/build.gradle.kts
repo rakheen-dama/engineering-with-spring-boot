@@ -19,6 +19,7 @@ dependencies {
     testImplementation("org.springframework.kafka:spring-kafka")               // stop a listener (episode 8)
     testImplementation("tools.jackson.core:jackson-databind")
     testImplementation("io.lettuce:lettuce-core")                               // INFO commandstats (episode 10)
+    testImplementation(libs.temporal.sdk)                                       // what became of a batch (episode 11)
     testImplementation("org.postgresql:postgresql")
     testImplementation("org.testcontainers:testcontainers")
     testImplementation("org.testcontainers:testcontainers-postgresql")

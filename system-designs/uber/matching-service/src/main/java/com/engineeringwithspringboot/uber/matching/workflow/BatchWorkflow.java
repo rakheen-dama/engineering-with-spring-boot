@@ -13,6 +13,9 @@ import java.util.List;
 @WorkflowInterface
 public interface BatchWorkflow {
 
+    /** The answer when a batch couldn't choose at all. Not the same as null, "nobody is left for you". */
+    String FAILED = "";
+
     /**
      * A rider who is looking.
      *
