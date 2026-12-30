@@ -1,0 +1,72 @@
+# matching-service: finds a driver for every ride. Named after the service (spring.config.name), not application.yaml:
+# the services share one classpath in system-tests.
+server:
+  port: 8203
+  tomcat:
+    accept-count: 1024     # the listen backlog: a burst of new connections waits instead of losing SYNs
+
+spring:
+  application:
+    name: matching-service
+  threads:
+    virtual:
+      enabled: true
+  kafka:
+    bootstrap-servers: localhost:9103
+    consumer:
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      properties:
+        allow.auto.create.topics: false
+    listener:
+      observation-enabled: true
+      ack-mode: record                             # a position is committed after each record, not after a batch
+  docker:
+    compose:
+      file: ../compose.yaml                        # the design's compose project (ewsb-uber)
+      lifecycle-management: start-only
+
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: false     # traces only: Jaeger takes no metrics
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4326/v1/traces   # Jaeger in compose.yaml
+
+matching:
+  engine: workflow            # episode 7: thread ❌ | delay-queue-naive ❌ | delay-queue | workflow
+  intake: commit-after-start  # episode 6: commit-after-match ❌ (with engine thread) | commit-after-start
+  offer-lock: lease           # episode 5: memory ❌ | status ❌ | redis-ttl | lease
+  on-empty: keep-looking      # episode 9: give-up ❌ | keep-looking
+  assignment: batched         # episode 11: greedy ❌ | batched (engine workflow only)
+  offer-window: 10s           # how long a driver has to answer
+  batch-window: 2s            # how long riders of one region wait for each other (batched)
+  retry-every: 1s             # nobody there: look again
+  radius-metres: 3000         # doubled each time nobody is found...
+  max-radius-metres: 10000    # ...up to this
+  candidates: 10
+  group: matching-service
+  topics:
+    requests: uber.ride-requests
+    updates: uber.ride-updates
+    partitions: 4
+  temporal:
+    target: localhost:7263
+    namespace: default
+    task-queue: matching
+  redis:                      # episode 5's redis-ttl and episode 7's delay queues only
+    uri: redis://localhost:6403
+    username: matching
+    password: matching
+    prefix: "match:"          # the ACL lets this user touch keys under match:* only
+    timeout: 1s
+  location-url: http://localhost:8202
+  ride-url: http://localhost:8201
+  push-url: http://localhost:8204

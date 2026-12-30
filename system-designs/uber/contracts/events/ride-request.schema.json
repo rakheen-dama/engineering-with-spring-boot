@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ride-request.schema.json",
+  "title": "RideRequest",
+  "description": "Published on uber.ride-requests (4 partitions; key: rideId) when somebody needs a driver. Delivered at least once, from an outbox: a consumer starts one search per rideId, however often it hears of it.",
+  "type": "object",
+  "required": ["rideId", "lat", "lng", "matchBy"],
+  "properties": {
+    "rideId": { "type": "string", "format": "uuid" },
+    "lat": { "type": "number", "description": "Where to pick the rider up." },
+    "lng": { "type": "number" },
+    "matchBy": { "type": "string", "format": "date-time", "description": "After this nobody waits any more: the search ends with a give-up." }
+  }
+}

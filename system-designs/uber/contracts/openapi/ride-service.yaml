@@ -1,0 +1,130 @@
+openapi: 3.1.0
+info:
+  title: ride-service
+  version: "1"
+  description: Fares, rides, offers, and which driver is on which ride. Errors are problem details; a 409 carries a `reason`.
+paths:
+  /v1/fares:
+    post:
+      summary: What a trip would cost
+      parameters: [{ $ref: "#/components/parameters/User" }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [pickup, destination]
+              properties:
+                pickup: { $ref: "#/components/schemas/Place" }
+                destination: { $ref: "#/components/schemas/Place" }
+      responses:
+        "201":
+          description: Good until expiresAt
+          content: { application/json: { schema: { $ref: "#/components/schemas/Fare" } } }
+        "503": { description: The maps provider did not answer }
+  /v1/rides:
+    post:
+      summary: Request the ride of a fare. Can be repeated
+      parameters: [{ $ref: "#/components/parameters/User" }]
+      requestBody:
+        content: { application/json: { schema: { type: object, required: [fareId], properties: { fareId: { type: string, format: uuid } } } } }
+      responses:
+        "201": { description: A driver is being looked for, content: { application/json: { schema: { $ref: "#/components/schemas/Ride" } } } }
+        "200": { description: This fare has its ride already, content: { application/json: { schema: { $ref: "#/components/schemas/Ride" } } } }
+        "404": { description: "No such fare, or not yours" }
+        "409": { description: "FARE_EXPIRED" }
+  /v1/rides/{rideId}:
+    parameters: [{ $ref: "#/components/parameters/Ride" }, { $ref: "#/components/parameters/User" }]
+    get:
+      summary: The ride, for its rider and its driver
+      responses:
+        "200": { description: How it stands, content: { application/json: { schema: { $ref: "#/components/schemas/Ride" } } } }
+        "404": { description: "No such ride, or not yours: the answer doesn't say which" }
+    patch:
+      summary: A driver's answer to an offer. Can be repeated
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [offerId, answer]
+              properties:
+                offerId: { type: string, format: uuid }
+                answer: { enum: [ACCEPT, DECLINE] }
+      responses:
+        "200": { description: "The ride is yours, and this is where to go", content: { application/json: { schema: { $ref: "#/components/schemas/Ride" } } } }
+        "204": { description: Declined }
+        "409": { description: "Too late: OFFER_OVER, RIDE_CLOSED or DRIVER_BUSY" }
+  /v1/rides/{rideId}/cancel:
+    parameters: [{ $ref: "#/components/parameters/Ride" }, { $ref: "#/components/parameters/User" }]
+    post:
+      summary: Stop looking. Only while no driver has accepted
+      responses: { "204": { description: Cancelled }, "409": { description: "RIDE_CLOSED: a driver was faster" } }
+  /v1/rides/{rideId}/pickup:
+    parameters: [{ $ref: "#/components/parameters/Ride" }, { $ref: "#/components/parameters/User" }]
+    post: { summary: The rider is in the car, responses: { "204": { description: Noted }, "409": { description: NOT_POSSIBLE } } }
+  /v1/rides/{rideId}/complete:
+    parameters: [{ $ref: "#/components/parameters/Ride" }, { $ref: "#/components/parameters/User" }]
+    post: { summary: "Arrived: the driver is free again", responses: { "204": { description: Noted }, "409": { description: NOT_POSSIBLE } } }
+  /internal/rides/{rideId}/offers/{offerId}:
+    put:
+      summary: Put the ride to a driver. Can be repeated with the same offerId
+      parameters:
+        - { $ref: "#/components/parameters/Ride" }
+        - { name: offerId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [driverId, windowMillis, hold]
+              properties:
+                driverId: { type: string }
+                windowMillis: { type: integer }
+                hold: { enum: [LEASE, STATUS, NONE], description: "How the driver is kept from getting a second offer (episode 5)" }
+      responses:
+        "200": { description: "Written down, open until expiresAt" }
+        "409": { description: "DRIVER_BUSY: ask somebody else. RIDE_CLOSED: stop looking" }
+  /internal/rides/{rideId}/give-up:
+    parameters: [{ $ref: "#/components/parameters/Ride" }]
+    post: { summary: "Nobody was found. Changes nothing if somebody has just accepted", responses: { "204": { description: Noted } } }
+  /internal/offers/{offerId}:
+    parameters: [{ name: offerId, in: path, required: true, schema: { type: string, format: uuid } }]
+    get: { summary: "What became of an offer (episode 7's thread ❌ polls it)", responses: { "200": { description: "outcome: null, ACCEPTED, DECLINED, WITHDRAWN or EXPIRED" } } }
+  /internal/offers/{offerId}/release:
+    parameters: [{ name: offerId, in: path, required: true, schema: { type: string, format: uuid } }]
+    post: { summary: "Episode 5's status ❌ only", responses: { "204": { description: Released } } }
+  /internal/drivers/taken:
+    post:
+      summary: "Which of these drivers can't be asked now: on a ride, looking at an offer, or resting after one they didn't answer (episode 11's batches)"
+      requestBody: { content: { application/json: { schema: { type: array, items: { type: string } } } } }
+      responses: { "200": { description: The ones who are taken, content: { application/json: { schema: { type: array, items: { type: string } } } } } }
+  /internal/stats:
+    get: { summary: "offersRefused: offers to drivers who were taken, since this instance started", responses: { "200": { description: Counts } } }
+components:
+  parameters:
+    User: { name: X-User-Id, in: header, required: true, schema: { type: string } }
+    Ride: { name: rideId, in: path, required: true, schema: { type: string, format: uuid } }
+  schemas:
+    Place: { type: object, required: [lat, lng], properties: { lat: { type: number, minimum: -85.05112878, maximum: 85.05112878 }, lng: { type: number, minimum: -180, maximum: 180 } } }
+    Fare:
+      type: object
+      properties:
+        fareId: { type: string, format: uuid }
+        pickup: { $ref: "#/components/schemas/Place" }
+        destination: { $ref: "#/components/schemas/Place" }
+        metres: { type: integer }
+        seconds: { type: integer }
+        cents: { type: integer }
+        expiresAt: { type: string, format: date-time }
+    Ride:
+      type: object
+      properties:
+        rideId: { type: string, format: uuid }
+        riderId: { type: string }
+        status: { enum: [MATCHING, MATCHED, PICKED_UP, COMPLETED, CANCELLED, NO_DRIVERS] }
+        driverId: { type: [string, "null"] }
+        pickup: { $ref: "#/components/schemas/Place" }
+        destination: { $ref: "#/components/schemas/Place" }
+        cents: { type: integer }
+        matchBy: { type: string, format: date-time }

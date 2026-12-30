@@ -1,0 +1,67 @@
+# ride-service: fares, rides, offers, and which driver is on which ride. Named after the service (spring.config.name), not application.yaml:
+# the services share one classpath in system-tests.
+server:
+  port: 8201
+  tomcat:
+    accept-count: 1024     # the listen backlog: a burst of new connections waits instead of losing SYNs
+
+spring:
+  application:
+    name: ride-service
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: jdbc:postgresql://localhost:5463/rides    # its own database, as its own user (postgres/init.sql)
+    username: ride
+    password: ride
+    hikari:
+      maximum-pool-size: 10
+      connection-init-sql: SET lock_timeout = '3s'  # a row someone holds for longer is an error, not a hang
+  flyway:
+    locations: classpath:db/ride                   # not db/migration: the services share a classpath in the tests
+  kafka:
+    bootstrap-servers: localhost:9103
+    producer:
+      acks: all
+      properties:
+        max.block.ms: 2000                         # Kafka down: the outbox relay gives up quickly and tries again
+        delivery.timeout.ms: 5000
+        request.timeout.ms: 2000
+    template:
+      observation-enabled: true                    # an event carries the trace of the request that caused it
+  docker:
+    compose:
+      file: ../compose.yaml                        # the design's compose project (ewsb-uber)
+      lifecycle-management: start-only
+
+management:
+  otlp:
+    metrics:
+      export:
+        enabled: false     # traces only: Jaeger takes no metrics
+  tracing:
+    sampling:
+      probability: 1.0
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: http://localhost:4326/v1/traces   # Jaeger in compose.yaml
+
+rides:
+  request: fare-once          # episode 2: insert ❌ | fare-once
+  assign: conditional         # episode 5b: trust-lock ❌ | conditional
+  handoff: outbox             # episode 6: direct ❌ | outbox
+  no-answer: rest             # episode 7b: ask-again ❌ | rest
+  rest: 2m                    # longer than match-within: no rider meets a silent driver after somebody else has
+  match-within: 60s           # the requirement: a match, or "no drivers", within a minute
+  fare-valid: 10m
+  relay-interval: 200ms
+  topics:
+    requests: uber.ride-requests
+    updates: uber.ride-updates
+    drivers: uber.drivers
+    partitions: 4
+  maps-url: http://localhost:8204
+  matching-url: http://localhost:8203             # episode 6's ❌ only

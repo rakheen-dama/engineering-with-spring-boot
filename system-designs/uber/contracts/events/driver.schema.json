@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "driver.schema.json",
+  "title": "Driver",
+  "description": "Published on uber.drivers (4 partitions; key: driverId, so one driver's events stay in order) when a driver gets onto a ride or is done with it: how things stand, not what changed. Delivered at least once; a consumer keeps the highest version per driver.",
+  "type": "object",
+  "required": ["driverId", "busy", "version"],
+  "properties": {
+    "driverId": { "type": "string" },
+    "busy": { "type": "boolean", "description": "On a ride. An open offer is not an event: ride-service refuses a second one itself." },
+    "version": { "type": "integer" }
+  }
+}

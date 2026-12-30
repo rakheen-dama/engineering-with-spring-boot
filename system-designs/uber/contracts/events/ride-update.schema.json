@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ride-update.schema.json",
+  "title": "RideUpdate",
+  "description": "Published on uber.ride-updates (4 partitions; key: rideId) when an offer is declined or a search has ended. Delivered at least once. It only saves time: a consumer that misses one finds out from the next offer's refusal, or when the window ends.",
+  "type": "object",
+  "required": ["type", "rideId"],
+  "properties": {
+    "type": { "enum": ["DECLINED", "MATCHED", "CANCELLED"] },
+    "rideId": { "type": "string", "format": "uuid" },
+    "offerId": { "type": ["string", "null"], "format": "uuid", "description": "The offer this ended: declined, accepted, or withdrawn by a cancellation. Null if none was open. A decline of an earlier offer must not end the current one." },
+    "driverId": { "type": ["string", "null"] }
+  }
+}

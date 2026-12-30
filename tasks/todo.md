@@ -46,6 +46,50 @@ Twitter 2013 and Facebook Multifeed. Base package `com.engineeringwithspringboot
 - [x] strava README: load figures of the final build (checking a pooled connection before use costs about 1 ms)
 - [x] `RowsRead` (test helper) had the pool hand out dead connections now and then: the pool closes them itself now
 
+# system-designs/uber (design-module skill)
+
+Status: **approved 2026-12-30** (offer hold in Postgres by default, the Redis TTL lock stays as a passing option; batched
+matching added as episode 11 at the user's request). Source: Hello Interview "Uber" breakdown; claims checked against Redis
+(distributed locks, GEOSEARCH), Kafka (committed position), PostGIS, AWS (DynamoDB price cut), Temporal, and Uber
+Engineering (fulfillment platform, H3, matching). Base package `com.engineeringwithspringboot.uber.<service>`.
+Worktree `.claude/worktrees/uber`.
+
+Ports: gateway 8200, ride-service 8201, location-service 8202, matching-service 8203, city (stand-in) 8204, Postgres 5463,
+Kafka 9103, Redis 6403-6405, Temporal 7263 / UI 8263, Jaeger 16694 / OTLP 4326.
+
+- [x] Skeleton: compose, init.sql, gateway, four services, system-tests harness; build green
+- [x] Ep 1 baseline: estimate, request, offer, accept, complete
+- [x] Ep 2 `rides.request` insert ❌ / fare-once
+- [x] Ep 3 `location.store` table ❌ / gist-batched ❌ / redis-geo; 3b `location.expiry` none ❌ / last-seen
+- [x] Ep 4 `city.pings` fixed ❌ / distance-only ❌ / adaptive
+- [x] Ep 5 `matching.offer-lock` memory ❌ / status ❌ / redis-ttl / lease; 5b `rides.assign` trust-lock ❌ / conditional
+- [x] Ep 6 handoff and intake: direct ❌ / commit-after-match ❌ / commit-after-start
+- [x] Ep 7 `matching.engine` thread ❌ / delay-queue-naive ❌ / delay-queue / workflow
+- [x] Ep 7b `rides.no-answer` ask-again ❌ / rest (added 2026-12-30 at the user's request, from the load runs' finding)
+- [x] Ep 8 `location.availability` ignore ❌ / events
+- [x] Ep 9 `matching.on-empty` give-up ❌ / keep-looking
+- [x] Ep 10 `location.sharding` by-driver ❌ / home-cell ❌ / cell-and-neighbours
+- [x] Ep 11 `matching.assignment` greedy ❌ / batched
+- [x] Measurements: `measure` task sweeps + k6
+- [x] Verify: build, knownBroken (exactly 19 classes), compose --profile app (docker stats, curl, traces)
+- [x] Docs: README, contracts, root README, CLAUDE.md current state
+
+## Review (2026-12-30)
+
+- All 11 episodes + 3b, 5b as planned, and 7b. Every ❌ option fails for its own reason (messages read), 19 classes.
+- Deviations: episode 6's first ❌ is `rides.handoff=direct` on ride-service (the call that gets lost is its call), and ride events are two
+  topics, so that commit-after-match fails for its reason only. Not in the plan: `/internal/drivers/taken`, a limit on requests in
+  flight in the gateway, 256 MB of heap for it, Temporal's dev server in memory in compose.
+- Found by contracts: a search whose nearest ten all refuse asked the same ten again; earthdistance needs a superuser.
+- Found by the load runs, not by contracts: batches served ten riders per window (now `aCrowdIsServedInAFewRounds`), one
+  cancellation ended a region's batch (`whoeverLeavesDoesNotHoldUpTheLine`), the gateway ran out of memory at 500 requests.
+- Found by review: an endless batch history (continue-as-new), the delay queue recorded an offer after sending it, three contracts
+  that could pass without testing their claim.
+- After the PR was opened (#88): a price that overflowed on the longest trips and chunked bodies past the size limit (security review), an
+  offer that failed on its way lost the driver with `delay-queue`, a failed pairing looked like "nobody for you" (CodeRabbit CLI),
+  and two batch tests that asserted seconds failed on CI: they now count failed batches and rounds, as Temporal reports them.
+- Episode 7b came out of the bursts: with `rest`, 100 of 100 and 498 of 500 riders are matched (83 and 398 before).
+
 # system-designs/strava (design-module skill)
 
 Status: **approved 2026-12-19** (three services although the source argues for one; the full ladder; a demo page).
