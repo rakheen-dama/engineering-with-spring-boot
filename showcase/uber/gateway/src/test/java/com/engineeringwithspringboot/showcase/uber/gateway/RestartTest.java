@@ -39,7 +39,7 @@ class RestartTest extends EdgeTest {
         try (var phones = Executors.newVirtualThreadPerTaskExecutor()) {
             var requests = new ArrayList<Callable<Integer>>();
             for (int i = 0; i < AT_ONCE; i++) {
-                requests.add(() -> get(POSITION, BEN).statusCode());
+                requests.add(() -> get(DRIVERS, GWEN).statusCode());
             }
             for (var answer : phones.invokeAll(requests)) {
                 statuses.add(answer.get());

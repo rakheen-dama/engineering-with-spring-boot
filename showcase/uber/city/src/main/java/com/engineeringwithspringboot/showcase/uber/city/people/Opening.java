@@ -31,11 +31,13 @@ public class Opening {
     private static final long PAUSE_MILLIS = 1_000;
 
     private final Kerbline kerbline;
+    private final Drivers drivers;
     private final Thread thread = Thread.ofVirtual().name("opening").unstarted(this::untilDone);
     private volatile boolean ready;
 
-    Opening(Kerbline kerbline) {
+    Opening(Kerbline kerbline, Drivers drivers) {
         this.kerbline = kerbline;
+        this.drivers = drivers;
     }
 
     public boolean ready() {
@@ -92,17 +94,22 @@ public class Opening {
             body.put("plate", person.plate());
         }
         var answer = kerbline.say(person.id(), HttpMethod.PUT, "/api/me", body);
-        if (answer.status() == 400) {
-            log.warn("{} can't be introduced: {}", person.id(), answer);
+        if (answer.refusesThePerson()) {
+            log.warn("{} can't be introduced ({}): the city opens without them", person.id(), answer);
+            return true;
         }
         return answer.ok();
     }
 
-    /** Whether this driver is on no ride, now. */
+    /** Whether this driver is on no ride, now; or is no driver, and never will be. */
     private boolean free(String driver) {
         var answer = kerbline.look(driver, "/api/driver");
         if (answer.code().equals("person-unknown")) {
             return true;                                            // never was on the road
+        }
+        if (answer.refusesThePerson()) {
+            drivers.isNoDriver(driver, answer);
+            return true;
         }
         if (!answer.ok()) {
             return false;

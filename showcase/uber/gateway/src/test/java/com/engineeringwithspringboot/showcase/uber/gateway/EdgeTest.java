@@ -36,6 +36,7 @@ abstract class EdgeTest {
     static final String GWEN = "gwen";                                       // the dispatcher
     static final String RIDE = "/api/rides/8c1f6f0e-3c0b-4f0e-9a55-0d6c5f1f2a01";
     static final String POSITION = "/api/driver/position";
+    static final String DRIVERS = "/api/dispatch/drivers";                   // location-service's one GET, the dispatcher's
 
     private static final HttpClient HTTP = HttpClient.newHttpClient();
 

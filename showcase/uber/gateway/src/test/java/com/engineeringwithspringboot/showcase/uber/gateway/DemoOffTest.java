@@ -28,6 +28,7 @@ class DemoOffTest extends EdgeTest {
         assertThat(get("/api/system/health", null).body()).isEqualTo("{\"status\":\"UP\",\"services\":{\"gateway\":\"UP\","
                 + "\"ride-service\":\"UP\",\"location-service\":\"UP\",\"matching-service\":\"UP\"}}");
         assertRefused(get("/api/docs/city", null), 404, "not-found");
+        assertThat(get("/api/docs/gateway/swagger-config", null).body()).contains("/api/docs/ride-service").doesNotContain("/api/docs/city");
         assertThat(get("/", null).statusCode()).isEqualTo(200);
         assertRefused(get("/api/nothing", null), 404, "not-found");
     }

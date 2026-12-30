@@ -38,7 +38,7 @@ class WhoIsCallingTest extends EdgeTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"/api/rides", RIDE, POSITION, "/api/driver/push", "/api/dispatch/rides", "/api/dispatch/drivers", "/api/city"})
+    @ValueSource(strings = {"/api/rides", RIDE, "/api/driver", "/api/driver/push", "/api/dispatch/rides", "/api/dispatch/drivers", "/api/city"})
     void aForgedIdentityAloneIsNobody(String path) throws IOException {
         assertThat(raw("GET " + path, FORGED)).startsWith("HTTP/1.1 401").contains("\"code\":\"not-signed-in\"");
         assertThat(SERVICES.received).isEmpty();

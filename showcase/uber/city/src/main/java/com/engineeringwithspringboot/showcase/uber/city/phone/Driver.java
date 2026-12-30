@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.util.Map;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpMethod;
@@ -62,6 +63,7 @@ final class Driver implements Runnable {
     private final Kind kind;
     private final Kerbline kerbline;
     private final Semaphore introductions;
+    private final Consumer<Answer> refused;
     private final Wheels wheels;
     private final Phone phone;
     private final Semaphore nudges = new Semaphore(0);
@@ -73,12 +75,16 @@ final class Driver implements Runnable {
     private boolean known;                                          // whether the last look got an answer
     private long looked;
 
-    /** @param introductions how many introduce themselves at once, of all */
-    Driver(Kind kind, Wheels wheels, Kerbline kerbline, Semaphore introductions) {
+    /**
+     * @param introductions how many introduce themselves at once, of all
+     * @param refused       told if Kerbline won't have this person as a driver, ever
+     */
+    Driver(Kind kind, Wheels wheels, Kerbline kerbline, Semaphore introductions, Consumer<Answer> refused) {
         this.kind = kind;
         this.wheels = wheels;
         this.kerbline = kerbline;
         this.introductions = introductions;
+        this.refused = refused;
         this.phone = new Phone(kind.id(), wheels, kerbline, this::goHome);
     }
 
@@ -133,15 +139,20 @@ final class Driver implements Runnable {
         }
     }
 
-    /** False if they were sent home first. */
+    /** False if they were sent home first, or can't be a driver. */
     private boolean introduced() throws InterruptedException {
         while (!goingHome) {
             introductions.acquire();
             try {
-                if (kerbline.say(kind.id(), HttpMethod.PUT, "/api/me",
-                        Map.of("name", kind.name(), "car", kind.car(), "plate", kind.plate())).ok()) {
+                var answer = kerbline.say(kind.id(), HttpMethod.PUT, "/api/me",
+                        Map.of("name", kind.name(), "car", kind.car(), "plate", kind.plate()));
+                if (answer.ok()) {
                     kerbline.ping(kind.id(), "/api/driver/back", null);
                     return true;
+                }
+                if (answer.refusesThePerson()) {
+                    refused.accept(answer);
+                    return false;
                 }
             } finally {
                 introductions.release();

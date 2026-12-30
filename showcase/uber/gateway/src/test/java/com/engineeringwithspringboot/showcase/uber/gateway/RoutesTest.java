@@ -10,6 +10,9 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -130,11 +133,33 @@ class RoutesTest extends EdgeTest {
         assertThat(SERVICES.received).isEmpty();
     }
 
+    /** By path: the methods that the contract has there. */
+    static Set<Map.Entry<String, Set<String>>> methodsByPath() throws IOException {
+        var methods = new TreeMap<String, Set<String>>();
+        operations().forEach(operation -> methods.computeIfAbsent(operation.path(), path -> new TreeSet<>()).add(operation.method()));
+        Services.ROUTED.forEach(service -> methods.put("/api/docs/" + service, Set.of("GET")));
+        return methods.entrySet();
+    }
+
+    /**
+     * Every method that the contract doesn't have, on every path that it has: no service hears of it. HEAD above all, which servers
+     * answer as if it were GET: for the push stream that was ten minutes of a place for somebody who had long gone.
+     */
     @ParameterizedTest
-    @ValueSource(strings = {"/api/city/people", "/api/docs/ride-service"})
-    void whatIsOnlyToBeReadTakesNothingElse(String path) {
-        for (var method : List.of("POST", "PUT", "DELETE")) {
-            assertRefused(send(request(method, path, ADA)), 404, "not-found");
+    @MethodSource("methodsByPath")
+    void whatTheContractDoesNotListIsRefusedHere(Map.Entry<String, Set<String>> path) {
+        for (var method : List.of("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")) {
+            if (path.getValue().contains(method)) {
+                continue;
+            }
+            for (var who : new String[] {null, ADA, GWEN}) {
+                var refused = send(request(method, path.getKey(), who).method(method, BodyPublishers.noBody()));
+                assertThat(refused.statusCode()).as("%s %s as %s", method, path.getKey(), who).isEqualTo(405);
+                assertThat(Set.of(refused.headers().firstValue("Allow").orElse("").split(", ?"))).as("Allow").isEqualTo(path.getValue());
+                if (!method.equals("HEAD")) {
+                    assertRefused(refused, 405, "method-not-allowed");
+                }
+            }
         }
         assertThat(SERVICES.received).isEmpty();
     }

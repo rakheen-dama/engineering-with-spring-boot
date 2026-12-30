@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
@@ -15,16 +16,17 @@ import org.yaml.snakeyaml.Yaml;
 import tools.jackson.databind.JsonNode;
 
 /**
- * The main flow once, through every part: a price, a request, a push, a yes, a car that comes nearer, a trip that both see; a search
- * that is stopped; and a small concert with the city's own drivers. What goes wrong on the way is each service's tests' and the
+ * The main flow once, through every part and every topic: a price, a request, a push, a yes, a car that comes nearer, a trip that both
+ * see; a no, and the next driver; a search that is stopped; and a small concert with the city's own drivers. What goes wrong on the way is each service's tests' and the
  * journeys' business (qa/).
  */
 class MainFlowTest {
 
-    /** Three of the journeys' areas, 40 km apart (contracts/vectors/regions.json). */
+    /** Four of the journeys' areas, 40 km apart (contracts/vectors/regions.json). */
     private static final double LAT = -26.2041;
     private static final double J1 = 28.448121;
     private static final double J2 = 28.848942;
+    private static final double J3 = 29.249762;
     private static final double J8 = 31.253867;
 
     private static final double METRES_EAST = 1 / 99_790.0;          // degrees of longitude, at this latitude
@@ -39,6 +41,7 @@ class MainFlowTest {
             await().atMost(Duration.ofMinutes(1)).until(() -> gwen.get("/api/city").required("ready").asBoolean());
 
             aRide(kerbline, ada, gwen);
+            aNoAndTheNextDriver(kerbline, gwen);
             aSearchThatIsStopped(new Caller(kerbline.url(), "cas"));
             aConcert(gwen);
         }
@@ -65,6 +68,7 @@ class MainFlowTest {
         var dee = new Caller(kerbline.url(), "dee");
         var ben = new Caller(kerbline.url(), "ben");
         try (var phone = new DriversPhone(dee, LAT, J1 + 400 * METRES_EAST)) {
+            await("she is free").atMost(Duration.ofSeconds(10)).until(() -> freeDrivers(dispatcher).contains("dee"));
             var fare = price(ada, J1);
             assertThat(fare.required("cents").asInt()).isPositive();
             var fareId = Map.of("fareId", fare.required("fareId").asString());
@@ -92,6 +96,11 @@ class MainFlowTest {
             await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> assertThat(ada.get(address + "/car").at("/position/lng").asDouble())
                     .as("the car has come nearer").isBetween(J1 + 99 * METRES_EAST, J1 + 101 * METRES_EAST));
 
+            await("uber.drivers: on a ride, so not free, though her phone goes on").atMost(Duration.ofSeconds(10))
+                    .until(() -> !freeDrivers(dispatcher).contains("dee"));
+            phone.moveTo(LAT, J1);
+            assertThat(freeDrivers(dispatcher)).as("nor after another ping").doesNotContain("dee");
+
             for (var stranger : List.of("", "/car")) {
                 ben.ask(404, "GET", address + stranger, null);
             }
@@ -113,6 +122,29 @@ class MainFlowTest {
             await().atMost(Duration.ofSeconds(10)).until(() -> freeDrivers(dispatcher).contains("dee"));
             phone.goOffDuty();
             assertThat(freeDrivers(dispatcher)).doesNotContain("dee");
+        }
+    }
+
+    /** A no is heard at once ({@code uber.ride-updates}); without it, the search would wait until the offer has run out, 10 s. */
+    private static void aNoAndTheNextDriver(Kerbline kerbline, Caller dispatcher) throws Exception {
+        var ben = new Caller(kerbline.url(), "ben");
+        var eli = new Caller(kerbline.url(), "eli");
+        var finn = new Caller(kerbline.url(), "finn");
+        try (var near = new DriversPhone(eli, LAT, J3 + 100 * METRES_EAST); var further = new DriversPhone(finn, LAT, J3 + 500 * METRES_EAST)) {
+            var address = "/api/rides/" + ben.ask(201, "POST", "/api/rides", Map.of("fareId", price(ben, J3).required("fareId").asString()))
+                    .required("rideId").asString();
+            eli.ask(200, "PUT", "/api/driver/offers/" + near.awaitOffer(20), Map.of("answer", "DECLINE"));
+            finn.ask(200, "PUT", "/api/driver/offers/" + further.awaitOffer(20), Map.of("answer", "ACCEPT"));
+
+            var offers = dispatcher.get("/api/dispatch/rides").at("/items/0/offers");
+            assertThat(offers.valueStream().map(offer -> offer.required("driverId").asString() + " " + offer.required("outcome").asString()))
+                    .containsExactly("eli DECLINED", "finn ACCEPTED");
+            assertThat(Instant.parse(offers.at("/1/offeredAt").asString())).as("well before the first offer would have run out")
+                    .isBefore(Instant.parse(offers.at("/0/expiresAt").asString()).minusSeconds(3));
+            finn.ask(200, "POST", address + "/pickup", null);
+            finn.ask(200, "POST", address + "/complete", null);
+            near.goOffDuty();
+            further.goOffDuty();
         }
     }
 

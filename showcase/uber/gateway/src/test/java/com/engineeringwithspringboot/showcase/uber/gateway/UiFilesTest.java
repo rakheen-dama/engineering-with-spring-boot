@@ -105,7 +105,7 @@ class UiFilesTest extends EdgeTest {
                 .doesNotContain("/actuator");
         assertThat(get("/swagger-ui/index.html", null).statusCode()).isEqualTo(200);
         assertThat(get("/api/docs/gateway/swagger-config", null).body()).contains("/api/docs/ride-service",
-                "/api/docs/location-service", "/api/docs/gateway");
+                "/api/docs/location-service", "/api/docs/city", "/api/docs/gateway");
         assertRefused(send(request("POST", "/api/meta", null)), 405, "method-not-allowed");
     }
 }

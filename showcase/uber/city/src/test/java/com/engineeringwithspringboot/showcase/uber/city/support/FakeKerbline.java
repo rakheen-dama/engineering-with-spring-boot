@@ -133,6 +133,9 @@ public final class FakeKerbline implements AutoCloseable {
         var who = request.who();
         var last = request.path().substring(request.path().lastIndexOf('/') + 1);
         if (request.is("PUT", "/api/me")) {
+            if (people.containsKey(who) && people.get(who).has("car") != request.body().has("car")) {
+                return Reply.problem(400, "invalid-request");             // once a rider, always a rider
+            }
             people.put(who, request.body());
             return new Reply(200, "{}");
         }
@@ -141,6 +144,9 @@ public final class FakeKerbline implements AutoCloseable {
         }
         if (!people.containsKey(who)) {
             return Reply.problem(401, "person-unknown");
+        }
+        if (request.path().startsWith("/api/driver") && !people.get(who).has("car")) {
+            return Reply.problem(403, "drivers-only");
         }
         if (request.is("GET", "/api/driver") || request.is("POST", "/api/driver/back")) {
             return driverNow(who);

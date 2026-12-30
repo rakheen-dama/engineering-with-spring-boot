@@ -14,11 +14,11 @@ class UnreachableTest extends EdgeTest {
 
     @Test
     void eachIsNamedAndNothingAboutWhereItIs() {
-        for (var path : new String[] {POSITION, "/api/rides", "/api/docs/ride-service"}) {
-            var response = get(path, ADA);
+        for (var path : new String[] {DRIVERS, "/api/rides", "/api/docs/ride-service"}) {
+            var response = get(path, GWEN);
 
             assertRefused(response, 502, "upstream-unavailable");
-            assertThat(response.body()).contains("\"service\":\"" + (path.equals(POSITION) ? "location" : "ride") + "-service\"")
+            assertThat(response.body()).contains("\"service\":\"" + (path.equals(DRIVERS) ? "location" : "ride") + "-service\"")
                     .doesNotContain("127.0.0.1", ".invalid");
         }
     }

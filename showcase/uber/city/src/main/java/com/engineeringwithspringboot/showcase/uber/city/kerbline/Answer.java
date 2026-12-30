@@ -34,6 +34,11 @@ public record Answer(int status, JsonNode body) {
         return (status == 400 || status == 401 || status == 403) && !code().isEmpty();
     }
 
+    /** Kerbline knows this person as something else: a rider, not a driver, or the other way round. It stays that way. */
+    public boolean refusesThePerson() {
+        return (status == 400 || status == 403) && !code().isEmpty();
+    }
+
     @Override
     public String toString() {
         return status == 0 ? "no answer" : (status + " " + code()).strip();

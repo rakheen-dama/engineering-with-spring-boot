@@ -98,6 +98,19 @@ class PushTest {
         }
     }
 
+    /** Spring answers HEAD with whatever answers GET: a stream without a body, which never notices that nobody is there. */
+    @Test
+    void onlyGetOpensAStream() {
+        try (var app = new App(kerbline.url())) {
+            for (var method : new String[] {"HEAD", "POST", "DELETE"}) {
+                var refused = app.api.send(method, CityTest.GATEWAY, "dee", "/api/driver/push", null);
+                assertThat(refused.status()).as(method).isEqualTo(405);
+                assertThat(refused.headers().firstValue("Allow")).as(method).hasValue("GET");
+            }
+            assertThat(app.context.getBean(PushStreams.class).listening()).isZero();
+        }
+    }
+
     /** A graceful stop would wait for them for as long as it may. */
     @Test
     void aCityThatStopsEndsThem() throws Exception {

@@ -16,7 +16,7 @@ import org.springframework.test.context.TestPropertySource;
 @TestPropertySource(properties = {"API_MAX_CONCURRENT_REQUESTS=60", "API_MAX_REQUESTS_PER_SERVICE=5"})
 class FrozenServiceTest extends EdgeTest {
 
-    /** Forty phones ping, and location-service has frozen. */
+    /** Forty pages of the dispatcher's ask, and location-service has frozen. */
     @Test
     void itsOwnCallersAreRefusedAndTheOthersAreServed() throws Exception {
         var arrived = new CountDownLatch(5);
@@ -29,7 +29,7 @@ class FrozenServiceTest extends EdgeTest {
         try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
             try {
                 var answers = new ExecutorCompletionService<HttpResponse<String>>(threads);
-                IntStream.range(0, 40).forEach(i -> answers.submit(() -> get(POSITION, ADA)));
+                IntStream.range(0, 40).forEach(i -> answers.submit(() -> get(DRIVERS, GWEN)));
 
                 for (int i = 0; i < 35; i++) {                              // before anybody lets go
                     var refused = answers.poll(10, TimeUnit.SECONDS).get();
@@ -55,7 +55,7 @@ class FrozenServiceTest extends EdgeTest {
                 release.countDown();
             }
         }
-        assertThat(get(POSITION, ADA).statusCode()).as("the places came back").isEqualTo(200);
+        assertThat(get(DRIVERS, GWEN).statusCode()).as("the places came back").isEqualTo(200);
     }
 
     @Test

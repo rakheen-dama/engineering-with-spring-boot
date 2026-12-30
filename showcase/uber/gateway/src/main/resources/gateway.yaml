@@ -79,11 +79,7 @@ springdoc:
     path: /api/docs/gateway
   swagger-ui:
     enabled: ${SWAGGER_UI_ENABLED:true}
-    path: /swagger-ui.html
-    urls:
-      - { name: ride-service, url: /api/docs/ride-service }
-      - { name: location-service, url: /api/docs/location-service }
-      - { name: gateway, url: /api/docs/gateway }
+    path: /swagger-ui.html                           # its list of services: DocsList
 
 gateway:
   demo: ${DEMO:false}                                # the switcher (a stand-in for a sign-in: whoever can open the page can act

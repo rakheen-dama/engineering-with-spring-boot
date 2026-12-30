@@ -32,7 +32,7 @@ class SlowPhonesTest extends EdgeTest {
     private static final int PLACES = 150;                        // a service's, api.max-requests-per-service
     private static final int WITH_A_BODY = 120;                   // of those (ServiceShare)
     private static final String LARGE = "/api/city";
-    private static final String SMALL = "/api/city/partners/maps";
+    private static final String SMALL = "/api/city/people";
 
     private static final int LARGE_ANSWER = 6_000_000;            // more than the buffers on the way take
 

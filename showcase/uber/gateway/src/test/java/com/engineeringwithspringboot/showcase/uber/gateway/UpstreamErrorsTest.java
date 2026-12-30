@@ -79,7 +79,7 @@ class UpstreamErrorsTest extends EdgeTest {
     void anAnswerThatIsRubbish(String rubbish) {
         says = rubbish;
 
-        var response = get(POSITION, ADA);
+        var response = get(DRIVERS, GWEN);
 
         assertRefused(response, 502, "upstream-unavailable");
         assertThat(response.body()).contains("\"service\":\"location-service\"").doesNotContain("hello", "OpenSSH", "127.0.0.1");
