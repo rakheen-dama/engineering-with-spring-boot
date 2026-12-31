@@ -1,0 +1,104 @@
+# desks: the libraries that lend, NOT part of Dueslip. Every value that differs between environments comes from an
+# environment variable (.env.example lists them); the defaults here are production's, except addresses, which are for
+# bootRun against `run.sh infra` on this machine. No secret has a default.
+server:
+  port: ${PORT:31140}
+  shutdown: graceful
+  tomcat:
+    accept-count: 1024             # a burst of new connections waits instead of losing its first packets
+
+spring:
+  application:
+    name: desks
+  jackson:                                        # numbers are read as sent: 1.5 is not a whole number, and "12" is
+    deserialization:                               # not a number (no silent truncation); a field the request doesn't
+      accept-float-as-int: false                   # have is refused (a client's response records that should tolerate
+      fail-on-unknown-properties: true             # new fields say so: @JsonIgnoreProperties(ignoreUnknown = true))
+    mapper:
+      allow-coercion-of-scalars: false
+  threads:
+    virtual:
+      enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 10s
+  mvc:
+    problemdetails:
+      enabled: true                                # errors are RFC 9457 ProblemDetail
+  datasource:
+    url: ${DESKS_DB_URL:jdbc:postgresql://127.0.0.1:31120/desks}
+    username: ${DESKS_DB_USER:desks}
+    password: ${DESKS_DB_PASSWORD}
+    hikari:
+      maximum-pool-size: ${DESKS_DB_POOL:5}
+      connection-timeout: 1000                     # ms; then the request is answered 503
+      validation-timeout: 1000
+      data-source-properties:
+        connectTimeout: 3                          # s
+        loginTimeout: 5                            # s; else the pool would allow a new connection 1 s in all
+        socketTimeout: 30                          # s; a server that vanished without closing the connection
+        logServerErrorDetail: false                # it quotes the row
+  flyway:
+    locations: classpath:db/desks                  # not db/migration: the end-to-end test shares one classpath
+
+management:
+  server:
+    port: ${MANAGEMENT_PORT:31154}   # actuator on its own port: probes and Prometheus, never on one the gateway forwards to
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db
+  otlp:
+    metrics:
+      export:
+        enabled: false     # metrics are scraped from /actuator/prometheus; Jaeger takes traces only
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING:0.001}         # of the loans it hands in; a caller's decision is followed
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTLP_TRACES_ENDPOINT:http://127.0.0.1:31131/v1/traces}
+
+logging:
+  level:
+    org.springframework.boot.jdbc.health.DataSourceHealthIndicator: ERROR       # else a stack trace at every probe while
+    # Postgres is away
+    # Else a stack trace each for every broken connection; what fails for it says so once.
+    org.springframework.transaction.interceptor.TransactionInterceptor: "OFF"
+    org.springframework.transaction.support.TransactionTemplate: "OFF"
+    org.springframework.jdbc.support.JdbcTransactionManager: "OFF"
+    com.zaxxer.hikari.pool.ProxyConnection: ERROR
+    com.zaxxer.hikari.pool.PoolBase: ERROR
+  structured:
+    format:
+      console: ${LOG_FORMAT:ecs}                   # JSON lines with the trace id; LOG_FORMAT= for plain text
+
+springdoc:
+  api-docs:
+    enabled: ${API_DOCS_ENABLED:true}                # stated, not defaulted (springdoc warns otherwise)
+    path: /v3/api-docs
+  swagger-ui:
+    enabled: false                                 # the gateway serves one Swagger UI for every service
+
+desks:
+  demo: ${DEMO:false}                                # off: it lends nothing and has no buttons
+  dueslip-url: ${DUESLIP_URL:http://127.0.0.1:31100} # the public API, as any desk uses it
+  pass-key: ${DESK_PASS_KEY}                         # it makes its own passes; elsewhere an office tool would
+  opening-figures: ${OPENING_FIGURES:}               # the same file as loan-counter's: its titles, and their part of "ever"
+  give-up-after: 10s                                 # on an answer; longer than the gateway's 8 s
+  retry-first: ${DESKS_RETRY_FIRST:5s}               # the pause between two tries, doubled each time. compose: 2s
+  retry-most: ${DESKS_RETRY_MOST:5m}                 # compose: 10s
+
+callers:                                                 # who may call this service
+  gateway: ${GATEWAY_TO_DESKS_TOKEN}
+
+api:
+  max-body-size: ${API_MAX_BODY_SIZE:16KB}           # larger request bodies are refused with 413

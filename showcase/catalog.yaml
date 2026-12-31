@@ -71,10 +71,10 @@ apps:
     lesson_services: [gateway, view-ingest, counter-service, topk-service]
     lesson_infra: [kafka, redis, timescaledb, jaeger]
     ui_idea: "Live leaderboard per window (hour/day/all-time); view traffic generator; freshness indicator"
-    status: approved                         # 2026-12-18 by the orchestrator (user delegated); plan in .claude/worktrees until its turn
-    approved_at: 2026-12-18
+    status: building                         # approved by the user 2026-12-31 (showcase/top-k/PLAN.md, Decisions)
+    approved_at: 2026-12-31
     may_commit: true
-    source_commit: null
+    source_commit: 4cd73ef6
 
   - id: strava
     title: "Strava: record a run anywhere, follow a friend live"
