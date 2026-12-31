@@ -11,6 +11,8 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-flyway")
     implementation("org.flywaydb:flyway-database-postgresql")
     runtimeOnly("org.postgresql:postgresql")
+    // RestClient's client, instead of the JDK's, which now and then stalls on bodies of 30 KB and more (spring-framework#37905).
+    implementation("org.apache.httpcomponents.client5:httpclient5")
 
     testImplementation("org.testcontainers:testcontainers-postgresql")
     testImplementation("org.awaitility:awaitility")

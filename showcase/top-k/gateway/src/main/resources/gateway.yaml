@@ -9,6 +9,10 @@ server:
     keep-alive-timeout: 60s        # between two requests silence is no fault
     max-swallow-size: 4MB          # a body refused for its size is read to its end, so the answer arrives
     accept-count: 1024             # a burst of new connections waits instead of losing its first packets
+  compression:                     # the page's 100 rows are about 10 KB
+    enabled: true
+    mime-types: [application/json, text/csv]
+    min-response-size: 2KB
 
 spring:
   application:
@@ -33,7 +37,7 @@ spring:
   http:
     clients:                                       # every routed call; none is retried at the edge
       connect-timeout: 2s                          # longer than TCP's first retransmission (1 s)
-      read-timeout: 5s
+      read-timeout: 5s                             # each service has its own: gateway.services.*.read-timeout
   cloud:
     gateway:
       server:
@@ -69,6 +73,10 @@ management:
           endpoint: ${OTLP_TRACES_ENDPOINT:http://127.0.0.1:31131/v1/traces}
 
 logging:
+  level:
+    # At INFO they write down a header they can't read, whole: a desk's pass, a caller token (contracts/desk-pass.md).
+    org.apache.coyote.http11.Http11Processor: WARN
+    org.apache.tomcat.util.http.parser.Cookie: WARN
   structured:
     format:
       console: ${LOG_FORMAT:ecs}                   # JSON lines with the trace id; LOG_FORMAT= for plain text
@@ -79,7 +87,7 @@ springdoc:
     path: /api/docs/gateway
   swagger-ui:
     enabled: ${SWAGGER_UI_ENABLED:true}
-    path: /swagger-ui.html
+    path: /swagger-ui.html                           # its list of services: DocsList
 
 gateway:
   demo: ${DEMO:false}                                # the stand-in's screen and /api/demo/**. compose: true
@@ -108,6 +116,11 @@ gateway:
   lesson-url: ${LESSON_URL:https://github.com/rakheen-dama/engineering-with-spring-boot/tree/main/system-designs/top-k}
 
 api:
-  max-body-size: ${API_MAX_BODY_SIZE:64KB}           # larger request bodies are refused with 413
-  max-concurrent-handing-in: ${API_MAX_CONCURRENT_HANDING_IN:120}   # counted apart, so a burst of desks can't blank the
-  max-concurrent-reading: ${API_MAX_CONCURRENT_READING:120}         # board; one more is refused, 503 busy
+  max-body-size: ${API_MAX_BODY_SIZE:64KB}           # larger request bodies are refused with 413 (BodyLimit)
+  # Requests at once, counted apart so that a burst of desks can't blank the board; one more is refused, 503 busy (Places).
+  max-concurrent-handing-in: ${API_MAX_CONCURRENT_HANDING_IN:120}
+  max-concurrent-reading: ${API_MAX_CONCURRENT_READING:120}
+  max-concurrent-demo: ${API_MAX_CONCURRENT_DEMO:20}
+  max-concurrent-requests: ${API_MAX_CONCURRENT_REQUESTS:400}   # those and all others, the page's files for one (RequestLimit)
+  max-body-time: 6s                                  # waiting for a body, all in all (SlowCallers)
+  max-answer-time: 8s                                # from an answer's first byte to its last
