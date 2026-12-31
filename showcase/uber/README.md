@@ -212,7 +212,7 @@ All on 127.0.0.1.
 | postgres | 512m | – | 163 MiB | 228 MiB | 281 MiB |
 | kafka | 768m | 384m | 356 MiB | 416 MiB | 428 MiB |
 | redis x3 | 3 × 96m | – | 35 MiB | 37 MiB | 39 MiB |
-| temporal | 512m | – | 74 MiB | 134 MiB | 209 MiB |
+| temporal | 512m | – | 74 MiB | 134 MiB | 349 MiB, after 7,600 searches |
 | temporal-ui | 128m | – | 8 MiB | 10 MiB | 11 MiB |
 | jaeger | 384m | – | 14 MiB | 47 MiB | 150 MiB |
 | **Total** | **5 GiB of limits** | | **1.7 GiB** | **2.3 GiB** | |
@@ -268,6 +268,7 @@ everything. The user journeys are Playwright specs in [`qa/`](qa/README.md), fro
 - matching-service's log says that Temporal is back when somebody next asks whether the service is ready. Under Compose that is only `run.sh`, QA or `/api/system/health`; until then a second outage
   isn't a line of its own.
 - Jaeger keeps the newest 5,000 traces. The phones' pings and polls of the city's drivers aren't traced.
+- Temporal's memory grows with the number of searches: about 17 KB each with the limit on its cache (`temporal/dynamicconfig.yaml`; 100 KB without it), so its 512 MiB would last for some 17,000 searches (an estimate). The rest of the cause isn't known. A restart frees it, and searches go on after one.
 - Temporal writes an `ERROR` about `namespaces_pkey` into Postgres' log at every start, and warns that it has no authorizer. Both are harmless here.
 
 ## Lesson and sources

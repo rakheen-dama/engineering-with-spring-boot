@@ -83,5 +83,7 @@ class TraceTest {
         assertThat(WORLD.location.calls()).isNotEmpty().allSatisfy(call -> assertThat(call.traceparent()).contains(RIDERS));
         assertThat(spans.getFinishedSpanItems()).extracting(SpanData::getName).contains("StartWorkflow:MatchWorkflow", "RunActivity:Offer");
         assertThat(spans.getFinishedSpanItems()).extracting(s -> s.getAttributes().toString()).noneMatch(a -> a.contains("test-token"));
+        assertThat(spans.getFinishedSpanItems()).extracting(s -> s.getAttributes().toString()).as("where the rider is")
+                .anyMatch(a -> a.contains("/internal/drivers/nearby")).noneMatch(a -> a.contains("28.0473"));
     }
 }

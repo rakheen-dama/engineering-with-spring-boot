@@ -48,10 +48,15 @@ export function useRider() {
 
   // A ride under way is there at once, whatever this page knew.
   const open = useRef(false);
-  useRepeat(async (again) => {
+  const lookForRide = useRepeat(async (again) => {
     try {
       const { ride, serverTime } = await client.get<CurrentRide>("/api/rides/current", again);
-      if (ride) hear({ ...ride, serverTime, facts: [] });
+      if (ride) {
+        hear({ ...ride, serverTime, facts: [] });
+        // Asked for from here, and the answer got lost: this is it.
+        asking.drop();
+        setFare(null);
+      }
       open.current = true;
       setOpened(true);
       answered();
@@ -112,7 +117,12 @@ export function useRider() {
           setFare(null);
           setNote({ text: "You already have a ride. Here it is.", status: known.current?.ride.status });
         } else if (e.code === "fare-expired" || e.code === "not-found") setFare({ ...fare, endsAt: performance.now() });
-        else throw e;
+        else {
+          // Not answered isn't refused: there may be a ride.
+          open.current = false;
+          void lookForRide();
+          throw e;
+        }
       }
     });
 

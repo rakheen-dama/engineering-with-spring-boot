@@ -47,7 +47,11 @@ export const heard: { by: (line: string, method: string) => void } = { by: () =>
 function open({ as, method, path, body, headers = {}, seconds = 10 }: Call): { call: ClientRequest; text: string; answer: Promise<Answer> } {
   const text = body === undefined ? "" : JSON.stringify(body);
   const given = { ...(as ? { "X-Acting-As": as } : {}), ...(text ? { "Content-Type": "application/json", "Content-Length": String(Buffer.byteLength(text)) } : {}), ...headers };
-  const call = request(new URL(path, BASE_URL), { method, headers: given, signal: AbortSignal.timeout(seconds * 1000), agent: false });
+  // Looking up "localhost" took 5 s now and then on macOS: a request that was half sent meanwhile was rightly given up by the gateway (408).
+  const to = new URL(path, BASE_URL);
+  const host = to.host;
+  if (to.hostname === "localhost") to.hostname = "127.0.0.1"; // where compose.yaml publishes the port
+  const call = request(to, { method, headers: { Host: host, ...given }, signal: AbortSignal.timeout(seconds * 1000), agent: false });
   const answer = new Promise<Answer>((resolve, reject) => {
     call.on("error", (e) => reject(new Error(`${method} ${path}: no answer (${e.message})`)));
     call.on("response", (response) => {

@@ -79,6 +79,15 @@ class TracesTest extends EdgeTest {
         assertThat(FINISHED).filteredOn(span -> span.getKind() == SpanKind.SERVER).as("recorded once").hasSize(1);
     }
 
+    @Test
+    void whereSomebodyLooksIsNotInTheTrace() {
+        assertThat(get(DRIVERS + "?lat=-26.2041&lng=28.4882&radiusMetres=2000", GWEN).statusCode()).isEqualTo(200);
+
+        assertThat(served().toString()).contains(DRIVERS);
+        assertThat(FINISHED).filteredOn(span -> span.getKind() == SpanKind.CLIENT).hasSize(1)
+                .allSatisfy(span -> assertThat(span.getAttributes().toString()).contains(DRIVERS).doesNotContain("26.2041", "28.4882"));
+    }
+
     /** run.sh, the dashboard and the UI ask every few seconds, and Jaeger keeps the newest traces only. */
     @Test
     void askingForTheSystemsHealthLeavesNoTrace() {

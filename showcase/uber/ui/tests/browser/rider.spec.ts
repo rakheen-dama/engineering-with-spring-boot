@@ -57,6 +57,22 @@ test("the answer to a request is lost: the app asks again by itself with the sam
   await expect(ada.by("fact-search").getByRole("link")).toHaveAttribute("href", `http://localhost:31127/namespaces/kerbline/workflows/ride-${mock.last().rideId}`);
 });
 
+test("no answer to a request at all: the app goes on looking, and shows the ride that is there without a press", async ({ meet, mock }) => {
+  const ada = await meet("/", "ada");
+  await ada.plan(HOME, WORK);
+  mock.instead = ({ path }) => (path.startsWith("/api/rides") ? "lost" : undefined);
+  await ada.by("request").click();
+  await expect.poll(() => mock.of("POST", "/api/rides").length).toBe(4);
+  await expect(ada.by("request")).toBeEnabled();
+  await expect(ada.by("ride")).toHaveCount(0);
+  mock.instead = null;
+  await expect(ada.by("ride")).toHaveAttribute("data-ride", mock.last().rideId, { timeout: 4_000 });
+  expect(mock.of("POST", "/api/rides"), "nothing was pressed or sent again").toHaveLength(4);
+  await ada.by("cancel").click();
+  await expect(ada.by("ride")).toHaveAttribute("data-status", "CANCELLED");
+  await expect(ada.by("request"), "the price of that ride is used up").toHaveCount(0);
+});
+
 test("another tab asks with a price of its own: it gets the ride that is there; so does a page that is opened again", async ({ meet, mock }) => {
   const ada = await meet("/", "ada");
   const other = await ada.page.context().newPage();

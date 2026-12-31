@@ -1,3 +1,8 @@
-# Settings the Temporal server reads while it runs. The file has to exist; this one says what is the default anyway.
+# Settings of the Temporal server. The first says what is the default anyway.
 limit.maxIDLength:
   - value: 255
+# How many workflows (up to two entries for each) the history service keeps in memory, for an hour, also those that are over. The default,
+# 128,000, isn't reached before the container's 512 MiB are: 1,000 searches take up to 100 MiB. What isn't kept is read from Postgres.
+# Read only when the server starts.
+history.hostLevelCacheMaxSize:
+  - value: 2000

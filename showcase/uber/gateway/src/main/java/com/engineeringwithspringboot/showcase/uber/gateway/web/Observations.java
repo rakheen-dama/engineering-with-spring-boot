@@ -1,8 +1,13 @@
 package com.engineeringwithspringboot.showcase.uber.gateway.web;
 
+import io.micrometer.common.KeyValue;
 import io.micrometer.observation.ObservationPredicate;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.client.observation.ClientHttpObservationDocumentation.HighCardinalityKeyNames;
+import org.springframework.http.client.observation.ClientRequestObservationContext;
+import org.springframework.http.client.observation.ClientRequestObservationConvention;
+import org.springframework.http.client.observation.DefaultClientRequestObservationConvention;
 import org.springframework.http.server.observation.ServerRequestObservationContext;
 
 /**
@@ -20,5 +25,18 @@ class Observations {
 
     private static boolean askingForHealth(String path) {
         return path.startsWith("/actuator") || path.equals(SystemController.HEALTH);
+    }
+
+    /** Without the query: the dispatcher's map asks with a place in it. */
+    @Bean
+    ClientRequestObservationConvention addressesWithoutQuery() {
+        return new DefaultClientRequestObservationConvention() {
+            @Override
+            protected KeyValue requestUri(ClientRequestObservationContext context) {
+                var whole = super.requestUri(context).getValue();
+                int query = whole.indexOf('?');
+                return KeyValue.of(HighCardinalityKeyNames.HTTP_URL, query < 0 ? whole : whole.substring(0, query));
+            }
+        };
     }
 }
