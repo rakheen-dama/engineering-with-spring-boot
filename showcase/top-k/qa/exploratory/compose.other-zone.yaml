@@ -1,0 +1,5 @@
+# For change-of-day.ts: the network in another time zone, on a stack without data (loan-counter refuses to change it later).
+services:
+  loan-counter:
+    environment:
+      NETWORK_TIME_ZONE: ${QA_ZONE:?for example Etc/GMT-5}

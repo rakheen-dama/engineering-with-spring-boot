@@ -8,6 +8,7 @@ const reports = `reports/${process.env.QA_RUN ?? `${new Date().toISOString().sli
 
 export default defineConfig({
   testDir: "./journeys",
+  globalSetup: "./support/ready.ts",
   metadata: { reports },
   fullyParallel: false,
   workers: 1, // journeys share one running app and stop parts of it
@@ -20,5 +21,6 @@ export default defineConfig({
     ["html", { outputFolder: `${reports}/html`, open: "never" }],
     ["json", { outputFile: `${reports}/results.json` }],
   ],
-  use: { baseURL: BASE_URL, screenshot: "on", video: "on", trace: "retain-on-failure" },
+  // Every page is a context of its own, with a video and a picture at the end: support/fixtures.ts makes them.
+  use: { baseURL: BASE_URL, trace: "retain-on-failure" },
 });
