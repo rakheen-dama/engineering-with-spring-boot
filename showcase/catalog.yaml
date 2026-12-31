@@ -97,7 +97,7 @@ apps:
     ui_idea: "The browser as the rider's and the driver's phone: price, search, offer with a countdown; dispatch map with regions and searches"
     status: deploy-plan                      # first pass done 2026-12-31: 8/8 on Compose (qa/QA.md); k3d, Helm and DEPLOYMENT.md come in the second pass
     approved_at: 2026-12-30
-    may_commit: true                         # 2026-12-30: local checkpoints on showcase/uber; pushing and a PR are not agreed yet
+    may_commit: true
     source_commit: f33bf034
 
   - id: news-aggregator
