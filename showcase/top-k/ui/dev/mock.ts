@@ -84,6 +84,8 @@ export class Mock {
   comparing = { ms: 1200, end: null as Partial<Comparison> | null };
   /** An answer instead of the mock's; "lost": it was done, and the connection breaks; "silence": nobody answers. */
   instead: ((asked: { method: string; path: string }) => Instead) | null = null;
+  /** A call waits here before it is done. */
+  before: ((asked: { method: string; path: string; body: unknown }) => Promise<void> | undefined) | null = null;
   /** A call waits here after it was done, before it is answered. */
   hold: ((asked: { method: string; path: string }) => Promise<void> | undefined) | null = null;
 
@@ -325,6 +327,7 @@ export class Mock {
     let json: unknown;
     const instead = this.instead?.({ method, path: raw });
     if (instead === "silence") return;
+    await this.before?.({ method, path: raw, body });
     try {
       if (instead && instead !== "lost") throw new Refused(instead.status, instead.code);
       const answer = this.route(method, url, body);

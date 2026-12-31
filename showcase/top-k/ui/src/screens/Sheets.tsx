@@ -11,11 +11,12 @@ import type { Kind, Sheet, SheetHead, Sheets } from "../logic/types";
 const GROUPS: [Kind, string][] = [["day", "Days"], ["month", "Months"], ["hour", "Hours"]];
 const FIRST = 100;
 const ALL = 1000;
+const sheetPath = (kind: Kind, id: string, limit: number) => `/v1/sheets/${kind}/${id}?limit=${limit}`;
 
 /** What is over: closed hours, days and months. */
 export function SheetsScreen({ open }: { open: { kind: Kind; id: string } | null }) {
-  const view = useWatch<Sheets>("/v1/sheets");
-  const { data, offline } = view;
+  const view = useWatch<Sheets>("sheets", "/v1/sheets");
+  const { data, offline, stale } = view;
   useFacts();
   useTitle("Sheets");
   return (
@@ -28,7 +29,7 @@ export function SheetsScreen({ open }: { open: { kind: Kind; id: string } | null
         {data || offline ? <Freshness shown={offline ? "offline" : data!.state} figures={data} waking={view.waking} /> : <p className="late text-muted-foreground">Asking for the sheets.</p>}
       </div>
       <div className="mt-5 grid gap-x-12 gap-y-8 lg:grid-cols-[minmax(20rem,1fr)_2.2fr]">
-        <nav aria-label="Sheets" className={cn("min-w-0 space-y-6", open && "max-lg:hidden", offline && "dimmed")}>
+        <nav aria-label="Sheets" className={cn("min-w-0 space-y-6", open && "max-lg:hidden", stale && "dimmed")}>
           {data && data.sheets.length === 0 && <Quiet testId="no-sheets">No hour has closed yet since counting began. The first sheet comes with the next full hour.</Quiet>}
           {data && GROUPS.map(([kind, name]) => {
             const sheets = data.sheets.filter((s) => s.kind === kind);
@@ -67,8 +68,8 @@ function Entry({ sheet: s, zone, open }: { sheet: SheetHead; zone: string; open:
 
 function OpenSheet({ kind, id }: { kind: Kind; id: string }) {
   const [limit, setLimit] = useState(FIRST);
-  const view = useWatch<Sheet>(`/v1/sheets/${kind}/${id}?limit=${limit}`);
-  const { data, offline, error } = view;
+  const view = useWatch<Sheet>("sheets", sheetPath(kind, id, limit));
+  const { data, offline, stale, error } = view;
   const back = <Link to="/sheets" data-testid="sheets-back" className={cn(textLink, "inline-block py-1 lg:hidden")}>All sheets</Link>;
   if (error?.status === 404) return <div className="space-y-4">{back}<Notice tone="info" testId="sheet-gone">There is no such sheet. Kept are the last 24 hours, 8 days and 2 months that are over.</Notice></div>;
   if (!data) return <div className="space-y-4">{back}{offline ? <Notice testId="sheet-failed">Can’t reach this sheet. The page keeps asking.</Notice> : <Quiet className="late">Asking for this sheet.</Quiet>}</div>;
@@ -77,21 +78,21 @@ function OpenSheet({ kind, id }: { kind: Kind; id: string }) {
     <article data-testid="sheet" data-kind={s.kind} data-id={s.id} {...attributes(s)} className="space-y-5">
       {back}
       <header className="border bg-card px-4 py-4 sm:px-6 sm:py-5">
-        <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+        <div className={cn("flex flex-wrap items-start justify-between gap-x-6 gap-y-3", stale && "dimmed")}>
           <h2 className="min-w-0 font-book text-2xl leading-tight font-semibold sm:text-3xl">{sheetName(s.kind, s.zone, s.start, s.end)}</h2>
           <Stamp testId="sheet-status" status={s.status} openUntilDay={s.openUntilDay} className="text-lg" />
         </div>
-        <p className="mt-3 text-lg tabular-nums"><span className="font-semibold">{count(s.loans, "loan")}</span>, {s.cameInLater === 0 ? "none of them handed in later" : `${number(s.cameInLater)} of them handed in after this ${s.kind} was over`}</p>
-        <p className="mt-1 max-w-prose text-muted-foreground">{EXPLAINED[s.status](s)}</p>
+        <p className={cn("mt-3 text-lg tabular-nums", stale && "dimmed")}><span className="font-semibold">{count(s.loans, "loan")}</span>, {s.cameInLater === 0 ? "none of them handed in later" : `${number(s.cameInLater)} of them handed in after this ${s.kind} was over`}</p>
+        <p className={cn("mt-1 max-w-prose text-muted-foreground", stale && "dimmed")}>{EXPLAINED[s.status](s)}</p>
         <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-3">
           <a data-testid="sheet-csv" href={`/v1/sheets/${s.kind}/${s.id}/csv`} download className={cn(focusRing, "inline-flex min-h-11 items-center gap-2 rounded-md border border-ink bg-ink px-4 font-medium text-on-ink hover:brightness-110")}><Download className="size-4" aria-hidden />Download as CSV</a>
-          {/* While it hasn't changed, a sheet's own time is the list's. */}
-          <Freshness testId="sheet-freshness" shown={offline ? "offline" : s.state} figures={s} waking={view.waking} className="text-sm lg:hidden" />
+          {/* While all is well, a sheet's own time is the list's, and that is beside it from 1024 px on. */}
+          <Freshness testId="sheet-freshness" shown={offline ? "offline" : s.state} figures={s} waking={view.waking} className={cn("text-sm", !stale && "lg:hidden")} />
         </div>
       </header>
-      <div className={cn(offline && "dimmed")}>
+      <div className={cn(stale && "dimmed")}>
         {s.titles.length === 0 ? <Quiet testId="sheet-empty">No loan of this {s.kind} was counted.</Quiet> : <Titles sheet={s} />}
-        {limit === FIRST && s.titles.length === FIRST && <Button data-testid="sheet-all" className="mt-5" onClick={() => setLimit(ALL)}>Show every listed title</Button>}
+        {s.titles.length === FIRST && view.path !== sheetPath(kind, id, ALL) && <Button data-testid="sheet-all" className="mt-5" busy={limit === ALL} disabled={limit === ALL} onClick={() => setLimit(ALL)}>Show every listed title</Button>}
         {s.titles.length === ALL && <Quiet className="mt-4">A sheet lists its first 1,000 titles.</Quiet>}
       </div>
     </article>

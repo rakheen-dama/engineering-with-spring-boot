@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Failure } from "../../src/logic/http.ts";
-import { Watch, type Clock } from "../../src/logic/watch.ts";
+import { Memory, Watch, type Clock } from "../../src/logic/watch.ts";
 
 // contracts/freshness.md, "Asking", with a clock that only the test moves.
 interface Answer { revision: number; path?: string }
 interface Asked { path: string; at: number; signal: AbortSignal; answer: (a: Answer) => Promise<void>; fail: (status: number, code?: string) => Promise<void> }
 const settled = () => new Promise<void>((r) => setImmediate(r));
 
-function world(stay = false) {
+function world(stay = false, memory = new Memory()) {
   let now = 0;
   let timers: { at: number; then: () => void }[] = [];
   const clock: Clock = {
@@ -22,7 +22,7 @@ function world(stay = false) {
   const asked: Asked[] = [];
   const watch = new Watch<Answer>((path, signal) => new Promise((resolve, reject) => asked.push({
     path, signal, at: now, answer: (a) => (resolve(a), settled()), fail: (status, code) => (reject(new Failure(status, { code })), settled()),
-  })), { clock, stay, pause: () => 2000 });
+  })), { clock, stay, memory, pause: () => 2000 });
   const pass = async (ms: number) => {
     now += ms;
     const due = timers.filter((t) => t.at <= now);
@@ -163,4 +163,53 @@ test("stopped: nothing is asked and nothing is shown", async () => {
   await asked[0].answer({ revision: 1 });
   await pass(60_000);
   assert.deepEqual([watch.view.data, asked.length], [null, 1]);
+});
+
+test("shown again with a question still open, its figures are old too", async () => {
+  const { watch, asked, pass } = world();
+  watch.point("/a");
+  await asked[0].answer({ revision: 1 });
+  await pass(2000);
+  watch.hide();
+  watch.show();
+  assert.deepEqual([asked.length, watch.view.waking], [2, true]);
+});
+
+test("another watch of the same page knows the last figures, and the revision they had", async () => {
+  const memory = new Memory();
+  const before = world(false, memory);
+  before.watch.point("/a");
+  await before.asked[0].answer({ revision: 9 });
+  before.watch.point(null);
+  const { watch, asked, pass } = world(false, memory);
+  watch.point("/a");
+  assert.deepEqual([watch.view.data?.revision, watch.view.waking], [9, true], "there at once, but nothing calls them live");
+  await asked[0].answer({ revision: 8 });
+  assert.deepEqual([watch.view.data?.revision, watch.view.offline], [9, true]);
+  await pass(2000);
+  await asked[1].answer({ revision: 10 });
+  assert.deepEqual([watch.view.data?.revision, watch.view.offline, watch.view.waking], [10, false, false]);
+});
+
+test("more of the same thing: what is shown stays if it can't be had, and an older one is refused", async () => {
+  const { watch, asked, pass } = world();
+  watch.point("/a?limit=100");
+  await asked[0].answer({ revision: 5 });
+  watch.point("/a?limit=1000");
+  await asked[1].fail(502);
+  assert.deepEqual([watch.view.path, watch.view.data?.revision, watch.view.offline], ["/a?limit=100", 5, true]);
+  await pass(2000);
+  await asked[2].answer({ revision: 4 });
+  assert.deepEqual([watch.view.data?.revision, watch.view.offline], [5, true]);
+  await pass(2000);
+  await asked[3].answer({ revision: 5 });
+  assert.deepEqual([watch.view.path, watch.view.offline], ["/a?limit=1000", false]);
+});
+
+test("the memory forgets old figures, never how new they were", () => {
+  const memory = new Memory(2);
+  for (const n of [1, 2, 3]) memory.keep(`/${n}`, { revision: n });
+  assert.equal(memory.last("/1"), null);
+  assert.equal(memory.newest("/1"), 1);
+  assert.deepEqual(memory.last("/3"), { path: "/3", data: { revision: 3 } });
 });

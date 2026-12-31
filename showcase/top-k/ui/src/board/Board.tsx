@@ -16,7 +16,7 @@ export const boardPath = (window: Window) => `/v1/board/${window}`;
 const windowOf = (path: string | null) => WINDOWS.find((w) => boardPath(w) === path) ?? null;
 
 export function BoardScreen({ window, title }: { window: Window; title: string | null }) {
-  const view = useWatch<Figures>(boardPath(window));
+  const view = useWatch<Figures>("board", boardPath(window));
   // The tab follows the figures: until the next window has answered, the one that is shown stays chosen.
   const shown = windowOf(view.path) ?? window;
   useTitle(HEADINGS[shown]);
@@ -61,24 +61,24 @@ export function Lines({ view, shown, className }: { view: View<Figures>; shown: 
 
 const NOBODY: Record<Window, string> = { "last-60-minutes": "No loan of the last 60 minutes has been counted.", today: "No loan of this day has been counted yet.", "this-month": "No loan of this month has been counted yet.", ever: "No loan has been counted yet." };
 
-export function List({ view: { data, offline }, shown, title, wall = false }: { view: View<Figures>; shown: Window; title: string | null; wall?: boolean }) {
+export function List({ view: { data, offline, stale }, shown, title, wall = false }: { view: View<Figures> & { stale: boolean }; shown: Window; title: string | null; wall?: boolean }) {
   if (!data) return offline ? <Quiet testId="no-figures" className="py-8">This page hasn’t had the figures for “{TABS[shown]}” yet. It keeps asking, and shows them as soon as there is an answer.</Quiet> : null;
   return (
     <section data-testid="board" aria-label={HEADINGS[shown]} data-window={data.window} data-revision={data.revision} data-counted-up-to={data.countedUpTo} data-start={data.start ?? ""} data-loans={data.loans} className={wall ? "flex min-h-0 flex-1 flex-col" : undefined}>
-      {!wall && <ReadOut data={data} offline={offline} />}
+      {!wall && <ReadOut data={data} stale={stale} />}
       {data.titles.length === 0 && <Quiet testId="nobody" className="py-8 text-lg">{NOBODY[data.window]}</Quiet>}
-      <Rows key={data.window} titles={data.titles} window={data.window} open={title} wall={wall} dimmed={offline} />
+      <Rows key={data.window} titles={data.titles} window={data.window} open={title} wall={wall} dimmed={stale} />
     </section>
   );
 }
 
 /** For who listens: the board says nothing by itself, and its first five when asked. */
-function ReadOut({ data, offline }: { data: Figures; offline: boolean }) {
+function ReadOut({ data, stale }: { data: Figures; stale: boolean }) {
   const [said, say] = useState("");
   return (
     <div className="relative">
       <button type="button" data-testid="read-out" className={cn(textLink, "sr-only focus:not-sr-only focus:absolute focus:z-10 focus:bg-card focus:px-3 focus:py-1")}
-        onClick={() => say(`${offline ? "The last figures we have. " : ""}${HEADINGS[data.window]}: ${data.titles.slice(0, 5).map((t) => `${t.rank}, ${nameOf(t)}, ${count(t.loans, "loan")}`).join("; ") || "nothing"}.`)}>
+        onClick={() => say(`${stale ? "The last figures we have. " : ""}${HEADINGS[data.window]}: ${data.titles.slice(0, 5).map((t) => `${t.rank}, ${nameOf(t)}, ${count(t.loans, "loan")}`).join("; ") || "nothing"}.`)}>
         Read out the first five
       </button>
       <p role="status" className="sr-only">{said}</p>
@@ -111,7 +111,7 @@ const WALL_MS = 15_000;
 
 /** The hall's big screen: no page around it, and the next window every 15 s. */
 export function Wall({ window }: { window: Window }) {
-  const view = useWatch<Figures>(boardPath(window), true);
+  const view = useWatch<Figures>("board", boardPath(window), true);
   const shown = windowOf(view.path) ?? window;
   const [going, setGoing] = useState(true);
   const [awake, setAwake] = useState(false);

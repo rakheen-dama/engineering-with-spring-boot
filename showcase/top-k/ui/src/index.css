@@ -146,6 +146,9 @@ a.line.small:hover, a.line.small[aria-current] { background: var(--surface-muted
 
 .stamp { display: inline-block; border: 2px solid currentColor; border-radius: 3px; padding: 0.05em 0.5em; font-weight: 600; white-space: nowrap; }
 
+/* What gets the focus is scrolled out from behind the bars, and from behind the open drawer. */
+html { scroll-padding-block: calc(var(--top) + 0.5rem) calc(var(--bar) + var(--drawer) + 0.5rem); }
+
 html:has(dialog:modal) { overflow: hidden; }
 
 /* Only if it takes long enough to wonder. */

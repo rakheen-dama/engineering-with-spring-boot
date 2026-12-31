@@ -5,38 +5,61 @@ import { Button, focusRing, Notice, Page, Quiet } from "../app/components";
 import { useTitle } from "../app/meta";
 import { count, number } from "../logic/freshness";
 import { Failure } from "../logic/http";
-import { insist } from "../logic/insist";
+import { LastWins } from "../logic/last";
 import type { ComparedWindow, Comparison, Desks as Standing } from "../logic/types";
 import { TABS } from "../logic/windows";
 
-/** The stand-in's buttons. It plays forty branches and a van, and keeps books of its own. */
-export function Desks() {
-  const view = useWatch<Standing>("/api/demo/desks");
-  const { data, offline, take } = view;
-  const [busy, setBusy] = useState<string | null>(null);
-  const running = useRef(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  useFacts();
-  useTitle("The desks");
+type Path = "lending" | "van" | "line" | "lost-answers" | "comparison";
 
-  /** `once`: doing it twice would be something else, so a lost answer isn't asked for again. */
-  const press = (name: string, method: "PUT" | "POST", path: string, body?: unknown) => async () => {
-    if (running.current) return;
-    running.current = true;
+/**
+ * One thing that buttons change, with what is under way and what went wrong. Different things don't wait for each other.
+ * Of two that change the same thing, the last press wins.
+ */
+function useThing(path: Path, take: (now: Standing) => void) {
+  const [things] = useState(() => new LastWins());
+  const [busy, setBusy] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const run = async (name: string, act: () => Promise<boolean>) => {
     setBusy(name);
     setProblem(null);
-    const ask = () => send<Standing>(method, `/api/demo/${path}`, body);
     try {
-      take(await (method === "PUT" ? insist(ask) : ask()));
+      if (await act()) setBusy(null);
     } catch (e) {
-      const lost = e instanceof Failure && e.unknown;
-      setProblem(lost ? `The desks aren’t answering.${method === "POST" ? " It may have been done all the same: look below before you press again." : " Nothing may have changed. Press again in a moment."}` : e instanceof Error ? e.message : "Something went wrong on this page.");
-    } finally {
-      running.current = false;
       setBusy(null);
+      setProblem(wrong(name, e));
     }
   };
-  const act = { busy, press };
+  return {
+    busy, problem,
+    /** As often as somebody likes, and again if the answer got lost. */
+    set: (name: string, body: unknown) => () => run(name, () => things.press(() => send<Standing>("PUT", `/api/demo/${path}`, body), take)),
+    /** Doing it twice would be something else: a lost answer isn't asked for again, and its button is off meanwhile. */
+    once: (name: string, body?: unknown) => () => run(name, async () => {
+      take(await send<Standing>("POST", `/api/demo/${path}`, body));
+      return true;
+    }),
+  };
+}
+type Thing = ReturnType<typeof useThing>;
+
+function wrong(name: string, e: unknown) {
+  if (!(e instanceof Failure)) return "Something went wrong on this page.";
+  if (e.code === "busy") return `“${name}” wasn’t done: too much at once. Press it again in a moment.`;
+  return e.status === 0 || e.status >= 500 ? `No answer came to “${name}”. It may have been done all the same: look at how things stand before you press again.` : e.message;
+}
+
+/** The stand-in's buttons. It plays forty branches and a van, and keeps books of its own. */
+export function Desks() {
+  const view = useWatch<Standing>("desks", "/api/demo/desks");
+  const { data, offline, stale } = view;
+  const known = useRef(data);
+  known.current = data;
+  // Two things may be answered in another order than they were done.
+  const take = (now: Standing) => {
+    if (!known.current || now.serverTime >= known.current.serverTime) view.take(now);
+  };
+  useFacts();
+  useTitle("The desks");
 
   return (
     <div>
@@ -45,20 +68,20 @@ export function Desks() {
         <h1 className="font-book text-2xl leading-tight font-semibold sm:text-3xl">The desks</h1>
         <Quiet className="mt-1">Forty branches and a van lend books and hand their loans in at Dueslip’s front door. They keep their own books, so that the two can be compared.</Quiet>
         <div className="mt-4 min-h-14 space-y-3">
-          {offline ? <Notice testId="desks-offline">The desks aren’t answering.{data ? " Below is how things stood last." : " This page keeps asking."}</Notice> : problem ? <Notice testId="desks-problem">{problem}</Notice> : data && <p data-testid="desks-now" className="max-w-prose">{now(data)}</p>}
+          {offline ? <Notice testId="desks-offline">The desks aren’t answering.{data ? " Below is how things stood last." : " This page keeps asking."}</Notice> : data && <p data-testid="desks-now" className={cn("max-w-prose", stale && "dimmed")}>{now(data)}</p>}
         </div>
         {!data && !offline && <Quiet className="late mt-4">Asking the desks.</Quiet>}
         {data && (
-          <div className={cn("mt-4 grid items-start gap-x-14 gap-y-10 lg:grid-cols-[1fr_1fr]", offline && "dimmed")}>
+          <div className={cn("mt-4 grid items-start gap-x-14 gap-y-10 lg:grid-cols-[1fr_1fr]", stale && "dimmed")}>
             <div className="divide-y border-y">
-              <Lending data={data} {...act} />
-              <Van data={data} {...act} />
-              <Line data={data} {...act} />
-              <Lose data={data} {...act} />
+              <Lending data={data} take={take} />
+              <Van data={data} take={take} />
+              <Line data={data} take={take} />
+              <Lose data={data} take={take} />
             </div>
             <div className="space-y-8">
               <Books data={data} />
-              <Compare data={data} {...act} />
+              <Compare data={data} take={take} />
             </div>
           </div>
         )}
@@ -69,12 +92,19 @@ export function Desks() {
 
 const now = (d: Standing) => (!d.ready ? "The desks are handing in the loans of the last days. That happens once." : d.lending.loansPerSecond === 0 ? "Nobody is lending." : `The desks are lending ${count(d.lending.loansPerSecond, "book")} a second.`);
 
-interface Acts { data: Standing; busy: string | null; press: (name: string, method: "PUT" | "POST", path: string, body?: unknown) => () => Promise<void> }
+interface Acts { data: Standing; take: (now: Standing) => void }
 
-const Part = ({ name, state, children }: { name: string; state: ReactNode; children: ReactNode }) => (
+const Under = ({ thing: { busy, problem } }: { thing: Thing }) => (
+  <>
+    {busy && <p role="status" data-testid="desks-pending" className="late basis-full text-sm text-muted-foreground">“{busy}” is on its way to the desks.</p>}
+    {problem && <div className="basis-full"><Notice testId="desks-problem">{problem}</Notice></div>}
+  </>
+);
+
+const Part = ({ name, state, thing, children }: { name: string; state: ReactNode; thing: Thing; children: ReactNode }) => (
   <section className="space-y-3 py-5">
     <div><h2 className="font-semibold">{name}</h2><p className="text-muted-foreground tabular-nums">{state}</p></div>
-    <div className="flex flex-wrap items-end gap-3">{children}</div>
+    <div className="flex flex-wrap items-end gap-3">{children}<Under thing={thing} /></div>
   </section>
 );
 
@@ -96,41 +126,45 @@ function NumberField({ label, testId, field }: { label: string; testId: string; 
   );
 }
 
-function Lending({ data, busy, press }: Acts) {
+function Lending({ data, take }: Acts) {
+  const thing = useThing("lending", take);
   const rate = useNumber(200, 0, 2000);
   return (
-    <Part name="Lending" state={data.lending.loansPerSecond === 0 ? "Stopped. What is waiting is still handed in." : `${count(data.lending.loansPerSecond, "book")} a second, over all desks`}>
+    <Part name="Lending" thing={thing} state={data.lending.loansPerSecond === 0 ? "Stopped. What is waiting is still handed in." : `${count(data.lending.loansPerSecond, "book")} a second, over all desks`}>
       <NumberField label="Books a second" testId="lend-rate" field={rate} />
-      <Button strong data-testid="lend-start" disabled={rate.value === null} busy={busy === "start"} onClick={press("start", "PUT", "lending", { loansPerSecond: rate.value })}>Start lending</Button>
-      <Button data-testid="lend-stop" busy={busy === "stop"} onClick={press("stop", "PUT", "lending", { loansPerSecond: 0 })}>Stop lending</Button>
+      <Button strong data-testid="lend-start" disabled={rate.value === null} busy={thing.busy === "Start lending"} onClick={thing.set("Start lending", { loansPerSecond: rate.value })}>Start lending</Button>
+      <Button data-testid="lend-stop" busy={thing.busy === "Stop lending"} onClick={thing.set("Stop lending", { loansPerSecond: 0 })}>Stop lending</Button>
     </Part>
   );
 }
 
-function Van({ data: { van }, busy, press }: Acts) {
+function Van({ data: { van }, take }: Acts) {
+  const thing = useThing("van", take);
   return (
-    <Part name="The van" state={van.outOfReach ? `Out of reach, with ${count(van.loansOnBoard, "loan")} on board` : "Has signal, and hands in like every desk"}>
-      <Button data-testid="van-away" busy={busy === "away"} onClick={press("away", "PUT", "van", { outOfReach: true })}>Take the van out of reach</Button>
-      <Button data-testid="van-back" busy={busy === "back"} onClick={press("back", "PUT", "van", { outOfReach: false })}>Bring it back</Button>
+    <Part name="The van" thing={thing} state={van.outOfReach ? `Out of reach, with ${count(van.loansOnBoard, "loan")} on board` : "Has signal, and hands in like every desk"}>
+      <Button data-testid="van-away" busy={thing.busy === "Take the van out of reach"} onClick={thing.set("Take the van out of reach", { outOfReach: true })}>Take the van out of reach</Button>
+      <Button data-testid="van-back" busy={thing.busy === "Bring it back"} onClick={thing.set("Bring it back", { outOfReach: false })}>Bring it back</Button>
     </Part>
   );
 }
 
-function Line({ data: { line }, busy, press }: Acts) {
+function Line({ data: { line }, take }: Acts) {
+  const thing = useThing("line", take);
   return (
-    <Part name="The line to Dueslip" state={line.cut ? "Cut. Every desk goes on lending and keeps its loans." : "Up"}>
-      <Button data-testid="line-cut" busy={busy === "cut"} onClick={press("cut", "PUT", "line", { cut: true })}>Cut the line for everyone</Button>
-      <Button data-testid="line-reconnect" busy={busy === "reconnect"} onClick={press("reconnect", "PUT", "line", { cut: false })}>Reconnect</Button>
+    <Part name="The line to Dueslip" thing={thing} state={line.cut ? "Cut. Every desk goes on lending and keeps its loans." : "Up"}>
+      <Button data-testid="line-cut" busy={thing.busy === "Cut the line for everyone"} onClick={thing.set("Cut the line for everyone", { cut: true })}>Cut the line for everyone</Button>
+      <Button data-testid="line-reconnect" busy={thing.busy === "Reconnect"} onClick={thing.set("Reconnect", { cut: false })}>Reconnect</Button>
     </Part>
   );
 }
 
-function Lose({ data: { answersToLose }, busy, press }: Acts) {
+function Lose({ data: { answersToLose }, take }: Acts) {
+  const thing = useThing("lost-answers", take);
   const n = useNumber(5, 1, 100);
   return (
-    <Part name="Lost answers" state={answersToLose === 0 ? "Every answer arrives." : `The next ${count(answersToLose, "answer")} will get lost, and the desk sends the same request again.`}>
+    <Part name="Lost answers" thing={thing} state={answersToLose === 0 ? "Every answer arrives." : `The next ${count(answersToLose, "answer")} will get lost, and the desk sends the same request again.`}>
       <NumberField label="How many" testId="lose-count" field={n} />
-      <Button data-testid="lose-answers" disabled={n.value === null} busy={busy === "lose"} onClick={press("lose", "POST", "lost-answers", { count: n.value })}>Lose the next answers</Button>
+      <Button data-testid="lose-answers" disabled={n.value === null || thing.busy !== null} busy={thing.busy !== null} onClick={thing.once("Lose the next answers", { count: n.value })}>Lose the next answers</Button>
     </Part>
   );
 }
@@ -151,12 +185,15 @@ function Books({ data: { loans, requests } }: { data: Standing }) {
 }
 const Pair = ({ name, children }: { name: string; children: ReactNode }) => <><dt className="text-muted-foreground">{name}</dt><dd className="text-right font-semibold">{children}</dd></>;
 
-function Compare({ data: { comparison }, busy, press }: Acts) {
+function Compare({ data: { comparison }, take }: Acts) {
+  const thing = useThing("comparison", take);
+  const running = comparison?.status === "running";
   return (
     <section className="border-t-2 border-foreground pt-3">
       <h2 className="font-semibold">Compare the books</h2>
       <Quiet className="mt-1">Lending pauses until every request has its answer and the board has counted that far. Then the desks’ books are held against the board, title by title.</Quiet>
-      <Button strong data-testid="compare" className="mt-3" busy={busy === "compare" || comparison?.status === "running"} onClick={press("compare", "POST", "comparison")}>{comparison?.status === "running" ? "Comparing the books" : "Compare the books"}</Button>
+      <Button strong data-testid="compare" className="mt-3" busy={running || thing.busy !== null} disabled={running || thing.busy !== null} onClick={thing.once("Compare the books")}>{running ? "Comparing the books" : "Compare the books"}</Button>
+      <div className="mt-3"><Under thing={thing} /></div>
       {comparison && <Result comparison={comparison} />}
     </section>
   );

@@ -13,8 +13,8 @@ const aSecond = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 1 });
 
 /** For the operator: does counting keep up, and was anything left out? */
 export function Counting() {
-  const view = useWatch<Figures>("/api/counting");
-  const { data, offline } = view;
+  const view = useWatch<Figures>("counting", "/api/counting");
+  const { data, offline, stale } = view;
   useFacts();
   useTitle("Counting room");
   return (
@@ -24,7 +24,7 @@ export function Counting() {
       <div className="mt-3 min-h-12 sm:min-h-6">
         {data || offline ? <Freshness shown={offline ? "offline" : data!.state} figures={data && { ...data, waiting: data.partitions.reduce((n, p) => n + p.waiting, 0) }} waking={view.waking} /> : <p className="late text-muted-foreground">Asking the counting room.</p>}
       </div>
-      {data && <div className={cn("mt-5 space-y-10", offline && "dimmed")}><Partitions data={data} /><LeftOut data={data} /></div>}
+      {data && <div className={cn("mt-5 space-y-10", stale && "dimmed")}><Partitions data={data} /><LeftOut data={data} /></div>}
     </Page>
   );
 }

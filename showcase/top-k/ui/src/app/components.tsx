@@ -22,9 +22,10 @@ export function Link({ to, children, ...rest }: { to: string } & React.Component
   );
 }
 
+/** `busy`: asked for, and not answered yet. It can still be pressed, unless it is `disabled` too. */
 export function Button({ strong = false, busy = false, className, children, ...rest }: { strong?: boolean; busy?: boolean } & React.ComponentProps<"button">) {
   return (
-    <button type="button" {...rest} aria-busy={busy || undefined} aria-disabled={busy || rest.disabled || undefined} onClick={(e) => !busy && rest.onClick?.(e)}
+    <button type="button" {...rest} aria-busy={busy || undefined}
       className={cn(focusRing, "inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-md border px-4 py-2 leading-tight font-medium disabled:cursor-default disabled:opacity-55",
         strong ? "border-ink bg-ink text-on-ink hover:brightness-110" : "border-input bg-card hover:bg-muted", busy && "cursor-progress", className)}>
       {children}
@@ -36,15 +37,18 @@ const tones: Record<Shown, string> = { live: "text-ok", "catching-up": "text-inf
 
 /** How old the figures are: always here, in a word, a colour and a time. */
 export function Freshness({ shown, figures, waking = false, testId = "freshness", className }: { shown: Shown; figures: (Pick<Fresh, "zone" | "countedUpTo" | "serverTime"> & { waiting?: number }) | null; waking?: boolean; testId?: string; className?: string }) {
-  const line = waking && figures ? `Asking again. ${freshnessLine("offline", figures).replace(/^.*?\. /, "")}` : freshnessLine(shown, figures);
+  // Between two answers nobody knows whether it is live or offline, only how old the figures are.
+  const asking = waking && figures !== null;
+  const state = asking ? "offline" : shown;
+  const line = asking ? freshnessLine("offline", figures).replace(/^.*?\. /, "") : freshnessLine(shown, figures);
   return (
     <p className={cn("flex items-baseline gap-2.5", className)}>
-      <span className={cn("inline-flex shrink-0 items-baseline gap-1.5 font-semibold", tones[shown])}>
-        <span aria-hidden className={cn("size-[0.6em] self-center bg-current", shown === "live" ? "rounded-full" : shown === "offline" ? "rotate-45" : "")} />
-        {WORDS[shown]}
+      <span className={cn("inline-flex shrink-0 items-baseline gap-1.5 font-semibold", asking ? "text-muted-foreground" : tones[state])}>
+        <span aria-hidden className={cn("size-[0.6em] self-center bg-current", state === "live" ? "rounded-full" : state === "offline" ? "rotate-45" : "")} />
+        {asking ? "asking again" : WORDS[state]}
       </span>
-      <span data-testid={testId} data-state={shown} className="min-w-0">{line}</span>
-      <span role="status" className="sr-only">{shown === "live" ? "" : `The figures: ${WORDS[shown]}.`}</span>
+      <span data-testid={testId} data-state={state} className="min-w-0">{line}</span>
+      <span role="status" className="sr-only">{asking || state === "live" ? "" : `The figures: ${WORDS[state]}.`}</span>
     </p>
   );
 }
