@@ -573,3 +573,15 @@ Where this section differs from the text above, this section wins. The lesson wa
 
 This pass: code, Docker Compose, QA on Compose; one fix round, major findings only, then the code is frozen. A pull request at the end; merging waits for the user's word.
 Before the builders start, risks 1 and 2 are checked with throwaway code. If one fails, it goes back to the user before `ACCEPTANCE.md` is frozen.
+
+### What the risk checks said (2026-12-31)
+
+Throwaway code against real brokers, on the laptop, without HTTP, passes or Spring; the shards were in memory.
+
+1. **`countedUpTo` holds:** 0 wrong marks of 3,726 in 32 runs, with Kafka killed or frozen, the reader frozen, and two readers. The obvious way claimed too much in all 21 runs that had transactions held open.
+2. **Kafka 4.4.0 doesn't.** Killed twice with transactions open, it lost commit markers and counting stood still for good: 6 of 6 runs, against 0 of 3 on 4.2.2 and 0 of 1 on 4.4.1-rc1. It is [KAFKA-20734](https://issues.apache.org/jira/browse/KAFKA-20734), a blocker, fixed in 4.3.3 and 4.4.1, neither of them released.
+   **Decided by the user: the broker is `apache/kafka:4.2.2`,** in Compose and in every test; the Java client stays Spring Boot's 4.4.0. Move to 4.4.1 once it is out.
+3. **Sixteen producers with fixed names hold,** opened side by side (a reader moves on 1.0 to 1.6 s after the successor's first call; without a successor 9.5 to 11.1 s after the kill), with a fair queue in front, and a broken one opened again after the answer, not during it.
+   1,000 requests of 20 over 50 connections: 1.5 to 5.2 s. Their memory: 2.5 MB more heap.
+4. **The position to save is the consumer's own** (`position()`), not "the last record + 1", or the mark stops when the loans do.
+5. Kafka's port opens 14 to 16 s after a start, not 10: J7.2 adds up to 42 s of its 90.

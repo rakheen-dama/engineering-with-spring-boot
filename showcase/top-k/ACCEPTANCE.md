@@ -90,7 +90,7 @@ From the settings in `contracts/`. Three sums come back in most rows:
 
 | Limit | Made of | Sum |
 |---|---|---:|
-| J1.1, 30 s | the measured 16,000 loans a second (the lesson's): 1.3 s for 20,000, counted 5 s. Handing in isn't in it; 16 producers at 20 to 40 ms *(estimate)* take 400 to 800 requests a second, and 50 connections are under the gateway's 120 | 6.5 s |
+| J1.1, 30 s | the measured 16,000 loans a second (the lesson's): 1.3 s for 20,000, counted 5 s. Handing in isn't in it; the 1,000 requests over 50 connections took 16 producers 1.5 to 5.2 s *(measured against Kafka alone)*, and 50 connections are under the gateway's 120 | 6.5 s |
 | J1.1, empty before | the stand-in's first loans end 2 hours before its start | – |
 | J1.1, the merge is cut | 2,000 titles at 1/rank: the first has about 2,450 loans, rank 1,000 has 2 or 3, so many tie there. Loans at most 50 minutes old stay for 9 minutes more | – |
 | J1.2, 300 | 2,000 titles over 4 partitions by hash: 500 each, give or take 20 | 420 at worst |
@@ -110,7 +110,7 @@ From the settings in `contracts/`. Three sums come back in most rows:
 | J6.1, 60 s | the next try 1 s + 2 s, 20,000 loans (500 × 40 s) 1.3 s, counted 5 s | 9.5 s |
 | J6.2, 60 s | recovery 5 s *(estimate)*, the name is looked up again after 1 s, then as J6.1 | 15.5 s |
 | J7.1, 5 s | 2 s for producer and sending, 1 s for a send in progress, 1 s for commit or abort; the gateway waits 5 s. If the desks hold all 16 producers: after 1 s, and still `not-recorded` (`contracts/events.md`) | 4 s |
-| J7.2, 90 s | Kafka 10 s *(estimate)*, open transactions 12 s at worst, producers open again 2 s, the desks' next try 10 s, 8,000 loans 2 s | 36 s |
+| J7.2, 90 s | Kafka 16 s *(measured: 13.8 to 16.1 s)*, open transactions 12 s at worst, producers open again 2 s, the desks' next try 10 s, 8,000 loans 2 s | 42 s |
 | J7.3 | *ever* lists all 600: each has at least 145 opening loans, and at most 16 of J1's titles have as many | – |
 | J8.1, 8 s | the page's next question 2.2 s; refused at once, or the gateway's 2 + 2 s; the page itself gives up after 5 s | 7.2 s |
 | J8.1, 60 s | the start 5 s; Redis still has its marker | 5 s |

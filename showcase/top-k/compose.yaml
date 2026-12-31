@@ -54,7 +54,9 @@ services:
   kafka:
     # The loans on their way to be counted, and the lists on their way to Redis. On a volume: a loan that was answered with 202
     # survives a restart.
-    image: apache/kafka:4.4.0
+    # Not 4.3.x or 4.4.0: killed with transactions open, they can lose commit markers, and counting then stands still for good
+    # (KAFKA-20734; PLAN.md, Decisions). 4.4.1 has the fix.
+    image: apache/kafka:4.2.2
     restart: on-failure
     environment:
       KAFKA_NODE_ID: 1

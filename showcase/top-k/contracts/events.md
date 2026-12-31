@@ -27,8 +27,9 @@ One record per loan, **a request is one Kafka transaction**, in the request's or
 
 **The fingerprint** is the first 16 bytes, in hex, of SHA-256 over each loan in order: the text of `titleId` (UTF-8), 0x00, the text of `loanedAt` **as it was sent**, 0x01. So the same key with other loans, or the same loans in another order, is another request, and counts. Test vectors: `vectors/handing-in.json`.
 
-**Sixteen producers** per instance with the transactional ids `loan-ingest-<INGEST_INSTANCE>-0` to `-15`, all opened at the start, which ends what a predecessor left open (gap 6). `transaction.timeout.ms` 10,000; the broker looks for transactions past it every 2 s.
+**Sixteen producers** per instance with the transactional ids `loan-ingest-<INGEST_INSTANCE>-0` to `-15`, all opened at the start, **side by side** (measured: 1.0 to 1.6 s until a reader moves on; one after the other 4 to 5 s), which ends what a predecessor left open (gap 6). `transaction.timeout.ms` 10,000; the broker looks for transactions past it every 2 s.
 
+- **First come, first served:** requests waiting for a producer get one in the order they came. (Measured: in an unfair queue 34 of 50 connections were starved past their limit. Spring's own strategy for fixed names doesn't wait at all, it throws.)
 - A request waits for a free producer for **at most 1 s**, and that second is part of its 2 s for sending. Nothing free by then: 503 `busy` if any transaction of this instance was committed during that second, else 503 `not-recorded`. *(Decided here: when Kafka dies, the desks' requests hold all sixteen for up to 4 s, and "too much at once" would be the wrong reason.)* *(The plan says both "within its 2 s" and "at most 1 s"; the shorter one holds.)*
 - The 2 s cover waiting and sending. A send that began in time can take 1 s more, the commit or abort another: 4 s in all, then 503 `not-recorded`.
 - A producer whose transaction ended in doubt is closed and opened again under the same id **after** the answer, not during it, once a second until it works. None open: 503 `not-recorded` at once.
