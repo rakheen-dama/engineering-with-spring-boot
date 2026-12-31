@@ -96,6 +96,7 @@ const cases: Case[] = [
   { journey: "down-up", config: explore, broken: "outage-unsaid", says: /Ada reads that Kerbline isn't answering/ }, // and leaves everything running
   { journey: "down-up", config: explore, broken: "search-lost", fine: true }, // then ride-service closes the ride after its minute
   { journey: "down-up", config: explore, broken: "search-lost,never-closes", says: /Ada's search is over/ },
+  { journey: "down-up", config: explore, broken: "long-session", says: /within 13 s/ },
 ];
 const nameOf = (c: Case) => `${c.journey} ${c.broken ?? "whole"}`;
 const here = import.meta.dirname;

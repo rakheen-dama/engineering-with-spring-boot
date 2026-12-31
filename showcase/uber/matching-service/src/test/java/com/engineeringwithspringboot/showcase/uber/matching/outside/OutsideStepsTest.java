@@ -32,14 +32,18 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /** What each step makes of the answers of contracts/openapi/internal-api.yaml. */
+@ExtendWith(OutputCaptureExtension.class)
 class OutsideStepsTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -169,6 +173,28 @@ class OutsideStepsTest {
         assertThatThrownBy(() -> steps.nearby(new RideRequest(RIDE, -26.2041, 28.448121, Instant.now()), 3_000, 10)).isInstanceOf(NoAnswer.class)
                 .hasMessageNotContaining("26.2041");
         assertThatThrownBy(() -> steps.giveUp(RIDE)).isInstanceOf(NoAnswer.class);
+    }
+
+    /** While one Redis is away, location-service can say for some places and not for others: that is one line in its log, and none here. */
+    @Test
+    void itCantSayIsAnAnswer(CapturedOutput log) {
+        var ride = new RideRequest(RIDE, -26.2041, 28.448121, Instant.now());
+        for (int i = 0; i < 3; i++) {
+            reply(503, "{\"code\":\"positions-unavailable\"}");
+            assertThatThrownBy(() -> steps.nearby(ride, 3_000, 10)).isInstanceOf(NoAnswer.class);
+            reply(200, example("nearby"));
+            steps.nearby(ride, 3_000, 10);
+        }
+        assertThat(log).doesNotContain("isn't answering").doesNotContain("is back");
+        reply(500, "{\"code\":\"unexpected\"}");
+        assertThatThrownBy(() -> steps.nearby(ride, 3_000, 10)).isInstanceOf(NoAnswer.class);
+        assertThat(log).containsOnlyOnce("location-service isn't answering");
+        // The push provider isn't ours: nobody else says it.
+        reply(200, OPEN);
+        reply(503, "{\"code\":\"push-refused\"}");
+        reply(503, "{\"code\":\"push-refused\"}");
+        assertThat(steps.offer(RIDE, OFFER, "dee", SEARCH).result()).isEqualTo(Result.NOT_PUSHED);
+        assertThat(log).containsOnlyOnce("The push provider isn't answering");
     }
 
     @Test

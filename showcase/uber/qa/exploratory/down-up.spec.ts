@@ -61,3 +61,25 @@ test("down and up in the middle of a search", async ({ journey }) => {
   await dee.answers(next.id, "accept", next.at + 60_000);
   await ben.isMatched(next.id, next.at + 60_000);
 });
+
+// Ready means ready. Temporal keeps in Postgres at which address it was a moment ago; when it came back at another one it looked for its old self
+// first, and for almost a minute handed out no work, while every service said that it was up. The limit is ACCEPTANCE.md's last line: Kafka has gone
+// down together with matching-service, didn't hear it leave, and keeps its partitions for a session of 10 s; an offer's way is 3 s.
+test("after down and up a search reaches a driver within 13 s", async ({ journey }) => {
+  const [ada, dee] = [await journey.rider("ada"), await journey.driver("dee")];
+  await dee.onDuty(300);
+  try {
+    await run("down");
+  } finally {
+    await run("up", "--no-build");
+    await journey.lookAgain();
+  }
+  await within(35, "Dee is found again, without touching her page", async () => (await journey.gwen.free(journey.area)).drivers.some((d) => d.driverId === "dee"));
+  await ada.getPrice();
+  const { id, at } = ada.pressRequest();
+  // Waited for as long as the search lasts, so that a failure says how long it took.
+  await dee.isAsked(id, at + 60_000);
+  const took = (Date.now() - at) / 1000;
+  console.log(`  Dee was asked ${took.toFixed(1)} s after the request`);
+  expect(took, "within 13 s").toBeLessThanOrEqual(13);
+});

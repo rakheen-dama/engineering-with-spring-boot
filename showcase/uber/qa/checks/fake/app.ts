@@ -153,7 +153,7 @@ setInterval(() => {
   const works = !deaf && up("matching-service", 3000) && up("temporal", 1500) && up("ride-service") && up("postgres", 1500);
   for (const [id, s] of searches) {
     const r = rides.find((r) => r.id === id)!;
-    s.known ||= up("kafka", 1500) && (!broken("long-session") || Date.now() - started.get("matching-service")! > 42_000);
+    s.known ||= up("kafka", 1500) && up("matching-service") && (!broken("long-session") || Date.now() - started.get("matching-service")! > 42_000);
     if (!works || !s.known || Date.now() < s.next) continue;
     const reborn = Math.max(started.get("matching-service")!, started.get("temporal")!) > r.requested;
     if (r.status !== "MATCHING" && !(broken("old-ride") && r.status === "NO_DRIVERS" && reborn)) {

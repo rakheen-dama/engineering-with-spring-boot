@@ -21,6 +21,9 @@ public class MatchingApplication {
     public static void main(String[] args) {
         // A name that didn't resolve (a container restarting) is looked up again after 1 s, not Java's 10.
         Security.setProperty("networkaddress.cache.negative.ttl", "1");
+        // And one that did: what comes back at another address (a restarted container) is found there after 1 s, not Java's 30.
+        Security.setProperty("networkaddress.cache.ttl", "1");
+        System.setProperty("networkaddress.cache.ttl", "1");              // the same for gRPC, which remembers by itself
         new SpringApplicationBuilder(MatchingApplication.class)
                 .properties("spring.config.name=" + CONFIG_NAME)
                 .run(args);

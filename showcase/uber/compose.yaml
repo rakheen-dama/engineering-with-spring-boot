@@ -93,6 +93,9 @@ services:
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      # An empty group waits this long for more members, and once more if some come. A service that crashed finds its group empty,
+      # and its four listeners come within 0.1 s; Kafka's 3 s would be 6 of a rider's 60.
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 500
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"   # the services declare theirs (contracts/events.md)
       KAFKA_HEAP_OPTS: -Xmx384m -Xms384m
       KAFKA_LOG_DIRS: /var/lib/kafka/data
@@ -155,6 +158,9 @@ services:
       POSTGRES_USER: temporal
       POSTGRES_PWD: ${TEMPORAL_DB_PASSWORD:?}
       BIND_ON_IP: 0.0.0.0
+      # Its four services find each other through the addresses they keep in Postgres. They are all in this container; with the
+      # container's own address, which changes with `down` and `up`, they would look for their old selves first, for up to a minute.
+      TEMPORAL_BROADCAST_ADDRESS: 127.0.0.1
       NUM_HISTORY_SHARDS: "16"     # for good: it can't be changed once there is data. Production: 512 and more
       DYNAMIC_CONFIG_FILE_PATH: /etc/temporal/dynamicconfig.yaml
       LOG_LEVEL: warn
@@ -319,7 +325,7 @@ services:
       MATCHING_TO_CITY_TOKEN: ${MATCHING_TO_CITY_TOKEN:?}
     networks: [app, outside]
     mem_limit: 576m
-    cpus: 1
+    cpus: 2                        # with one it starts in 9 s, not 5: too long for the riders who wait after a crash (gap 15)
     logging: *logging
 
   # ── The other drivers' phones, the push provider and the maps API: a stand-in, not part of Kerbline ─────────

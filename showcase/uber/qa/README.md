@@ -66,6 +66,8 @@ On the running app, nothing beside them. Each ends with 1 if something was wrong
 | `node exploratory/temporal-away.ts` | Temporal away: an open offer can be accepted, a new request is closed after its minute |
 | `node exploratory/one-redis-away.ts` | one of three servers away: what needs it waits, the rest goes on |
 | `node exploratory/matching-crash.ts [times=2]` | a request at the moment of a crash of matching-service reaches a driver within 13 s (gap 15) |
+| `node exploratory/new-address.ts [temporal,postgres,ride-service]` | each comes back at another address: a search reaches a driver within 15 s of its start |
 | `node exploratory/copies.ts [riders=60]` | two copies of each service but the city; the second ones die in the middle of a burst |
 | `node exploratory/hidden-tab.ts [seconds=75]` | a driver's page in a hidden tab of a real Chrome (`CHROME`) |
-| `npm run explore` | `run.sh down` and `up` in the middle of a search |
+| `npm run explore -- down-up` | `run.sh down` and `up` in the middle of a search; and after them a search reaches a driver within 13 s |
+| `npm run explore -- screens` | takes the README's pictures |

@@ -7,6 +7,7 @@ import static com.engineeringwithspringboot.showcase.uber.matching.search.OfferA
 import static com.engineeringwithspringboot.showcase.uber.matching.search.OfferAnswer.Result.RIDE_CLOSED;
 import static com.engineeringwithspringboot.showcase.uber.matching.search.OfferAnswer.Result.TOO_LATE;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import com.engineeringwithspringboot.showcase.uber.matching.search.OfferState.Outcome;
 import io.temporal.client.WorkflowClient;
@@ -21,6 +22,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -51,6 +53,7 @@ class SearchLogicTest {
     private Function<Rider, String> pairing = rider -> near.apply(3_000).stream().map(Candidate::driverId)
             .filter(d -> !rider.passedOver().contains(d)).findFirst().orElse(null);
     private boolean batchIsThere = true;
+    private final AtomicInteger joined = new AtomicInteger();
     private Consumer<List<Rider>> paired = riders -> {
     };
 
@@ -292,8 +295,13 @@ class SearchLogicTest {
             }
         };
         offer = (driver, id) -> OfferAnswer.of(RIDE_CLOSED);
+        // The simulated clock runs on once somebody waits for a result: not before both are in the batch, or Ben's window is over.
+        // One after the other: of two who make the batch at the same moment the test server refuses one.
         WorkflowClient.start(stub(client, ben)::match, ben, RULES);
-        match();
+        await().until(() -> joined.get() == 1);
+        WorkflowClient.start(stub(client, ride[0])::match, ride[0], RULES);
+        await().until(() -> joined.get() == 2);
+        search(ride[0]).getResult(Void.class);
         search(ben).getResult(Void.class);
         assertThat(rounds.getFirst()).containsExactlyInAnyOrder(ride[0].rideId(), ben.rideId());
         assertThat(asked()).as("only Ben's").hasSize(1);
@@ -391,6 +399,7 @@ class SearchLogicTest {
             request.add(batch::run, window, List.<Rider>of());
             request.add(batch::join, rider);
             client.signalWithStart(request);
+            joined.incrementAndGet();
         }
 
         @Override

@@ -20,7 +20,7 @@ public class PushClient {
     private final Peer provider;
 
     PushClient(MatchingProperties properties, RestClient.Builder http) {
-        this.provider = new Peer("The push provider", properties.city(), http);
+        this.provider = new Peer("The push provider", false, properties.city(), http);
     }
 
     /** False: refused or not answered, twice. It may have reached the phone all the same. */

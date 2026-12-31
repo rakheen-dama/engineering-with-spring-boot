@@ -13,8 +13,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 /** From the request to the end, and who may do what; and two steps that meet (gap 4). */
+@ExtendWith(OutputCaptureExtension.class)
 class StepsTest extends RideTest {
 
     @Test
@@ -156,7 +160,7 @@ class StepsTest extends RideTest {
     }
 
     @Test
-    void whereTheCarIs() {
+    void whereTheCarIs(CapturedOutput log) {
         var ada = rider();
         var dee = driver();
         isProblem(api.get(ada, "/api/rides/" + ride(ada) + "/car"), 404, "not-found");
@@ -172,8 +176,9 @@ class StepsTest extends RideTest {
         assertThat(seen.body().required("position").toString()).isEqualTo("{\"lat\":-26.2,\"lng\":28.4,\"seenAt\":\"2026-12-30T09:00:00.120Z\"}");
         assertThat(Neighbours.asked()).containsExactly("/internal/drivers/" + dee + "/position " + TO_LOCATION);
 
-        Neighbours.positions(nth -> new Reply(503, "{}"));
+        Neighbours.positions(nth -> new Reply(503, "{\"code\": \"positions-unavailable\"}"));
         isProblem(api.get(ada, path), 503, "car-unavailable");
+        assertThat(log).as("it has answered, and says in its own log why").doesNotContain("location-service isn't answering");
         Neighbours.positions(nth -> {
             Thread.sleep(3_000);
             return new Reply(200, "{\"position\": null}");
@@ -181,6 +186,7 @@ class StepsTest extends RideTest {
         long began = System.nanoTime();
         isProblem(api.get(ada, path), 503, "car-unavailable");
         assertThat(System.nanoTime() - began).as("given up after a second").isLessThan(2_500_000_000L);
+        assertThat(log).containsOnlyOnce("location-service isn't answering");
         api.get(ada, "/api/rides/" + ride).ok();
         step(dee, ride, "pickup").ok();
         step(dee, ride, "complete").ok();

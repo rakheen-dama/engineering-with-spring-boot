@@ -26,7 +26,7 @@ class Maps {
     record Route(Integer metres, Integer seconds) {
     }
 
-    private final OutageLog log = new OutageLog(LoggerFactory.getLogger(Maps.class), "The maps");
+    private final OutageLog log = new OutageLog(LoggerFactory.getLogger(Maps.class), "The maps API");
     private final RestClient city;
 
     Maps(RestClient.Builder builder, RideProperties properties) {

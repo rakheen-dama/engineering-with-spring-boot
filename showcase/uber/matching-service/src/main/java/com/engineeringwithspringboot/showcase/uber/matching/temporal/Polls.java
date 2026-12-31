@@ -1,5 +1,6 @@
 package com.engineeringwithspringboot.showcase.uber.matching.temporal;
 
+import com.engineeringwithspringboot.showcase.uber.matching.support.OutageLog;
 import io.grpc.CallOptions;
 import io.grpc.Channel;
 import io.grpc.ClientCall;
@@ -17,6 +18,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
@@ -48,6 +50,8 @@ class Polls implements ClientInterceptor {
         }
     }
 
+    /** Temporal's: shared with {@link TemporalLink}, so that an outage is one line whoever notices it first. */
+    final OutageLog outages = new OutageLog(LoggerFactory.getLogger(Polls.class), "Temporal");
     private final Kind workflows = new Kind(WorkflowServiceGrpc.getPollWorkflowTaskQueueMethod(), PollWorkflowTaskQueueResponse.getDefaultInstance());
     private final Kind activities = new Kind(WorkflowServiceGrpc.getPollActivityTaskQueueMethod(), PollActivityTaskQueueResponse.getDefaultInstance());
 
@@ -67,7 +71,7 @@ class Polls implements ClientInterceptor {
         for (var kind : new Kind[] {workflows, activities}) {
             if (kind.method.getFullMethodName().equals(method.getFullMethodName())) {
                 @SuppressWarnings("unchecked") var nothingToDo = (A) kind.nothingToDo;
-                return new Poll<>(call, kind, nothingToDo, options.getExecutor());
+                return new Poll<>(call, kind, nothingToDo, options.getExecutor(), outages);
             }
         }
         return call;
@@ -78,15 +82,17 @@ class Polls implements ClientInterceptor {
         private final Kind kind;
         private final A nothingToDo;
         private final Executor caller;                               // who waits for the answer looks for it here
+        private final OutageLog outages;
         private final AtomicBoolean over = new AtomicBoolean();
         private volatile boolean cancelled;
         private volatile Listener<A> pausing;
 
-        private Poll(ClientCall<Q, A> call, Kind kind, A nothingToDo, Executor caller) {
+        private Poll(ClientCall<Q, A> call, Kind kind, A nothingToDo, Executor caller, OutageLog outages) {
             super(call);
             this.kind = kind;
             this.nothingToDo = nothingToDo;
             this.caller = caller == null ? Runnable::run : caller;
+            this.outages = outages;
         }
 
         @Override
@@ -103,6 +109,7 @@ class Polls implements ClientInterceptor {
                         super.onClose(status, trailers);
                     } else {
                         kind.answered = false;
+                        outages.failed(status.asRuntimeException());
                         pause(listener);
                     }
                 }

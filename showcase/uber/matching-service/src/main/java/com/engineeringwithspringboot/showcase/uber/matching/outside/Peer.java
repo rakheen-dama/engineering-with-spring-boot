@@ -24,10 +24,13 @@ final class Peer {
 
     private final String name;
     private final RestClient http;
+    private final boolean ours;
     private final OutageLog outages;
 
-    Peer(String name, MatchingProperties.Peer settings, RestClient.Builder http) {
+    /** @param ours whether it is a service of Kerbline, with a log of its own */
+    Peer(String name, boolean ours, MatchingProperties.Peer settings, RestClient.Builder http) {
         this.name = name;
+        this.ours = ours;
         this.http = http.baseUrl(settings.url()).defaultHeader("X-Caller-Token", settings.token()).build();
         this.outages = new OutageLog(log, name);
     }
@@ -53,7 +56,9 @@ final class Peer {
             }
             throw mistake(e.getStatusCode().toString());
         } catch (HttpServerErrorException | ResourceAccessException e) {
-            outages.failed(e);
+            if (!ours || !OutageLog.saidSo(e)) {
+                outages.failed(e);
+            }
             throw new NoAnswer(name, e);
         } catch (RestClientException e) {
             throw mistake("an answer that can't be read");

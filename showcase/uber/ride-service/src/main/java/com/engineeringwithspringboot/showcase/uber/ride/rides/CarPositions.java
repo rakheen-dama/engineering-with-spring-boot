@@ -43,7 +43,9 @@ class CarPositions {
             log.answered();
             return answer.position();
         } catch (RestClientException e) {
-            log.failed(e);
+            if (!OutageLog.saidSo(e)) {
+                log.failed(e);
+            }
             throw new Refused(Code.CAR_UNAVAILABLE);
         }
     }

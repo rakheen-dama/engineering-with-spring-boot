@@ -1,7 +1,6 @@
 package com.engineeringwithspringboot.showcase.uber.matching.temporal;
 
 import com.engineeringwithspringboot.showcase.uber.matching.MatchingProperties;
-import com.engineeringwithspringboot.showcase.uber.matching.support.OutageLog;
 import io.grpc.StatusRuntimeException;
 import io.temporal.api.workflowservice.v1.DescribeNamespaceRequest;
 import io.temporal.client.WorkflowClient;
@@ -13,7 +12,6 @@ import io.temporal.serviceclient.WorkflowServiceStubs;
 import io.temporal.serviceclient.WorkflowServiceStubsOptions;
 import java.time.Duration;
 import java.util.concurrent.TimeUnit;
-import org.slf4j.LoggerFactory;
 import org.springframework.boot.health.contributor.Health;
 import org.springframework.boot.health.contributor.HealthIndicator;
 import org.springframework.stereotype.Component;
@@ -28,7 +26,6 @@ class TemporalLink implements HealthIndicator, AutoCloseable {
 
     static final Duration LIMIT = Duration.ofSeconds(3);
 
-    private final OutageLog log = new OutageLog(LoggerFactory.getLogger(TemporalLink.class), "Temporal");
     private final WorkflowServiceStubs service;
     private final WorkflowClient client;
     private final String namespace;
@@ -56,7 +53,7 @@ class TemporalLink implements HealthIndicator, AutoCloseable {
     }
 
     void failed(StatusRuntimeException why) {
-        log.failed(why);
+        polls.outages.failed(why);
     }
 
     @Override
@@ -64,10 +61,13 @@ class TemporalLink implements HealthIndicator, AutoCloseable {
         try {
             service.blockingStub().withDeadlineAfter(2, TimeUnit.SECONDS)
                     .describeNamespace(DescribeNamespaceRequest.newBuilder().setNamespace(namespace).build());
-            log.answered();
-            return polls.asking() ? Health.up().build() : Health.down().build();
+            if (!polls.asking()) {
+                return Health.down().build();
+            }
+            polls.outages.answered();
+            return Health.up().build();
         } catch (StatusRuntimeException e) {
-            log.failed(e);
+            polls.outages.failed(e);
             return Health.down().build();
         }
     }

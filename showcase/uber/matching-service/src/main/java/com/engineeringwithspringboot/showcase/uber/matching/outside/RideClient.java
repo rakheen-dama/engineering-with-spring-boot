@@ -40,7 +40,7 @@ public class RideClient {
     private final Peer rides;
 
     RideClient(MatchingProperties properties, RestClient.Builder http) {
-        this.rides = new Peer("ride-service", properties.ride(), http);
+        this.rides = new Peer("ride-service", true, properties.ride(), http);
     }
 
     public Made offer(UUID rideId, UUID offerId, String driverId, FoundBy search) {

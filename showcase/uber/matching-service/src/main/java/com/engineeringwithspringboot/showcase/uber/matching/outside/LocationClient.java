@@ -13,7 +13,7 @@ public class LocationClient {
     private final Peer location;
 
     LocationClient(MatchingProperties properties, RestClient.Builder http) {
-        this.location = new Peer("location-service", properties.location(), http);
+        this.location = new Peer("location-service", true, properties.location(), http);
     }
 
     public Found nearby(RideRequest ride, int radiusMetres, int limit) {
