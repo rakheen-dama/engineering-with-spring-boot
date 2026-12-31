@@ -1,8 +1,11 @@
-// QA's own SQL on a real TimescaleDB, in the app's image and with the app's init.sh, but not in the app: a container of its own, with the tables as
-// contracts/counting.md describes them. Closing a shard is the one thing the fake can only pretend.
-//   node checks/shards.ts        about half a minute; it stops its container at the end
+// QA's own SQL on a real TimescaleDB, in the app's image and with the app's init.sh, but not in the app: a container of its own, with
+// loan-counter's own migrations. Closing a shard is the one thing the fake can only pretend.
+//   node checks/shards.ts [another migration …]        about half a minute; it stops its container at the end
+// With checks/fake/V999__other-names.sql it must fail: that is how to see that it is about the real tables.
 import { readFileSync } from "node:fs";
+import { basename } from "node:path";
 import { fileURLToPath } from "node:url";
+import { migrations } from "./migrations.ts";
 
 process.env.QA_PROJECT = `topk-qa-${Date.now().toString(36)}`;
 const { closeShard, openShard, sql, titlesIn } = await import("../support/shards.ts");
@@ -22,7 +25,11 @@ await docker(["run", "-d", "--rm", "--name", name, "--memory", "512m", "--cpus",
   "-v", `${fileURLToPath(new URL("../../postgres/init.sh", import.meta.url))}:/docker-entrypoint-initdb.d/zz-init.sh:ro`, image], { seconds: 120 });
 try {
   await within(60, "Postgres is there", async () => (await docker(["exec", name, "pg_isready", "-h", "127.0.0.1", "-U", "postgres"])).includes("accepting"), 500);
-  for (const db of ["loans_0", "loans_2"]) await sql(db, readFileSync(new URL("./schema.sql", import.meta.url), "utf8").trim().replace(/;$/, ""));
+  const files = [...migrations(fileURLToPath(new URL("../../loan-counter/src/main/resources/db/counter", import.meta.url))), ...process.argv.slice(2)];
+  if (!files.length) throw new Error("setup: loan-counter has no migrations");
+  // As loan-counter's user, who isn't a superuser; the loans last.
+  for (const db of ["loans_0", "loans_2"]) for (const file of [...files, fileURLToPath(new URL("./shard.sql", import.meta.url))]) await sql(db, `SET ROLE counter;\n${readFileSync(file, "utf8")}`);
+  console.log(`      ${files.map((f) => basename(f)).join(", ")}`);
 
   const books = async () => {
     const found: string[] = [];
@@ -31,7 +38,7 @@ try {
   };
   check((await titlesIn(0, "qa-x-")).get("qa-x-a") === 4 && (await titlesIn(0, "qa-x-")).size === 1, "titles of a journey, with all their loans");
   check((await titlesIn(0, "qa_x")).size === 0, "a prefix is no pattern");
-  await sql("loans_0", "INSERT INTO loans_by_minute VALUES ('qa-x-b', '2026-07-01T13:00:00Z', 1)");
+  await sql("loans_0", "INSERT INTO loans_by_minute (title_id, minute, loans) VALUES ('qa-x-b', '2026-07-01T13:00:00Z', 1)");
   check((await titlesIn(0, "qa-x-")).get("qa-x-b") === 0, "one that is only in the minutes is found, too");
   check((await books()) === "audit-hour", "and the audit misses it in the running sum", await books());
   await sql("loans_0", "DELETE FROM loans_by_minute WHERE title_id = 'qa-x-b'");
@@ -41,8 +48,8 @@ try {
     ["UPDATE loans_by_month SET loans = 5 WHERE title_id = 'qa-x-a'", "UPDATE loans_by_month SET loans = 4 WHERE title_id = 'qa-x-a'", "audit-months,audit-total-months"],
     ["UPDATE loans_last_hour SET loans = 3", "UPDATE loans_last_hour SET loans = 2", "audit-hour"],
     ["UPDATE window_totals SET loans = loans + 1 WHERE kind = 'ever'", "UPDATE window_totals SET loans = loans - 1 WHERE kind = 'ever'", "audit-total-ever"],
-    ["DELETE FROM window_totals WHERE kind = 'day'", "INSERT INTO window_totals VALUES ('day', '2026-06-30T23:00:00Z', 9, 0)", "audit-total-days"],
-    ["INSERT INTO set_aside (loans, reason) VALUES (1, 'unreadable')", "DELETE FROM set_aside", "audit-aside"],
+    ["DELETE FROM window_totals WHERE kind = 'day'", "INSERT INTO window_totals (kind, start, loans, came_in_later) VALUES ('day', '2026-06-30T23:00:00Z', 9, 0)", "audit-total-days"],
+    ["INSERT INTO set_aside (partition, first_offset, last_offset, loans, reason, loaned_from, loaned_to, set_aside_at) VALUES (0, 5, 5, 1, 'unreadable', '2026-06-24T13:07Z', '2026-07-01T13:08Z', '2026-07-01T13:07Z')", "DELETE FROM set_aside", "audit-aside"],
   ]) {
     await sql("loans_0", change);
     check((await books()) === tag, `the audit notices: ${change}`, await books());

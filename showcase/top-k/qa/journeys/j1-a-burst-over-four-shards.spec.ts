@@ -2,7 +2,7 @@ import { askBoard, type BoardAnswer } from "../support/api";
 import { overConnections } from "../support/desk";
 import { expect, test } from "../support/fixtures";
 import { inRequestsOf, lent, popular, shuffled, titlesOf } from "../support/loans";
-import { flaws, moves } from "../support/page-watch";
+import { moves } from "../support/page-watch";
 import { misplaced, SHARDS, titlesIn } from "../support/shards";
 import { MINUTE, windowAt } from "../support/times";
 import { differences, listDifferences } from "../support/truth";
@@ -39,6 +39,7 @@ test("J1 a burst over four shards reads like one list", async ({ journey }) => {
     expect(tied, "setup: many are equal at the cut").toBeGreaterThan(20);
     expect(right.filter(([, n]) => n === cut).length, "setup: and the cut goes through them").toBeLessThan(tied);
     expect(listDifferences(hour, right), "last 60 minutes is the truth's first 1,000: titles, order, counts").toEqual([]);
+    expect(hour.loans, "last 60 minutes has 20,000 loans in all").toBe(20_000);
     expect(others.flatMap((s) => differences(s, journey.truth, { everyOne: false })), "today, this month and ever are right").toEqual([]);
 
     await app.watch.until(last + 30_000, "it has the counted figures", (p) => p.revision >= hour.revision);
@@ -75,7 +76,7 @@ test("J1 a burst over four shards reads like one list", async ({ journey }) => {
       await app.watch.until(at + 40_000, "the title that overtook others", (p) => p.revision >= hour.revision);
       pictures = await app.watch.pictures();
     }
-    expect(flaws(pictures, app.watch.answers), "no row missing or blank, every title kept its element, neither revision nor countedUpTo went back").toEqual([]);
+    expect(await app.watch.flaws(pictures), "no row missing or blank, every title kept its element, neither revision nor countedUpTo went back").toEqual([]);
     expect(Math.max(...pictures.map((p) => p.rows.length)), "the page shows its hundred rows").toBeGreaterThanOrEqual(100);
     expect(moves(pictures), "setup: titles moved while the page was watched").toBeGreaterThan(0);
   });

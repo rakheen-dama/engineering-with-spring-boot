@@ -6,11 +6,13 @@ import { PROJECT } from "./env.ts";
 export const container = (service: string, copy = 1) => `${PROJECT}-${service}-${copy}`;
 export const SERVICES = ["gateway", "loan-ingest", "loan-counter", "top-titles", "desks", "postgres", "kafka", "redis", "jaeger"];
 
+/** The end of what it said. Never the command itself, which is in node's own message: a desk's pass can be among its arguments. */
+const said = (stderr: string) => stderr.trim().replace(/Bearer \S+/gi, "Bearer …").slice(-500);
 /** docker, without holding up the browsers. */
 export function docker(args: string[], { input, seconds = 30 }: { input?: string; seconds?: number } = {}): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = execFile("docker", args, { encoding: "utf8", maxBuffer: 1 << 27, timeout: seconds * 1000 }, (error, stdout, stderr) =>
-      error ? reject(new Error(`docker ${args.slice(0, 2).join(" ")}: ${stderr.trim().slice(-500) || error.message.split("\n")[0]}`)) : resolve(stdout));
+      error ? reject(new Error(`docker ${args.slice(0, 2).join(" ")}: ${said(stderr) || `ended with ${error.code ?? error.signal} and said nothing`}`)) : resolve(stdout));
     child.stdin!.on("error", () => {}); // it may end before it has read everything
     child.stdin!.end(input ?? "");
   });

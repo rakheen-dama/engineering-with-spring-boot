@@ -1,5 +1,5 @@
 import { expect, test as base, type Browser, type BrowserContext } from "@playwright/test";
-import { board, desksRest, everyServiceIsReady, heard } from "./api.ts";
+import { board, desks, desksRest, everyServiceIsReady, heard, sheets, type SheetsAnswer } from "./api.ts";
 import { BoardWatch, type Seen } from "./board-watch.ts";
 import { Desk, last202, lastAcceptedAt, type Receipt } from "./desk.ts";
 import { BASE_URL } from "./env.ts";
@@ -7,7 +7,7 @@ import { cameBack, container, containers, isRunning, kill, look, start, stop, un
 import { Dueslip } from "./screen.ts";
 import { closeShard, openShard } from "./shards.ts";
 import { DAY, dateOf, dayStart, addDays, MINUTE } from "./times.ts";
-import { differences, Truth, type Loan } from "./truth.ts";
+import { calendarDifferences, differences, growthDifferences, totalDifferences, Truth, type Loan } from "./truth.ts";
 import { named, within } from "./wait.ts";
 
 // What a journey works with: ACCEPTANCE.md's shared setup before it, and whatever it did, passed or not, everything running and the desks at rest
@@ -28,6 +28,8 @@ export class Journey {
   /** How every container stood when the journey began, or when the journey itself started it again. */
   private stood: Container[] = [];
   private readonly crashed: string[] = [];
+  /** What the boards and sheets said, and what the desks had handed in, when the journey began. */
+  private before?: { boards: Seen[]; sheets: SheetsAnswer; desks: number };
 
   constructor(browser: Browser) {
     this.browser = browser;
@@ -89,8 +91,15 @@ export class Journey {
     await within(60, "setup: the board is live", async () => (await board("ever", 1)).state === "live", 1000);
     // Somebody else's last loans are on the board, too: from here on only the journey changes it.
     const now = Date.now();
-    await this.watch.counted(now, now + 30_000, "setup: what came before is counted");
+    const boards = await this.watch.counted(now, now + 30_000, "setup: what came before is counted");
+    this.before = { boards, sheets: await this.sheets(now), desks: (await desks.now()).loans.handedIn };
   }
+
+  /** The first list of sheets that is counted up to a moment. */
+  private sheets = (from: number): Promise<SheetsAnswer> => within(30, "the list of sheets", async () => {
+    const all = await sheets();
+    return Date.parse(all.countedUpTo) > from && all;
+  });
 
   // ── Breaking things from outside ──
 
@@ -149,18 +158,25 @@ export class Journey {
     const attempt = (what: () => Promise<unknown>) => what().then(() => true, (e) => (wrong.push((e as Error).message), false));
     this.over.abort();
     for (const service of [...this.down]) await attempt(() => this.start(service));
+    // Before waiting for anybody: loan-counter isn't ready without all four. Postgres itself may just have been started.
+    for (const shard of [...this.closed]) await attempt(() => within(60, `shard ${shard} is open again`, () => this.openShard(shard)));
     let unwellNow: string[] = [];
     const whole = await attempt(() => within(120, "everything is there again, and every service ready", async () => (unwellNow = unwell(await containers())).length === 0 && everyServiceIsReady(), 1000).catch((e) => {
       throw new Error(`${e.message}: ${unwellNow.join("; ")}`);
     }));
-    for (const shard of [...this.closed]) await attempt(() => this.openShard(shard));
     await attempt(() => within(90, "the desks are at rest again", desksRest, 1000));
     if (whole) await attempt(async () => {
       const now = Date.now();
       const last = await this.watch.counted(now, now + 60_000, "the board goes on at the end");
+      const list = await this.sheets(now);
+      const say = (what: string, all: string[]) => void (all.length && wrong.push(`${what}: ${all.join("; ")}`));
+      const missing = [...last.filter((s) => s.incomplete).map((s) => s.window), ...list.sheets.filter((s) => s.status === "incomplete").map((s) => `${s.kind} ${s.id}`)];
+      say("no board and no sheet is incomplete, but", missing);
+      say("the sheets are those of the network's calendar, but", calendarDifferences(list));
       if (!passed) return; // then the truth isn't whole, or it has been said already
-      const late = last.flatMap((s) => differences(s, this.truth, { everyOne: false }));
-      if (late.length) throw new Error(`the journey's loans are still as they were handed in at its end: ${late.join("; ")}`);
+      say("the journey's loans are still as they were handed in at its end, but", last.flatMap((s) => differences(s, this.truth, { everyOne: false })));
+      say("the totals grew by what was handed in, but", totalDifferences(this.before!.boards, last, this.truth, (await desks.now()).loans.handedIn - this.before!.desks));
+      say("the sheets grew by what was handed in for them, but", growthDifferences(this.before!.sheets.sheets, list.sheets, this.truth));
     });
     await this.watch.stop();
     for (const [i, app] of this.pages.entries()) {

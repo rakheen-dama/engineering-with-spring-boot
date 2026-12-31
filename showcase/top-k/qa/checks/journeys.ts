@@ -50,6 +50,8 @@ async function run(c: Case, port: number): Promise<string | null> {
     const down = await stopped(BASE_URL);
     if (down) return `left stopped: ${down}`;
     const text = readFileSync(`${here}/../${folder}/log.txt`, "utf8");
+    const unwanted = c.never?.exec(text)?.[0];
+    if (unwanted) return `wrote "${unwanted}": ${folder}/log.txt`;
     if (!c.broken || c.fine) return code !== 0 ? `failed: ${folder}/log.txt` : c.says && !c.says.test(text) ? `passed, but didn't say what it should: ${folder}/log.txt` : null;
     if (code === 0) return "passed, though it is broken";
     // Only the first thing that went wrong counts: what follows from it isn't why.

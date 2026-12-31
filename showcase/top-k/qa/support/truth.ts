@@ -1,6 +1,6 @@
-import type { SheetHead } from "./api.ts";
+import type { SheetHead, SheetsAnswer } from "./api.ts";
 import type { Seen } from "./board-watch.ts";
-import { windowAt, type Kind, type Span } from "./times.ts";
+import { DAY, sheetsAt, windowAt, type Kind, type Span } from "./times.ts";
 
 // The truth: the test's own list of every loan it handed in, counted by its own code. Nothing of the product is used here.
 
@@ -72,6 +72,28 @@ export function listDifferences(seen: Seen, right: Counted[]): string[] {
     if (row && (row[0] !== id || row[1] !== loans)) wrong.push(`rank ${i + 1}: ${row[0]} with ${row[1]} instead of ${id} with ${loans}`);
   });
   return few(wrong).map((w) => `${seen.window}, revision ${seen.revision}: ${w}`);
+}
+
+/** All loans of a list against its rows: together they are the total, unless the list is full and there may be more below. */
+export const totalIsOff = (loans: number, rows: number[]): boolean => {
+  const sum = rows.reduce((a, b) => a + b, 0);
+  return rows.length < 1000 ? sum !== loans : sum > loans;
+};
+/** How the totals grew: by the truth's loans in each window, and by what the desks handed in meanwhile. Not said of a window that is another one by now, nor of the last 60 minutes, which loans leave. */
+export const totalDifferences = (before: Seen[], after: Seen[], truth: Truth, desks: number): string[] =>
+  after.flatMap((now) => {
+    const was = before.find((b) => b.window === now.window);
+    if (!was || was.start !== now.start || now.window === "last-60-minutes") return [];
+    const right = truth.total(windowAt(now.window, now.computedAt)) + desks;
+    return now.loans - was.loans === right ? [] : [`${now.window}, revision ${now.revision}: ${was.loans} loans in all, then ${now.loans}, and ${right} were handed in`];
+  });
+
+/** The list of sheets against the network's calendar: which there are, in which order, from when to when, and how long they are open. */
+export function calendarDifferences(answer: SheetsAnswer): string[] {
+  const show = (s: { kind: string; id: string }, start: number, end: number, until: number) => `${s.kind} ${s.id} from ${new Date(start).toISOString()} to ${new Date(end).toISOString()}, open until ${new Date(until).toISOString()}`;
+  const right = sheetsAt(Date.parse(answer.computedAt)).map((s) => show(s, s.start, s.end, s.end + 7 * DAY));
+  const listed = answer.sheets.map((s) => show(s, Date.parse(s.start), Date.parse(s.end), Date.parse(s.openUntil)));
+  return few(Array.from({ length: Math.max(right.length, listed.length) }, (_, i) => i).filter((i) => right[i] !== listed[i]).map((i) => `${listed[i] ?? "nothing"} instead of ${right[i] ?? "nothing"}`));
 }
 
 /** How the sheets grew, against what was handed in since: total and "came in later" alike, because every one of them was over by then. */

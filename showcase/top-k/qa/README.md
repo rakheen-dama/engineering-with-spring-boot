@@ -17,8 +17,8 @@ npx playwright test j4                           # one
 ## Before, during and after each journey
 
 **Before:** every container runs and is healthy, every service is ready, the desks lend nothing and have handed in everything, and the board is live.
-**During:** somebody asks for all four boards twice a second. Whatever a journey is about, no answer may go back in revision or `countedUpTo`, tell two stories under one revision, name a state that its own times deny, cover another span than its `computedAt` says, or have its rows out of order.
-**Afterwards,** passed or not: what was killed is started again, a closed shard is opened, the desks are put to rest. Then the journey's loans are compared **once more**, so that a loan that is counted again later is noticed too, and **no container may have ended by itself**: compose brings a crashed one back, so `RestartCount` and `StartedAt` are compared.
+**During:** somebody asks for all four boards twice a second. Whatever a journey is about, no answer may go back in revision or `countedUpTo`, tell two stories under one revision, name a state that its own times deny, cover another span than its `computedAt` says, have its rows out of order, or a total that isn't theirs.
+**Afterwards,** passed or not: what was killed is started again, a closed shard is opened, the desks are put to rest. Then the journey's loans are compared **once more**, so that a loan that is counted again later is noticed too; the totals of boards and sheets must have grown by exactly what the journey and the desks handed in; no board and no sheet may be `incomplete`; the sheets must be those of the network's calendar; and **no container may have ended by itself**: compose brings a crashed one back, so `RestartCount` and `StartedAt` are compared.
 
 If a run was ended from outside: `docker start showcase-top-k-<service>-1`, and for J6 `ALTER DATABASE loans_2 WITH ALLOW_CONNECTIONS true` as postgres.
 
@@ -55,7 +55,7 @@ How a criterion is read where that isn't obvious:
 - `npm run checks:journeys`: the journeys against `checks/fake/`, a small Dueslip after the contracts with a stand-in for `docker`. Whole, all pass; with one thing broken (it counts twice, loses a loan, goes back a revision, drops a shard's titles, says `live` while it stands still, …: the list is
   [`checks/cases.ts`](checks/cases.ts)) the journey about it must fail, **for that reason**, and leave nothing stopped. The scripts below are tried the same way. It says nothing about the app. About 35 minutes, three at a time (`QA_AT_ONCE`); names choose some: `node checks/journeys.ts j5 "j1 whole"`; `change-of-day` runs only when it is named, a few minutes before a full hour.
 - `npm run checks:ui`: the journeys with the real page (`../ui/dist`, built before) on the fake's API: do the names of both fit? About 3 minutes.
-- `npm run checks:shards`: QA's SQL and the closing of a shard, on a TimescaleDB of its own in the app's image. Half a minute.
+- `npm run checks:shards`: QA's SQL and the closing of a shard, on a TimescaleDB of its own in the app's image, with loan-counter's own migrations. Half a minute. `node checks/shards.ts checks/fake/V999__other-names.sql` changes them, and must fail.
 
 ## Not journeys
 

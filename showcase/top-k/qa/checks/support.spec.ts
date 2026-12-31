@@ -1,17 +1,19 @@
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { expect, test } from "@playwright/test";
-import type { BoardAnswer, SheetHead } from "../support/api";
+import { setTimeout as sleep } from "node:timers/promises";
+import { expect, test, type Page } from "@playwright/test";
+import type { BoardAnswer, SheetHead, SheetsAnswer } from "../support/api";
 import { faults, seenFrom, wentBack } from "../support/board-watch";
 import { Desk, passOf } from "../support/desk";
 import { BASE_URL } from "../support/env";
-import { cameBack, container, SERVICES, unwell, type Container } from "../support/infra";
+import { cameBack, container, docker, SERVICES, unwell, type Container } from "../support/infra";
 import { inRequestsOf, popular, titlesOf, titlesOnEveryShard } from "../support/loans";
-import { flaws, moves, type Picture } from "../support/page-watch";
+import { flaws, moves, PageWatch, type Picture } from "../support/page-watch";
 import { misplaced, shardOf } from "../support/shards";
 import { clock, dayInWords, momentOf, offlineLine, openUntilDay, sheetsAt, stateOf, stoppedLine, windowAt, WINDOWS, type Kind } from "../support/times";
-import { differences, growthDifferences, inOrder, listDifferences, Truth, type Counted } from "../support/truth";
+import { calendarDifferences, differences, growthDifferences, inOrder, listDifferences, totalDifferences, totalIsOff, Truth, type Counted } from "../support/truth";
 import { by } from "../support/wait";
+import { migrations } from "./migrations";
 
 // What the checks of the journeys are made of: that each says yes to what is right and no to what isn't. The contracts' vectors were made by
 // others, so they hold the truth's own rules to account.
@@ -117,6 +119,45 @@ test("sheets: grown by what came in, no more and no less, late ones with them", 
   expect(growthDifferences([], [head(6, 1)], truth), "it wasn't over before").toEqual([]);
 });
 
+test("sheets: those of the network's calendar, and in summer not of UTC's", () => {
+  const at = Date.parse("2026-07-01T13:07:42.500Z");
+  const list = (change: (s: { kind: string; id: string; start: number; end: number }) => object = () => ({})) => ({
+    computedAt: iso(at), sheets: sheetsAt(at, "Europe/London").map((s) => ({ ...s, ...change(s) })).map((s) => ({ kind: s.kind, id: s.id, start: iso(s.start), end: iso(s.end), openUntil: iso(s.end + 7 * 86_400_000) })),
+  }) as SheetsAnswer;
+  expect(calendarDifferences(list())).toEqual([]);
+  const utc = calendarDifferences(list((s) => (s.kind === "day" ? { start: Date.parse(`${s.id}T00:00:00Z`), end: Date.parse(`${s.id}T00:00:00Z`) + 86_400_000 } : {})));
+  expect([utc.length, utc[0]]).toEqual([8, expect.stringContaining("day 2026-06-30 from 2026-06-30T00:00:00.000Z")]);
+  expect(calendarDifferences({ ...list(), sheets: list().sheets.slice(1) }).length, "one that isn't there").toBeGreaterThan(0);
+});
+
+test("totals: of a list that isn't full its rows; and grown by what came in", () => {
+  expect([totalIsOff(5, [3, 2]), totalIsOff(12, [3, 2]), totalIsOff(4, [3, 2])]).toEqual([false, true, true]);
+  const full = Array(1000).fill(1);
+  expect([totalIsOff(1007, full), totalIsOff(999, full)], "of a full one at least them").toEqual([false, true]);
+  const ever = (loans: number, more: Partial<BoardAnswer> = {}) => seenFrom("ever", { ...answer([["a", 3]]), window: "ever", start: null, end: null, loans, ...more });
+  const truth = new Truth().add([{ titleId: "a", at: NOW }]);
+  expect(totalDifferences([ever(3)], [ever(4)], truth, 0)).toEqual([]);
+  expect(totalDifferences([ever(3)], [ever(9)], truth, 5), "with what the desks handed in").toEqual([]);
+  expect(totalDifferences([ever(3)], [ever(5)], truth, 0)).toHaveLength(1);
+  const today = (start: string, loans: number) => seenFrom("today", { ...answer([["a", 3]]), window: "today", start, loans });
+  expect(totalDifferences([today("2026-12-29T00:00:00.000Z", 9)], [today("2026-12-30T00:00:00.000Z", 1)], truth, 0), "another day").toEqual([]);
+});
+
+test("docker: what it said, and never the command, which may hold a pass", async () => {
+  const failure = (await docker(["no-such-command", "x", "--header", "Authorization: Bearer qa-1.secret"]).catch((e: Error) => e.message)) as string;
+  expect(failure).toMatch(/^docker no-such-command x: /);
+  expect(failure).not.toMatch(/secret/);
+  const path = process.env.PATH;
+  process.env.PATH = "/nowhere";
+  try {
+    const silent = (await docker(["exec", "x", "Authorization: Bearer qa-1.secret"]).catch((e: Error) => e.message)) as string;
+    expect(silent).toMatch(/ENOENT and said nothing/);
+    expect(silent).not.toMatch(/secret/);
+  } finally {
+    process.env.PATH = path;
+  }
+});
+
 test("an answer that isn't what it says", () => {
   const rows: Counted[] = [["B", 3], ["a", 3], ["c", 1]];
   expect(faults("last-60-minutes", answer(rows))).toEqual([]);
@@ -127,6 +168,7 @@ test("an answer that isn't what it says", () => {
   says({ countedUpTo: iso(NOW - 100) }, /later than it was computed/);
   says({ start: "2026-12-30T13:07:00.000Z" }, /it goes from/);
   says({ zone: "UTC" }, /its zone/);
+  says({ loans: 14 }, /14 loans in all, and its 3 rows have 7/);
   expect(faults("last-60-minutes", answer([["a", 3], ["B", 3]])).join(), "small letters come after capitals").toMatch(/is above/);
   expect(faults("last-60-minutes", answer([["a", 3], ["a", 3]])).join()).toMatch(/twice/);
   const [before, later] = [seen(rows), seen(rows, { revision: 8, countedUpTo: iso(NOW - 2000) })];
@@ -155,6 +197,24 @@ test("the open page: a row missing, blank, in another element, and a board that 
   wrong([picture(6, [["a", 1, 3, 1]])], /never told this revision/);
 });
 
+test("the open page is quicker than whoever writes its answers down", async () => {
+  const picture: Picture = { at: 1, window: "last-60-minutes", revision: 7, countedUpTo: 7, start: 0, state: "live", line: "", rows: [["a", 1, 3, 1, ""]] };
+  const watching = () => {
+    let hears = (_: unknown) => {};
+    const watch = new PageWatch({ on: (_: string, by: typeof hears) => (hears = by) } as unknown as Page);
+    return { watch, told: (body: () => Promise<unknown>) => hears({ url: () => "http://127.0.0.1/v1/board/last-60-minutes?limit=100", status: () => 200, json: body }) };
+  };
+  const slow = watching();
+  slow.told(() => sleep(400).then(() => answer([["a", 3]])));
+  expect(await slow.watch.flaws([picture]), "its answer comes a moment later").toEqual([]);
+  const failed = watching();
+  failed.told(() => Promise.reject(new Error("no body")));
+  expect((await failed.watch.flaws([picture], 0.3)).join(), "it couldn't be read: nobody knows what the page was told").toMatch(/setup: .*couldn't be read.*no body/);
+  const never = watching();
+  never.told(async () => answer([["a", 3]], { revision: 6 }));
+  expect((await never.watch.flaws([picture], 0.3)).join(), "and one that it really made up").toMatch(/never told this revision/);
+});
+
 test("containers: one that is missing, down, unhealthy, or came back by itself", () => {
   const all: Container[] = SERVICES.map((s) => ({ name: container(s), status: "running", health: s === "kafka" ? "healthy" : "", restarts: 0, startedAt: "a" }));
   const but = (service: string, more: Partial<Container>) => all.map((c) => (c.name === container(service) ? { ...c, ...more } : c));
@@ -166,6 +226,13 @@ test("containers: one that is missing, down, unhealthy, or came back by itself",
   expect(cameBack(all, but("desks", { restarts: 1 }))).toHaveLength(1);
   expect(cameBack(all, but("desks", { startedAt: "b" }))).toHaveLength(1);
   expect(cameBack(all, all.slice(1))[0]).toContain("is gone");
+});
+
+test("migrations: by version, whatever their names sort like", ({}, info) => {
+  const folder = info.outputPath("migrations");
+  mkdirSync(folder, { recursive: true });
+  for (const name of ["V10__c.sql", "V2__b.sql", "V1__a.sql", "V2_1__b.sql", ".gitkeep", "notes.sql"]) writeFileSync(`${folder}/${name}`, "");
+  expect(migrations(folder).map((f) => f.slice(folder.length + 1))).toEqual(["V1__a.sql", "V2__b.sql", "V2_1__b.sql", "V10__c.sql"]);
 });
 
 test("each title on one shard", () => {

@@ -2,7 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { askBoard, type BoardAnswer } from "./api.ts";
 import { ZONE } from "./env.ts";
 import { stateOf, WINDOWS, windowAt, type State, type Window } from "./times.ts";
-import { inOrder, type Counted } from "./truth.ts";
+import { inOrder, totalIsOff, type Counted } from "./truth.ts";
 
 // Somebody who looks at all four boards twice a second for as long as a journey lasts. A publication goes out every 2 s, so nothing is missed:
 // "the first snapshot that ..." is the first one here.
@@ -41,6 +41,7 @@ export function faults(window: Window, b: BoardAnswer): string[] {
   const right = windowAt(window, computed);
   if (time(b.start, -Infinity) !== right.start || time(b.end, Infinity) !== right.end) wrong.push(`it goes from ${b.start} to ${b.end}, computed at ${b.computedAt}`);
   if (b.titles.length > 1000 || new Set(b.titles.map((t) => t.titleId)).size !== b.titles.length) wrong.push("a title is there twice, or there are more than 1,000");
+  if (totalIsOff(b.loans, b.titles.map((t) => t.loans))) wrong.push(`${b.loans} loans in all, and its ${b.titles.length} rows have ${b.titles.reduce((n, t) => n + t.loans, 0)}`);
   b.titles.forEach((t, i) => {
     if (t.rank !== i + 1 || t.loans < 1) wrong.push(`row ${i + 1} is ${t.titleId} with rank ${t.rank} and ${t.loans} loans`);
     const above = b.titles[i - 1];

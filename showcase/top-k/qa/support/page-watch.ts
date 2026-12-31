@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import type { Page } from "@playwright/test";
 import type { BoardAnswer } from "./api.ts";
 
@@ -59,6 +60,8 @@ function lookOut() {
   look();
 }
 
+const NEVER_TOLD = "the page was never told this revision";
+
 /** What is wrong with the pictures: a row missing or blank, a title that changed its element, a board that went back. `answers`: what the page was told, by window and revision. */
 export function flaws(pictures: Picture[], answers: Map<string, BoardAnswer>): string[] {
   const wrong: string[] = [];
@@ -76,7 +79,7 @@ export function flaws(pictures: Picture[], answers: Map<string, BoardAnswer>): s
         else if (row[1] !== t.rank || row[2] !== t.loans) say(`${t.titleId} is shown at rank ${row[1]} with ${row[2]}, and is at ${t.rank} with ${t.loans}`);
       }
       if (now.rows.length > told.titles.length) say(`${now.rows.length} rows, and there are ${told.titles.length} titles`);
-    } else if (now.revision) say("the page was never told this revision");
+    } else if (now.revision) say(NEVER_TOLD);
     if (before?.window === now.window) {
       if (before.rows.length && !now.rows.length && !told) say("all rows are gone");
       const was = new Map(before.rows.map((r) => [r[0], r[3]]));
@@ -102,14 +105,25 @@ export function moves(pictures: Picture[]): number {
 
 export class PageWatch {
   readonly answers = new Map<string, BoardAnswer>();
+  /** Why an answer's body couldn't be read. */
+  private readonly unread: string[] = [];
   private readonly page: Page;
 
   constructor(page: Page) {
     this.page = page;
     page.on("response", (r) => {
       const window = /^\/v1\/board\/([a-z0-9-]+)$/.exec(new URL(r.url()).pathname)?.[1];
-      if (window && r.status() === 200) r.json().then((b: BoardAnswer) => this.answers.set(`${window} ${b.revision}`, b), () => {});
+      if (window && r.status() === 200) r.json().then((b: BoardAnswer) => this.answers.set(`${window} ${b.revision}`, b), (e: Error) => this.unread.push(e.message.split("\n")[0]));
     });
+  }
+  /** `flaws` of these pictures, once what the page was told is written down: it may have drawn an answer a moment before that. */
+  async flaws(pictures: Picture[], seconds = 10): Promise<string[]> {
+    const untold = () => pictures.filter((p) => p.window && p.revision && !this.answers.has(`${p.window} ${p.revision}`)).length;
+    for (const until = Date.now() + seconds * 1000; untold() && Date.now() < until; ) await sleep(50);
+    const wrong = flaws(pictures, this.answers);
+    if (!untold() || !this.unread.length) return wrong;
+    // Which revision it was nobody knows, so the page can't be blamed for one that is missing.
+    return [`setup: what the page was told couldn't be read, ${this.unread.length} times: ${this.unread[0]}`, ...wrong.filter((w) => !w.endsWith(NEVER_TOLD))];
   }
   begin = () => this.page.evaluate(lookOut);
   /** Everything since `begin`. Fails if the page was loaded again meanwhile: then nobody has been watching. */

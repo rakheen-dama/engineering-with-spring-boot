@@ -195,12 +195,15 @@ function publish(now: number) {
   }
   if (broken("wrong-today")) boards.today.rows = boards.today.rows.map(([t, n], i) => [t, n + (i === 0 ? 1 : 0)]);
   if (broken("today-forgets")) boards.today = { ...boards["last-60-minutes"], start: boards.today.start, end: boards.today.end };
-  const sheets = sheetsAt(now).map(({ kind, id, start, end }): Head => {
-    const cell = `${kind} ${start}`;
-    const [loans, later] = [sum((s) => s.totals, [cell]), sum((s) => s.later, [cell])];
+  // Too many only where a list is full, so that nobody can add up its rows.
+  if (broken("totals-drift")) for (const w of ["today", "this-month", "ever"] as const) if (boards[w].rows.length === 1000) boards[w].loans += revision % 50;
+  const sheets = sheetsAt(now).map(({ kind, id, ...own }): Head => {
+    const { start, end } = kind === "day" && broken("utc-days") ? { start: Date.parse(`${id}T00:00:00Z`), end: Date.parse(`${id}T00:00:00Z`) + DAY } : own;
+    const names = start === own.start ? [`${kind} ${start}`] : Array.from({ length: 24 }, (_, i) => `hour ${start + i * HOUR}`);
+    const [loans, later] = [sum((s) => s.totals, names), sum((s) => s.later, names)];
     const last = sent.get(`${kind}:${id}`);
     if (last && ((last.loans === loans && last.later === later) || (broken("sheets-slow") && now - began < 60_000))) return last;
-    const head = { kind, id, start, end, status: now - 250 >= end + 7 * DAY + 5 * MINUTE ? "final" : "open", loans, later, revision, rows: merged(cells([cell])) };
+    const head = { kind, id, start, end, status: now - 250 >= end + 7 * DAY + 5 * MINUTE ? "final" : "open", loans, later, revision, rows: merged(cells(names)) };
     sent.set(`${kind}:${id}`, head);
     return head;
   });
@@ -233,7 +236,8 @@ setInterval(() => {
     if (Date.now() - filledFrom < 2500) return;
     filledFrom = 0;
     store = broken("redis-older") ? history[0] : topic;
-  } else if (up("kafka") && topic.revision > store.revision) store = topic;
+  } else if (broken("redis-older") && Date.now() - boxes.get("redis")!.since < 8000) return; // for longer than one look
+  else if (up("kafka") && topic.revision > store.revision) store = topic;
 }, 100).unref();
 
 class Problem extends Error {
@@ -265,10 +269,11 @@ const fresh = (s: Snapshot) => {
 const rowsOf = (rows: Counted[], limit = 1000) => rows.slice(0, limit).map(([titleId, loans], i) => ({
   rank: i + 1, titleId, title: titleId.startsWith("hw-") ? `Title number ${Number(titleId.slice(3))}` : null, author: titleId.startsWith("hw-") ? "Ada Fake" : null, loans, ...(broken("tells-shard") ? { shard: shardOf(titleId) } : {}),
 }));
+const extra = broken("totals-off") ? 7 : 0;
 const bound = (at: number) => (Number.isFinite(at) ? iso(at) : null);
 const headOf = (h: Head) => ({
-  kind: h.kind, id: h.id, start: iso(h.start), end: iso(h.end), openUntil: iso(h.end + 7 * DAY), openUntilDay: broken("open-too-long") ? openUntilDay({ start: h.start, end: h.end + DAY }) : openUntilDay(h),
-  status: aside(h) ? "incomplete" : h.status, loans: h.loans, cameInLater: h.later, revision: h.revision,
+  kind: h.kind, id: h.id, start: iso(h.start), end: iso(h.end), openUntil: iso(h.end + 7 * DAY), openUntilDay: broken("open-too-long") ? openUntilDay({ start: h.start, end: h.end + DAY }) : openUntilDay(h.kind === "day" ? daySheet(h.start + 12 * HOUR) : h),
+  status: aside(h) || (broken("all-incomplete") && h.kind !== "day") ? "incomplete" : h.status, loans: h.loans + extra, cameInLater: h.later, revision: h.revision,
 });
 const facts = (s: Snapshot, window: Window) => {
   const by = [0, 0, 0, 0];
@@ -287,7 +292,7 @@ async function figures(url: URL): Promise<any> {
   if (what === "board") {
     if (!WINDOWS.includes(one as Window)) throw new Problem(404, "not-found");
     const b = s.boards[one as Window];
-    return { window: one, start: bound(b.start), end: bound(b.end), revision: s.revision, loans: b.loans, incomplete: aside(b), waiting: s.waiting.reduce((a, n) => a + n, 0), titles: rowsOf(b.rows, limit), facts: facts(s, one as Window), ...fresh(s) };
+    return { window: one, start: bound(b.start), end: bound(b.end), revision: s.revision, loans: b.loans + extra, incomplete: aside(b) || broken("all-incomplete"), waiting: s.waiting.reduce((a, n) => a + n, 0), titles: rowsOf(b.rows, limit), facts: facts(s, one as Window), ...fresh(s) };
   }
   if (what === "titles") {
     const place = (rows: Counted[]) => {
@@ -493,6 +498,7 @@ async function docker(args: string[], input: string): Promise<string> {
       else setAside++, gaps.push({ id: gaps.length + 1, from: Date.now() - 7 * DAY, to: Date.now() + MINUTE });
       return "";
     }
+    if (broken("wget-mute") && last.endsWith("/v1/loans")) throw new Error("");
     if (args.includes("--members")) return ["GROUP CONSUMER-ID HOST CLIENT-ID #PARTITIONS", ...(broken("copies-idle") ? [4, 0] : [2, 2]).map((n, i) => `loan-counter consumer-${i} /172.1.1.${i} c${i} ${n}`)].join("\n");
     if (last.includes("/actuator/health")) return '{"status":"UP"}';
     if (last.includes("/actuator/prometheus")) return 'http_server_requests_seconds_count{uri="/v1/loans"} 200\nkafka_consumer_fetch_manager_records_consumed_total 500';

@@ -94,7 +94,11 @@ Every error is a ProblemDetail (`application/problem+json`) with a `code`; `deta
 | `books-unavailable` | 503 | desks | The desks' books aren't answering. |
 | `upstream-timeout` | 504 | gateway | A part of Dueslip took too long. *(with `service`)* |
 
-Every 503 has `Retry-After: 1`. `refused` lists the places, from 0, of all loans that are too old or ahead; the code is the first one's. `busy` always means that nothing was recorded; 502, 504 and `not-recorded` leave that open.
+Every 503 has `Retry-After: 1`. `refused` lists the places, from 0, of all loans that are too old or ahead; the code is the first one's. `busy` always means that nothing was recorded; 502, 504 and `not-recorded` leave that open. *(Added 2026-12-31, after the review of the gateway.)*
+
+- **A caller who is too slow with the body** gets 408 from the gateway, with `not-recorded` on `/v1/loans` and `invalid-request` elsewhere: the same request may be sent again.
+- **401 `caller-unknown` and 403 `caller-not-allowed` never reach a client.** They mean that our own tokens don't match, and a desk would give its loans up for good: the gateway answers 502 `upstream-unavailable` and logs which service it was.
+- **`POST /v1/loans` needs a `Content-Length`;** without one it is a 400 whose `errors` name it.
 
 ## When something is down
 

@@ -6,6 +6,8 @@ export interface Case {
   /** It isn't broken for this one: it must pass all the same. */
   fine?: boolean;
   says?: RegExp;
+  /** What may be nowhere in what it wrote. */
+  never?: RegExp;
   /** One of the scripts instead of a journey: without a page. */
   script?: string[];
   env?: () => Record<string, string>;
@@ -40,6 +42,9 @@ export const cases: Case[] = [
   { journey: "j1", broken: "page-goes-back", says: /no row missing or blank[^]*the revision fell from/ },
   { journey: "j1", broken: "revision-falls", says: /no answer ever went back in time[^]*the revision fell/ },
   { journey: "j1", broken: "mark-back", says: /no row missing or blank[^]*went back by|no answer ever went back in time[^]*went back by/ },
+  { journey: "j1", broken: "all-incomplete", says: /no board and no sheet is incomplete/ },
+  { journey: "j1", broken: "totals-off", says: /last 60 minutes has 20,000 loans in all/ },
+  { journey: "j1", broken: "totals-drift", says: /the totals grew by what was handed in/ },
   { journey: "j1", broken: "doubles-later", says: /still as they were handed in at its end|also the titles below rank 1,000/ },
 
   // J2
@@ -47,6 +52,8 @@ export const cases: Case[] = [
   { journey: "j2", broken: "later-unsaid", says: /"?came in later/ },
   { journey: "j2", broken: "sheets-slow", says: /the sheets grew by exactly what came in/ },
   { journey: "j2", broken: "open-too-long", says: /yesterday is open until 7 days after it/ },
+  { journey: "j2", broken: "all-incomplete", says: /no board and no sheet is incomplete/ },
+  { journey: "j2", broken: "utc-days", env: () => ({ QA_ZONE: "Etc/GMT-5" }), says: /the sheets are those of the network's calendar/ },
   { journey: "j2", broken: "panel-wrong", says: /within 15 s the title's panel/ },
   { journey: "j2", broken: "sheet-page-later", says: /and how many came in later/ },
   { journey: "j2", broken: "slow-count", says: /not in time: within 15 s/ },
@@ -68,6 +75,7 @@ export const cases: Case[] = [
   { journey: "j3", broken: "key-without-desk", says: /the other desk's request counts as its own/ },
   { journey: "j3", broken: "pass-unchecked", says: /401 without a pass/ },
   { journey: "j3", broken: "pass-decoded", says: /401 the last one changed/ },
+  { journey: "j3", broken: "all-incomplete", says: /no board and no sheet is incomplete/ },
   { journey: "j3", broken: "slow-recovery", says: /not in time: counted within 60 s/ },
 
   // J4
@@ -76,6 +84,7 @@ export const cases: Case[] = [
   { journey: "j4", broken: "since-unsaid", says: /and it says so/ },
   { journey: "j4", broken: "today-forgets", says: /have kept today and ever/ },
   { journey: "j4", broken: "rows-remount", says: /B's row is the same element|changed its element/ },
+  { journey: "j4", broken: "all-incomplete", says: /no board and no sheet is incomplete/ },
   { journey: "j4", broken: "slow-count", says: /not in time: within 15 s/ },
 
   // J5
@@ -92,12 +101,14 @@ export const cases: Case[] = [
   { journey: "j5", broken: "crash-loses", says: /exact/ },
   { journey: "j5", broken: "half-counts", says: /what the dead process had half sent counts not at all or once/ },
   { journey: "j5", broken: "ingest-forgets", says: /what the dead process had half sent counts not at all or once/ },
+  { journey: "j5", broken: "all-incomplete", says: /no board and no sheet is incomplete/ },
   { journey: "j5", broken: "tx-holds", says: /not in time: counted within 45 s/ },
 
   // J6
-  { journey: "j6", broken: "says-live", says: /within 15 s the (board|page) says `stopped`/ },
+  { journey: "j6", broken: "says-live", says: /within 15 s the (board|page) says `stopped`/, never: /everything is there again/ },
   { journey: "j6", broken: "quarter-missing", says: /within 15 s the (board|page) says `stopped`/ },
   { journey: "j6", broken: "quarter-once", says: /never a list with a quarter missing/ },
+  { journey: "j6", broken: "all-incomplete", says: /no board and no sheet is incomplete/ },
   { journey: "j6", broken: "counter-stuck", says: /not in time: counted within 60 s/ },
   { journey: "j6", broken: "counter-crashes", says: /recovered without anyone touching it/ },
   { journey: "j6", broken: "outage-loses", says: /exact/ },
@@ -114,6 +125,7 @@ export const cases: Case[] = [
   { journey: "j7", broken: "own-twice", says: /the test's own request counts once/ },
   { journey: "j7", broken: "lost-twice", says: /ever: all 600 titles compared, 0 differ/ },
   { journey: "j7", broken: "lost-twice,compare-lies", says: /every loan the desks handed in, once/ },
+  { journey: "j7", broken: "all-incomplete", says: /no board and no sheet is incomplete/ },
   { journey: "j7", broken: "compares-590", says: /ever: all 600 titles compared, 0 differ/ },
 
   // J8
@@ -123,6 +135,7 @@ export const cases: Case[] = [
   { journey: "j8", broken: "replays-old", says: /no revision is lower than the last one the page saw/ },
   { journey: "j8", broken: "needs-reload", says: /the page is `live` again within 15 s of ready/ },
   { journey: "j8", broken: "page-reloads", says: /the page was loaded again|Execution context was destroyed/ },
+  { journey: "j8", broken: "all-incomplete", says: /no board and no sheet is incomplete/ },
   { journey: "j8", broken: "redis-older", says: /with the same revision as before Redis died/ },
   { journey: "j8", broken: "sheets-gone", says: /the last figures are back, sheets included/ },
   { journey: "j8", broken: "redis-live", says: /the line says `stopped`|with the same revision as before Redis died/ },
@@ -140,6 +153,7 @@ export const cases: Case[] = [
   { journey: "down-up", script: ["exploratory/down-up.ts"], broken: "up-loses", says: /WRONG down and up in the middle of a burst: .*exact: \S+, revision \d+: / },
   { journey: "copies", script: ["exploratory/copies.ts"] },
   { journey: "copies", script: ["exploratory/copies.ts"], broken: "copies-idle", says: /WRONG the two loan-counters share the partitions/ },
+  { journey: "copies", script: ["exploratory/copies.ts"], broken: "wget-mute", says: /WRONG the second gateway takes the same request: docker exec/, never: /Bearer|qa-1\./ },
   { journey: "incomplete", script: ["exploratory/incomplete.ts"] },
   { journey: "incomplete", script: ["exploratory/incomplete.ts"], broken: "gap-unsaid", says: /WRONG the day three days ago/ },
   { journey: "unreadable", script: ["exploratory/incomplete.ts", "unreadable"] },

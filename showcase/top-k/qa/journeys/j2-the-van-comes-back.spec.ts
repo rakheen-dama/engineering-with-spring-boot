@@ -4,7 +4,7 @@ import { acceptedAt } from "../support/desk";
 import { expect, test } from "../support/fixtures";
 import { titlesOf } from "../support/loans";
 import { addDays, DAY, dateOf, dayInWords, daySheet, HOUR, hourSheet, MINUTE, momentOf, openUntilDay, WINDOWS, windowAt } from "../support/times";
-import { findSheet, growthDifferences, type Loan } from "../support/truth";
+import { calendarDifferences, findSheet, growthDifferences, totalIsOff, type Loan } from "../support/truth";
 import { by } from "../support/wait";
 
 // ACCEPTANCE.md J2. The van comes back.
@@ -32,6 +32,7 @@ test("J2 the van comes back", async ({ journey }) => {
       const all = await sheets();
       return Date.parse(all.countedUpTo) > receipt.acceptedAt! && all;
     });
+    expect(calendarDifferences(after), "the sheets are those of the network's calendar").toEqual([]);
     expect(growthDifferences(before.sheets, after.sheets, journey.truth), "the sheets grew by exactly what came in, and \"came in later\" with them").toEqual([]);
     const [hour, day] = [hourSheet(threeHoursAgo), daySheet(at1520)];
     const grown = (kind: "hour" | "day", id: string) => findSheet(after.sheets, kind, id).loans - findSheet(before.sheets, kind, id).loans;
@@ -46,7 +47,8 @@ test("J2 the van comes back", async ({ journey }) => {
     for (const span of [hour, day]) {
       const own = await sheet(span.kind, span.id);
       const head = findSheet(after.sheets, span.kind, span.id);
-      expect([own.loans, own.cameInLater, own.openUntilDay], `the sheet ${span.kind} ${span.id} itself`).toEqual([head.loans, head.cameInLater, head.openUntilDay]);
+      expect([own.loans, own.cameInLater, own.openUntilDay, own.status], `the sheet ${span.kind} ${span.id} itself`).toEqual([head.loans, head.cameInLater, head.openUntilDay, "open"]);
+      expect(totalIsOff(own.loans, own.titles.map((t) => t.loans)), `the total of the sheet ${span.kind} ${span.id} is that of its titles`).toBe(false);
       expect(own.titles.find((t) => t.titleId === van)?.loans, `the title on the sheet ${span.kind} ${span.id}`).toBe(journey.truth.total(span));
     }
 

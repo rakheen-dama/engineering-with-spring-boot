@@ -1,7 +1,7 @@
 import { overConnections } from "../support/desk";
 import { expect, test } from "../support/fixtures";
 import { inRequestsOf, shuffled, titlesOf } from "../support/loans";
-import { flaws, type ShownRow } from "../support/page-watch";
+import type { ShownRow } from "../support/page-watch";
 import { floor, hourAndMinute, MINUTE } from "../support/times";
 import { differences, type Loan } from "../support/truth";
 import { named } from "../support/wait";
@@ -61,6 +61,6 @@ test("J4 the hour moves on", async ({ journey }) => {
     const boards = await journey.watch.counted(now, now + 30_000, "the figures after that");
     journey.exact(boards, "A, B and C have kept today and ever as the truth says");
     expect(boards.at(-1)!.rows.filter(([id]) => [a, b, c].includes(id)).length, "all three are listed in ever").toBe(3);
-    expect(flaws(await app.watch.pictures(), app.watch.answers), "no row was missing or blank or changed its element").toEqual([]);
+    expect(await app.watch.flaws(await app.watch.pictures()), "no row was missing or blank or changed its element").toEqual([]);
   });
 });

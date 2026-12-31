@@ -9,7 +9,7 @@ process.stdin.setEncoding("utf8").on("data", (d) => (input += d)).on("end", () =
       const { out, error } = JSON.parse(text);
       if (error) process.stderr.write(error);
       process.stdout.write(out ?? "");
-      process.exitCode = error ? 1 : 0;
+      process.exitCode = error === undefined ? 0 : 1; // some commands fail without a word
     });
   });
   call.end(JSON.stringify({ args: process.argv.slice(2), input }));
