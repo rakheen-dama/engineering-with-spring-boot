@@ -92,6 +92,19 @@ class OutagesTest {
         }
     }
 
+    /** An Error can end the thread of Kafka's admin client, which then answers nothing any more; closed is the same to who asks. */
+    @Test
+    void anAdminClientThatHasEnded() {
+        var counter = new Counter(Kafka.shared());
+        try (var app = counter.app(); var desks = new Desks(counter.kafka, counter.topic)) {
+            counter.awaitCounted();
+            app.context.getBean(LoansTopic.class).admin().close(Duration.ZERO);
+            desks.handIn("a", "b", "c", "d", "e", "f", "g");
+            counter.assertExact(desks);
+            awaitReadiness(app, 200);
+        }
+    }
+
     /** And without its databases. */
     @Test
     void shardsThatComeLate() {

@@ -96,6 +96,11 @@ class Snapshots {
         return new Answer(taken, problem);
     }
 
+    /** The next one is sent by a new producer. */
+    void forget() {
+        kafka.getProducerFactory().reset();
+    }
+
     private ProducerRecord<String, String> record(long revision, Message message) {
         var record = new ProducerRecord<>(topic, message.key(), message.value() == null ? null : JSON.writeValueAsString(message.value()));
         record.headers().add("revision", Long.toString(revision).getBytes(StandardCharsets.US_ASCII));

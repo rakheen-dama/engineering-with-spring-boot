@@ -14,13 +14,13 @@ record Progress(List<Position> positions, List<Missing> missing) {
         return new Progress(Position.all(shard.db()), Missing.all(shard.db()));
     }
 
-    /** Whether every partition that is counted there has a mark. */
-    boolean isMarked(Shard shard) {
-        return positions.stream().filter(position -> position.countedUpTo() != null).map(Position::partition).toList()
-                .containsAll(shard.partitions());
+    /** The partitions that are counted there and have no mark yet. */
+    List<Integer> unmarked(Shard shard) {
+        var marked = positions.stream().filter(position -> position.countedUpTo() != null).map(Position::partition).toList();
+        return shard.partitions().stream().filter(partition -> !marked.contains(partition)).toList();
     }
 
-    /** The oldest mark of all: what holds for figures of all shards together. Only if each {@link #isMarked}. */
+    /** The oldest mark of all: what holds for figures of all shards together. Only if none is {@link #unmarked}. */
     static Instant countedUpTo(Collection<Progress> shards) {
         return shards.stream().flatMap(shard -> shard.positions().stream()).map(Position::countedUpTo).min(Instant::compareTo)
                 .orElseThrow();

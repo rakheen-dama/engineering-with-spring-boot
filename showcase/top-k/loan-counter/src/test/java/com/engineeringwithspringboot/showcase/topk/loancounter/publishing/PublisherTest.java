@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Random;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -155,6 +156,30 @@ class PublisherTest {
         assertThat(sent("sheet:day:2026-12-29").json().required("loans").asLong()).as("there also with no loans").isZero();
     }
 
+    /** In <i>ever</i> at once; in the other windows, their totals too, when its minute, day and month begin. */
+    @Test
+    void aLoanDatedAheadWaits() {
+        clock.set(Instant.parse("2026-12-31T23:59:30.000Z"));
+        counting.count(Stream.of(loans("x", 2, "2026-12-31T23:59:10.000Z", "2026-12-31T23:59:30.000Z"),
+                loans("x", 5, "2027-01-01T00:00:20.000Z", "2026-12-31T23:59:30.000Z")).flatMap(List::stream).toList(), "2026-12-31T23:59:29.000Z");
+        one.publisher.publish();
+        for (var window : Window.values()) {
+            isOnTheBoard(window, window == Window.EVER ? 7 : 2);
+        }
+        clock.set(Instant.parse("2027-01-01T00:00:30.000Z"));
+        one.publisher.publish();
+        isOnTheBoard(Window.LAST_60_MINUTES, 7);
+        isOnTheBoard(Window.TODAY, 5);
+        isOnTheBoard(Window.THIS_MONTH, 5);
+        isOnTheBoard(Window.EVER, 7);
+    }
+
+    private void isOnTheBoard(Window window, long loans) {
+        var board = sent(window.key());
+        assertThat(board.titles()).as(window.text()).isEqualTo(Map.of("x", loans));
+        assertThat(board.json().required("loans").asLong()).as(window.text() + ", the total").isEqualTo(loans);
+    }
+
     // ---------------------------------------------------------------- never without a shard
 
     /** Until every partition has a mark, nobody can say how far the figures go. */
@@ -163,7 +188,7 @@ class PublisherTest {
         counting.count(one.shards.of(0), 0, loans("x", 3, NOW, NOW), Instant.parse(MARK));
         counting.count(one.shards.of(1), 1, List.of(), Instant.parse(MARK));
         counting.count(one.shards.of(3), 3, List.of(), Instant.parse(MARK));
-        assertThat(one.publisher.publish()).isFalse();
+        assertThatThrownBy(one.publisher::publish).isInstanceOf(Publisher.NotNow.class).hasMessageContaining("[2]");
         assertThat(Sent.all(snapshots)).isEmpty();
         counting.count(one.shards.of(2), 2, List.of(), Instant.parse("2026-12-30T14:07:31.000Z"));
         assertThat(one.publisher.publish()).isTrue();
@@ -319,7 +344,7 @@ class PublisherTest {
     void aWindowThatIsFurtherOn() {
         counting.mark(MARK);
         new Books(one.shards.of(2)).window(Instant.parse("2026-12-30T14:08:00Z"));
-        assertThat(one.publisher.publish()).isFalse();
+        assertThatThrownBy(one.publisher::publish).isInstanceOf(Publisher.NotNow.class).hasMessageContaining("shard 2");
         assertThat(Sent.all(snapshots)).isEmpty();
         clock.set(Instant.parse("2026-12-30T14:08:00.000Z"));
         assertThat(one.publisher.publish()).isTrue();
@@ -354,6 +379,40 @@ class PublisherTest {
             assertThat(Duration.ofNanos(System.nanoTime() - began)).isLessThan(Duration.ofSeconds(4));
         }
         assertThat(one.publisher.publish()).as("the lock is free again").isTrue();
+    }
+
+    /** Kafka takes all but one changed sheet: that one goes out the next time, the others don't. */
+    @Test
+    void aSheetThatWasNotTaken() {
+        counting.count(loans("x", 3, "2026-12-29T15:20:00.000Z", NOW), MARK);
+        one.publisher.publish();
+        counting.count(loans("x", 2, "2026-12-29T15:20:00.000Z", NOW), MARK);
+        one.refused = Set.of("sheet:day:2026-12-29");
+        assertThatThrownBy(one.publisher::publish).isInstanceOf(Publisher.NotAllTaken.class);
+        assertThat(keysOf(2)).startsWith("sheet:hour:2026-12-29T15Z", "board:last-60-minutes").hasSize(7);
+        one.refused = Set.of();
+        one.publisher.publish();
+        assertThat(keysOf(3)).startsWith("sheet:day:2026-12-29", "board:last-60-minutes").hasSize(7);
+        assertThat(sent("sheet:day:2026-12-29").titles()).isEqualTo(Map.of("x", 5L));
+        one.publisher.publish();
+        assertThat(keysOf(4)).hasSize(6);
+    }
+
+    /** Else a sheet that has left the list would stay in the topic for ever. */
+    @Test
+    void aTombstoneThatWasNotTaken() {
+        counting.mark(MARK);
+        one.publisher.publish();
+        clock.set(Instant.parse("2026-12-30T15:00:00.000Z"));
+        one.refused = Set.of("sheet:hour:2026-12-29T14Z");
+        assertThatThrownBy(one.publisher::publish).isInstanceOf(Publisher.NotAllTaken.class);
+        assertThat(sent("sheet:hour:2026-12-29T14Z").text()).isNotNull();
+        one.refused = Set.of();
+        one.publisher.publish();
+        assertThat(keysOf(3)).endsWith("counting", "sheet:hour:2026-12-29T14Z").hasSize(7);
+        assertThat(sent("sheet:hour:2026-12-29T14Z").text()).isNull();
+        one.publisher.publish();
+        assertThat(keysOf(4)).hasSize(6);
     }
 
     // ---------------------------------------------------------------- sheets (gap 12)
@@ -503,6 +562,18 @@ class PublisherTest {
         one.publisher.publish();
         assertThat(sent("counting").json().required("repeats").toString()).isEqualTo("{\"requests\":2,\"lastMinute\":0}");
         everyRecordFitsItsSchema();
+    }
+
+    /** As after an error: with a new producer, and nothing said that rests on what was remembered. */
+    @Test
+    void whatItHasForgotten() {
+        counting.mark(MARK);
+        one.publisher.publish();
+        one.shards.of(2).db().sql("UPDATE tallies SET loans = loans + 5, repeats = repeats + 1").update();
+        one.publisher.forget();
+        assertThat(one.publisher.publish()).isTrue();
+        assertThat(sent("board:today").facts()).isEmpty();
+        assertThat(sent("counting").json().required("repeats").toString()).isEqualTo("{\"requests\":1,\"lastMinute\":0}");
     }
 
     /** Partition 2: three loans and a marker are counted, two more belong to a transaction that is still open. */

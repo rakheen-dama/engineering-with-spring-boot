@@ -9,13 +9,17 @@ import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Function;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.DescribeTopicsOptions;
 import org.apache.kafka.clients.admin.ListOffsetsOptions;
 import org.apache.kafka.clients.admin.OffsetSpec;
 import org.apache.kafka.common.IsolationLevel;
+import org.apache.kafka.common.KafkaException;
 import org.apache.kafka.common.KafkaFuture;
 import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.errors.ApiException;
+import org.apache.kafka.common.errors.RetriableException;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.kafka.core.KafkaAdmin;
 import org.springframework.stereotype.Component;
@@ -25,6 +29,8 @@ import org.springframework.stereotype.Component;
 public class LoansTopic implements DisposableBean {
 
     static final Duration PATIENCE = Duration.ofSeconds(1);
+    /** After so many questions in a row without an answer, the next one goes through a new client. */
+    private static final int ENOUGH = 10;
 
     /** Kafka didn't answer, or not in time. */
     public static final class KafkaAway extends RuntimeException {
@@ -36,6 +42,7 @@ public class LoansTopic implements DisposableBean {
     private final String name;
     private final Map<String, Object> settings;
     private Admin admin;
+    private int unanswered;
 
     public LoansTopic(CounterProperties properties, KafkaAdmin kafka) {
         this.name = properties.topics().loans();
@@ -57,7 +64,7 @@ public class LoansTopic implements DisposableBean {
     private Map<Integer, Long> offsets(Collection<Integer> partitions, OffsetSpec spec, IsolationLevel level) {
         var asked = new HashMap<TopicPartition, OffsetSpec>();
         partitions.forEach(partition -> asked.put(new TopicPartition(name, partition), spec));
-        var answer = answer(admin().listOffsets(asked, new ListOffsetsOptions(level).timeoutMs((int) PATIENCE.toMillis())).all());
+        var answer = ask(admin -> admin.listOffsets(asked, new ListOffsetsOptions(level).timeoutMs((int) PATIENCE.toMillis())).all());
         var offsets = new HashMap<Integer, Long>();
         answer.forEach((partition, info) -> offsets.put(partition.partition(), info.offset()));
         return offsets;
@@ -68,12 +75,50 @@ public class LoansTopic implements DisposableBean {
     }
 
     Description describe() {
-        var topic = answer(admin().describeTopics(List.of(name), new DescribeTopicsOptions().timeoutMs((int) PATIENCE.toMillis()))
+        var topic = ask(admin -> admin.describeTopics(List.of(name), new DescribeTopicsOptions().timeoutMs((int) PATIENCE.toMillis()))
                 .allTopicNames()).get(name);
         return new Description(topic.topicId().toString(), topic.partitions().size());
     }
 
-    static <T> T answer(KafkaFuture<T> future) {
+    /**
+     * A client whose own thread has ended (an Error does that) says the same as one whose Kafka is away, for ever. So after a
+     * while a new one is made, whatever the reason.
+     */
+    <T> T ask(Function<Admin, KafkaFuture<T>> question) {
+        var asked = admin();
+        try {
+            var answer = answer(question.apply(asked));
+            answered();
+            return answer;
+        } catch (KafkaAway e) {
+            if (e.getCause() instanceof ApiException && !(e.getCause() instanceof RetriableException)) {
+                answered();                                        // "no" is an answer
+            } else {
+                notAnswered(asked);
+            }
+            throw e;
+        } catch (KafkaException | IllegalStateException e) {       // a closed client doesn't even take the question
+            notAnswered(asked);
+            throw new KafkaAway(e);
+        }
+    }
+
+    private synchronized void answered() {
+        unanswered = 0;
+    }
+
+    private void notAnswered(Admin asked) {
+        synchronized (this) {
+            if (asked != admin || ++unanswered < ENOUGH) {
+                return;
+            }
+            admin = null;
+            unanswered = 0;
+        }
+        asked.close(Duration.ZERO);
+    }
+
+    private static <T> T answer(KafkaFuture<T> future) {
         try {
             return future.get(PATIENCE.toMillis(), TimeUnit.MILLISECONDS);
         } catch (ExecutionException e) {

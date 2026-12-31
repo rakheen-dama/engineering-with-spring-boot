@@ -75,7 +75,11 @@ final class Session implements ConsumerRebalanceListener {
     private final Map<Integer, Long> flushed = new HashMap<>();
     /** The topic that is being read. */
     private String topicId;
-    /** It stands still: nothing is in memory, all partitions are paused, and where to go on has to be looked up. */
+    /**
+     * Nothing in memory may be written, and where to go on has to be looked up. True from the first moment of every step that
+     * changes what is in memory until it is done: if one breaks off, by whatever, nobody vouches for what it leaves behind, and
+     * a flush can still come (closing the client hands the partitions over).
+     */
     private boolean still = true;
     private long nextLook = System.nanoTime();
     private long nextFlush;
@@ -89,6 +93,17 @@ final class Session implements ConsumerRebalanceListener {
 
     /** Until {@code stopped}, or until the client is of no more use. A clean end writes what is in memory. */
     void run(java.util.function.BooleanSupplier stopped) {
+        try {
+            read(stopped);
+            if (!still) {
+                flush();
+            }
+        } finally {
+            still = true;                                          // also after a poll that broke off: its records may be lost
+        }
+    }
+
+    private void read(java.util.function.BooleanSupplier stopped) {
         consumer.subscribe(List.of(tools.properties().topics().loans()), this);
         while (!stopped.getAsBoolean()) {
             listener.round();
@@ -101,7 +116,7 @@ final class Session implements ConsumerRebalanceListener {
                     }
                     continue;
                 }
-                second.add(polled);
+                add(polled);
                 if (System.nanoTime() - nextFlush >= 0 || second.records() >= MOST_RECORDS) {
                     flush();
                     ask();
@@ -110,13 +125,12 @@ final class Session implements ConsumerRebalanceListener {
                 standStill(e);
             }
         }
-        if (!still) {
-            try {
-                flush();
-            } finally {
-                still = true;                                      // closing the client hands the partitions over
-            }
-        }
+    }
+
+    private void add(ConsumerRecords<String, String> polled) {
+        still = true;
+        second.add(polled);
+        still = false;
     }
 
     private ConsumerRecords<String, String> poll() {
@@ -132,6 +146,7 @@ final class Session implements ConsumerRebalanceListener {
 
     /** One write per shard, for every partition: also without loans, since position and mark move. */
     private void flush() {
+        still = true;                                              // a part of the shards may be written, and the rest not
         // The topic is asked for after the last poll: is it still the one, then all that was read came from it. A new one is read
         // from its start, and what had been counted of it before under the old one's name would count twice.
         if (!tools.topic().describe().id().equals(topicId)) {
@@ -151,6 +166,7 @@ final class Session implements ConsumerRebalanceListener {
         });
         second.forget();
         nextFlush = System.nanoTime() + tools.properties().sumFor().toNanos();
+        still = false;
     }
 
     /** For the marks: first the time, then the end that includes open transactions. Never the consumer's own idea of the end. */

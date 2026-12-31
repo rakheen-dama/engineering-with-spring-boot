@@ -17,6 +17,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -143,6 +144,17 @@ class OpeningFiguresTest {
     void aFileThatIsNotThere() {
         assertThatThrownBy(() -> Databases.open(Settings.of(Postgres.newShards(1)), CLOCK, figures(folder.resolve("none.csv"))))
                 .isInstanceOf(CannotCount.class).hasMessageContaining("no such file");
+    }
+
+    /** What Docker makes of a mount whose file isn't there, and a file with other rights. */
+    @Test
+    void whatCannotBeRead() throws Exception {
+        var locked = file("titleId,loans\na,5\n");
+        Files.setPosixFilePermissions(locked, Set.of());
+        for (var path : List.of(folder, locked)) {
+            assertThatThrownBy(() -> Databases.open(Settings.of(Postgres.newShards(1)), CLOCK, figures(path))).isInstanceOf(CannotCount.class)
+                    .hasMessageContainingAll("OPENING_FIGURES", path.toString(), path.equals(folder) ? "it is a folder" : "it can't be read");
+        }
     }
 
     /** With Windows' line ends, and without a last one. */

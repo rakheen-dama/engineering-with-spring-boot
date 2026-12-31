@@ -218,14 +218,33 @@ class FlushTest {
     /** Gap 9: also if somebody has recreated the topic, or the position isn't there. */
     @Test
     void onlyFromWhereItBegan() {
-        var copy = copy("k", "a", true, 0, loan("x", "2026-12-30T14:07:00.000Z"));
         for (var step : List.of(new Step(0, "T2", 0, 5, NOW), new Step(0, "T1", 1, 5, NOW), new Step(1, "T1", 0, 5, NOW))) {
+            var copy = new CopyPart(step.partition(), "k", "a", NOW, step.from());
+            copy.add(step.from(), loan("x", "2026-12-30T14:07:00.000Z"), true, TIME);
             assertThatThrownBy(() -> writer.write(shard, new Flush(List.of(step), List.of(copy), List.of()))).isInstanceOf(PositionMoved.class);
         }
         assertThat(books.ever()).isEmpty();
         assertThat(books.number("SELECT count(*) FROM request_keys")).isZero();
         assertThat(books.number("SELECT loans + repeats + row_updates FROM tallies")).isZero();
         assertThat(books.position(0)).isZero();
+        assertThat(books.mark(0)).isNull();
+    }
+
+    /** Loans that don't lie between the flush's positions: whoever put it together has lost count, so nothing of it is true. */
+    @Test
+    void loansFromSomewhereElse() {
+        var copy = copy("k", "a", true, 3, loan("x", "2026-12-30T14:07:00.000Z"), loan("y", "2026-12-30T14:07:00.000Z"));
+        books.begin(1, 0);
+        for (var step : List.of(new Step(0, "T1", 0, 0, NOW), new Step(0, "T1", 0, 4, NOW), new Step(1, "T1", 0, 9, NOW))) {
+            assertThatThrownBy(() -> writer.write(shard, new Flush(List.of(step), List.of(copy), List.of()))).isInstanceOf(IllegalStateException.class);
+            assertThatThrownBy(() -> writer.write(shard, new Flush(List.of(step), List.of(), List.of(new Unreadable(0, 4, null, null, NOW, NOW)))))
+                    .isInstanceOf(IllegalStateException.class);
+        }
+        shard.db().sql("UPDATE positions SET next_offset = 4 WHERE partition = 0").update();
+        assertThatThrownBy(() -> writer.write(shard, flush(4, 9, copy))).as("begun before the flush").isInstanceOf(IllegalStateException.class);
+        assertThat(books.ever()).isEmpty();
+        assertThat(books.number("SELECT count(*) FROM set_aside")).isZero();
+        assertThat(books.position(0)).isEqualTo(4);
         assertThat(books.mark(0)).isNull();
     }
 

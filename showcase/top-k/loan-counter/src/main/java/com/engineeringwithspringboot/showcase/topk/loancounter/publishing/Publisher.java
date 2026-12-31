@@ -29,6 +29,13 @@ class Publisher {
         }
     }
 
+    /** Everything answers, but nothing true can be published yet. */
+    static final class NotNow extends RuntimeException {
+        NotNow(String why) {
+            super(why);
+        }
+    }
+
     private final Shards shards;
     private final ShardReader reader;
     private final Sheets sheets;
@@ -38,7 +45,7 @@ class Publisher {
     private final InstantSource clock;
     private final int keep;
     private final Facts facts;
-    private final History history = new History();
+    private History history = new History();
 
     Publisher(Shards shards, ShardReader reader, Sheets sheets, LoansTopic loans, Snapshots snapshots, NetworkTime time, InstantSource clock,
               CounterProperties properties) {
@@ -56,7 +63,8 @@ class Publisher {
     /**
      * One publication. Throws if a shard or Kafka doesn't answer: then nothing was sent, or not all of it.
      *
-     * @return false if there was none: another instance is at it, a window is further on already, or a partition has no mark yet
+     * @return false if another instance is at it
+     * @throws NotNow if a window is further on already, or a partition has no mark yet
      */
     boolean publish() {
         var all = shards.all();
@@ -72,6 +80,12 @@ class Publisher {
         return true;
     }
 
+    /** What this instance remembers of its publications, and its producer: the next one begins as after a start. */
+    void forget() {
+        history = new History();
+        snapshots.forget();
+    }
+
     private static boolean isOurs(JdbcClient db) {
         return db.sql("SELECT pg_try_advisory_xact_lock(hashtext('snapshots'))").query(Boolean.class).single();
     }
@@ -84,17 +98,17 @@ class Publisher {
         var listed = sheets.listed(now);
 
         var boards = new ArrayList<ShardReader.Boards>();
-        boolean marked = true;
+        var unmarked = new ArrayList<Integer>();
         for (var shard : all) {
             var read = reader.boards(shard, now, listed);
             if (read.isEmpty()) {
-                return null;
+                throw new NotNow("the last 60 minutes of " + shard + " are further on than this clock, " + now);
             }
-            marked &= read.get().progress().isMarked(shard);
+            unmarked.addAll(read.get().progress().unmarked(shard));
             boards.add(read.get());
         }
-        if (!marked) {
-            return null;
+        if (!unmarked.isEmpty()) {
+            throw noMark(unmarked);
         }
         var ends = Ends.of(loans, all.stream().flatMap(shard -> shard.partitions().stream()).toList());
         var publication = new Publication(revision, now, time, sheets, keep, boards, ends, history);
@@ -106,8 +120,8 @@ class Publisher {
         if (!changed.isEmpty()) {
             for (var shard : all) {
                 var read = reader.sheets(shard, changed);
-                if (!read.progress().isMarked(shard)) {
-                    return null;
+                if (!read.progress().unmarked(shard).isEmpty()) {
+                    throw noMark(read.progress().unmarked(shard));
                 }
                 parts.add(read);
             }
@@ -135,6 +149,10 @@ class Publisher {
             history.published(now, boards.stream().map(ShardReader.Boards::tally).toList());
         }
         return answer;
+    }
+
+    private static NotNow noMark(List<Integer> partitions) {
+        return new NotNow("nobody can say yet how far partitions " + partitions + " are counted");
     }
 
     private static Map<String, Published> together(Map<String, Published> before, Map<String, Published> now) {

@@ -41,9 +41,12 @@ public class FlushWriter {
     }
 
     /**
-     * @throws PositionMoved if a partition isn't where the flush began; nothing is written, as with every other failure
+     * @throws PositionMoved         if a partition isn't where the flush began; nothing is written, as with every other failure
+     * @throws IllegalStateException if it brings loans that don't lie between its own positions
      */
     public void write(Shard shard, Flush flush) {
+        flush.copies().forEach(copy -> belongs(flush, copy.partition(), copy.firstOffset(), copy.lastOffset()));
+        flush.unreadable().forEach(record -> belongs(flush, record.partition(), record.offset(), record.offset()));
         try {
             shard.write(minute -> {
                 finish(shard, flush, count(shard, flush.copies(), new LastHour(minute)));
@@ -57,6 +60,13 @@ public class FlushWriter {
                 finish(shard, flush, countOneByOne(shard, flush.copies(), new LastHour(minute)));
                 return null;
             });
+        }
+    }
+
+    /** Loans from elsewhere were counted before, or will be again: whoever put the flush together has lost count. */
+    private static void belongs(Flush flush, int partition, long first, long last) {
+        if (flush.steps().stream().noneMatch(step -> step.partition() == partition && step.from() <= first && last < step.to())) {
+            throw new IllegalStateException("offsets " + first + " to " + last + " of partition " + partition + " aren't between the flush's positions");
         }
     }
 

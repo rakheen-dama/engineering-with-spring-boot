@@ -44,7 +44,7 @@ class Reader implements SmartLifecycle, Session.Listener {
                 new Session(tools, consumer, this).run(() -> stopped.getCount() == 0);
             } catch (RuntimeException e) {
                 standsStill(e);
-            } catch (Error e) {                       // everything that counts is in the shards, so that beginning again does no harm
+            } catch (Error e) {                       // the session writes nothing any more, and the next one begins where the shards are
                 log.error("reading loans broke off; it begins again", e);
             } finally {
                 close(consumer);
@@ -59,7 +59,7 @@ class Reader implements SmartLifecycle, Session.Listener {
             if (consumer != null) {
                 consumer.close(CloseOptions.timeout(Duration.ofSeconds(2)));
             }
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | Error e) {
             log.debug("closing the client", e);
         }
     }

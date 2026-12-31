@@ -9,7 +9,6 @@ import com.engineeringwithspringboot.showcase.topk.loancounter.shards.Sql;
 import com.engineeringwithspringboot.showcase.topk.loancounter.windows.Kind;
 import com.engineeringwithspringboot.showcase.topk.loancounter.windows.NetworkTime;
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.charset.CharacterCodingException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
@@ -89,7 +88,7 @@ class OpeningFigures implements ShardPreparation {
         } catch (CharacterCodingException e) {
             throw refused("it isn't UTF-8 text");
         } catch (IOException e) {
-            throw new UncheckedIOException(e);
+            throw refused(Files.isDirectory(Path.of(file)) ? "it is a folder" : "it can't be read (" + e.getClass().getSimpleName() + ")");
         }
     }
 

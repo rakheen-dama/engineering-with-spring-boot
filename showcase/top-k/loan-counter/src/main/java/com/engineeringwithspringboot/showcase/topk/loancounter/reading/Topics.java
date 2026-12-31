@@ -37,11 +37,11 @@ class Topics {
                         TopicConfig.CLEANUP_POLICY_CONFIG, TopicConfig.CLEANUP_POLICY_COMPACT,
                         TopicConfig.SEGMENT_BYTES_CONFIG, "16777216", TopicConfig.SEGMENT_MS_CONFIG, "60000",
                         TopicConfig.MAX_MESSAGE_BYTES_CONFIG, "1048576")));
-        var made = loans.admin().createTopics(declared, new CreateTopicsOptions().timeoutMs((int) LoansTopic.PATIENCE.toMillis())).values();
-        for (var topic : made.entrySet()) {
+        var options = new CreateTopicsOptions().timeoutMs((int) LoansTopic.PATIENCE.toMillis());
+        for (var topic : declared) {
             try {
-                LoansTopic.answer(topic.getValue());
-                log.info("made the topic {}", topic.getKey());
+                loans.ask(admin -> admin.createTopics(List.of(topic), options).all());
+                log.info("made the topic {}", topic.name());
             } catch (LoansTopic.KafkaAway e) {
                 if (!(e.getCause() instanceof TopicExistsException)) {
                     throw e;
