@@ -21,3 +21,10 @@ tasks.withType<Test>().configureEach {
     }
     inputs.file("../compose.yaml").withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("compose")
 }
+
+// BurstTest runs the jar as compose does.
+tasks.named<Test>("test") {
+    val jar = tasks.named<org.springframework.boot.gradle.tasks.bundling.BootJar>("bootJar").flatMap { it.archiveFile }
+    inputs.file(jar).withPathSensitivity(PathSensitivity.NONE).withPropertyName("jar")
+    jvmArgumentProviders.add(CommandLineArgumentProvider { listOf("-Dtop-titles.jar=${jar.get().asFile}") })
+}

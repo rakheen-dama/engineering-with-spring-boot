@@ -7,10 +7,15 @@ import java.io.UncheckedIOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.time.Duration;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -30,6 +35,9 @@ public final class Wire implements AutoCloseable {
     private final ServerSocket door;
     private final List<Line> lines = new CopyOnWriteArrayList<>();
     private final AtomicReference<Moment> moment = new AtomicReference<>();
+    private final ScheduledExecutorService later = Executors.newSingleThreadScheduledExecutor(Thread.ofVirtual().factory());
+    private final AtomicInteger delayed = new AtomicInteger();
+    private volatile Duration delay = Duration.ZERO;
 
     public Wire(int port) {
         try {
@@ -73,6 +81,16 @@ public final class Wire implements AutoCloseable {
         lines.forEach(line -> line.held = new CountDownLatch(1));
     }
 
+    /** Every answer from now on arrives so much later; many can be on their way. */
+    public void delayAnswers(Duration by) {
+        delay = by;
+    }
+
+    /** How many answers were ever sent on their way like that. */
+    public int delayed() {
+        return delayed.get();
+    }
+
     /** Answers on the connections there are now get lost. New connections work. */
     public void loseAnswers() {
         lines.forEach(line -> line.deaf = true);
@@ -97,6 +115,15 @@ public final class Wire implements AutoCloseable {
                     }
                     line.held.await(60, TimeUnit.SECONDS);
                 }
+                if (!asking && !delay.isZero()) {
+                    var answer = Arrays.copyOf(buffer, n);
+                    later.schedule(() -> {
+                        to.getOutputStream().write(answer);
+                        return null;
+                    }, delay.toMillis(), TimeUnit.MILLISECONDS);
+                    delayed.incrementAndGet();
+                    continue;
+                }
                 to.getOutputStream().write(buffer, 0, n);
             }
         } catch (IOException e) {
@@ -120,5 +147,6 @@ public final class Wire implements AutoCloseable {
     public void close() throws IOException {
         deliver();
         door.close();
+        later.shutdownNow();
     }
 }

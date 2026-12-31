@@ -10,6 +10,7 @@ import com.engineeringwithspringboot.showcase.topk.toptitles.snapshots.Snapshot.
 import com.engineeringwithspringboot.showcase.topk.toptitles.snapshots.SnapshotJson;
 import com.engineeringwithspringboot.showcase.topk.toptitles.snapshots.Snapshots;
 import com.engineeringwithspringboot.showcase.topk.toptitles.snapshots.Window;
+import com.engineeringwithspringboot.showcase.topk.toptitles.support.Deadline;
 import com.engineeringwithspringboot.showcase.topk.toptitles.support.Refused;
 import com.engineeringwithspringboot.showcase.topk.toptitles.support.Refused.Code;
 import java.time.Duration;
@@ -30,11 +31,14 @@ class Figures {
 
     private static final String LIST = "sheets";
     private static final int DAYS_ON_A_TITLES_PAGE = 7;
+    private static final Duration FOR_SMALL_ANSWERS = Duration.ofSeconds(1);
 
     private final Snapshots snapshots;
     private final SnapshotJson json;
     private final Catalogue catalogue;
     private final InstantSource clock;
+    private final Places lists = new Places(8);
+    private final Places titlePages = new Places(4);                 // eleven lists each, and never in the board's way
 
     Figures(Snapshots snapshots, SnapshotJson json, Catalogue catalogue, InstantSource clock) {
         this.snapshots = snapshots;
@@ -44,7 +48,19 @@ class Figures {
     }
 
     BoardAnswer board(Window window, int limit) {
-        var board = read(snapshots.read(key(window)).getFirst(), Snapshot.Board.class);
+        return lists.take(deadline -> board(window, limit, deadline));
+    }
+
+    SheetAnswer sheet(Kind kind, String id, int limit) {
+        return lists.take(deadline -> sheet(kind, id, limit, deadline));
+    }
+
+    TitleAnswer title(String titleId) {
+        return titlePages.take(deadline -> title(titleId, deadline));
+    }
+
+    private BoardAnswer board(Window window, int limit, Deadline deadline) {
+        var board = read(snapshots.read(deadline, key(window)).getFirst(), Snapshot.Board.class);
         var now = now();
         var facts = Stream.concat(board.facts().stream(), Stream.of(new Fact("computed-once", "Computed once for everyone, "
                 + age(board.computedAt(), now) + " ago; this answer was one Redis read"))).toList();
@@ -54,15 +70,15 @@ class Figures {
     }
 
     SheetsAnswer sheets() {
-        var list = read(snapshots.read(LIST).getFirst(), Snapshot.Sheets.class);
+        var list = read(snapshots.read(Deadline.in(FOR_SMALL_ANSWERS), LIST).getFirst(), Snapshot.Sheets.class);
         var now = now();
         return new SheetsAnswer(list.zone(), list.revision(), list.computedAt(), list.countedUpTo(), list.sheets(), now,
                 State.at(now, list.computedAt(), list.countedUpTo()));
     }
 
     /** The list is newer than the sheet. If it names the very revision at hand, nothing has changed since, and its times hold here too. */
-    SheetAnswer sheet(Kind kind, String id, int limit) {
-        var found = snapshots.read(LIST, key(kind, id));
+    private SheetAnswer sheet(Kind kind, String id, int limit, Deadline deadline) {
+        var found = snapshots.read(deadline, LIST, key(kind, id));
         var list = read(found.get(0), Snapshot.Sheets.class);
         var head = list.sheets().stream().filter(sheet -> sheet.kind() == kind && sheet.id().equals(id)).findFirst()
                 .orElseThrow(() -> new Refused(Code.NOT_FOUND));
@@ -74,8 +90,8 @@ class Figures {
                 rows(sheet.titles(), limit), now, State.at(now, list.computedAt(), list.countedUpTo()));
     }
 
-    TitleAnswer title(String titleId) {
-        var found = snapshots.read(Stream.concat(Arrays.stream(Window.values()).map(Figures::key), Stream.of(LIST)).toArray(String[]::new));
+    private TitleAnswer title(String titleId, Deadline deadline) {
+        var found = snapshots.read(deadline, Stream.concat(Arrays.stream(Window.values()).map(Figures::key), Stream.of(LIST)).toArray(String[]::new));
         var list = read(found.getLast(), Snapshot.Sheets.class);
         var windows = new ArrayList<InWindow>();
         var countedUpTo = Instant.MAX;
@@ -86,19 +102,19 @@ class Figures {
             countedUpTo = board.countedUpTo().isBefore(countedUpTo) ? board.countedUpTo() : countedUpTo;
         }
         var book = catalogue.find(titleId);
-        var days = days(titleId, list);
+        var days = days(titleId, list, deadline);
         var now = now();
         return new TitleAnswer(titleId, book.title(), book.author(), list.zone(), countedUpTo, now,
                 State.at(now, list.computedAt(), list.countedUpTo()), windows, days);
     }
 
-    private List<OnDay> days(String titleId, Snapshot.Sheets list) {
+    private List<OnDay> days(String titleId, Snapshot.Sheets list, Deadline deadline) {
         var keys = list.sheets().stream().filter(sheet -> sheet.kind() == Kind.DAY).limit(DAYS_ON_A_TITLES_PAGE)
                 .map(sheet -> key(Kind.DAY, sheet.id())).toArray(String[]::new);
         if (keys.length == 0) {
             return List.of();
         }
-        return snapshots.read(keys).stream().map(text -> {
+        return snapshots.read(deadline, keys).stream().map(text -> {
             var sheet = read(text, Snapshot.Sheet.class);
             var place = Place.of(titleId, sheet.titles());
             return new OnDay(sheet.id(), sheet.status(), place.rank(), place.loans());
@@ -106,7 +122,7 @@ class Figures {
     }
 
     CountingAnswer counting() {
-        var counting = read(snapshots.read("counting").getFirst(), Snapshot.Counting.class);
+        var counting = read(snapshots.read(Deadline.in(FOR_SMALL_ANSWERS), "counting").getFirst(), Snapshot.Counting.class);
         var now = now();
         return new CountingAnswer(counting.zone(), counting.revision(), counting.computedAt(), counting.countedUpTo(), counting.partitions(),
                 counting.repeats(), counting.setAside(), counting.gaps(), now, State.at(now, counting.computedAt(), counting.countedUpTo()));

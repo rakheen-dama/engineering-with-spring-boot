@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.engineeringwithspringboot.showcase.topk.toptitles.TitlesProperties;
-import io.lettuce.core.api.sync.RedisCommands;
+import io.lettuce.core.api.async.BaseRedisAsyncCommands;
 import java.io.IOException;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
@@ -65,7 +65,7 @@ class RedisTlsTest {
     void connects() {
         trust();
         connect("127.0.0.1");
-        var answer = redis.<String>ask(RedisCommands::ping);
+        var answer = redis.<String>ask(BaseRedisAsyncCommands::ping);
         assertThat(answer).isEqualTo("PONG");
     }
 
@@ -90,7 +90,7 @@ class RedisTlsTest {
     }
 
     private void assertAway() {
-        assertThatThrownBy(() -> redis.ask(RedisCommands::ping)).isInstanceOf(Redis.Away.class);
+        assertThatThrownBy(() -> redis.<String>ask(BaseRedisAsyncCommands::ping)).isInstanceOf(Redis.Away.class);
     }
 
     /** As if a public authority had signed it. The JVM looks at these whenever it makes a TLS context. */

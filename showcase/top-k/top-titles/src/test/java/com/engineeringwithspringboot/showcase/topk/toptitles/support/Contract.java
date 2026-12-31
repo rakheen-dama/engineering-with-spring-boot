@@ -7,6 +7,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import org.yaml.snakeyaml.Yaml;
 import tools.jackson.databind.JsonNode;
 
@@ -28,6 +29,12 @@ public final class Contract {
 
     public static String example(String name) {
         return read("examples/" + name + ".json");
+    }
+
+    /** A service as compose.yaml has it. */
+    public static Map<String, Object> compose(String service) {
+        Map<String, Map<String, Map<String, Object>>> compose = new Yaml().load(read("../compose.yaml"));
+        return compose.get("services").get(service);
     }
 
     /** {@code path} and {@code method} as the contract writes them. */

@@ -2,6 +2,7 @@ package com.engineeringwithspringboot.showcase.topk.toptitles.snapshots;
 
 import com.engineeringwithspringboot.showcase.topk.toptitles.redis.Redis;
 import com.engineeringwithspringboot.showcase.topk.toptitles.redis.Script;
+import com.engineeringwithspringboot.showcase.topk.toptitles.support.Deadline;
 import java.util.List;
 import java.util.stream.Stream;
 import org.springframework.stereotype.Component;
@@ -48,8 +49,8 @@ public class Snapshots {
     }
 
     /** The JSON of each, asked for together; null where there is none. */
-    public List<String> read(String... keys) {
-        return redis.fields(Stream.of(keys).map(PREFIX::concat).toList(), "json");
+    public List<String> read(Deadline deadline, String... keys) {
+        return redis.fields(Stream.of(keys).map(PREFIX::concat).toList(), "json", deadline.left());
     }
 
     private static String fillKey(String fill) {

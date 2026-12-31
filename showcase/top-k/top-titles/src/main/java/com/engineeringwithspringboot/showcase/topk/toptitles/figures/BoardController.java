@@ -20,11 +20,9 @@ import org.springframework.web.bind.annotation.RestController;
 class BoardController {
 
     private final Figures figures;
-    private final TitlePages titlePages;
 
-    BoardController(Figures figures, TitlePages titlePages) {
+    BoardController(Figures figures) {
         this.figures = figures;
-        this.titlePages = titlePages;
     }
 
     @GetMapping("/v1/board/{window}")
@@ -40,6 +38,6 @@ class BoardController {
     @Operation(operationId = "title", summary = "Where one title stands in the four windows and on the last seven day sheets")
     @MayAnswer({Code.INVALID_REQUEST, Code.FIGURES_UNAVAILABLE, Code.BUSY})
     TitleAnswer title(@PathVariable @Pattern(regexp = Catalogue.TITLE_ID, message = "must be a title's id") String titleId) {
-        return titlePages.title(titleId);
+        return figures.title(titleId);
     }
 }
