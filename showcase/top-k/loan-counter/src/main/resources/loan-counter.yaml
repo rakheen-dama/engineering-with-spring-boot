@@ -42,6 +42,7 @@ spring:
       auto-offset-reset: none                      # where to go on is in the shard; a position Kafka no longer has is a gap
       enable-auto-commit: false                    # the position is in the shard, written with the counts
       isolation-level: read_committed
+      max-poll-records: 5000
       properties:
         session.timeout.ms: 10000                  # an instance that was killed holds its partitions this long
         heartbeat.interval.ms: 3000
@@ -73,7 +74,7 @@ management:
         enabled: true
       group:
         readiness:
-          include: readinessState
+          include: readinessState, counting        # all shards answer, Kafka answers, and the loans are being read
   otlp:
     metrics:
       export:

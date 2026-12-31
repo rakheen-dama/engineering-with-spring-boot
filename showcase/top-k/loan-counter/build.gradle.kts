@@ -19,6 +19,7 @@ dependencies {
 }
 
 tasks.withType<Test>().configureEach {
+    maxParallelForks = 2        // each with a Postgres and a Kafka of its own, which all its classes share
     // The tests run compose's own files and the contracts' vectors.
     for (dir in listOf("contracts", "postgres")) {
         inputs.dir("../$dir").withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName(dir)
