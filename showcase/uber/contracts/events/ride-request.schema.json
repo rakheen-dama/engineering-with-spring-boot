@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kerbline.example/events/ride-request.schema.json",
+  "title": "RideRequest",
+  "description": "Somebody needs a driver. Topic uber.ride-requests, key rideId (events.md). Delivered at least once: a consumer starts one search per rideId, however often it hears of it. Consumers ignore fields they don't know.",
+  "type": "object",
+  "required": ["rideId", "lat", "lng", "matchBy"],
+  "properties": {
+    "rideId": { "type": "string", "format": "uuid" },
+    "lat": { "type": "number", "minimum": -85.05112878, "maximum": 85.05112878, "description": "Where to pick the rider up." },
+    "lng": { "type": "number", "minimum": -180, "maximum": 180 },
+    "matchBy": { "type": "string", "format": "date-time", "description": "After this nobody waits any more. ride-service closes the ride then, whatever the search does." }
+  }
+}

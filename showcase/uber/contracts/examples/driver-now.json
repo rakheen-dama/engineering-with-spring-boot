@@ -1,0 +1,17 @@
+{
+  "offer": {
+    "offerId": "5f0c1c5e-7a0b-4a51-9d0c-3f1c2b7a9e10",
+    "rideId": "8c1f6f0e-3c0b-4f0e-9a55-0d6c5f1f2a01",
+    "riderName": "Ada",
+    "pickup": {"lat": -26.2041, "lng": 28.448121},
+    "metres": 6500,
+    "seconds": 783,
+    "cents": 1046,
+    "currency": "USD",
+    "expiresAt": "2026-12-30T09:00:13.250Z"
+  },
+  "ride": null,
+  "restingUntil": null,
+  "serverTime": "2026-12-30T09:00:03.480Z",
+  "facts": []
+}

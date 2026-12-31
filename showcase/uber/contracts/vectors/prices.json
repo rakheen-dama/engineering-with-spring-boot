@@ -1,0 +1,11 @@
+{
+  "about": "Made with the lesson's formulas. The city's maps answer metres = straight line x 1.3 and seconds = metres / 8.3, both cut to whole numbers (seconds from the uncut metres); ride-service's price is 200 + metres x 90 / 1000 + seconds x 20 / 60 cents, each part cut to whole cents. Every trip starts at the pickup below.",
+  "pickup": {"lat": -26.2041, "lng": 28.0473},
+  "cases": [
+    {"destination": {"lat": -26.2041, "lng": 28.0473}, "metres": 0, "seconds": 0, "cents": 200},
+    {"destination": {"lat": -26.200504, "lng": 28.0473}, "metres": 519, "seconds": 62, "cents": 266},
+    {"destination": {"lat": -26.177128, "lng": 28.087382}, "metres": 6500, "seconds": 783, "cents": 1046},
+    {"destination": {"lat": -26.114193, "lng": 27.947095}, "metres": 18388, "seconds": 2215, "cents": 2592},
+    {"destination": {"lat": -26.2041, "lng": 28.448121}, "metres": 52000, "seconds": 6265, "cents": 6968}
+  ]
+}

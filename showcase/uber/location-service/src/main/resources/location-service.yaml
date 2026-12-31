@@ -1,0 +1,117 @@
+# location-service: where every driver is now. Every value that differs between environments comes from an
+# environment variable (.env.example lists them); the defaults here are production's, except addresses, which are for
+# bootRun against `run.sh infra` on this machine. No secret has a default.
+server:
+  port: ${PORT:31102}
+  shutdown: graceful
+  tomcat:
+    accept-count: 1024             # a burst of new connections waits instead of losing its first packets
+
+spring:
+  application:
+    name: location-service
+  jackson:                                        # numbers are read as sent: 1.5 is not a whole number, and "12" is
+    deserialization:                               # not a number (no silent truncation); a field the request doesn't
+      accept-float-as-int: false                   # have is refused (a client's response records that should tolerate
+      fail-on-unknown-properties: true             # new fields say so: @JsonIgnoreProperties(ignoreUnknown = true))
+    mapper:
+      allow-coercion-of-scalars: false
+    datatype:
+      enum:
+        fail-on-numbers-for-enums: true            # else 1 would be the second of them
+  threads:
+    virtual:
+      enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 10s
+  mvc:
+    problemdetails:
+      enabled: true                                # errors are RFC 9457 ProblemDetail
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:31122}
+    admin:
+      auto-create: false                           # topics are declared in the background: a start never waits for Kafka
+      operation-timeout: 10s
+      properties:
+        request.timeout.ms: 2000
+        default.api.timeout.ms: 5000               # else closing the client waits a minute for what nobody answers
+    consumer:
+      group-id: location-service
+      auto-offset-reset: earliest                  # a new group reads everything that is kept
+      enable-auto-commit: false
+      properties:
+        session.timeout.ms: 10000                  # an instance that was killed holds its partitions this long
+        heartbeat.interval.ms: 3000
+        allow.auto.create.topics: false
+        metadata.max.age.ms: 5000                  # notice a topic created after this consumer within seconds
+        reconnect.backoff.max.ms: 1000
+        # Kafka's name may not resolve yet (its container is down): look again, for ten years. By default a start fails.
+        bootstrap.resolve.timeout.ms: 315360000000
+    listener:
+      ack-mode: record                             # the position is committed after each event
+      immediate-stop: true                         # stopping: the event in hand is finished, those behind it are read again
+      observation-enabled: true
+
+management:
+  server:
+    port: ${MANAGEMENT_PORT:31152}   # actuator on its own port: probes and Prometheus, never on one the gateway forwards to
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,redis   # without it there is nothing to say
+  otlp:
+    metrics:
+      export:
+        enabled: false     # metrics are scraped from /actuator/prometheus; Jaeger takes traces only
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING:0.1}         # of the traces that start here; a caller's decision is followed
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTLP_TRACES_ENDPOINT:http://localhost:31131/v1/traces}
+
+logging:
+  level:
+    org.apache.kafka: ERROR                        # else a line per try to connect while Kafka is away, twice a second
+  structured:
+    format:
+      console: ${LOG_FORMAT:ecs}                   # JSON lines with the trace id; LOG_FORMAT= for plain text
+
+springdoc:
+  api-docs:
+    enabled: ${API_DOCS_ENABLED:true}                # stated, not defaulted (springdoc warns otherwise)
+    path: /v3/api-docs
+  swagger-ui:
+    enabled: false                                 # the gateway serves one Swagger UI for every service
+
+location:
+  topics:
+    drivers: uber.drivers
+    create: ${LOCATION_CREATE_TOPICS:true}           # false where topics are managed elsewhere
+    partitions: 4
+    replicas: ${KAFKA_REPLICATION_FACTOR:1}
+  redis:
+    nodes: ${REDIS_NODES:localhost:31121,localhost:31140,localhost:31141}   # the shards, in order
+    tls: ${REDIS_TLS:false}                          # true: the servers' certificates and their names are checked
+    username: location                               # keys geo:* only (compose.yaml)
+    password: ${LOCATION_REDIS_PASSWORD}
+    timeout: 1s
+    reconnect-every: 1s                              # at most; Lettuce's own pause grows to 30 s
+
+callers:                                                 # who may call this service (CallerRules says what)
+  gateway: ${GATEWAY_TO_LOCATION_TOKEN}
+  ride-service: ${RIDE_TO_LOCATION_TOKEN}
+  matching-service: ${MATCHING_TO_LOCATION_TOKEN}
+
+api:
+  max-body-size: ${API_MAX_BODY_SIZE:16KB}           # larger request bodies are refused with 413 (BodyLimit)
+  max-concurrent-requests: ${API_MAX_CONCURRENT_REQUESTS:200}   # refused above it (503 busy); about 0.15 MB of heap each

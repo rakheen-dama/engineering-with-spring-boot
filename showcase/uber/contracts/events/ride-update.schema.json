@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kerbline.example/events/ride-update.schema.json",
+  "title": "RideUpdate",
+  "description": "An offer was declined, or a search has ended. Topic uber.ride-updates, key rideId (events.md). Delivered at least once. It only saves time: who misses one finds out from the next offer's refusal, or when the offer ends. Consumers ignore fields they don't know.",
+  "type": "object",
+  "required": ["type", "rideId", "offerId", "driverId"],
+  "properties": {
+    "type": { "enum": ["DECLINED", "MATCHED", "CANCELLED", "NO_DRIVERS"] },
+    "rideId": { "type": "string", "format": "uuid" },
+    "offerId": { "type": ["string", "null"], "format": "uuid", "description": "The offer this ended: declined, accepted, or withdrawn by the cancellation. Null if none was open, and always with NO_DRIVERS. A decline of an earlier offer must not end the current one." },
+    "driverId": { "type": ["string", "null"], "pattern": "^[a-z][a-z0-9-]{1,31}$", "description": "Whose offer it was; null with offerId." }
+  },
+  "allOf": [
+    { "if": { "properties": { "type": { "enum": ["DECLINED", "MATCHED"] } } }, "then": { "properties": { "offerId": { "type": "string" }, "driverId": { "type": "string" } } } },
+    { "if": { "properties": { "type": { "const": "NO_DRIVERS" } } }, "then": { "properties": { "offerId": { "type": "null" }, "driverId": { "type": "null" } } } }
+  ]
+}

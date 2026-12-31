@@ -1,0 +1,8 @@
+{
+  "type": "about:blank",
+  "title": "Conflict",
+  "status": 409,
+  "detail": "You already have a ride.",
+  "code": "ride-active",
+  "rideId": "8c1f6f0e-3c0b-4f0e-9a55-0d6c5f1f2a01"
+}

@@ -1,0 +1,660 @@
+openapi: 3.1.0
+info:
+  title: Kerbline public API
+  version: "1"
+  description: >
+    What the UI, the city's phones and QA call, at the gateway. The gateway looks at X-Acting-As, then forwards the path unchanged to the service named by x-service, with X-Caller-Token and X-User-Id.
+    x-role says who may call it: anyone; a person (anybody who is somebody); a rider or a driver (ride-service checks: 403 `riders-only`, `drivers-only`); the dispatcher (the gateway checks: 403
+    `dispatchers-only`). Without a valid X-Acting-As a call that needs one is 401 `not-signed-in`. Somebody else's ride, fare or offer is 404 `not-found`. Times are ISO 8601, UTC, with milliseconds at most. Request fields that aren't listed
+    are refused; readers ignore answer fields they don't know. Every answer that came through the gateway has X-Trace-Id. Any operation may also answer 400 `invalid-request`, 503 (`busy`, `database-unavailable`), 502
+    `upstream-unavailable` and 504 `upstream-timeout`; every one of ride-service but `introduce` 401 `person-unknown`. README.md lists every code. Every call may be repeated.
+servers: [{ url: "http://localhost:31100" }]
+security: [{ actingAs: [] }]
+paths:
+  /api/meta:
+    get:
+      x-service: gateway
+      x-role: anyone
+      security: []
+      operationId: meta
+      summary: What this is, and where its traces and searches are
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [app, name, environment, jaegerUrl, temporalUrl, lessonUrl, apiDocs, demo]
+                properties:
+                  app: { const: uber }
+                  name: { const: Kerbline }
+                  environment: { type: string }
+                  jaegerUrl: { type: string, description: "a trace is at <jaegerUrl>/trace/<X-Trace-Id>" }
+                  temporalUrl: { type: string, description: "a search is at <temporalUrl>/namespaces/kerbline/workflows/ride-<rideId>" }
+                  lessonUrl: { type: string }
+                  apiDocs: { type: string }
+                  demo: { type: boolean, description: "the switcher and the city. false: X-Acting-As is not believed, and every call that needs somebody is 401" }
+  /api/system/health:
+    get:
+      x-service: gateway
+      x-role: anyone
+      security: []
+      operationId: health
+      summary: Whether every service is ready; always 200
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, services]
+                properties:
+                  status: { type: string, enum: [UP, DEGRADED] }
+                  services: { type: object, additionalProperties: { type: string, enum: [UP, DOWN] }, description: "gateway, ride-service, location-service, matching-service and city" }
+
+  # ── People ──
+  /api/me:
+    get:
+      x-service: ride-service
+      x-role: person
+      operationId: me
+      summary: Who the caller is
+      responses:
+        "200": { $ref: "#/components/responses/Person" }
+        "401": { $ref: "#/components/responses/Problem" }
+    put:
+      x-service: ride-service
+      x-role: person
+      operationId: introduce
+      summary: Introduce oneself, or change one's name or car
+      description: "The one call that somebody unknown may make. With a car and a plate: a driver; without: a rider. A driver doesn't become a rider later, nor the other way round: 400."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name: { $ref: "#/components/schemas/Name" }
+                car: { type: [string, "null"], minLength: 1, maxLength: 40, description: both or neither }
+                plate: { type: [string, "null"], minLength: 1, maxLength: 12 }
+      responses:
+        "200": { $ref: "#/components/responses/Person" }
+        "400": { $ref: "#/components/responses/Problem" }
+
+  # ── A rider ──
+  /api/fares:
+    post:
+      x-service: ride-service
+      x-role: rider
+      operationId: estimate
+      summary: What a trip costs
+      description: "Fixed for 10 minutes. 503 `price-unavailable` when the maps don't answer, within 4 s."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [pickup, destination]
+              properties: { pickup: { $ref: "#/components/schemas/Place" }, destination: { $ref: "#/components/schemas/Place" } }
+      responses:
+        "201": { description: Good until expiresAt, content: { application/json: { schema: { $ref: "#/components/schemas/Fare" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+  /api/rides:
+    post:
+      x-service: ride-service
+      x-role: rider
+      operationId: requestRide
+      summary: Request the ride of a fare (rides.md, "Requesting")
+      description: "A fare buys one ride: the same fare again is 200 with that ride. 404: no such fare, or not yours. 409 `fare-expired`; 409 `ride-active` with the `rideId` of the ride that is under way."
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [fareId], properties: { fareId: { type: string, format: uuid } } } } }
+      responses:
+        "201": { $ref: "#/components/responses/Ride" }
+        "200": { $ref: "#/components/responses/Ride" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+    get:
+      x-service: ride-service
+      x-role: person
+      operationId: trips
+      summary: The caller's rides that are over, the latest request first
+      description: "A rider's: COMPLETED, CANCELLED, NO_DRIVERS. A driver's: those they were matched with."
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
+        - { name: cursor, in: query, description: "nextCursor of the page before; its content means nothing to the caller", schema: { type: string, maxLength: 200 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/Ride" } }
+                  nextCursor: { type: [string, "null"], description: null on the last page }
+        "400": { $ref: "#/components/responses/Problem" }
+  /api/rides/current:
+    get:
+      x-service: ride-service
+      x-role: rider
+      operationId: currentRide
+      summary: The caller's ride that is under way, if there is one
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ride, serverTime]
+                properties:
+                  ride: { oneOf: [{ $ref: "#/components/schemas/Ride" }, { type: "null" }] }
+                  serverTime: { type: string, format: date-time }
+        "403": { $ref: "#/components/responses/Problem" }
+  /api/rides/{rideId}:
+    parameters: [{ $ref: "#/components/parameters/RideId" }]
+    get:
+      x-service: ride-service
+      x-role: person
+      operationId: ride
+      summary: A ride, for its rider and its driver
+      description: "404 `not-found`: no such ride, or not the caller's. Somebody who only has an offer isn't its driver yet."
+      responses:
+        "200": { $ref: "#/components/responses/Ride" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /api/rides/{rideId}/cancel:
+    parameters: [{ $ref: "#/components/parameters/RideId" }]
+    post:
+      x-service: ride-service
+      x-role: person
+      operationId: cancelRide
+      summary: Stop the search, or cancel the match before the pickup (rides.md, "Every step")
+      description: "`while` is the status the caller saw. Cancelled already: 200. The ride has moved on: 409 `ride-changed` with its `rideStatus`, and nothing happens."
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/Cancel" } } }
+      responses:
+        "200": { $ref: "#/components/responses/Ride" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /api/rides/{rideId}/car:
+    parameters: [{ $ref: "#/components/parameters/RideId" }]
+    get:
+      x-service: ride-service
+      x-role: person
+      operationId: car
+      summary: Where the car is
+      description: "Only while the ride is MATCHED or PICKED_UP, else 404. 503 `car-unavailable` when location-service can't say. The ride itself never waits for this."
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [position, serverTime]
+                properties:
+                  position: { oneOf: [{ $ref: "#/components/schemas/Position" }, { type: "null" }], description: "null: nothing has been heard of the car" }
+                  serverTime: { type: string, format: date-time }
+        "404": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+  /api/rides/{rideId}/pickup:
+    parameters: [{ $ref: "#/components/parameters/RideId" }]
+    post:
+      x-service: ride-service
+      x-role: driver
+      operationId: pickUp
+      summary: The rider is in the car
+      description: "No body. 409 `ride-changed` if the ride is neither MATCHED nor PICKED_UP."
+      responses:
+        "200": { $ref: "#/components/responses/Ride" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /api/rides/{rideId}/complete:
+    parameters: [{ $ref: "#/components/parameters/RideId" }]
+    post:
+      x-service: ride-service
+      x-role: driver
+      operationId: complete
+      summary: "Arrived: the driver is free again"
+      description: "No body. 409 `ride-changed` if the ride is neither PICKED_UP nor COMPLETED."
+      responses:
+        "200": { $ref: "#/components/responses/Ride" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+
+  # ── A driver ──
+  /api/driver:
+    get:
+      x-service: ride-service
+      x-role: driver
+      operationId: driverNow
+      summary: "How the caller stands: the open offer, the ride, the rest"
+      responses:
+        "200": { $ref: "#/components/responses/DriverNow" }
+        "403": { $ref: "#/components/responses/Problem" }
+  /api/driver/back:
+    post:
+      x-service: ride-service
+      x-role: driver
+      operationId: back
+      summary: "\"I'm back\": ends the rest after an offer nobody answered"
+      description: No body. Never ends an open offer.
+      responses:
+        "200": { $ref: "#/components/responses/DriverNow" }
+        "403": { $ref: "#/components/responses/Problem" }
+  /api/driver/offers/{offerId}:
+    parameters: [{ name: offerId, in: path, required: true, schema: { type: string, format: uuid } }]
+    put:
+      x-service: ride-service
+      x-role: driver
+      operationId: answerOffer
+      summary: Yes or no to an offer (rides.md, "Answering")
+      description: "ACCEPT: 200 with the ride, also when said again; 409 `offer-over`, `ride-closed` or `driver-busy`. DECLINE: always 200. Any answer ends the rest, also one that is too late."
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [answer], properties: { answer: { type: string, enum: [ACCEPT, DECLINE] } } } } }
+      responses:
+        "200": { $ref: "#/components/responses/DriverNow" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /api/driver/position:
+    post:
+      x-service: location-service
+      x-role: person
+      operationId: ping
+      summary: Where the caller's car is (phone.md, "Pings")
+      description: "Whose position it is comes from the caller, never from the body. 503 `positions-unavailable`: not taken; send a newer one after 2 s."
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/Ping" } } }
+      responses:
+        "204": { description: "Taken; or ignored, because a newer one was here first or the session has gone off duty" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+  /api/driver/off-duty:
+    post:
+      x-service: location-service
+      x-role: person
+      operationId: offDuty
+      summary: No search finds the caller any more, from now on
+      description: "Ends the session for good: a ping of it that comes later changes nothing (redis.md)."
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [session], properties: { session: { type: string, format: uuid } } } } }
+      responses:
+        "204": { description: Off duty }
+        "503": { $ref: "#/components/responses/Problem" }
+  /api/driver/push:
+    get:
+      x-service: city
+      x-role: person
+      operationId: push
+      summary: "The driver's push messages, as a stream (phone.md, \"Push\")"
+      description: "Server-sent events: `ready`, `offer`, and a comment every 2 s. Only with the demo on, else 404: the push provider is a stand-in."
+      responses:
+        "200": { description: Open until either side ends it, content: { text/event-stream: { schema: { type: string } } } }
+        "404": { $ref: "#/components/responses/Problem" }
+
+  # ── The dispatcher ──
+  /api/dispatch/rides:
+    get:
+      x-service: ride-service
+      x-role: dispatcher
+      operationId: searches
+      summary: The latest searches, each with its offers in order
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, serverTime]
+                properties:
+                  items:
+                    type: array
+                    description: the latest request first
+                    items:
+                      type: object
+                      required: [ride, offers]
+                      properties:
+                        ride: { $ref: "#/components/schemas/Ride" }
+                        offers: { type: array, items: { $ref: "#/components/schemas/SearchOffer" }, description: by offeredAt }
+                  serverTime: { type: string, format: date-time }
+        "403": { $ref: "#/components/responses/Problem" }
+  /api/dispatch/drivers:
+    get:
+      x-service: location-service
+      x-role: dispatcher
+      operationId: freeDrivers
+      summary: Free drivers around a place, and the regions they were looked for in
+      description: "Who is on a ride isn't here. 503 `positions-unavailable` if a server that is needed doesn't answer."
+      parameters:
+        - { name: lat, in: query, required: true, schema: { type: number, minimum: -85.05112878, maximum: 85.05112878 } }
+        - { name: lng, in: query, required: true, schema: { type: number, minimum: -180, maximum: 180 } }
+        - { name: radiusMetres, in: query, schema: { type: integer, minimum: 1, maximum: 50000, default: 10000 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [drivers, regions, serverTime, facts]
+                properties:
+                  drivers:
+                    type: array
+                    description: the nearest 1,000
+                    items:
+                      type: object
+                      required: [driverId, position]
+                      properties: { driverId: { $ref: "#/components/schemas/Id" }, position: { $ref: "#/components/schemas/Position" } }
+                  regions:
+                    type: array
+                    items:
+                      type: object
+                      required: [region, shard, border]
+                      properties:
+                        region: { $ref: "#/components/schemas/Region" }
+                        shard: { type: integer, minimum: 0, maximum: 2 }
+                        border: { type: array, items: { $ref: "#/components/schemas/Place" }, description: the corners in order }
+                  serverTime: { type: string, format: date-time }
+                  facts: { $ref: "#/components/schemas/Facts" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  # ── The city (with the demo on; a stand-in, not part of Kerbline) ──
+  /api/city/people:
+    get:
+      x-service: city
+      x-role: anyone
+      security: []
+      operationId: people
+      summary: The switcher's list
+      description: Only with the demo on, else 404.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name, role, car, plate]
+                      properties:
+                        id: { $ref: "#/components/schemas/Id" }
+                        name: { $ref: "#/components/schemas/Name" }
+                        role: { type: string, enum: [RIDER, DRIVER, DISPATCHER] }
+                        car: { type: [string, "null"] }
+                        plate: { type: [string, "null"] }
+        "404": { $ref: "#/components/responses/Problem" }
+  /api/city:
+    get:
+      x-service: city
+      x-role: dispatcher
+      operationId: city
+      summary: How the city stands
+      responses:
+        "200": { $ref: "#/components/responses/City" }
+        "403": { $ref: "#/components/responses/Problem" }
+  /api/city/drivers:
+    post:
+      x-service: city
+      x-role: dispatcher
+      operationId: sendDrivers
+      summary: Put drivers on the road
+      description: "They take the free numbers among sim-0 to sim-199; more than are free: 400. Answers when all are on duty, or after 4 s."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [count, around, radiusMetres]
+              properties:
+                count: { type: integer, minimum: 1, maximum: 200 }
+                around: { $ref: "#/components/schemas/Place" }
+                radiusMetres: { type: integer, minimum: 1, maximum: 10000 }
+                silentPercent: { type: integer, minimum: 0, maximum: 100, default: 0, description: "so many of them never answer: the first count × percent / 100, cut" }
+                rideSeconds: { type: integer, minimum: 1, maximum: 600, default: 20, description: from accepting to the end of the ride }
+      responses:
+        "200": { $ref: "#/components/responses/City" }
+        "400": { $ref: "#/components/responses/Problem" }
+    delete:
+      x-service: city
+      x-role: dispatcher
+      operationId: sendDriversHome
+      summary: They go off duty; who is on a ride finishes it first
+      responses:
+        "200": { $ref: "#/components/responses/City" }
+  /api/city/concert:
+    post:
+      x-service: city
+      x-role: dispatcher
+      operationId: concert
+      summary: "The concert is over: so many riders request at the same moment"
+      description: "Answers at once; `city` tells how it goes. 409 `concert-running` until the last one's riders are settled."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [riders, at]
+              properties: { riders: { type: integer, minimum: 1, maximum: 200 }, at: { $ref: "#/components/schemas/Place" } }
+      responses:
+        "202": { $ref: "#/components/responses/City" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /api/city/partners/{partner}:
+    parameters: [{ name: partner, in: path, required: true, schema: { type: string, enum: [maps, push] } }]
+    put:
+      x-service: city
+      x-role: dispatcher
+      operationId: switchPartner
+      summary: Let the maps or the push provider refuse everything, or answer again
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [answering], properties: { answering: { type: boolean } } } } }
+      responses:
+        "200": { $ref: "#/components/responses/City" }
+
+components:
+  securitySchemes:
+    actingAs: { type: apiKey, in: header, name: X-Acting-As, description: "a person's id, e.g. ada. The switcher, a stand-in for a sign-in" }
+  parameters:
+    RideId: { name: rideId, in: path, required: true, schema: { type: string, format: uuid } }
+  responses:
+    Person: { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Person" } } } }
+    Ride: { description: "The ride as it is now", content: { application/json: { schema: { $ref: "#/components/schemas/RidePage" } } } }
+    DriverNow: { description: How the driver stands now, content: { application/json: { schema: { $ref: "#/components/schemas/DriverNow" } } } }
+    City: { description: How the city stands now, content: { application/json: { schema: { $ref: "#/components/schemas/City" } } } }
+    Problem:
+      description: "An error (RFC 9457): README.md, \"Error codes\""
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
+  schemas:
+    Problem:
+      type: object
+      required: [title, status, detail, code]
+      properties:
+        type: { type: string, description: "about:blank, or not there" }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string, description: "README.md's text for the code" }
+        code: { type: string }
+        errors: { type: array, items: { type: object, required: [field, message], properties: { field: { type: string }, message: { type: string } } }, description: invalid-request }
+        service: { type: string, description: "502, 504 and the gateway's 503: who it was" }
+        rideId: { type: string, format: uuid, description: "ride-active: the ride that is under way" }
+        rideStatus: { $ref: "#/components/schemas/RideStatus", description: "ride-changed: how the ride is now" }
+    Id: { type: string, pattern: "^[a-z][a-z0-9-]{1,31}$" }
+    Name: { type: string, minLength: 1, maxLength: 40, description: "trimmed; no control characters" }
+    Region: { type: string, pattern: "^85[0-9a-f]{6}fffffff$", description: "an H3 cell of resolution 5" }
+    RideStatus: { type: string, enum: [MATCHING, MATCHED, PICKED_UP, COMPLETED, CANCELLED, NO_DRIVERS] }
+    Place:
+      type: object
+      additionalProperties: false
+      required: [lat, lng]
+      properties:
+        lat: { type: number, minimum: -85.05112878, maximum: 85.05112878, description: the latitudes Redis can index }
+        lng: { type: number, minimum: -180, maximum: 180 }
+    Position:
+      type: object
+      required: [lat, lng, seenAt]
+      properties:
+        lat: { type: number }
+        lng: { type: number }
+        seenAt: { type: string, format: date-time, description: "when the phone last said so, by the server's clock" }
+    Person:
+      type: object
+      required: [id, name, driver]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        name: { $ref: "#/components/schemas/Name" }
+        driver:
+          type: [object, "null"]
+          description: null for a rider
+          required: [car, plate]
+          properties: { car: { type: string }, plate: { type: string } }
+    Fare:
+      type: object
+      required: [fareId, pickup, destination, metres, seconds, cents, currency, expiresAt, serverTime]
+      properties:
+        fareId: { type: string, format: uuid }
+        pickup: { $ref: "#/components/schemas/Place" }
+        destination: { $ref: "#/components/schemas/Place" }
+        metres: { type: integer }
+        seconds: { type: integer }
+        cents: { type: integer }
+        currency: { const: USD }
+        expiresAt: { type: string, format: date-time }
+        serverTime: { type: string, format: date-time }
+    Cancel:
+      type: object
+      additionalProperties: false
+      required: [while]
+      properties:
+        while: { type: string, enum: [MATCHING, MATCHED], description: "what the caller saw when they pressed the button" }
+    Ride:
+      type: object
+      required: [rideId, status, riderName, driver, pickup, destination, metres, seconds, cents, currency, requestedAt, matchBy, matchedAt, pickedUpAt, endedAt, cancelledBy, asked]
+      properties:
+        rideId: { type: string, format: uuid }
+        status: { $ref: "#/components/schemas/RideStatus" }
+        riderName: { type: string }
+        driver:
+          type: [object, "null"]
+          description: "from the match on, also if it was cancelled after that"
+          required: [name, car, plate]
+          properties: { name: { type: string }, car: { type: string }, plate: { type: string } }
+        pickup: { $ref: "#/components/schemas/Place" }
+        destination: { $ref: "#/components/schemas/Place" }
+        metres: { type: integer }
+        seconds: { type: integer }
+        cents: { type: integer, description: the fare's }
+        currency: { const: USD }
+        requestedAt: { type: string, format: date-time }
+        matchBy: { type: string, format: date-time, description: "matched by then, or NO_DRIVERS" }
+        matchedAt: { type: [string, "null"], format: date-time }
+        pickedUpAt: { type: [string, "null"], format: date-time }
+        endedAt: { type: [string, "null"], format: date-time }
+        cancelledBy: { type: [string, "null"], enum: [RIDER, DRIVER, null] }
+        asked: { type: integer, description: "drivers who have been asked; offers whose push failed don't count" }
+    RidePage:
+      allOf:
+        - { $ref: "#/components/schemas/Ride" }
+        - type: object
+          required: [serverTime, facts]
+          properties: { serverTime: { type: string, format: date-time }, facts: { $ref: "#/components/schemas/Facts" } }
+    DriverNow:
+      type: object
+      required: [offer, ride, restingUntil, serverTime, facts]
+      properties:
+        offer:
+          description: "null unless one is open right now"
+          oneOf:
+            - type: object
+              required: [offerId, rideId, riderName, pickup, metres, seconds, cents, currency, expiresAt]
+              properties:
+                offerId: { type: string, format: uuid }
+                rideId: { type: string, format: uuid }
+                riderName: { type: string }
+                pickup: { $ref: "#/components/schemas/Place" }
+                metres: { type: integer, description: "of the trip, not of the way to the pickup" }
+                seconds: { type: integer }
+                cents: { type: integer }
+                currency: { const: USD }
+                expiresAt: { type: string, format: date-time }
+            - type: "null"
+        ride: { description: "MATCHED or PICKED_UP, else null", oneOf: [{ $ref: "#/components/schemas/Ride" }, { type: "null" }] }
+        restingUntil: { type: [string, "null"], format: date-time, description: "set after an offer that ran out unanswered: no new ones until then" }
+        serverTime: { type: string, format: date-time }
+        facts: { $ref: "#/components/schemas/Facts" }
+    Ping:
+      type: object
+      additionalProperties: false
+      required: [session, seq, lat, lng]
+      properties:
+        session: { type: string, format: uuid, description: made by the phone when it goes on duty }
+        seq: { type: integer, format: int64, minimum: 1, maximum: 9007199254740991, description: "counts this session's pings: a late one is told from a new one" }
+        lat: { type: number, minimum: -85.05112878, maximum: 85.05112878 }
+        lng: { type: number, minimum: -180, maximum: 180 }
+    SearchOffer:
+      type: object
+      required: [offerId, driverId, driverName, offeredAt, expiresAt, answeredAt, outcome, metres, region]
+      properties:
+        offerId: { type: string, format: uuid }
+        driverId: { $ref: "#/components/schemas/Id" }
+        driverName: { type: string }
+        offeredAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        answeredAt: { type: [string, "null"], format: date-time }
+        outcome: { type: string, enum: [OPEN, ACCEPTED, DECLINED, WITHDRAWN, EXPIRED], description: "WITHDRAWN: the rider cancelled, or the push failed" }
+        metres: { type: [integer, "null"], description: "to the pickup, in a straight line" }
+        region: { oneOf: [{ $ref: "#/components/schemas/Region" }, { type: "null" }] }
+    City:
+      type: object
+      required: [ready, drivers, concert, partners]
+      properties:
+        ready: { type: boolean, description: "the seven people have been introduced, and rides from before a restart are finished" }
+        drivers:
+          type: object
+          required: [onDuty, silent, onRide]
+          properties: { onDuty: { type: integer }, silent: { type: integer, description: of those on duty }, onRide: { type: integer } }
+        concert:
+          type: [object, "null"]
+          description: the last one
+          required: [riders, requested, matched, nobody, failed, startedAt, settledAt]
+          properties:
+            riders: { type: integer }
+            requested: { type: integer }
+            matched: { type: integer }
+            nobody: { type: integer, description: told that nobody was found }
+            failed: { type: integer, description: "no ride after every try" }
+            startedAt: { type: [string, "null"], format: date-time, description: the moment all of them requested }
+            settledAt: { type: [string, "null"], format: date-time }
+        partners:
+          type: object
+          required: [maps, push]
+          properties: { maps: { type: boolean }, push: { type: boolean } }
+    Facts: { type: array, items: { type: object, required: [key, text], properties: { key: { type: string }, text: { type: string }, at: { type: string, format: date-time } } }, description: "README.md, \"Facts\"" }

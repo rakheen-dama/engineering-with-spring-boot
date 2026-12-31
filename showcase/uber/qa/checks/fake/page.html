@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Kerbline (fake)</title>
+<style>body { font: 16px system-ui; margin: 12px } [hidden] { display: none !important } input, button { font: inherit; margin: 2px } section { margin-top: 12px }</style>
+<header><button data-testid="switcher"></button> <a href="/">Ride</a> <a href="/trips">Trips</a> <a href="/drive">Drive</a> <a href="/dispatch">Dispatch</a></header>
+<section id="welcome"></section>
+<section id="ride">
+  <div id="form">
+    <input data-testid="pickup"><input data-testid="destination"><button data-testid="estimate">Price</button>
+    <b data-testid="price" hidden></b> <span data-testid="price-unavailable" hidden>We can’t price this right now.</span> <button data-testid="request" hidden>Request</button>
+  </div>
+  <div data-testid="ride" hidden>
+    <span id="status"></span> <b data-testid="driver-name"></b> <span data-testid="driver-car"></span> <span data-testid="driver-plate"></span>
+    <i data-testid="car" hidden>car</i> <span data-testid="car-unavailable" hidden>We don’t know where the car is right now.</span> <button data-testid="cancel">Cancel</button>
+  </div>
+  <p data-testid="nobody-found" hidden>Nobody was found.</p>
+</section>
+<p data-testid="not-answering" hidden>Kerbline isn’t answering. Your ride isn’t lost.</p>
+<section id="trips"></section>
+<section id="drive">
+  <input data-testid="my-place"><button data-testid="on-duty">On duty</button><button data-testid="off-duty">Off duty</button> <span data-testid="duty" data-state="off">duty</span>
+  <div data-testid="offer" hidden><span id="offer"></span> <button data-testid="accept">Accept</button><button data-testid="decline">Decline</button></div>
+  <p data-testid="too-late" hidden>Too late: this offer has ended.</p>
+  <p data-testid="ride-cancelled" hidden>The rider has cancelled. You are free.</p>
+  <p data-testid="resting" hidden>You missed an offer. <button data-testid="back">I’m back</button></p>
+  <div id="driving" hidden><button data-testid="pick-up">Picked up</button><button data-testid="finish">Finish</button></div>
+</section>
+<section id="dispatch">
+  <button data-testid="maps-switch" aria-pressed="true">Maps answer</button><button data-testid="push-switch" aria-pressed="true">Push answers</button>
+</section>
+<script>
+const breaks = [/*breaks*/], broken = (what) => breaks.includes(what);
+const $ = (id) => document.querySelector(`[data-testid="${id}"]`), show = (e, on) => void (e.hidden = !on);
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+let me = localStorage.me, fare, rideId, offer, driving, worker;
+
+async function call(method, path, body) {
+  const r = await fetch(path, { method, headers: { "X-Acting-As": me, ...(body && { "Content-Type": "application/json" }) }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(8000) });
+  return { status: r.status, body: r.status === 204 ? null : await r.json() };
+}
+/** Asking again (contracts/phone.md). */
+async function again(...what) {
+  for (const pause of broken("no-retry") ? [0] : [0, 500, 1000, 2000]) {
+    await wait(pause);
+    var a = await call(...what).catch(() => ({ status: 0 }));
+    if (![0, 408, 429, 502, 503, 504].includes(a.status)) break;
+  }
+  return a;
+}
+const place = (id) => { const [lat, lng] = $(id).value.split(",").map(Number); return { lat, lng }; };
+
+// Who, and where
+const names = { ada: "Ada", ben: "Ben", cas: "Cas", dee: "Dee", eli: "Eli", finn: "Finn", gwen: "Gwen" };
+const route = () => {
+  $("switcher").textContent = names[me] ?? "";
+  show($("switcher"), me);
+  welcome.innerHTML = me ? "" : Object.entries(names).map(([id, n]) => `<button data-testid="be-${id}" data-be="${id}">${n}</button>`).join("");
+  for (const id of ["ride", "trips", "drive", "dispatch"]) show(document.getElementById(id), me && location.pathname === (id === "ride" ? "/" : `/${id}`));
+  if (me && location.pathname === "/trips") call("GET", "/api/rides?limit=50").then(({ body }) => {
+    trips.innerHTML = body.items.map((r) => `<p data-testid="trip-${r.rideId}" data-status="${r.status}" data-cents="${r.cents}">${r.status} $${r.cents / 100}</p>`).join("");
+  });
+};
+welcome.onclick = (e) => { if (e.target.dataset.be) { me = localStorage.me = e.target.dataset.be; route(); open(); } };
+document.querySelector("header").onclick = (e) => { if (e.target.href) { e.preventDefault(); history.pushState(0, "", e.target.getAttribute("href")); route(); } };
+
+// Ride
+function showRide(r) {
+  const under = r && ["MATCHING", "MATCHED", "PICKED_UP"].includes(r.status);
+  rideId = under ? r.rideId : null;
+  show(form, !under);
+  show($("ride"), under);
+  show($("nobody-found"), r?.status === "NO_DRIVERS");
+  if (!under) return;
+  Object.assign($("ride").dataset, { ride: r.rideId, status: r.status });
+  document.getElementById("status").textContent = r.status;
+  for (const [id, key] of [["driver-name", "name"], ["driver-car", "car"], ["driver-plate", "plate"]]) $(id).textContent = r.driver?.[key] ?? "";
+  show($("cancel"), r.status !== "PICKED_UP");
+  if (r.status === "MATCHING") { show($("car"), false); show($("car-unavailable"), false); }
+  else call("GET", `/api/rides/${r.rideId}/car`).then(({ status, body }) => {
+    show($("car-unavailable"), status === 503 && !broken("car-unsaid"));
+    show($("car"), body.position);
+    if (body.position) Object.assign($("car").dataset, body.position);
+  }, () => {});
+}
+$("estimate").onclick = async () => {
+  show($("price"), false); show($("request"), false); show($("price-unavailable"), false);
+  const { status, body } = await again("POST", "/api/fares", { pickup: place("pickup"), destination: place("destination") });
+  if (status !== 201) return show($("price-unavailable"), !broken("maps-unsaid"));
+  fare = body;
+  $("price").dataset.cents = body.cents;
+  $("price").textContent = `$${body.cents / 100}`;
+  show($("price"), true); show($("request"), true);
+};
+$("request").onclick = async () => {
+  const { status, body } = await again("POST", "/api/rides", { fareId: fare.fareId });
+  if (status < 300) showRide(body);
+  if (body?.code === "ride-active" && !broken("tab-says-nothing")) showRide((await call("GET", `/api/rides/${body.rideId}`)).body);
+};
+$("cancel").onclick = async () => showRide((await again("POST", `/api/rides/${rideId}/cancel`, { while: $("ride").dataset.status })).body);
+
+// Drive
+async function look() {
+  const { status, body } = await call("GET", "/api/driver").catch(() => ({}));
+  if (status !== 200) return;
+  if (offer && body.offer?.offerId !== offer.offerId && broken("offer-stays") && Date.now() < (offer.stays ??= Date.now() + 6000)) return;
+  offer = body.offer;
+  show($("offer"), offer);
+  if (offer) { Object.assign($("offer").dataset, { offer: offer.offerId, ride: offer.rideId }); show($("too-late"), false); show($("ride-cancelled"), false); }
+  show($("resting"), body.restingUntil);
+  if (driving && !body.ride) {
+    const { body: r } = await call("GET", `/api/rides/${driving}`);
+    show($("ride-cancelled"), r.status === "CANCELLED" && !broken("cancel-unsaid"));
+  }
+  driving = body.ride?.rideId;
+  show(document.getElementById("driving"), driving);
+  const to = body.ride && (body.ride.status === "MATCHED" ? body.ride.pickup : body.ride.destination);
+  const from = JSON.parse(localStorage[`duty-${me}`] ?? "null");
+  worker?.postMessage({ to: broken("car-stands") || !to ? null : broken("car-wrong-way") ? { lat: from.lat + (from.lat - to.lat), lng: from.lng + (from.lng - to.lng) } : to });
+}
+/** The phone with the page's own timers, which a hidden tab slows down. */
+function inPage() {
+  const code = fetch("/phone.js").then((r) => r.text()).then((text) => new Function("postMessage", text.replace("onmessage =", "return "))((data) => phone.onmessage({ data })));
+  const phone = { postMessage: (data) => code.then((hear) => hear({ data })) };
+  return phone;
+}
+function onDuty(at) {
+  localStorage[`duty-${me}`] = JSON.stringify(at);
+  worker = broken("phone-in-page") ? inPage() : new Worker("/phone.js");
+  worker.onmessage = ({ data }) => {
+    if (data.look) look();
+    if (data.state) { $("duty").dataset.state = data.state; $("duty").dataset.pings = data.pings; }
+  };
+  worker.postMessage({ on: true, who: me, place: at });
+}
+$("on-duty").onclick = async () => { const at = place("my-place"); await call("POST", "/api/driver/back").catch(() => {}); onDuty(at); };
+$("off-duty").onclick = () => { worker.postMessage({ off: true }); delete localStorage[`duty-${me}`]; $("duty").dataset.state = "off"; };
+const answer = async (yes) => {
+  const { status } = await again("PUT", `/api/driver/offers/${offer.offerId}`, { answer: yes });
+  show($("too-late"), status === 409 && !broken("too-late-unsaid"));
+  look();
+};
+$("accept").onclick = () => answer("ACCEPT");
+$("decline").onclick = () => answer("DECLINE");
+$("back").onclick = async () => { await again("POST", "/api/driver/back"); look(); };
+$("pick-up").onclick = async () => { await again("POST", `/api/rides/${driving}/pickup`); look(); };
+$("finish").onclick = async () => { const r = driving; driving = null; await again("POST", `/api/rides/${r}/complete`); look(); };
+
+// Dispatch
+for (const which of ["maps", "push"]) $(`${which}-switch`).onclick = async (e) => {
+  const { body } = await call("PUT", `/api/city/partners/${which}`, { answering: e.target.ariaPressed !== "true" });
+  e.target.ariaPressed = String(body.partners[which]);
+};
+
+async function open() {
+  if (["ada", "ben", "cas"].includes(me)) showRide((await call("GET", "/api/rides/current")).body.ride);
+  if (["dee", "eli", "finn"].includes(me)) {
+    look();
+    if (localStorage[`duty-${me}`]) onDuty(JSON.parse(localStorage[`duty-${me}`]));
+  }
+}
+(async () => {
+  for (;;) {
+    await wait(broken("slow-polls") ? 8000 : 1000);
+    if (rideId) await call("GET", `/api/rides/${rideId}`).then(({ status, body }) => { show($("not-answering"), status !== 200 && !broken("outage-unsaid")); if (status === 200) showRide(body); }, () => {});
+    if (offer || driving) await look();
+  }
+})();
+route();
+if (me) open();
+</script>
+</html>

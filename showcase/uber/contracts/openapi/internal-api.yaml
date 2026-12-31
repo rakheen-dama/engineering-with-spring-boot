@@ -1,0 +1,174 @@
+openapi: 3.1.0
+info:
+  title: Kerbline internal API
+  version: "1"
+  description: >
+    What services ask each other. None of it is routed by the gateway, and none of it is in the public docs. x-service answers, x-caller asks, with its X-Caller-Token (README.md, "Caller tokens"). Every call may be repeated. Errors as in
+    README.md; any operation may also answer 401 `caller-unknown`, 403 `caller-not-allowed`, 400 `invalid-request` and 503.
+paths:
+  /internal/rides/{rideId}/offers/{offerId}:
+    parameters: [{ $ref: "#/components/parameters/RideId" }, { $ref: "#/components/parameters/OfferId" }]
+    put:
+      x-service: ride-service
+      x-caller: matching-service
+      operationId: makeOffer
+      summary: Put the ride to a driver (rides.md, "Making an offer")
+      description: "ride-service decides the window. The same offerId again: how it stands now. 404 `not-found`; 409 `ride-closed`, `offer-open`, `too-late`, `driver-busy`."
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/NewOffer" } } }
+      responses:
+        "200": { $ref: "#/components/responses/Offer" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /internal/rides/{rideId}/offers/{offerId}/withdraw:
+    parameters: [{ $ref: "#/components/parameters/RideId" }, { $ref: "#/components/parameters/OfferId" }]
+    post:
+      x-service: ride-service
+      x-caller: matching-service
+      operationId: withdrawOffer
+      summary: The push failed (rides.md, "Withdrawing")
+      description: "No body. The answer says what became of it: WITHDRAWN, or the driver's answer if that was first."
+      responses:
+        "200": { $ref: "#/components/responses/Offer" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /internal/rides/{rideId}/give-up:
+    parameters: [{ $ref: "#/components/parameters/RideId" }]
+    post:
+      x-service: ride-service
+      x-caller: matching-service
+      operationId: giveUp
+      summary: "Nobody was found. Changes nothing before matchBy, or if the ride isn't MATCHING"
+      responses:
+        "204": { description: Noted }
+  /internal/drivers/taken:
+    post:
+      x-service: ride-service
+      x-caller: matching-service
+      operationId: taken
+      summary: "Which of these can't be asked now: on a ride, with an open offer, resting, or not a driver"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [driverIds], properties: { driverIds: { type: array, maxItems: 400, items: { $ref: "#/components/schemas/Id" } } } } } }
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, required: [taken], properties: { taken: { type: array, items: { $ref: "#/components/schemas/Id" } } } } } }
+  /internal/drivers/nearby:
+    get:
+      x-service: location-service
+      x-caller: matching-service
+      operationId: nearby
+      summary: Free drivers near a place, the nearest first
+      description: "A driver who has just got a ride may still be in it. 503 `positions-unavailable`: can't say. That isn't an empty list."
+      parameters:
+        - { name: lat, in: query, required: true, schema: { type: number, minimum: -85.05112878, maximum: 85.05112878 } }
+        - { name: lng, in: query, required: true, schema: { type: number, minimum: -180, maximum: 180 } }
+        - { name: radiusMetres, in: query, required: true, schema: { type: integer, minimum: 1, maximum: 50000 } }
+        - { name: limit, in: query, required: true, schema: { type: integer, minimum: 1, maximum: 1000 } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Nearby" } } } }
+        "503": { $ref: "#/components/responses/Problem" }
+  /internal/drivers/{driverId}/position:
+    parameters: [{ name: driverId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }]
+    get:
+      x-service: location-service
+      x-caller: ride-service
+      operationId: driverPosition
+      summary: Where one driver was last seen, also on a ride
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [position]
+                properties:
+                  position:
+                    type: [object, "null"]
+                    description: null if nothing is known
+                    required: [lat, lng, seenAt]
+                    properties: { lat: { type: number }, lng: { type: number }, seenAt: { type: string, format: date-time } }
+        "503": { $ref: "#/components/responses/Problem" }
+  /maps/route:
+    get:
+      x-service: city
+      x-caller: ride-service
+      operationId: route
+      summary: The maps provider. Metres and seconds by road
+      description: "Straight line x 1.3, at 8.3 m/s (vectors/prices.json). 503 `maps-refused` while it is switched off."
+      parameters:
+        - { name: fromLat, in: query, required: true, schema: { type: number } }
+        - { name: fromLng, in: query, required: true, schema: { type: number } }
+        - { name: toLat, in: query, required: true, schema: { type: number } }
+        - { name: toLng, in: query, required: true, schema: { type: number } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [metres, seconds], properties: { metres: { type: integer, minimum: 0 }, seconds: { type: integer, minimum: 0 } } } } } }
+        "503": { $ref: "#/components/responses/Problem" }
+  /push/{driverId}:
+    parameters: [{ name: driverId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }]
+    post:
+      x-service: city
+      x-caller: matching-service
+      operationId: sendPush
+      summary: The push provider
+      description: "202 whether or not a phone is listening. 503 `push-refused` while it is switched off."
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/Push" } } }
+      responses:
+        "202": { description: Taken }
+        "503": { $ref: "#/components/responses/Problem" }
+
+components:
+  parameters:
+    RideId: { name: rideId, in: path, required: true, schema: { type: string, format: uuid } }
+    OfferId: { name: offerId, in: path, required: true, description: made by matching-service, schema: { type: string, format: uuid } }
+  responses:
+    Offer: { description: How the offer stands now, content: { application/json: { schema: { $ref: "#/components/schemas/Offer" } } } }
+    Problem: { description: "An error (RFC 9457), as in public-api.yaml", content: { application/problem+json: { schema: { type: object, required: [status, code], properties: { status: { type: integer }, code: { type: string }, detail: { type: string } } } } } }
+  schemas:
+    Id: { type: string, pattern: "^[a-z][a-z0-9-]{1,31}$" }
+    Region: { type: string, pattern: "^85[0-9a-f]{6}fffffff$" }
+    NewOffer:
+      type: object
+      additionalProperties: false
+      required: [driverId]
+      properties:
+        driverId: { $ref: "#/components/schemas/Id" }
+        search:
+          type: object
+          description: "how the driver was found. Only shown, never decided by"
+          additionalProperties: false
+          required: [region, shard, regionsAsked]
+          properties:
+            region: { $ref: "#/components/schemas/Region" }
+            shard: { type: integer, minimum: 0, maximum: 2 }
+            regionsAsked: { type: integer, minimum: 1 }
+            metres: { type: [integer, "null"], minimum: 0 }
+    Offer:
+      type: object
+      required: [offerId, rideId, driverId, offeredAt, expiresAt, outcome, over]
+      properties:
+        offerId: { type: string, format: uuid }
+        rideId: { type: string, format: uuid }
+        driverId: { $ref: "#/components/schemas/Id" }
+        offeredAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        outcome: { type: [string, "null"], enum: [ACCEPTED, DECLINED, WITHDRAWN, null] }
+        over: { type: boolean, description: "expiresAt has passed, by the database's clock" }
+    Nearby:
+      type: object
+      required: [region, shard, regionsAsked, drivers]
+      properties:
+        region: { $ref: "#/components/schemas/Region" }
+        shard: { type: integer, minimum: 0, maximum: 2 }
+        regionsAsked: { type: integer, minimum: 1 }
+        drivers: { type: array, items: { type: object, required: [driverId, metres], properties: { driverId: { $ref: "#/components/schemas/Id" }, metres: { type: number, minimum: 0 } } } }
+    Push:
+      type: object
+      additionalProperties: false
+      description: "Nothing about the rider: a push only says that there is something to look at"
+      required: [offerId, expiresAt]
+      properties: { offerId: { type: string, format: uuid }, expiresAt: { type: string, format: date-time } }

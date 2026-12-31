@@ -20,6 +20,7 @@ See [`catalog.yaml`](catalog.yaml) for status and ports.
 | YouTube: upload, process, stream | `system-designs/youtube` | 🟡 runs locally ([app](youtube/README.md)); Kubernetes later |
 | YouTube top K | `system-designs/top-k` | ⚪ planned |
 | Strava: record, follow, compare | `system-designs/strava` | 🟢 done ([app](strava/README.md)) |
+| Uber: a driver for every rider | `system-designs/uber` | 🟡 runs locally ([app](uber/README.md)); Kubernetes later |
 | News aggregator | `system-designs/news-aggregator` | ⚪ planned |
 | Ticket booking | `engineering-patterns/contention` | 🟢 done ([app](contention/README.md)) |
 | Report exports | `engineering-patterns/long-running-tasks` | ⚪ planned |
