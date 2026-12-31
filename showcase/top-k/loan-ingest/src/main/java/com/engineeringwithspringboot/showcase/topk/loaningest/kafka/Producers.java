@@ -80,6 +80,10 @@ class Producers implements SmartLifecycle {
         }
     }
 
+    boolean allOpen() {
+        return open() == names.size();
+    }
+
     int open() {
         lock.lock();
         try {

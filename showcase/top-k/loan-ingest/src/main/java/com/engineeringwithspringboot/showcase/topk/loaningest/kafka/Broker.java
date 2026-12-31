@@ -40,7 +40,7 @@ class Broker implements HealthIndicator {
             answering = true;
             sayWhatIsInDoubt();
             producers.openAll();
-            if (producers.ready()) {
+            if (producers.allOpen()) {                        // not before: one that is still being opened would report the same outage again
                 outage.answered();
             }
         } catch (ExecutionException | KafkaException e) {

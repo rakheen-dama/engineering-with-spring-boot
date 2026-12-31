@@ -12,8 +12,17 @@ const figures = (body: any): string => {
   const { serverTime, state, facts, ...rest } = body;
   return JSON.stringify(rest);
 };
+/** `busy` only means "ask again in a second" (contracts/README.md): this journey asks for forty things at once. Anything else is an answer. */
+const patiently = async (path: string) => {
+  let answer = await send({ path, seconds: 5 });
+  for (let again = 0; answer.code === "busy" && again < 5; again++) {
+    await sleep(1000);
+    answer = await send({ path, seconds: 5 });
+  }
+  return answer;
+};
 const of = (path: string) => async () => {
-  const answer = await send({ path, seconds: 5 });
+  const answer = await patiently(path);
   return answer.status === 200 ? { revision: answer.body.revision as number, text: figures(answer.body), body: answer.body } : null;
 };
 
@@ -71,7 +80,13 @@ test("J8 the board never goes back in time", async ({ journey }) => {
     const sheets = ((await list())!.body as SheetsAnswer).sheets;
     expect(sheets.length, "setup: there are sheets").toBeGreaterThan(20);
     const everything = [...WINDOWS.map((w) => `/v1/board/${w}?limit=1000`), "/v1/sheets", ...sheets.map((s) => `/v1/sheets/${s.kind}/${s.id}?limit=1000`)].map((path) => ({ path, ask: of(path) }));
-    const before = await Promise.all(everything.map(async (e) => ({ ...e, figures: (await e.ask())! })));
+    const unread: string[] = [];
+    const before = await Promise.all(everything.map(async (e) => {
+      const answer = await patiently(e.path);
+      if (answer.status !== 200) unread.push(`${e.path}: ${answer.status} ${answer.code}`);
+      return { ...e, figures: { revision: answer.body?.revision as number, text: answer.status === 200 ? figures(answer.body) : "" } };
+    }));
+    expect(unread, "before Redis dies every board and sheet can be read").toEqual([]);
 
     const { from, to } = await journey.kill("redis");
     await app.watch.until(from + 20_000, "meanwhile the page says `offline`", (p) => p.state === "offline", from);

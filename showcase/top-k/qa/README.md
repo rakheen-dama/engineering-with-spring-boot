@@ -70,4 +70,5 @@ On the running app, nothing beside them. Each ends with 1 if something was wrong
 | `node exploratory/down-up.ts` | `run.sh down` and `up` in the middle of a burst |
 | `node exploratory/change-of-day.ts` | midnight with loans coming in; its head says how to have one at any full hour |
 | `node exploratory/incomplete.ts [unreadable]` | a gap makes the right boards and sheets `incomplete`, and no others; `unreadable` puts a record into Kafka that nobody can read, and needs a `reset` afterwards |
+| `node exploratory/screens.ts` | the README's pictures (`../docs/screens/`) |
 | `node exploratory/audit.ts` | the shards' own tables agree with each other. After everything else |

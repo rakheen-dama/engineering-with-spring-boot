@@ -137,6 +137,8 @@ export const cases: Case[] = [
   { journey: "j8", broken: "page-reloads", says: /the page was loaded again|Execution context was destroyed/ },
   { journey: "j8", broken: "all-incomplete", says: /no board and no sheet is incomplete/ },
   { journey: "j8", broken: "redis-older", says: /with the same revision as before Redis died/ },
+  { journey: "j8", broken: "busy-burst", fine: true },
+  { journey: "j8", broken: "dark-burst", says: /before Redis dies every board and sheet can be read[^]*503 figures-unavailable/ },
   { journey: "j8", broken: "sheets-gone", says: /the last figures are back, sheets included/ },
   { journey: "j8", broken: "redis-live", says: /the line says `stopped`|with the same revision as before Redis died/ },
   { journey: "j8", broken: "slow-recovery", says: /within 60 s of the start the (page|board) is `live`/ },

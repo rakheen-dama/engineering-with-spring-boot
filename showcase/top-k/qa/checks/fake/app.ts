@@ -285,6 +285,15 @@ let setAside = 0;
 const gaps: { id: number; from: number; to: number }[] = [];
 const aside = (s: { start: number; end: number }) => !broken("gap-unsaid") && gaps.some((g) => g.from < s.end && g.to > s.start);
 
+let sheetsAtOnce = 0;
+/** More than sixteen sheets at once are too much for it: it says so, or it says that there is nothing. */
+async function sheetPlace() {
+  if (!broken("busy-burst") && !broken("dark-burst")) return;
+  if (sheetsAtOnce >= 16) throw new Problem(503, broken("busy-burst") ? "busy" : "figures-unavailable");
+  sheetsAtOnce++;
+  await sleep(100);
+  sheetsAtOnce--;
+}
 async function figures(url: URL): Promise<any> {
   const [, , what, one, two, csv] = url.pathname.split("/");
   const limit = Number(url.searchParams.get("limit") ?? 100);
@@ -310,6 +319,7 @@ async function figures(url: URL): Promise<any> {
   if (!one) return { revision: s.revision, sheets: s.sheets.map(headOf), ...fresh(s) };
   const head = s.sheets.find((h) => h.kind === one && h.id === two);
   if (!head) throw new Problem(404, "not-found");
+  await sheetPlace();
   if (csv) return `rank,titleId,title,author,loans\r\n${rowsOf(head.rows).map((r) => `${r.rank},${r.titleId},${r.title ?? ""},${r.author ?? ""},${r.loans}\r\n`).join("")}`;
   return { ...headOf(head), titles: rowsOf(head.rows, limit), ...fresh(s) };
 }
