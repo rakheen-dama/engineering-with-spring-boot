@@ -14,13 +14,10 @@ class StartTest {
     @Test
     void itAnswersItsProbesOnItsOwnPort() {
         try (var app = new App()) {
-            for (var probe : new String[] {"liveness", "readiness"}) {
-                var answer = app.manage("/actuator/health/" + probe);
-                assertThat(answer.statusCode()).as(probe).isEqualTo(200);
-                assertThat(answer.body()).contains("\"status\":\"UP\"");
-            }
+            assertThat(app.manage("/actuator/health/liveness").statusCode()).isEqualTo(200);
+            assertThat(app.manage("/actuator/health/readiness").statusCode()).as("it can't do its job yet").isEqualTo(503);
             assertThat(app.manage("/actuator/prometheus").body()).contains("jvm_memory_used_bytes");
-            assertThat(app.get("/actuator/health").statusCode()).as("the actuator, on the public port").isEqualTo(404);
+            assertThat(app.get("/actuator/health").statusCode()).as("the actuator, on the public port").isEqualTo(401);
         }
     }
 
@@ -32,5 +29,11 @@ class StartTest {
             assertThatThrownBy(() -> new App(setting).close()).as(setting)
                     .rootCause().hasMessageContaining("at least 32 characters").hasMessageNotContaining("change-me");
         }
+    }
+
+    /** One with a mistake in it would block nobody. */
+    @Test
+    void notWithABlockedDeskThatIsNone() {
+        assertThatThrownBy(() -> new App("BLOCKED_DESKS=desk-13,Desk 14").close()).rootCause().hasMessageContaining("BLOCKED_DESKS");
     }
 }

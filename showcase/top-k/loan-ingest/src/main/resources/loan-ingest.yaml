@@ -56,7 +56,7 @@ management:
         enabled: true
       group:
         readiness:
-          include: readinessState
+          include: readinessState,kafka   # every partition of `loans` answers, the producers are open
   otlp:
     metrics:
       export:
@@ -73,6 +73,7 @@ management:
 logging:
   level:
     org.apache.kafka: ERROR                        # else a line per try to connect while Kafka is away, twice a second
+    org.springframework.web.servlet.PageNotFound: ERROR   # it repeats the method that was sent
   structured:
     format:
       console: ${LOG_FORMAT:ecs}                   # JSON lines with the trace id; LOG_FORMAT= for plain text
@@ -88,6 +89,7 @@ ingest:
   instance: ${INGEST_INSTANCE:0}                     # a number of its own for every instance: loan-ingest-<instance>-0 to -15
   producers: 16                                      # as many requests write at the same time
   send-timeout: 2s                                   # a request's, waiting for a producer included; it is answered within 4 s
+  producer-wait: 1s                                  # of these 2 s, at most this long for a producer to be free
   topics:
     loans: loans
     create: ${INGEST_CREATE_TOPICS:true}             # false where topics are managed elsewhere
