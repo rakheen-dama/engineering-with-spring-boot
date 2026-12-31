@@ -410,7 +410,11 @@ export class Phone {
     if (this.missing !== rideId) return;
     if (status !== 200 && status !== 404) return; // asked again with the next look
     this.missing = null;
-    if (status === 200 && !this.ride) this.ended(json as RidePage);
+    if (status !== 200 || this.ride) return;
+    const ride = json as RidePage;
+    // It isn't over: what took it from the screen was read before the acceptance was saved.
+    if (ride.status === "MATCHED" || ride.status === "PICKED_UP") this.askAgain = true;
+    else this.ended(ride);
   }
 
   private takeRide(ride: RidePage) {

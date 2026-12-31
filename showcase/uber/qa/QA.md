@@ -141,3 +141,11 @@ So the cache was most of it, but the memory **doesn't level off**: something els
 looked up, and the gateway gave it up after its 5 s for a silent phone: 408, as it should. With `127.0.0.1` it happened in 0 of 756 pairs, at the same time on the same app. The helper (`support/api.ts`) connects to the address now; the journey and its check are unchanged.
 
 Tests of what was touched: gateway 385, matching-service 73, the page's 55 and 35 in the browser, all pass.
+
+## A last review of the fixes (2026-12-31)
+
+Two agents that had written none of them reviewed everything that was fixed after the first reviews. Backend and QA: nothing major. The page: **one major finding, fixed.** A driver could lose the ride they had just accepted: a look at `GET /api/driver` that was read just before the acceptance was saved, and came after
+its answer, took the ride off the screen, and the page asked no more. Shown with the real phone code against a fake server, not seen on the running app. The page asks again now when the missing ride turns out to be under way (`ui/src/phone/phone.ts`; `overtaken.test.ts`, "a look that was read just before the acceptance
+was saved", fails without it).
+
+**The journeys after that, with new images on an empty system: 9 of 9, once, 6.6 min.** J5.2 after 62.9 s of 65, J6.2 after 5.4 s of 20, J7.2 after 4.3 s of 12; J8: 100 of 100 matched, all told after 31.2 s of 65.

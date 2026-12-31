@@ -129,6 +129,31 @@ test("off duty while an acceptance is under way: refused, it goes off duty; acce
   }
 });
 
+test("a look that was read just before the acceptance was saved, and comes after its answer, doesn't take the ride away", async () => {
+  const world = await offered();
+  await world.pass(1_990); // the next look is about to go out
+  const said = world.time + 20;
+  const open = world.stands.offer;
+  world.rides.set("ride-of-one", aRide("ride-of-one"));
+  let overlapping = true;
+  world.delay = ({ method, path }) => (method === "PUT" ? 30 : path === "/api/driver" && overlapping ? 60 : 0);
+  world.instead = ({ method, path }) => {
+    if (method === "PUT") {
+      world.stands = { ...matched };
+      return { status: 200, json: { ...world.driverNow(), serverTime: at(said) } };
+    }
+    if (path !== "/api/driver" || !overlapping) return undefined;
+    queueMicrotask(() => (overlapping = false)); // once its delay has been asked for
+    return { status: 200, json: { ...world.driverNow(), offer: open, ride: null, serverTime: at(said + 3) } };
+  };
+  await world.pass(10);
+  world.phone.accept();
+  await world.pass(1_000);
+  assert.ok(!overlapping, "a look has overlapped");
+  assert.equal(world.last.ride?.rideId, "ride-of-one");
+  assert.equal(world.last.offer, null);
+});
+
 test("a rider's page: an old answer about the ride before never replaces the one that was asked for after it", () => {
   const before = { ...aRide("a", "MATCHING"), requestedAt: at(0), serverTime: at(9_000) };
   const now = { ...aRide("b", "MATCHING"), requestedAt: at(5_000), serverTime: at(5_000) };
