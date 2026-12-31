@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dueslip.example/events/loan.schema.json",
+  "title": "Loan",
+  "description": "One loan: a title and a time, and nothing about who borrowed it. Topic loans, key titleId, headers as in events.md. Readers ignore fields they don't know, so a field that says more than this would go unnoticed: don't add one.",
+  "type": "object",
+  "required": [
+    "titleId",
+    "loanedAt",
+    "receivedAt"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "titleId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$"
+    },
+    "loanedAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z$",
+      "description": "When it was lent, by the desk; cut to the millisecond, in UTC."
+    },
+    "receivedAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z$",
+      "description": "When loan-ingest had read the request, by its clock. The same for every loan of the request."
+    }
+  }
+}

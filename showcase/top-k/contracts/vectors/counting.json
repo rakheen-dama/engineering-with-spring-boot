@@ -1,0 +1,63 @@
+{
+  "about": "counting.md as cases, made with a model of its rules. requests: flushes on one shard, one after the other (first: this part has the request's first loan). window: minutes as whole numbers; minute is where the window stands at the beginning, from..to are the minutes in it at the end. marks: ask is loan-counter's clock in ms and end the partition's end with uncommitted records; written is the position a flush wrote, mark what countedUpTo is then. starts: where reading goes on. resend: whether a sheet goes out again. statuses: times in seconds; missing: spans [from, to) in which loans are missing.",
+  "requests": [
+    {"name": "two requests", "flushes": [{"from": 0, "to": 5, "copies": [{"requestKey": "k1", "copy": "a", "first": true, "loans": [["x", 2]]}, {"requestKey": "k2", "copy": "b", "first": true, "loans": [["x", 1], ["y", 1]]}]}], "results": ["WRITTEN"], "counts": {"x": 3, "y": 1}, "loans": 4, "repeats": 0, "position": 5},
+    {"name": "the same request again, in the same flush", "flushes": [{"from": 0, "to": 8, "copies": [{"requestKey": "k1", "copy": "a", "first": true, "loans": [["x", 2], ["y", 1]]}, {"requestKey": "k1", "copy": "b", "first": true, "loans": [["x", 2], ["y", 1]]}]}], "results": ["WRITTEN"], "counts": {"x": 2, "y": 1}, "loans": 3, "repeats": 1, "position": 8},
+    {"name": "the same request again, later", "flushes": [{"from": 0, "to": 4, "copies": [{"requestKey": "k1", "copy": "a", "first": true, "loans": [["x", 2]]}]}, {"from": 4, "to": 8, "copies": [{"requestKey": "k1", "copy": "b", "first": true, "loans": [["x", 2]]}]}], "results": ["WRITTEN", "WRITTEN"], "counts": {"x": 2}, "loans": 2, "repeats": 1, "position": 8},
+    {"name": "one copy over two flushes counts whole", "flushes": [{"from": 0, "to": 2, "copies": [{"requestKey": "k1", "copy": "a", "first": true, "loans": [["x", 2]]}]}, {"from": 2, "to": 6, "copies": [{"requestKey": "k1", "copy": "a", "first": false, "loans": [["y", 3]]}]}], "results": ["WRITTEN", "WRITTEN"], "counts": {"x": 2, "y": 3}, "loans": 5, "repeats": 0, "position": 6},
+    {"name": "a repeat over two flushes is one repeat", "flushes": [{"from": 0, "to": 4, "copies": [{"requestKey": "k1", "copy": "a", "first": true, "loans": [["x", 2], ["y", 1]]}]}, {"from": 4, "to": 6, "copies": [{"requestKey": "k1", "copy": "b", "first": true, "loans": [["x", 2]]}]}, {"from": 6, "to": 9, "copies": [{"requestKey": "k1", "copy": "b", "first": false, "loans": [["y", 1]]}]}], "results": ["WRITTEN", "WRITTEN", "WRITTEN"], "counts": {"x": 2, "y": 1}, "loans": 3, "repeats": 1, "position": 9},
+    {"name": "a part of a request without its first loan, repeated: this shard skips it, another one reports it", "flushes": [{"from": 0, "to": 4, "copies": [{"requestKey": "k1", "copy": "a", "first": false, "loans": [["x", 2]]}]}, {"from": 4, "to": 8, "copies": [{"requestKey": "k1", "copy": "b", "first": false, "loans": [["x", 2]]}]}], "results": ["WRITTEN", "WRITTEN"], "counts": {"x": 2}, "loans": 2, "repeats": 0, "position": 8},
+    {"name": "only aborted transactions and commit markers: the position moves", "flushes": [{"from": 0, "to": 7, "copies": []}, {"from": 7, "to": 9, "copies": [{"requestKey": "k1", "copy": "a", "first": true, "loans": [["x", 1]]}]}], "results": ["WRITTEN", "WRITTEN"], "counts": {"x": 1}, "loans": 1, "repeats": 0, "position": 9},
+    {"name": "an instance that was frozen writes what somebody else has counted: nothing of it stays", "flushes": [{"from": 0, "to": 3, "copies": [{"requestKey": "k1", "copy": "a", "first": true, "loans": [["x", 2]]}]}, {"from": 0, "to": 3, "copies": [{"requestKey": "k1", "copy": "a", "first": true, "loans": [["x", 2]]}]}, {"from": 3, "to": 5, "copies": [{"requestKey": "k2", "copy": "b", "first": true, "loans": [["x", 1]]}]}], "results": ["WRITTEN", "ROLLED_BACK", "WRITTEN"], "counts": {"x": 3}, "loans": 3, "repeats": 0, "position": 5},
+    {"name": "a flush that begins further on is refused too", "flushes": [{"from": 0, "to": 3, "copies": [{"requestKey": "k1", "copy": "a", "first": true, "loans": [["x", 2]]}]}, {"from": 5, "to": 7, "copies": [{"requestKey": "k2", "copy": "b", "first": true, "loans": [["x", 1]]}]}], "results": ["WRITTEN", "ROLLED_BACK"], "counts": {"x": 2}, "loans": 2, "repeats": 0, "position": 3}
+  ],
+  "window": [
+    {"name": "the minute under way is in, and so is the 59th before it", "minute": 1000, "steps": [{"count": [["x", 1000, 2], ["y", 941, 1], ["z", 940, 5]]}], "from": 941, "to": 1000, "titles": {"x": 2, "y": 1}},
+    {"name": "a minute on: the oldest leaves", "minute": 1000, "steps": [{"count": [["x", 941, 3], ["x", 1000, 2], ["y", 941, 1]]}, {"moveTo": 1001}], "from": 942, "to": 1001, "titles": {"x": 2}},
+    {"name": "a loan a minute ahead waits for its minute", "minute": 1000, "steps": [{"count": [["x", 1001, 4]]}], "from": 941, "to": 1000, "titles": {}},
+    {"name": "and comes in with it", "minute": 1000, "steps": [{"count": [["x", 1001, 4]]}, {"moveTo": 1001}], "from": 942, "to": 1001, "titles": {"x": 4}},
+    {"name": "a late loan that is still inside", "minute": 1000, "steps": [{"moveTo": 1002}, {"count": [["x", 943, 1], ["y", 942, 1]]}], "from": 943, "to": 1002, "titles": {"x": 1}},
+    {"name": "several minutes at once", "minute": 1000, "steps": [{"count": [["x", 941, 1], ["x", 945, 1], ["x", 950, 1]]}, {"moveTo": 1005}], "from": 946, "to": 1005, "titles": {"x": 1}},
+    {"name": "more than an hour at once: nothing is left", "minute": 1000, "steps": [{"count": [["x", 1000, 9]]}, {"moveTo": 1060}], "from": 1001, "to": 1060, "titles": {}},
+    {"name": "exactly 59 minutes: the last one is", "minute": 1000, "steps": [{"count": [["x", 1000, 9]]}, {"moveTo": 1059}], "from": 1000, "to": 1059, "titles": {"x": 9}},
+    {"name": "it never goes back", "minute": 1000, "steps": [{"count": [["x", 941, 1], ["y", 1000, 1]]}, {"moveTo": 1001}, {"moveTo": 1000}], "from": 942, "to": 1001, "titles": {"y": 1}}
+  ],
+  "marks": [
+    {"name": "passed with the next write", "steps": [{"ask": 10000, "end": 5, "asked": true}, {"written": 5, "mark": 9750}]},
+    {"name": "not yet passed", "steps": [{"ask": 10000, "end": 5, "asked": true}, {"written": 4, "mark": null}, {"written": 9, "mark": 9750}]},
+    {"name": "idle: the end is where the position is", "steps": [{"ask": 10000, "end": 5, "asked": true}, {"written": 5, "mark": 9750}, {"ask": 11000, "end": 5, "asked": true}, {"written": 5, "mark": 10750}]},
+    {"name": "one question at a time: a new one would move the goal on for ever", "steps": [{"ask": 10000, "end": 100, "asked": true}, {"written": 50, "mark": null}, {"ask": 11000, "end": 200, "asked": false}, {"written": 100, "mark": 9750}, {"ask": 12000, "end": 300, "asked": true}, {"written": 299, "mark": 9750}, {"written": 300, "mark": 11750}]},
+    {"name": "an open transaction at 5 holds the position there: the mark stands still, whatever is committed behind it", "steps": [{"ask": 10000, "end": 4, "asked": true}, {"written": 4, "mark": 9750}, {"ask": 11000, "end": 9, "asked": true}, {"written": 5, "mark": 9750}, {"written": 5, "mark": 9750}, {"written": 12, "mark": 10750}]},
+    {"name": "another instance's clock was ahead: never back", "steps": [{"ask": 20000, "end": 1, "asked": true}, {"written": 1, "mark": 19750}, {"ask": 15000, "end": 2, "asked": true}, {"written": 2, "mark": 19750}]}
+  ],
+  "starts": [
+    {"name": "the very first time", "stored": null, "topic": {"topicId": "T1", "earliest": 0, "end": 0}, "goOnAt": 0, "gap": null},
+    {"name": "loans came in before the first start", "stored": null, "topic": {"topicId": "T1", "earliest": 0, "end": 40}, "goOnAt": 0, "gap": null},
+    {"name": "the first start, and old ones are gone", "stored": null, "topic": {"topicId": "T1", "earliest": 12, "end": 40}, "goOnAt": 12, "gap": {"reason": "records-expired", "fromOffset": 0, "toOffset": 12}},
+    {"name": "as always", "stored": {"topicId": "T1", "position": 30}, "topic": {"topicId": "T1", "earliest": 10, "end": 40}, "goOnAt": 30, "gap": null},
+    {"name": "at the oldest one left", "stored": {"topicId": "T1", "position": 10}, "topic": {"topicId": "T1", "earliest": 10, "end": 40}, "goOnAt": 10, "gap": null},
+    {"name": "at the end", "stored": {"topicId": "T1", "position": 40}, "topic": {"topicId": "T1", "earliest": 10, "end": 40}, "goOnAt": 40, "gap": null},
+    {"name": "down for longer than Kafka keeps records", "stored": {"topicId": "T1", "position": 9}, "topic": {"topicId": "T1", "earliest": 10, "end": 40}, "goOnAt": 10, "gap": {"reason": "records-expired", "fromOffset": 9, "toOffset": 10}},
+    {"name": "the topic is a new one, and shorter", "stored": {"topicId": "T1", "position": 30}, "topic": {"topicId": "T2", "earliest": 0, "end": 7}, "goOnAt": 0, "gap": {"reason": "topic-recreated", "fromOffset": 30, "toOffset": null}},
+    {"name": "the topic is a new one, and longer: the old position would skip 30", "stored": {"topicId": "T1", "position": 30}, "topic": {"topicId": "T2", "earliest": 0, "end": 90}, "goOnAt": 0, "gap": {"reason": "topic-recreated", "fromOffset": 30, "toOffset": null}},
+    {"name": "Kafka has lost its last records", "stored": {"topicId": "T1", "position": 41}, "topic": {"topicId": "T1", "earliest": 10, "end": 40}, "goOnAt": 40, "gap": {"reason": "log-shorter", "fromOffset": 40, "toOffset": 41}}
+  ],
+  "resend": [
+    {"name": "never sent", "published": null, "now": {"loans": 0, "cameInLater": 0, "status": "open"}, "send": true},
+    {"name": "nothing new", "published": {"loans": 10, "cameInLater": 1, "status": "open", "sentSecondsAgo": 30}, "now": {"loans": 10, "cameInLater": 1, "status": "open"}, "send": false},
+    {"name": "a late loan", "published": {"loans": 10, "cameInLater": 1, "status": "open", "sentSecondsAgo": 30}, "now": {"loans": 11, "cameInLater": 2, "status": "open"}, "send": true},
+    {"name": "it is final now", "published": {"loans": 10, "cameInLater": 1, "status": "open", "sentSecondsAgo": 30}, "now": {"loans": 10, "cameInLater": 1, "status": "final"}, "send": true},
+    {"name": "a gap touches it", "published": {"loans": 10, "cameInLater": 1, "status": "open", "sentSecondsAgo": 30}, "now": {"loans": 10, "cameInLater": 1, "status": "incomplete"}, "send": true},
+    {"name": "sent 10 minutes ago", "published": {"loans": 10, "cameInLater": 1, "status": "final", "sentSecondsAgo": 600}, "now": {"loans": 10, "cameInLater": 1, "status": "final"}, "send": true},
+    {"name": "a second less", "published": {"loans": 10, "cameInLater": 1, "status": "final", "sentSecondsAgo": 599}, "now": {"loans": 10, "cameInLater": 1, "status": "final"}, "send": false}
+  ],
+  "statuses": [
+    {"name": "just closed", "start": 913600, "end": 1000000, "countedUpTo": 1000005, "missing": [], "status": "open"},
+    {"name": "7 days on", "start": 913600, "end": 1000000, "countedUpTo": 1604800, "missing": [], "status": "open"},
+    {"name": "a second before", "start": 913600, "end": 1000000, "countedUpTo": 1605099, "missing": [], "status": "open"},
+    {"name": "7 days and 5 minutes on", "start": 913600, "end": 1000000, "countedUpTo": 1605100, "missing": [], "status": "final"},
+    {"name": "final by time, but a gap touches it", "start": 913600, "end": 1000000, "countedUpTo": 1605100, "missing": [[999900, 1000050]], "status": "incomplete"},
+    {"name": "a gap that ends where it starts", "start": 913600, "end": 1000000, "countedUpTo": 1605100, "missing": [[910000, 913600]], "status": "final"},
+    {"name": "a gap that starts where it ends", "start": 913600, "end": 1000000, "countedUpTo": 1605100, "missing": [[1000000, 1000010]], "status": "final"}
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "about": "redis.md, \"Scripts\", as they reach Redis: one key top:board:today, and the marker. done: whether the script did anything (finish: whether the fill was whole). revision: what is held at the end, null: nothing.",
+  "cases": [
+    {"name": "newer and newer", "steps": [{"run": "keep", "revision": 5, "done": true}, {"run": "keep", "revision": 6, "done": true}], "revision": 6, "full": false},
+    {"name": "an older one comes late", "steps": [{"run": "keep", "revision": 6, "done": true}, {"run": "keep", "revision": 5, "done": false}], "revision": 6, "full": false},
+    {"name": "the same again", "steps": [{"run": "keep", "revision": 6, "done": true}, {"run": "keep", "revision": 6, "done": false}], "revision": 6, "full": false},
+    {"name": "numbers, not text", "steps": [{"run": "keep", "revision": 9, "done": true}, {"run": "keep", "revision": 10, "done": true}, {"run": "keep", "revision": 9, "done": false}], "revision": 10, "full": false},
+    {"name": "beyond nine digits", "steps": [{"run": "keep", "revision": 1234567890123, "done": true}, {"run": "keep", "revision": 1234567890124, "done": true}, {"run": "keep", "revision": 1234567890123, "done": false}], "revision": 1234567890124, "full": false},
+    {"name": "a sheet leaves the list", "steps": [{"run": "keep", "revision": 6, "done": true}, {"run": "drop", "revision": 8, "done": true}], "revision": null, "full": false},
+    {"name": "an old tombstone", "steps": [{"run": "keep", "revision": 8, "done": true}, {"run": "drop", "revision": 6, "done": false}], "revision": 8, "full": false},
+    {"name": "a tombstone for nothing", "steps": [{"run": "drop", "revision": 6, "done": false}], "revision": null, "full": false},
+    {"name": "a fill", "steps": [{"run": "begin", "fill": "A", "done": true}, {"run": "keep", "revision": 7, "done": true}, {"run": "finish", "fill": "A", "done": true}], "revision": 7, "full": true},
+    {"name": "Redis loses its memory during a fill", "steps": [{"run": "begin", "fill": "A", "done": true}, {"run": "keep", "revision": 7, "done": true}, {"run": "redis loses its memory"}, {"run": "keep", "revision": 8, "done": true}, {"run": "finish", "fill": "A", "done": false}], "revision": 8, "full": false},
+    {"name": "and the next fill", "steps": [{"run": "begin", "fill": "A", "done": true}, {"run": "keep", "revision": 7, "done": true}, {"run": "redis loses its memory"}, {"run": "finish", "fill": "A", "done": false}, {"run": "begin", "fill": "B", "done": true}, {"run": "keep", "revision": 7, "done": true}, {"run": "finish", "fill": "B", "done": true}], "revision": 7, "full": true},
+    {"name": "two instances fill at once", "steps": [{"run": "begin", "fill": "A", "done": true}, {"run": "begin", "fill": "B", "done": true}, {"run": "keep", "revision": 7, "done": true}, {"run": "keep", "revision": 7, "done": false}, {"run": "finish", "fill": "B", "done": true}, {"run": "finish", "fill": "A", "done": true}], "revision": 7, "full": true},
+    {"name": "memory lost when full: the marker says so", "steps": [{"run": "begin", "fill": "A", "done": true}, {"run": "keep", "revision": 7, "done": true}, {"run": "finish", "fill": "A", "done": true}, {"run": "redis loses its memory"}, {"run": "keep", "revision": 9, "done": true}], "revision": 9, "full": false}
+  ]
+}

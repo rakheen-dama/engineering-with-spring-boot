@@ -1,0 +1,46 @@
+{
+  "about": "openapi/handing-in.yaml as cases. times: one loan in a request that was read at receivedAt, and what becomes of the request; kept is loanedAt as it goes on. mixed: several loans; code is that of the first refused one, refused all their places. requestKeys: what loan-counter knows a request by.",
+  "times": [
+    {"name": "just now", "receivedAt": "2026-12-30T14:00:00.000Z", "loanedAt": "2026-12-30T13:59:58.123Z", "answer": 202, "code": null, "kept": "2026-12-30T13:59:58.123Z"},
+    {"name": "7 days old to the millisecond", "receivedAt": "2026-12-30T14:00:00.000Z", "loanedAt": "2026-12-23T14:00:00.000Z", "answer": 202, "code": null, "kept": "2026-12-23T14:00:00.000Z"},
+    {"name": "a millisecond older", "receivedAt": "2026-12-30T14:00:00.000Z", "loanedAt": "2026-12-23T13:59:59.999Z", "answer": 422, "code": "too-old", "kept": null},
+    {"name": "8 days old", "receivedAt": "2026-12-30T14:00:00.000Z", "loanedAt": "2026-12-22T14:00:00Z", "answer": 422, "code": "too-old", "kept": null},
+    {"name": "the year 0, which Postgres refuses", "receivedAt": "2026-12-30T14:00:00.000Z", "loanedAt": "0000-01-01T00:00:00Z", "answer": 422, "code": "too-old", "kept": null},
+    {"name": "a minute ahead", "receivedAt": "2026-12-30T14:00:00.000Z", "loanedAt": "2026-12-30T14:01:00.000Z", "answer": 202, "code": null, "kept": "2026-12-30T14:01:00.000Z"},
+    {"name": "a minute and less than a millisecond: cut first, then judged", "receivedAt": "2026-12-30T14:00:00.000Z", "loanedAt": "2026-12-30T14:01:00.000999Z", "answer": 202, "code": null, "kept": "2026-12-30T14:01:00.000Z"},
+    {"name": "a millisecond more", "receivedAt": "2026-12-30T14:00:00.000Z", "loanedAt": "2026-12-30T14:01:00.001Z", "answer": 422, "code": "clock-ahead", "kept": null},
+    {"name": "5 minutes ahead", "receivedAt": "2026-12-30T14:00:00.000Z", "loanedAt": "2026-12-30T14:05:00Z", "answer": 422, "code": "clock-ahead", "kept": null},
+    {"name": "the year 9999", "receivedAt": "2026-12-30T14:00:00.000Z", "loanedAt": "9999-12-31T23:59:59Z", "answer": 422, "code": "clock-ahead", "kept": null},
+    {"name": "with an offset", "receivedAt": "2026-12-30T14:00:00.000Z", "loanedAt": "2026-12-30T14:59:00+01:00", "answer": 202, "code": null, "kept": "2026-12-30T13:59:00.000Z"},
+    {"name": "without an offset", "receivedAt": "2026-12-30T14:00:00.000Z", "loanedAt": "2026-12-30T13:59:00", "answer": 400, "code": "invalid-request", "kept": null},
+    {"name": "without seconds", "receivedAt": "2026-12-30T14:00:00.000Z", "loanedAt": "2026-12-30T13:59Z", "answer": 400, "code": "invalid-request", "kept": null},
+    {"name": "a day that isn't there", "receivedAt": "2026-12-30T14:00:00.000Z", "loanedAt": "2026-02-30T13:59:00Z", "answer": 400, "code": "invalid-request", "kept": null},
+    {"name": "24 o'clock", "receivedAt": "2026-12-30T14:00:00.000Z", "loanedAt": "2026-12-29T24:00:00Z", "answer": 400, "code": "invalid-request", "kept": null},
+    {"name": "a year of five digits", "receivedAt": "2026-12-30T14:00:00.000Z", "loanedAt": "+12026-12-30T13:59:00Z", "answer": 400, "code": "invalid-request", "kept": null},
+    {"name": "a number", "receivedAt": "2026-12-30T14:00:00.000Z", "loanedAt": "1798639200000", "answer": 400, "code": "invalid-request", "kept": null}
+  ],
+  "mixed": [
+    {"receivedAt": "2026-12-30T14:00:00.000Z", "loanedAt": ["2026-12-30T13:00:00Z", "2026-12-30T13:00:00Z", "2026-12-30T13:00:00Z", "2026-12-30T13:00:00Z", "2026-12-30T13:00:00Z", "2026-12-30T13:00:00Z", "2026-12-30T13:00:00Z", "2026-12-30T13:00:00Z", "2026-12-30T13:00:00Z", "2026-12-22T13:00:00Z"], "answer": 422, "code": "too-old", "refused": [9]},
+    {"receivedAt": "2026-12-30T14:00:00.000Z", "loanedAt": ["2026-12-30T13:00:00Z", "2026-12-30T14:05:00Z", "2026-12-01T13:00:00Z"], "answer": 422, "code": "clock-ahead", "refused": [1, 2]}
+  ],
+  "titleIds": [
+    {"titleId": "hw-0001", "taken": true},
+    {"titleId": "A", "taken": true},
+    {"titleId": "9.a_b:c-d", "taken": true},
+    {"titleId": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "taken": true},
+    {"titleId": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "taken": false},
+    {"titleId": "", "taken": false},
+    {"titleId": ".hidden", "taken": false},
+    {"titleId": "-a", "taken": false},
+    {"titleId": "a b", "taken": false},
+    {"titleId": "a/b", "taken": false},
+    {"titleId": "é", "taken": false},
+    {"titleId": "a\n", "taken": false}
+  ],
+  "requestKeys": [
+    {"deskId": "desk-01", "idempotencyKey": "7f0c2f5e-3f0a-4f5e-9f0b-0d6c5f1f2a01", "loans": [{"titleId": "hw-0007", "loanedAt": "2026-12-30T13:58:20.000Z"}, {"titleId": "hw-0112", "loanedAt": "2026-12-30T13:59:05.250Z"}], "requestKey": "desk-01:7f0c2f5e-3f0a-4f5e-9f0b-0d6c5f1f2a01:609cb7d41e5d7352934fc61b26cacb2b"},
+    {"deskId": "desk-02", "idempotencyKey": "7f0c2f5e-3f0a-4f5e-9f0b-0d6c5f1f2a01", "loans": [{"titleId": "hw-0007", "loanedAt": "2026-12-30T13:58:20.000Z"}, {"titleId": "hw-0112", "loanedAt": "2026-12-30T13:59:05.250Z"}], "requestKey": "desk-02:7f0c2f5e-3f0a-4f5e-9f0b-0d6c5f1f2a01:609cb7d41e5d7352934fc61b26cacb2b"},
+    {"deskId": "desk-01", "idempotencyKey": "7f0c2f5e-3f0a-4f5e-9f0b-0d6c5f1f2a01", "loans": [{"titleId": "hw-0112", "loanedAt": "2026-12-30T13:59:05.250Z"}, {"titleId": "hw-0007", "loanedAt": "2026-12-30T13:58:20.000Z"}], "requestKey": "desk-01:7f0c2f5e-3f0a-4f5e-9f0b-0d6c5f1f2a01:69b4ee9433ae35f7529e6a0b1a45f814"},
+    {"deskId": "desk-01", "idempotencyKey": "k:1", "loans": [{"titleId": "hw-0007", "loanedAt": "2026-12-30T13:58:20Z"}], "requestKey": "desk-01:k:1:d5cc1a2633d53f50b2a707667e61497c"}
+  ]
+}

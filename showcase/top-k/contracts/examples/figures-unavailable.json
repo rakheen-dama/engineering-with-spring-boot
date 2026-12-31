@@ -1,0 +1,7 @@
+{
+  "type": "about:blank",
+  "title": "Service Unavailable",
+  "status": 503,
+  "detail": "There are no figures to show right now.",
+  "code": "figures-unavailable"
+}

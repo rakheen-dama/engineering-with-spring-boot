@@ -1,0 +1,32 @@
+{
+  "about": "Which partition of `loans` a title's loans go to: what Kafka's own producer does with a key (murmur2 of its UTF-8 bytes, without the sign, modulo the partitions). The shard is the partition modulo the shards: here the same number. loan-counter needs it for the opening figures.",
+  "partitions": 4,
+  "titles": [
+    {"titleId": "hw-0001", "partition": 3},
+    {"titleId": "hw-0002", "partition": 2},
+    {"titleId": "hw-0003", "partition": 1},
+    {"titleId": "hw-0004", "partition": 0},
+    {"titleId": "hw-0005", "partition": 2},
+    {"titleId": "hw-0006", "partition": 3},
+    {"titleId": "hw-0007", "partition": 2},
+    {"titleId": "hw-0008", "partition": 1},
+    {"titleId": "hw-0009", "partition": 1},
+    {"titleId": "hw-0010", "partition": 1},
+    {"titleId": "hw-0011", "partition": 2},
+    {"titleId": "hw-0012", "partition": 0},
+    {"titleId": "hw-0600", "partition": 0},
+    {"titleId": "a", "partition": 0},
+    {"titleId": "A", "partition": 2},
+    {"titleId": "qa-1-a", "partition": 1},
+    {"titleId": "qa.1_b:c-d", "partition": 2},
+    {"titleId": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "partition": 1},
+    {"titleId": "21", "partition": 0},
+    {"titleId": "foobar", "partition": 2}
+  ],
+  "catalogue": [
+    155,
+    154,
+    121,
+    170
+  ]
+}

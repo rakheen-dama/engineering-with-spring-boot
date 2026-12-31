@@ -1,0 +1,286 @@
+openapi: 3.1.0
+info:
+  title: Dueslip, the board and the sheets
+  version: "1"
+  description: >
+    What the page, QA and anybody else reads, at the gateway, which passes each path on unchanged to the service in x-service. x-role `anyone`: no sign-in. x-role `operator`: anyone too, but only where COUNTING_ROOM is on, else 404 `not-found`. Every answer of top-titles is one that
+    loan-counter worked out before; asking computes nothing. Times are ISO 8601, UTC, with three digits of milliseconds; `zone` says in which zone to show them. Readers ignore fields they don't know. No answer may be cached (Cache-Control: no-store). Any of top-titles' may also be 503 `figures-unavailable`
+    or `busy`, 502 `upstream-unavailable`, 504 `upstream-timeout`. An unknown query parameter is ignored; a bad value is 400 `invalid-request`. Every answer has X-Trace-Id.
+servers: [{ url: "http://127.0.0.1:31100" }]
+paths:
+  /v1/board/{window}:
+    get:
+      x-service: top-titles
+      x-role: anyone
+      operationId: board
+      summary: A window's most lent titles (windows.md, "The board")
+      parameters:
+        - { name: window, in: path, required: true, description: "Any other: 404 `not-found`", schema: { type: string, enum: [last-60-minutes, today, this-month, ever] } }
+        - { $ref: "#/components/parameters/Limit" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Board" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+  /v1/titles/{titleId}:
+    get:
+      x-service: top-titles
+      x-role: anyone
+      operationId: title
+      summary: Where one title stands in the four windows and on the last seven day sheets
+      description: "Never 404 for a title that nobody has lent: its loans are 0. An id that can't be one is 400."
+      parameters: [{ name: titleId, in: path, required: true, schema: { type: string, pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$" } }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Title" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+  /v1/sheets:
+    get:
+      x-service: top-titles
+      x-role: anyone
+      operationId: sheets
+      summary: Every closed hour, day and month there is a sheet of (windows.md, "The sheets")
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Sheets" } } } }
+        "503": { $ref: "#/components/responses/Problem" }
+  /v1/sheets/{kind}/{id}:
+    parameters: [{ $ref: "#/components/parameters/Kind" }, { $ref: "#/components/parameters/SheetId" }]
+    get:
+      x-service: top-titles
+      x-role: anyone
+      operationId: sheet
+      summary: One sheet
+      description: "404 `not-found`: not in the list, whatever the id looks like. `revision` is the sheet's own; countedUpTo and computedAt are the list's while the sheet hasn't changed (redis.md, \"Reading\")."
+      parameters: [{ $ref: "#/components/parameters/Limit" }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Sheet" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+  /v1/sheets/{kind}/{id}/csv:
+    parameters: [{ $ref: "#/components/parameters/Kind" }, { $ref: "#/components/parameters/SheetId" }]
+    get:
+      x-service: top-titles
+      x-role: anyone
+      operationId: sheetCsv
+      summary: One sheet as a file
+      description: >
+        All listed titles, at most 1,000. UTF-8, lines end in CRLF, quoted as in RFC 4180. First line `rank,titleId,title,author,loans`; title and author are empty if the catalogue doesn't have them. A title or author that begins with = + - or @ gets a ' in front, so that a spreadsheet doesn't run it.
+        Content-Disposition: attachment; filename="dueslip-<kind>-<id>-<status>.csv".
+      responses:
+        "200": { description: OK, content: { text/csv: { schema: { type: string } } } }
+        "404": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+  /api/counting:
+    get:
+      x-service: top-titles
+      x-role: operator
+      operationId: counting
+      summary: How counting is doing (events.md, "The operator's figures")
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Counting" } } } }
+        "404": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+  /api/meta:
+    get:
+      x-service: gateway
+      x-role: anyone
+      operationId: meta
+      summary: What this is, and what is switched on
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [app, name, environment, jaegerUrl, lessonUrl, apiDocs, demo, countingRoom]
+                properties:
+                  app: { const: top-k }
+                  name: { const: Dueslip }
+                  environment: { type: string }
+                  jaegerUrl: { type: string, description: "a trace is at <jaegerUrl>/trace/<X-Trace-Id>" }
+                  lessonUrl: { type: string }
+                  apiDocs: { type: string }
+                  demo: { type: boolean, description: the desks' screen }
+                  countingRoom: { type: boolean }
+  /api/system/health:
+    get:
+      x-service: gateway
+      x-role: anyone
+      operationId: health
+      summary: Whether every service is ready; always 200
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, services]
+                properties:
+                  status: { type: string, enum: [UP, DEGRADED] }
+                  services: { type: object, additionalProperties: { type: string, enum: [UP, DOWN] }, description: "gateway, loan-ingest, loan-counter, top-titles and, with the demo on, desks" }
+components:
+  parameters:
+    Limit: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 1000, default: 100 } }
+    Kind: { name: kind, in: path, required: true, schema: { type: string, enum: [hour, day, month] } }
+    SheetId: { name: id, in: path, required: true, schema: { type: string, examples: ["2026-12-30T13Z", "2026-12-29", "2026-11"] } }
+  responses:
+    Problem: { description: "README.md, \"Error codes\"", content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+  schemas:
+    Problem:
+      type: object
+      required: [status, detail, code]
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        code: { type: string }
+        errors: { type: array, items: { type: object, required: [field, message], properties: { field: { type: string }, message: { type: string } } } }
+        service: { type: string }
+    Window: { type: string, enum: [last-60-minutes, today, this-month, ever] }
+    State: { type: string, enum: [live, catching-up, stopped], description: "freshness.md. The page adds `offline` itself" }
+    Status: { type: string, enum: [open, final, incomplete], description: "windows.md; counting.md, \"Status\"" }
+    Instant: { type: string, format: date-time, pattern: "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z$" }
+    MaybeInstant: { oneOf: [{ $ref: "#/components/schemas/Instant" }, { type: "null" }] }
+    Row:
+      type: object
+      additionalProperties: false
+      required: [rank, titleId, title, author, loans]
+      description: Nothing says which shard counted it
+      properties:
+        rank: { type: integer, minimum: 1, maximum: 1000, description: "the place in the list; equal counts have different ranks, in the order of their ids" }
+        titleId: { type: string }
+        title: { type: [string, "null"], description: "null: not in the catalogue" }
+        author: { type: [string, "null"] }
+        loans: { type: integer, minimum: 1 }
+    Facts: { type: array, items: { type: object, required: [key, text], properties: { key: { type: string }, text: { type: string } } }, description: "README.md, \"Facts\"" }
+    Freshness:
+      type: object
+      required: [zone, computedAt, countedUpTo, serverTime, state]
+      properties:
+        zone: { type: string }
+        computedAt: { $ref: "#/components/schemas/Instant" }
+        countedUpTo: { $ref: "#/components/schemas/Instant" }
+        serverTime: { $ref: "#/components/schemas/Instant" }
+        state: { $ref: "#/components/schemas/State" }
+    Board:
+      allOf:
+        - { $ref: "#/components/schemas/Freshness" }
+        - type: object
+          required: [window, start, end, revision, loans, incomplete, waiting, titles, facts]
+          properties:
+            window: { $ref: "#/components/schemas/Window" }
+            start: { $ref: "#/components/schemas/MaybeInstant" }
+            end: { $ref: "#/components/schemas/MaybeInstant" }
+            revision: { type: integer, minimum: 1 }
+            loans: { type: integer, minimum: 0, description: "all of the window's, not only the listed titles'" }
+            incomplete: { type: boolean, description: "loans of this window are missing" }
+            waiting: { type: integer, minimum: 0, description: "about how many loans are waiting to be counted" }
+            titles: { type: array, maxItems: 1000, items: { $ref: "#/components/schemas/Row" } }
+            facts: { $ref: "#/components/schemas/Facts" }
+    SheetHead:
+      type: object
+      required: [kind, id, start, end, openUntil, openUntilDay, status, loans, cameInLater, revision]
+      properties:
+        kind: { type: string, enum: [hour, day, month] }
+        id: { type: string }
+        start: { $ref: "#/components/schemas/Instant" }
+        end: { $ref: "#/components/schemas/Instant" }
+        openUntil: { $ref: "#/components/schemas/Instant" }
+        openUntilDay: { type: string, format: date, description: "for `open until 25 December`" }
+        status: { $ref: "#/components/schemas/Status" }
+        loans: { type: integer, minimum: 0 }
+        cameInLater: { type: integer, minimum: 0 }
+        revision: { type: integer, minimum: 1 }
+    Sheets:
+      allOf:
+        - { $ref: "#/components/schemas/Freshness" }
+        - type: object
+          required: [revision, sheets]
+          properties:
+            revision: { type: integer, minimum: 1 }
+            sheets: { type: array, maxItems: 34, items: { $ref: "#/components/schemas/SheetHead" }, description: "hours, days, months, the latest first in each" }
+    Sheet:
+      allOf:
+        - { $ref: "#/components/schemas/Freshness" }
+        - { $ref: "#/components/schemas/SheetHead" }
+        - type: object
+          required: [titles]
+          properties: { titles: { type: array, maxItems: 1000, items: { $ref: "#/components/schemas/Row" } } }
+    Title:
+      type: object
+      required: [titleId, title, author, zone, countedUpTo, serverTime, state, windows, days]
+      properties:
+        titleId: { type: string }
+        title: { type: [string, "null"] }
+        author: { type: [string, "null"] }
+        zone: { type: string }
+        countedUpTo: { $ref: "#/components/schemas/Instant" }
+        serverTime: { $ref: "#/components/schemas/Instant" }
+        state: { $ref: "#/components/schemas/State" }
+        windows:
+          type: array
+          minItems: 4
+          maxItems: 4
+          description: "rank and loans. Not in the list: rank null, and loans 0 if fewer than 1,000 titles are listed (then nobody lent it), else null: \"not among the first 1,000\". countedUpTo is the oldest of the four"
+          items:
+            type: object
+            required: [window, start, end, rank, loans]
+            properties: { window: { $ref: "#/components/schemas/Window" }, start: { $ref: "#/components/schemas/MaybeInstant" }, end: { $ref: "#/components/schemas/MaybeInstant" }, rank: { type: [integer, "null"] }, loans: { type: [integer, "null"] } }
+        days:
+          type: array
+          maxItems: 7
+          description: "the seven latest day sheets, the latest first; rank and loans as above"
+          items:
+            type: object
+            required: [id, status, rank, loans]
+            properties: { id: { type: string }, status: { $ref: "#/components/schemas/Status" }, rank: { type: [integer, "null"] }, loans: { type: [integer, "null"] } }
+    Counting:
+      description: "The record as it came (events/counting.schema.json), with serverTime and state"
+      allOf:
+        - { $ref: "#/components/schemas/Freshness" }
+        - type: object
+          required: [revision, partitions, repeats, setAside, gaps]
+          properties:
+            revision: { type: integer, minimum: 1 }
+            partitions:
+              type: array
+              items:
+                type: object
+                required: [partition, shard, position, end, waiting, countedUpTo, loansPerSecond, rowsPerSecond, held]
+                properties:
+                  partition: { type: integer }
+                  shard: { type: integer }
+                  position: { type: integer }
+                  end: { type: integer }
+                  waiting: { type: integer }
+                  countedUpTo: { $ref: "#/components/schemas/Instant" }
+                  loansPerSecond: { type: number }
+                  rowsPerSecond: { type: number }
+                  held: { type: boolean }
+            repeats: { type: object, required: [requests, lastMinute], properties: { requests: { type: integer }, lastMinute: { type: integer } } }
+            setAside:
+              type: object
+              required: [count, latest]
+              properties:
+                count: { type: integer }
+                latest:
+                  type: array
+                  items:
+                    type: object
+                    required: [partition, firstOffset, lastOffset, deskId, loans, reason, at]
+                    properties: { partition: { type: integer }, firstOffset: { type: integer }, lastOffset: { type: integer }, deskId: { type: [string, "null"] }, loans: { type: integer }, reason: { type: string, enum: [unreadable, refused-by-database] }, at: { $ref: "#/components/schemas/Instant" } }
+            gaps:
+              type: object
+              required: [count, latest]
+              properties:
+                count: { type: integer }
+                latest:
+                  type: array
+                  items:
+                    type: object
+                    required: [partition, reason, fromOffset, toOffset, loanedFrom, loanedTo, noticedAt]
+                    properties: { partition: { type: integer }, reason: { type: string, enum: [records-expired, log-shorter, topic-recreated] }, fromOffset: { type: integer }, toOffset: { type: [integer, "null"] }, loanedFrom: { $ref: "#/components/schemas/Instant" }, loanedTo: { $ref: "#/components/schemas/Instant" }, noticedAt: { $ref: "#/components/schemas/Instant" } }

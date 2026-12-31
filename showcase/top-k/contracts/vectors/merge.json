@@ -1,0 +1,10 @@
+{
+  "about": "The shards' lists into one (counting.md, \"Publishing\"): most loans first, equal counts by the bytes of the title id, cut at keep. firstTenByShard: how many of the first ten each shard gave.",
+  "cases": [
+    {"name": "four shards, one list", "keep": 5, "shards": [[["a", 9], ["b", 4]], [["c", 7]], [["d", 8], ["e", 5]], []], "merged": [["a", 9], ["d", 8], ["c", 7], ["e", 5], ["b", 4]], "firstTenByShard": [2, 1, 2, 0]},
+    {"name": "ties at the cut go by bytes: digits, capitals, _, small letters; - . and : come before letters", "keep": 6, "shards": [[["B", 3], ["a", 3]], [["1", 3], ["a_b", 3]], [["a-b", 3], ["a.b", 3]], [["a:b", 3], ["aB", 3]]], "merged": [["1", 3], ["B", 3], ["a", 3], ["a-b", 3], ["a.b", 3], ["a:b", 3]], "firstTenByShard": [2, 1, 2, 1]},
+    {"name": "a shorter id before the longer one that starts alike", "keep": 3, "shards": [[["hw-1", 2]], [["hw-10", 2]], [["hw-100", 2]], [["hw-2", 2]]], "merged": [["hw-1", 2], ["hw-10", 2], ["hw-100", 2]], "firstTenByShard": [1, 1, 1, 0]},
+    {"name": "fewer than keep", "keep": 1000, "shards": [[["x", 1]], [], [], []], "merged": [["x", 1]], "firstTenByShard": [1, 0, 0, 0]},
+    {"name": "nothing yet", "keep": 1000, "shards": [[], [], [], []], "merged": [], "firstTenByShard": [0, 0, 0, 0]}
+  ]
+}

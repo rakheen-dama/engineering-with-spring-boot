@@ -1,0 +1,53 @@
+{
+  "titleId": "hw-0112",
+  "title": "The Salt Orchard",
+  "author": "Ines Marlowe",
+  "zone": "Europe/London",
+  "countedUpTo": "2026-12-30T14:07:39.850Z",
+  "serverTime": "2026-12-30T14:07:42.500Z",
+  "state": "live",
+  "windows": [
+    {
+      "window": "last-60-minutes",
+      "start": "2026-12-30T13:08:00.000Z",
+      "end": "2026-12-30T14:08:00.000Z",
+      "rank": 1,
+      "loans": 41
+    },
+    {
+      "window": "today",
+      "start": "2026-12-30T00:00:00.000Z",
+      "end": "2026-12-31T00:00:00.000Z",
+      "rank": 3,
+      "loans": 190
+    },
+    {
+      "window": "this-month",
+      "start": "2026-12-01T00:00:00.000Z",
+      "end": "2027-01-01T00:00:00.000Z",
+      "rank": 9,
+      "loans": 2210
+    },
+    {
+      "window": "ever",
+      "start": null,
+      "end": null,
+      "rank": null,
+      "loans": null
+    }
+  ],
+  "days": [
+    {
+      "id": "2026-12-29",
+      "status": "open",
+      "rank": 2,
+      "loans": 201
+    },
+    {
+      "id": "2026-12-28",
+      "status": "open",
+      "rank": null,
+      "loans": 0
+    }
+  ]
+}

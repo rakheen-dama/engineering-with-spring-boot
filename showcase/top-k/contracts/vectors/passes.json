@@ -1,0 +1,28 @@
+{
+  "about": "desk-pass.md as cases, for the DESK_PASS_KEY given here (never use it anywhere else) and BLOCKED_DESKS=desk-13. header is the whole Authorization header; null: there is none.",
+  "key": "test-key-0123456789abcdef0123456789abcdef",
+  "passes": [
+    {"deskId": "desk-01", "pass": "desk-01.tlR7uKC29U2cbXQoBemxhAnAgcTZ2Illptzzp2JiAE8"},
+    {"deskId": "desk-13", "pass": "desk-13.95yrpl1PV7nsn5MInEOtfoxjXGymXeM0y9RB2Y0yJD0"},
+    {"deskId": "desk-40", "pass": "desk-40.ojywxsikOpM90ra-6i3YHnrqLtv6aYf4rGqK6g7buu4"},
+    {"deskId": "van-1", "pass": "van-1.VMTxwRjbCw19TyeIYOTPJSmt9NHUG929K_u7ai2piFM"},
+    {"deskId": "qa-1", "pass": "qa-1.FJjIaj_hcKJ50NSh2eE_FG4C-bpQTLMhRMWvhO5E9e4"},
+    {"deskId": "qa-2", "pass": "qa-2.UXNIDo1T43QE3PxxTi9WQln5ndQQ1qO8nURgsPGCSuY"}
+  ],
+  "cases": [
+    {"name": "a good one", "header": "Bearer desk-01.tlR7uKC29U2cbXQoBemxhAnAgcTZ2Illptzzp2JiAE8", "answer": 202, "code": null},
+    {"name": "the scheme in small letters", "header": "bearer desk-01.tlR7uKC29U2cbXQoBemxhAnAgcTZ2Illptzzp2JiAE8", "answer": 202, "code": null},
+    {"name": "none", "header": null, "answer": 401, "code": "pass-invalid"},
+    {"name": "empty", "header": "Bearer ", "answer": 401, "code": "pass-invalid"},
+    {"name": "without the scheme", "header": "desk-01.tlR7uKC29U2cbXQoBemxhAnAgcTZ2Illptzzp2JiAE8", "answer": 401, "code": "pass-invalid"},
+    {"name": "another scheme", "header": "Basic desk-01.tlR7uKC29U2cbXQoBemxhAnAgcTZ2Illptzzp2JiAE8", "answer": 401, "code": "pass-invalid"},
+    {"name": "the last letter changed, though it decodes to the same bytes", "header": "Bearer desk-01.tlR7uKC29U2cbXQoBemxhAnAgcTZ2Illptzzp2JiAE9", "answer": 401, "code": "pass-invalid"},
+    {"name": "one letter of the desk changed", "header": "Bearer desk-02.tlR7uKC29U2cbXQoBemxhAnAgcTZ2Illptzzp2JiAE8", "answer": 401, "code": "pass-invalid"},
+    {"name": "padded", "header": "Bearer desk-01.tlR7uKC29U2cbXQoBemxhAnAgcTZ2Illptzzp2JiAE8=", "answer": 401, "code": "pass-invalid"},
+    {"name": "the desk in capitals", "header": "Bearer DESK-01.tlR7uKC29U2cbXQoBemxhAnAgcTZ2Illptzzp2JiAE8", "answer": 401, "code": "pass-invalid"},
+    {"name": "made with another key", "header": "Bearer desk-01.bsZUVl7Q7M68wDcbTMTEV3p_fDriw3hS7nnBlMOuoiM", "answer": 401, "code": "pass-invalid"},
+    {"name": "only the desk", "header": "Bearer desk-01", "answer": 401, "code": "pass-invalid"},
+    {"name": "blocked", "header": "Bearer desk-13.95yrpl1PV7nsn5MInEOtfoxjXGymXeM0y9RB2Y0yJD0", "answer": 403, "code": "desk-blocked"},
+    {"name": "blocked, and wrong too: nobody learns that this desk is blocked", "header": "Bearer desk-13.95yrpl1PV7nsn5MInEOtfoxjXGymXeM0y9RB2Y0yJAA", "answer": 401, "code": "pass-invalid"}
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "window": "ever",
+  "zone": "Europe/London",
+  "start": null,
+  "end": null,
+  "revision": 184233,
+  "computedAt": "2026-12-30T14:07:42.100Z",
+  "countedUpTo": "2026-12-30T14:07:39.850Z",
+  "loans": 278673,
+  "incomplete": false,
+  "waiting": 40,
+  "titles": [
+    {
+      "titleId": "hw-0112",
+      "loans": 41
+    },
+    {
+      "titleId": "hw-0007",
+      "loans": 38
+    },
+    {
+      "titleId": "qa-1-a",
+      "loans": 38
+    },
+    {
+      "titleId": "hw-0450",
+      "loans": 12
+    }
+  ],
+  "facts": [
+    {
+      "key": "merged",
+      "text": "Merged from 4 shards: 1 + 1 + 2 + 0 of the first 4 titles"
+    },
+    {
+      "key": "rows",
+      "text": "1,840 loans since the last publication became 212 row updates"
+    }
+  ]
+}
