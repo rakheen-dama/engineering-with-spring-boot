@@ -1,5 +1,6 @@
 package com.engineeringwithspringboot.showcase.topk.desks.web;
 
+import static com.engineeringwithspringboot.showcase.topk.desks.support.Patience.await;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.engineeringwithspringboot.showcase.topk.desks.support.App;
@@ -15,7 +16,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.TreeSet;
-import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -40,7 +40,7 @@ class DemoApiTest {
     static void start() {
         dueslip = new FakeDueslip(Map.of());
         app = App.on(Postgres.fresh(), dueslip);
-        Awaitility.await().until(() -> app.ask("GET", "/api/demo/desks", null, App.TOKEN).statusCode() == 200 && app.standing().get("ready").asBoolean());
+        await().until(() -> app.standing().get("ready").asBoolean());
     }
 
     @AfterAll
@@ -53,7 +53,7 @@ class DemoApiTest {
     @Test
     void anAnswerIsTheContracts() throws IOException {
         app.press("POST", "/api/demo/comparison", null);
-        Awaitility.await().until(() -> app.standing().at("/comparison/status").asString().equals("done"));
+        await().until(() -> app.standing().at("/comparison/status").asString().equals("done"));
 
         assertSameShape("", App.JSON.readTree(Files.readString(Path.of("../contracts/examples/stand-in.json"))), app.standing());
         assertThat(app.standing().get("serverTime").asString()).matches("\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z");

@@ -1,7 +1,7 @@
 package com.engineeringwithspringboot.showcase.topk.desks.lending;
 
+import static com.engineeringwithspringboot.showcase.topk.desks.support.Patience.await;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
 
 import com.engineeringwithspringboot.showcase.topk.desks.support.App;
 import com.engineeringwithspringboot.showcase.topk.desks.support.FakeDueslip;
@@ -21,7 +21,7 @@ class FirstLoansTest {
         try (var dueslip = new FakeDueslip(Map.of())) {
             dueslip.mood = (request, arrival) -> 503;
             try (var app = App.on(database, dueslip, "desks.first-loans=30000")) {
-                await().until(() -> app.ask("GET", "/api/demo/desks", null, App.TOKEN).statusCode() == 200 && app.standing().at("/loans/lent").asInt() == 30_000);
+                await().until(() -> app.standing().at("/loans/lent").asInt() == 30_000);
                 app.press("PUT", "/api/demo/line", "{\"cut\":true}");
                 app.press("PUT", "/api/demo/van", "{\"outOfReach\":true}");
                 assertThat(app.standing().get("ready").asBoolean()).isFalse();

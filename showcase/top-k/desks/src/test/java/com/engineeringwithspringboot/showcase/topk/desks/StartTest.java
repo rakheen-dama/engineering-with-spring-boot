@@ -1,8 +1,8 @@
 package com.engineeringwithspringboot.showcase.topk.desks;
 
+import static com.engineeringwithspringboot.showcase.topk.desks.support.Patience.await;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.awaitility.Awaitility.await;
 
 import com.engineeringwithspringboot.showcase.topk.desks.books.Books;
 import com.engineeringwithspringboot.showcase.topk.desks.support.App;

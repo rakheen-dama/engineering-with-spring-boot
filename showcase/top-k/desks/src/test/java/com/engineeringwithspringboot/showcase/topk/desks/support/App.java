@@ -60,9 +60,12 @@ public final class App implements AutoCloseable {
         return press("GET", "/api/demo/desks", null);
     }
 
-    /** A button; it has to work. */
+    /** A button; it has to work, now or in a moment ({@link Patience}). */
     public JsonNode press(String method, String path, String body) {
         var answer = ask(method, path, body, TOKEN);
+        if (answer.statusCode() == 503) {
+            throw new Patience.NotNow(method + " " + path + ": " + answer.body());
+        }
         if (answer.statusCode() / 100 != 2) {
             throw new AssertionError(method + " " + path + ": " + answer.statusCode() + " " + answer.body());
         }

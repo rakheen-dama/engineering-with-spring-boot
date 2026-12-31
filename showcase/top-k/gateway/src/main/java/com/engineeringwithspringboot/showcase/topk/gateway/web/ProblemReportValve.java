@@ -1,6 +1,7 @@
 package com.engineeringwithspringboot.showcase.topk.gateway.web;
 
 import com.engineeringwithspringboot.showcase.topk.gateway.support.Refused.Code;
+import com.engineeringwithspringboot.showcase.topk.gateway.support.Route;
 import jakarta.servlet.ServletException;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -59,12 +60,17 @@ public class ProblemReportValve extends ErrorReportValve {
             response.setCharacterEncoding(StandardCharsets.UTF_8.name());
             var writer = response.getReporter();
             if (writer != null) {
-                writer.write(Problems.json(status, Code.of(status), null));
+                writer.write(Problems.json(status, code(status, request), null));
                 response.finishResponse();
             }
         } catch (IOException | IllegalStateException e) {
             // the client has gone; nothing to report to
         }
+    }
+
+    /** 408: the caller was too slow with the body. A desk has to know that it may send its loans again. */
+    private static Code code(int status, Request request) {
+        return status == 408 && Route.LOANS.equals(request.getRequestURI()) ? Code.NOT_RECORDED : Code.of(status);
     }
 
     /** Tomcat's parser keeps the exception it failed with on the request (see {@code AbstractProcessor}). */

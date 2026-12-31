@@ -17,6 +17,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 /** 64 KB, by the length the request states; and what becomes of half a body. */
 class BodySizeTest extends EdgeTest {
 
+    private static final String NAMED = "\"errors\":[{\"field\":\"Content-Length\",\"message\":";
+
     @ParameterizedTest
     @CsvSource({"POST, " + LOANS, "PUT, " + LENDING, "POST, /api/demo/lost-answers"})
     void theLimit(String method, String path) {
@@ -38,7 +40,11 @@ class BodySizeTest extends EdgeTest {
     @Test
     void aBodyThatDoesNotSayItsLengthIsRefused() throws IOException {
         var small = request("POST", LOANS).POST(BodyPublishers.ofInputStream(() -> new ByteArrayInputStream(new byte[10])));
-        assertRefused(send(small), 400, "invalid-request");
+        var refused = send(small);
+        assertRefused(refused, 400, "invalid-request");
+        assertThat(refused.body()).contains(NAMED);
+        assertThat(raw("POST " + LOANS)).as("nor is there a body").startsWith("HTTP/1.1 400").contains("\"code\":\"invalid-request\"", NAMED);
+        assertThat(raw("PUT " + LENDING, "Transfer-Encoding: chunked")).startsWith("HTTP/1.1 400").contains(NAMED);
         assertThat(raw("POST " + LOANS, "Transfer-Encoding: chunked", "Content-Length: 5"))
                 .startsWith("HTTP/1.1 400").contains("\"code\":\"invalid-request\"");
         assertThat(raw("POST " + LOANS, "Content-Length: 5", "Content-Length: 6")).startsWith("HTTP/1.1 400");
@@ -69,21 +75,23 @@ class BodySizeTest extends EdgeTest {
     /** A desk sends half of its loans and then nothing. It must not read that as recorded, nor as refused: it would stop trying. */
     @Test
     void aBodyThatStopsHalfwayIsNeitherSaidNorRefused() throws IOException {
-        assertThat(half(false)).startsWith("HTTP/1.1 408").contains("\"status\":408");
+        assertThat(half("POST " + LOANS, false)).startsWith("HTTP/1.1 408").contains("\"status\":408", "\"code\":\"not-recorded\"",
+                "\"detail\":\"The loans may not have been recorded. Hand them in again with the same key.\"");
+        assertThat(half("PUT " + LENDING, false)).startsWith("HTTP/1.1 408").contains("\"status\":408", "\"code\":\"invalid-request\"");
         assertThat(SERVICES.received).as("no service took it for a whole one").isEmpty();
         assertThat(get(BOARD).statusCode()).isEqualTo(200);
     }
 
     @Test
     void aBodyWhoseSenderHasGoneIsNotTakenForAWholeOne() throws IOException {
-        assertThat(half(true)).doesNotStartWith("HTTP/1.1 2");
+        assertThat(half("POST " + LOANS, true)).doesNotStartWith("HTTP/1.1 2");
         assertThat(SERVICES.received).isEmpty();
     }
 
-    private String half(boolean gone) throws IOException {
+    private String half(String request, boolean gone) throws IOException {
         try (var socket = new Socket("127.0.0.1", port)) {
             socket.setSoTimeout(20_000);
-            socket.getOutputStream().write(("POST /v1/loans HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: 16000\r\n\r\n"
+            socket.getOutputStream().write((request + " HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: 16000\r\n\r\n"
                     + "x".repeat(12_000)).getBytes(UTF_8));
             if (gone) {
                 socket.shutdownOutput();

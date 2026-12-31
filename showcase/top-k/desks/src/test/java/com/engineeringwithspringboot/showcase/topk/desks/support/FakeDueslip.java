@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -26,7 +27,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Dueslip, from what its contracts promise to those outside: it counts each request once, by desk, key and loans, and shows
- * the boards. Days begin at midnight UTC here. A test can have it fail, or count wrong.
+ * the boards. What day it is and where, a test can say. A test can have it fail, or count wrong.
  */
 public final class FakeDueslip implements AutoCloseable {
 
@@ -55,6 +56,10 @@ public final class FakeDueslip implements AutoCloseable {
     public volatile Mood mood = (request, arrival) -> null;
     /** Counting stands still at this moment. */
     public volatile Instant stuckAt;
+    /** The moment of the last publication, which today and this month go by; null: now. */
+    public volatile Instant publishedAt;
+    /** The network's. */
+    public volatile ZoneId zone = ZoneOffset.UTC;
     /** A repeat counts again, as it must not. */
     public volatile boolean countsRepeats;
     public volatile boolean boardsAway;
@@ -132,15 +137,15 @@ public final class FakeDueslip implements AutoCloseable {
         }
         var window = exchange.getRequestURI().getPath().substring("/v1/board/".length());
         var now = Instant.now();
-        var day = LocalDate.ofInstant(now, ZoneOffset.UTC);
+        var day = LocalDate.ofInstant(publishedAt == null ? now : publishedAt, zone);
         var start = switch (window) {
-            case "today" -> day.atStartOfDay().toInstant(ZoneOffset.UTC);
-            case "this-month" -> day.withDayOfMonth(1).atStartOfDay().toInstant(ZoneOffset.UTC);
+            case "today" -> day.atStartOfDay(zone).toInstant();
+            case "this-month" -> day.withDayOfMonth(1).atStartOfDay(zone).toInstant();
             default -> null;
         };
         var end = switch (window) {
-            case "today" -> day.plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC);
-            case "this-month" -> day.withDayOfMonth(1).plusMonths(1).atStartOfDay().toInstant(ZoneOffset.UTC);
+            case "today" -> day.plusDays(1).atStartOfDay(zone).toInstant();
+            case "this-month" -> day.withDayOfMonth(1).plusMonths(1).atStartOfDay(zone).toInstant();
             default -> null;
         };
         var loans = new HashMap<String, Long>(others);

@@ -18,6 +18,8 @@ import java.util.List;
 import java.util.Map;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import org.awaitility.Awaitility;
+import org.awaitility.core.ConditionFactory;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -34,25 +36,52 @@ record Caller(String url) {
 
     String text(String path) {
         var answer = send(request(path).GET());
+        notNow(answer);
         assertThat(answer.statusCode()).as("GET %s: %s", path, answer.body()).isEqualTo(200);
         return answer.body();
     }
 
-    /** One of the stand-in's buttons. */
+    /** 502, 503 and 504 pass: {@link #await} waits them out, within its limit. */
+    static final class NotNow extends RuntimeException {
+        NotNow(String what) {
+            super(what);
+        }
+    }
+
+    static ConditionFactory await() {
+        return Awaitility.await().ignoreExceptionsInstanceOf(NotNow.class);
+    }
+
+    private static void notNow(HttpResponse<String> answer) {
+        if (answer.statusCode() >= 502) {
+            throw new NotNow(answer.statusCode() + " " + answer.body());
+        }
+    }
+
+    /** One of the stand-in's buttons, pressed until it is heard. 409: the comparison that a lost answer has begun. */
     JsonNode press(String method, String button, Map<String, ?> body) {
-        var request = request("/api/demo/" + button).method(method, body == null ? BodyPublishers.noBody() : json(body));
-        var answer = send(body == null ? request : request.header("Content-Type", "application/json"));
-        assertThat(answer.statusCode()).as("%s %s: %s", method, button, answer.body()).isIn(200, 202);
+        var answer = await().until(() -> {
+            var request = request("/api/demo/" + button).method(method, body == null ? BodyPublishers.noBody() : json(body));
+            var heard = send(body == null ? request : request.header("Content-Type", "application/json"));
+            notNow(heard);
+            return heard;
+        }, heard -> true);
+        assertThat(answer.statusCode()).as("%s %s: %s", method, button, answer.body()).isIn(200, 202, 409);
         return JSON.readTree(answer.body());
     }
 
     record Loan(String titleId, Instant loanedAt) {
     }
 
+    /** As a desk does it: the same request again until there is an answer that settles it. */
     HttpResponse<String> handIn(String deskId, String key, List<Loan> loans) {
         var body = Map.of("loans", loans.stream().map(loan -> Map.of("titleId", loan.titleId(), "loanedAt", loan.loanedAt().toString())).toList());
-        return send(request("/v1/loans").POST(json(body)).header("Content-Type", "application/json").header("Idempotency-Key", key)
-                .header("Authorization", "Bearer " + pass(deskId)));
+        return await().atMost(Duration.ofSeconds(30)).until(() -> {
+            var answer = send(request("/v1/loans").POST(json(body)).header("Content-Type", "application/json").header("Idempotency-Key", key)
+                    .header("Authorization", "Bearer " + pass(deskId)));
+            notNow(answer);
+            return answer;
+        }, answer -> answer.statusCode() != 408);
     }
 
     static JsonNode read(HttpResponse<String> answer) {

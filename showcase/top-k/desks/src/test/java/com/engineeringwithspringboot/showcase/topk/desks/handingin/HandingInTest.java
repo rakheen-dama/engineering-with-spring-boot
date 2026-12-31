@@ -1,7 +1,7 @@
 package com.engineeringwithspringboot.showcase.topk.desks.handingin;
 
+import static com.engineeringwithspringboot.showcase.topk.desks.support.Patience.await;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
 
 import com.engineeringwithspringboot.showcase.topk.desks.books.Books;
 import com.engineeringwithspringboot.showcase.topk.desks.books.Loan;
@@ -245,7 +245,7 @@ class HandingInTest {
 
     private void start(String... more) {
         app = App.on(database, dueslip, more);
-        await().until(() -> app.ask("GET", "/api/demo/desks", null, App.TOKEN).statusCode() == 200 && app.standing().get("ready").asBoolean());
+        await().until(() -> app.standing().get("ready").asBoolean());
     }
 
     private void lend(String desk, List<Loan> loans) {

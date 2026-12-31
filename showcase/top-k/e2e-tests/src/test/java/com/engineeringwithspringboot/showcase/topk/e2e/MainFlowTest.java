@@ -1,7 +1,7 @@
 package com.engineeringwithspringboot.showcase.topk.e2e;
 
+import static com.engineeringwithspringboot.showcase.topk.e2e.Caller.await;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
 
 import com.engineeringwithspringboot.showcase.topk.e2e.Caller.Loan;
 import java.io.IOException;
@@ -93,7 +93,7 @@ class MainFlowTest {
             var order = board.required("titles").valueStream().map(row -> row.required("titleId").asString()).toList();
             assertThat(order.indexOf(first)).isLessThan(order.indexOf(second));
         }
-        await().atMost(COUNTED).until(() -> desk.get("/api/counting").at("/repeats/requests").asLong() == repeats + 1);
+        await().atMost(COUNTED).until(() -> desk.get("/api/counting").at("/repeats/requests").asLong() > repeats);          // more than one if an answer was a 503
 
         var title = desk.get("/v1/titles/" + first);
         assertThat(title.required("title").isNull()).as("not in the catalogue").isTrue();

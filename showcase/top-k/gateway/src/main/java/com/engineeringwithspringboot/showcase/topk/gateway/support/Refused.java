@@ -23,6 +23,7 @@ public class Refused extends RuntimeException {
         UNEXPECTED(HttpStatus.INTERNAL_SERVER_ERROR, "Something went wrong on our side."),
         UPSTREAM_UNAVAILABLE(HttpStatus.BAD_GATEWAY, "A part of Dueslip can't be reached."),
         BUSY(HttpStatus.SERVICE_UNAVAILABLE, "Too much at once. Try again shortly."),
+        NOT_RECORDED(HttpStatus.SERVICE_UNAVAILABLE, "The loans may not have been recorded. Hand them in again with the same key."),
         UPSTREAM_TIMEOUT(HttpStatus.GATEWAY_TIMEOUT, "A part of Dueslip took too long.");
 
         private final HttpStatus status;

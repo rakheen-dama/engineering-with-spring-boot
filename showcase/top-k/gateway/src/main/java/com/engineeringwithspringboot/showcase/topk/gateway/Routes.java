@@ -10,6 +10,7 @@ import static org.springframework.http.HttpMethod.POST;
 import static org.springframework.http.HttpMethod.PUT;
 import static org.springframework.web.servlet.function.RequestPredicates.method;
 
+import com.engineeringwithspringboot.showcase.topk.gateway.support.Route;
 import com.engineeringwithspringboot.showcase.topk.gateway.web.Outages;
 import java.util.ArrayList;
 import java.util.List;
@@ -53,7 +54,7 @@ class Routes {
 
     @Bean
     RouterFunction<ServerResponse> routesByOwner() {
-        add(INGEST, "loans", on(POST, "/v1/loans"));
+        add(INGEST, "loans", on(POST, Route.LOANS));
         add(TITLES, "board", on(GET, "/v1/board/{window}"));
         add(TITLES, "title", on(GET, "/v1/titles/{titleId}"));
         add(TITLES, "sheets", on(GET, "/v1/sheets", "/v1/sheets/{kind}/{id}", "/v1/sheets/{kind}/{id}/csv"));
@@ -95,6 +96,7 @@ class Routes {
                 .before(places.takeOne(service))
                 .before(uri(properties.services().get(service).url()))
                 .after((request, response) -> {
+                    OurToken.check(request, response);
                     outages.answered(service);
                     return response;
                 });

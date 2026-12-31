@@ -1,6 +1,7 @@
 package com.engineeringwithspringboot.showcase.topk.gateway.web;
 
 import com.engineeringwithspringboot.showcase.topk.gateway.support.Refused.Code;
+import com.engineeringwithspringboot.showcase.topk.gateway.support.Route;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -32,8 +33,8 @@ class BodyLimit extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        if (request.getHeader(HttpHeaders.TRANSFER_ENCODING) != null) {
-            Problems.write(response, Code.INVALID_REQUEST);
+        if (request.getHeader(HttpHeaders.TRANSFER_ENCODING) != null || handingIn(request) && request.getContentLengthLong() < 0) {
+            Problems.invalid(response, HttpHeaders.CONTENT_LENGTH, "must say how long the body is");
             return;
         }
         if (request.getContentLengthLong() > limit) {
@@ -43,5 +44,9 @@ class BodyLimit extends OncePerRequestFilter {
         // Once the stream has been asked for, Tomcat never takes a form's body for parameters: it stays a body.
         request.getInputStream();
         chain.doFilter(request, response);
+    }
+
+    private static boolean handingIn(HttpServletRequest request) {
+        return request.getMethod().equals("POST") && request.getRequestURI().equals(Route.LOANS);
     }
 }

@@ -1,7 +1,7 @@
 package com.engineeringwithspringboot.showcase.topk.desks.comparison;
 
+import static com.engineeringwithspringboot.showcase.topk.desks.support.Patience.await;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
 
 import com.engineeringwithspringboot.showcase.topk.desks.books.Books;
 import com.engineeringwithspringboot.showcase.topk.desks.books.Loan;
@@ -13,11 +13,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -121,6 +123,37 @@ class ComparingTest {
         assertThat(window(compared, "today").get("handedIn").asInt()).isEqualTo(1);
         assertThat(window(compared, "ever").get("handedIn").asInt()).isEqualTo(278_675);
         assertThat(compared.get("windows")).allSatisfy(window -> assertThat(window.get("differ").asInt()).isZero());
+    }
+
+    /** Published just before midnight and read just after: the board's today is yesterday, and so is the books'. */
+    @Test
+    void aBoardThatIsStillOnYesterday() {
+        start();
+        var yesterday = Instant.now().minus(1, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MILLIS);
+        dueslip.publishedAt = yesterday;
+        lend("desk-01", List.of(new Loan("hw-0001", yesterday), new Loan("hw-0001", yesterday), loans("hw-0002", 1).getFirst()));
+
+        var compared = compare();
+
+        assertThat(window(compared, "today").get("handedIn").asInt()).as("yesterday's two, and not today's").isEqualTo(2);
+        assertThat(compared.get("windows")).allSatisfy(window -> assertThat(window.get("differ").asInt()).as(window.toString()).isZero());
+    }
+
+    /** In London's summer a day and a month begin at 23:00 UTC. A loan on each side of each bound, each of a title of its own. */
+    @Test
+    void aBoardInSummerTime() {
+        start();
+        dueslip.zone = ZoneId.of("Europe/London");
+        dueslip.publishedAt = Instant.parse("2026-07-15T12:00:00Z");
+        lend("desk-01", Stream.of("hw-0001 2026-06-30T22:59:59.999Z", "hw-0002 2026-06-30T23:00:00Z", "hw-0003 2026-07-14T22:59:59.999Z",
+                "hw-0004 2026-07-14T23:00:00Z", "hw-0005 2026-07-15T22:59:59.999Z", "hw-0006 2026-07-15T23:00:00Z")
+                .map(loan -> loan.split(" ")).map(loan -> new Loan(loan[0], Instant.parse(loan[1]))).toList());
+
+        var compared = compare();
+
+        assertThat(window(compared, "today").get("handedIn").asInt()).as("the fourth and the fifth").isEqualTo(2);
+        assertThat(window(compared, "this-month").get("handedIn").asInt()).as("all but the first").isEqualTo(5);
+        assertThat(compared.get("windows")).allSatisfy(window -> assertThat(window.get("differ").asInt()).as(window.toString()).isZero());
     }
 
     /** With a thousand titles of others in front, the board says nothing about most of ours today. */
@@ -281,7 +314,7 @@ class ComparingTest {
 
     private void start(String... more) {
         app = App.on(database, dueslip, more);
-        await().until(() -> app.ask("GET", "/api/demo/desks", null, App.TOKEN).statusCode() == 200 && app.standing().get("ready").asBoolean());
+        await().until(() -> app.standing().get("ready").asBoolean());
     }
 
     private JsonNode compare() {

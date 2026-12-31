@@ -6,6 +6,9 @@ import org.springframework.cloud.gateway.server.mvc.common.MvcUtils;
 /** The route a request took. Its id is {@code <service>:<what>}, so the id says who is behind it. */
 public final class Route {
 
+    /** Where desks hand in. */
+    public static final String LOANS = "/v1/loans";
+
     private Route() {
     }
 

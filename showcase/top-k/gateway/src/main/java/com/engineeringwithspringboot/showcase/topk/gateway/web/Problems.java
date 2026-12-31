@@ -24,9 +24,20 @@ final class Problems {
         write(response, code, null);
     }
 
+    /** A 400 that says which field is wrong, and what was expected. */
+    static void invalid(HttpServletResponse response, String field, String message) throws IOException {
+        var problem = json(Code.INVALID_REQUEST.status().value(), Code.INVALID_REQUEST, null);
+        send(response, Code.INVALID_REQUEST, problem.substring(0, problem.length() - 1)
+                + ",\"errors\":[{\"field\":\"" + field + "\",\"message\":\"" + message + "\"}]}");
+    }
+
     /** Replaces whatever was about to be sent, an upstream's length included. */
     static void write(HttpServletResponse response, Code code, String service) throws IOException {
-        var body = json(code.status().value(), code, service).getBytes(StandardCharsets.UTF_8);
+        send(response, code, json(code.status().value(), code, service));
+    }
+
+    private static void send(HttpServletResponse response, Code code, String problem) throws IOException {
+        var body = problem.getBytes(StandardCharsets.UTF_8);
         response.resetBuffer();
         response.setStatus(code.status().value());
         response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
