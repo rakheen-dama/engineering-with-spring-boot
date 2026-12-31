@@ -8,6 +8,7 @@ import com.engineeringwithspringboot.showcase.topk.loaningest.support.Contract;
 import com.engineeringwithspringboot.showcase.topk.loaningest.support.Kafka;
 import com.engineeringwithspringboot.showcase.topk.loaningest.support.Passes;
 import com.engineeringwithspringboot.showcase.topk.loaningest.support.Together;
+import java.net.http.HttpRequest;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -16,6 +17,8 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -118,6 +121,28 @@ class HandingInTest {
         app.handIn("desk-01", key, App.titles(2));
         assertThat(recorded("desk-01").stream().map(r -> Kafka.header(r, "request-key")).distinct()).hasSize(2);
         assertThat(recorded("desk-02").stream().map(r -> Kafka.header(r, "request-key")).distinct()).hasSize(1);
+    }
+
+    /** A 400 is never sent again, so good loans mustn't get one for a header that says nothing about them. */
+    @ParameterizedTest
+    @ValueSource(strings = {"text/html", "garbage", "application/xml, text/*;q=0.5", "application/json;q=0", "*/*;q=x", ""})
+    void theAnswerIsJsonWhateverAcceptSays(String accept) {
+        var good = app.send(request(accept, App.loans(App.titles(1))));
+        assertThat(good.status()).as(good.text()).isEqualTo(202);
+        assertThat(good.headers().firstValue("Content-Type")).hasValue("application/json");
+        assertThat(good.body().required("accepted").asInt()).isEqualTo(1);
+        assertThat(recorded("desk-01")).hasSize(1);
+
+        var old = app.send(request(accept, "{\"loans\":[" + App.loan("a", "2020-01-01T00:00:00Z") + "]}"));
+        assertThat(old.status()).isEqualTo(422);
+        assertThat(old.code()).isEqualTo("too-old");
+        assertThat(old.headers().firstValue("Content-Type")).hasValue("application/problem+json");
+        assertThat(app.send(request(accept, "{")).code()).isEqualTo("invalid-request");
+    }
+
+    private HttpRequest.Builder request(String accept, String body) {
+        return app.request("/v1/loans").header("Authorization", "Bearer " + pass("desk-01")).header("Idempotency-Key", key)
+                .header("Content-Type", "application/json").header("Accept", accept).POST(HttpRequest.BodyPublishers.ofString(body));
     }
 
     /** All or none. */

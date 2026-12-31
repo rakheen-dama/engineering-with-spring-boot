@@ -5,7 +5,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.engineeringwithspringboot.showcase.topk.loaningest.support.App;
 import com.engineeringwithspringboot.showcase.topk.loaningest.support.Contract;
 import com.engineeringwithspringboot.showcase.topk.loaningest.support.Passes;
+import java.net.Socket;
 import java.net.http.HttpRequest.BodyPublishers;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -13,6 +15,8 @@ import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import tools.jackson.databind.JsonNode;
@@ -71,5 +75,27 @@ class DeskPassesTest {
             }
         }
         assertThat(output.getAll()).doesNotContain(good.substring(8), Passes.of("desk-13").substring(8), Passes.KEY, App.TOKEN);
+    }
+
+    /**
+     * Tomcat refuses these, or a part of them, before any of our code runs, and has log lines of its own that quote what was sent:
+     * once a day for each of its processors, so every case has a service that hasn't refused anything yet.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "POST /v1/loans HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer %s\u0001\r\n",
+            "POST /v1/loans?pass=%s\" HTTP/1.1\r\nHost: x\r\n",
+            "POST /v1/loans HTTP/1.1\r\nHost: %s_:x\r\n",
+            "POST /v1/loans HTTP/1.1\r\nHost: x\r\nCookie: my pass=%s\r\n"})
+    void neverInTomcatsLogEither(String request, CapturedOutput output) throws Exception {
+        var pass = Passes.of("desk-01");
+        int before = output.getAll().length();
+        try (var fresh = new App(); var socket = new Socket("127.0.0.1", fresh.port())) {
+            socket.setSoTimeout(5_000);
+            socket.getOutputStream().write((request.formatted(pass) + "Connection: close\r\nContent-Length: 0\r\n\r\n").getBytes(StandardCharsets.ISO_8859_1));
+            var answer = new String(socket.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            assertThat(answer).startsWith("HTTP/1.1 4").contains("\"code\"").doesNotContain(pass.substring(8));
+        }
+        assertThat(output.getAll().substring(before)).contains("Tomcat started").doesNotContain(pass.substring(8));
     }
 }
