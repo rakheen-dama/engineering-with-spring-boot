@@ -49,7 +49,7 @@ management:
         enabled: true
       group:
         readiness:
-          include: readinessState
+          include: readinessState,figures       # Redis answers and holds figures, however old they are
   otlp:
     metrics:
       export:

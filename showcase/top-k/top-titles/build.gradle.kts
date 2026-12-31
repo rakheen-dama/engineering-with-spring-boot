@@ -7,13 +7,14 @@ plugins {
 dependencies {
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
     implementation("org.springframework.boot:spring-boot-starter-kafka")
-    implementation("io.lettuce:lettuce-core")                // plain, no Spring Data: its work is a GET and one Lua script
+    implementation("io.lettuce:lettuce-core")                // plain, no Spring Data: its work is an HGET and four short Lua scripts
 
     testImplementation("org.testcontainers:testcontainers-kafka")
     testImplementation("org.awaitility:awaitility")
 }
 
 tasks.withType<Test>().configureEach {
+    maxParallelForks = 2                                     // each with a Kafka of its own
     // The tests run compose's own files and the contracts' vectors.
     for (dir in listOf("contracts")) {
         inputs.dir("../$dir").withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName(dir)

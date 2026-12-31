@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
 /** What the user {@code titles} may do, as compose.yaml sets it up. */
 class RedisRightsTest {
 
-    private static final RedisClient CLIENT = Redis.as("titles", Redis.PASSWORD);
+    private static final RedisClient CLIENT = Redis.shared().as("titles", Redis.PASSWORD);
     private static final RedisCommands<String, String> TITLES = CLIENT.connect().sync();
 
     @AfterAll
@@ -44,7 +44,7 @@ class RedisRightsTest {
     @Test
     void nobodyElse() {
         for (var user : new String[] {"default", "titles"}) {
-            try (var stranger = Redis.as(user, "another-password")) {
+            try (var stranger = Redis.shared().as(user, "another-password")) {
                 assertThatThrownBy(stranger::connect).as(user).hasStackTraceContaining("WRONGPASS");
             }
         }

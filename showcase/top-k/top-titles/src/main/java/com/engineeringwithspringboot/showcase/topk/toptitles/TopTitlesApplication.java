@@ -1,15 +1,19 @@
 package com.engineeringwithspringboot.showcase.topk.toptitles;
 
 import java.security.Security;
+import java.time.InstantSource;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
+import org.springframework.context.annotation.Bean;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
 /**
  * Answers with the newest lists, which it copies from Kafka to Redis. It goes on when counting has stopped.
  */
 @SpringBootApplication
 @ConfigurationPropertiesScan
+@EnableScheduling
 public class TopTitlesApplication {
 
     /** The config file's name: the services share a classpath in the end-to-end test. */
@@ -23,5 +27,10 @@ public class TopTitlesApplication {
         new SpringApplicationBuilder(TopTitlesApplication.class)
                 .properties("spring.config.name=" + CONFIG_NAME)
                 .run(args);
+    }
+
+    @Bean
+    InstantSource clock() {
+        return InstantSource.system();
     }
 }

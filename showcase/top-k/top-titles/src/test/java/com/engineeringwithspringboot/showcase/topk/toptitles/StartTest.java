@@ -14,19 +14,17 @@ class StartTest {
     @Test
     void itAnswersItsProbesOnItsOwnPort() {
         try (var app = new App()) {
-            for (var probe : new String[] {"liveness", "readiness"}) {
-                var answer = app.manage("/actuator/health/" + probe);
-                assertThat(answer.statusCode()).as(probe).isEqualTo(200);
-                assertThat(answer.body()).contains("\"status\":\"UP\"");
-            }
-            assertThat(app.manage("/actuator/prometheus").body()).contains("jvm_memory_used_bytes");
-            assertThat(app.get("/actuator/health").statusCode()).as("the actuator, on the public port").isEqualTo(404);
+            assertThat(app.alive()).isTrue();
+            assertThat(app.ready()).as("there are no figures").isFalse();
+            assertThat(app.manage("/actuator/prometheus").text()).contains("jvm_memory_used_bytes", "api_requests_refused");
+            App.isProblem(app.api.get("/actuator/health"), 403, "caller-not-allowed");
+            App.isProblem(app.api.board("today"), 503, "figures-unavailable");
         }
     }
 
     /** With a variable that isn't set, or is still what .env.example says, it doesn't start, and says which one. */
     @ParameterizedTest
-    @ValueSource(strings = "TITLES_REDIS_PASSWORD")
+    @ValueSource(strings = {"TITLES_REDIS_PASSWORD", "GATEWAY_TO_TITLES_TOKEN"})
     void notWithoutItsSecret(String variable) {
         for (var setting : new String[] {variable, variable + "=", variable + "=change-me"}) {
             assertThatThrownBy(() -> new App(setting).close()).as(setting)
