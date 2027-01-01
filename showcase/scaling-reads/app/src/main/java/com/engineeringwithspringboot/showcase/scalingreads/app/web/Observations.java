@@ -14,10 +14,13 @@ import org.springframework.http.server.observation.ServerRequestObservationConte
 @Configuration(proxyBeanMethods = false)
 class Observations {
 
-    /** Asking Redis whether it is back, and marking copies for the sweeper: client calls that no request started. */
+    /**
+     * Asking Redis whether it is back, and marking copies for the sweeper: client calls that no request started. (No parent is
+     * sixteen zeros.)
+     */
     @Bean
     SpanExportingPredicate onlyWhatARequestStarted() {
-        return span -> span.getKind() != Span.Kind.CLIENT || span.getParentId() != null && !span.getParentId().isBlank();
+        return span -> span.getKind() != Span.Kind.CLIENT || span.getParentId() != null && !span.getParentId().matches("0*");
     }
 
     @Bean

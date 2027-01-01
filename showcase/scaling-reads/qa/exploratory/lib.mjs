@@ -1,15 +1,13 @@
-import { execFileSync } from "node:child_process";
+import { BASE_URL, K3D } from "../support/env.ts";
+import { containers, docker, metric, metrics, probe, queries, redis, redisMeanwhile, sql } from "../support/stack.ts";
 
-// What the exploratory checks share. Run them one at a time, with nothing else heavy on the machine.
+// What the exploratory checks share. Run them one at a time, with nothing else heavy on the machine. QA_ENV=k3d: on the
+// cluster (support/stack.ts has the differences).
 
-export const BASE = process.env.BASE_URL ?? "http://localhost:31100";
-const name = (service) => `showcase-scaling-reads-${service}-1`;
-export const docker = (...args) => execFileSync("docker", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 << 20 }).trim();
-export const container = (verb, service) => docker(verb, name(service));
-export const sql = (statement) => docker("exec", name("postgres"), "psql", "-U", "postgres", "-d", "thistlewick", "-Atc", statement);
-export const redis = (...command) => docker("exec", name("redis"), "redis-cli", ...command);
-export const queries = () =>
-  Number(sql("SELECT coalesce(sum(calls), 0) FROM pg_stat_statements WHERE query LIKE '%/* product-page */%' AND query NOT LIKE '%pg_stat_statements%'"));
+export const BASE = BASE_URL;
+export { containers, docker, K3D, metric, metrics, probe, queries, redis, redisMeanwhile, sql };
+/** pause | unpause | kill | start, done to a service's container */
+export const container = (verb, service) => containers[verb](service);
 export const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Waits until fn returns something truthy, at most this long. */

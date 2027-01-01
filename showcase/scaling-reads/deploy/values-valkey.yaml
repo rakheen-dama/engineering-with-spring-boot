@@ -1,0 +1,37 @@
+# The cache on k3d: the official Valkey chart (valkey-io/valkey-helm), installed by k3d.sh as the release `valkey` from a
+# pinned archive. Compose runs Redis 8.12.1 with the same settings; the app uses nothing that only Redis has (hashes, keys
+# with a lifetime, Lua). Local only: in production this is a managed Valkey.
+image:
+  tag: 9.2.2-alpine3.25                # checked 2026-12-20
+
+fullnameOverride: valkey               # the Service's name
+
+# Finished pages only. Nothing is kept on disk: a cache that restarts is empty, never old. When it is full, the pages read
+# longest ago make room; whoever asks for one of them rebuilds it.
+extraConfig: |
+  maxmemory 64mb
+  maxmemory-policy allkeys-lru
+  save ""
+  appendonly no
+
+# Never two caches at once: a change marked in one would leave an old page alive in the other. It is the chart's default,
+# written down because the app's promise rests on it.
+deploymentStrategy: Recreate
+
+# One user, as in compose: the app sends a password and no name.
+auth:
+  enabled: true
+  usersExistingSecret: thistlewick-cache   # scaling-reads-data makes it
+  aclUsers:
+    default: { permissions: "~* &* +@all", passwordKey: REDIS_PASSWORD }
+
+# The chart looks every 10 s. A cache that came back is in its Service within a second this way, and a short freeze (QA's)
+# doesn't take it out: the app has its own gate, which notices within 200 ms and looks again every second. Liveness is the
+# chart's: after three looks without an answer, 20 to 30 s, the cache is restarted, and then it is empty. Not while its container is
+# paused (QA's freeze): a look that can't even start there doesn't count.
+startupProbe: { periodSeconds: 1, failureThreshold: 30 }
+readinessProbe: { periodSeconds: 1, failureThreshold: 20 }
+
+resources:
+  requests: { cpu: 25m, memory: 32Mi }
+  limits: { memory: 128Mi }

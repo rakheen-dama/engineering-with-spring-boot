@@ -1,4 +1,4 @@
-import { ask, cacheInUse, container, docker, newProduct, pause, queries, redis, report, sql, until } from "./lib.mjs";
+import { ask, container, containers, docker, K3D, newProduct, pause, queries, redis, report, sql, until } from "./lib.mjs";
 import { call, ONE, race } from "./race.mjs";
 
 // What things cost, and what people are told when Postgres is killed, frozen or slow, and when both stores are away.
@@ -8,7 +8,7 @@ const up = () => until("all is well", async () => { const h = (await ask("GET", 
 const count = (answers) => answers.reduce((all, a) => { const k = `${a.status} ${a.json?.code ?? a.json?.served?.from ?? ""}`.trim(); all[k] = (all[k] ?? 0) + 1; return all; }, {});
 const slowest = (answers) => Math.round(Math.max(...answers.map((a) => a.ms)));
 const read = (id) => call("GET", `${ONE}/api/products/${id}`);
-const process1 = () => docker("inspect", "-f", "{{.State.StartedAt}} {{.RestartCount}} {{.State.OOMKilled}}", "showcase-scaling-reads-app-1");
+const process1 = () => containers.startedAt("app");
 const before = process1();
 const ids = sql("SELECT product_id FROM product_summaries WHERE product_id BETWEEN 100 AND 399").split("\n").map(Number);
 const honest = (answers) => answers.every((a) => a.status === 200 || (a.status === 503 && ["busy", "database-unavailable"].includes(a.json?.code)));
@@ -46,7 +46,7 @@ const parts = {
         ["  nobody waited longer than promised: a page 5 s, a change 4 s", r.slowestRead <= 5_000 && r.slowestWrite <= 4_200, `${Math.round(r.slowestRead)} ms, ${Math.round(r.slowestWrite)} ms`]]);
     }
   },
-  async slow() {
+  async slow() {                                   // on compose only
     await up(); docker("update", "--cpus", "0.03", "showcase-scaling-reads-postgres-1");
     try { await race({ label: "Postgres with 3% of a CPU for 15 s", products: 20, writers: 2, readers: 8, writePause: 40, readPause: 5, seconds: 15, settle: 100, during: async () => { await pause(15_000); docker("update", "--cpus", "8", "showcase-scaling-reads-postgres-1"); await up(); await pause(1_000); } }); }
     finally { docker("update", "--cpus", "8", "showcase-scaling-reads-postgres-1"); }
@@ -75,6 +75,6 @@ const parts = {
   },
 };
 const asked = process.argv.slice(2);
-for (const part of asked.length ? asked : Object.keys(parts)) { console.log(`== ${part} ${new Date().toISOString()}`); await parts[part](); }
+for (const part of asked.length ? asked : Object.keys(parts).filter((p) => !K3D || p !== "slow")) { console.log(`== ${part} ${new Date().toISOString()}`); await parts[part](); }
 report([["the app is the same process", process1() === before, process1()]]);
 process.exit();

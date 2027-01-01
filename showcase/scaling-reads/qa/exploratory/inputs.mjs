@@ -1,11 +1,12 @@
 import http from "node:http";
-import { ask, newProduct, redis, sql } from "./lib.mjs";
+import { ask, BASE, K3D, metric, metrics, newProduct, redis, sql } from "./lib.mjs";
 
 // Odd ids, paths, bodies and texts. Prints every answer; FAIL: a 5xx, an answer that isn't a problem, or a stored surprise.
 
+const { host, port } = new URL(BASE);                    // to this machine, with its name as the Host
 const raw = (method, path, body, headers = { "Content-Type": "application/json" }) => new Promise((resolve) => {
   const began = performance.now();
-  const r = http.request({ host: "localhost", port: 31100, method, path, headers, timeout: 15_000 }, (res) => {
+  const r = http.request({ host: "127.0.0.1", port, method, path, headers: { Host: host, ...headers }, timeout: 15_000 }, (res) => {
     let text = ""; res.on("data", (d) => (text += d)).on("end", () => { let json; try { json = JSON.parse(text); } catch { json = null; } resolve({ status: res.statusCode, type: res.headers["content-type"], json, text, trace: res.headers["x-trace-id"], ms: Math.round(performance.now() - began) }); });
   });
   r.on("timeout", () => r.destroy(new Error("timeout"))).on("error", (e) => resolve({ status: 0, text: e.message, json: null, ms: Math.round(performance.now() - began) }));
@@ -16,14 +17,16 @@ const show = (ok, what, a, more = "") => { console.log(`${ok ? "ok  " : "FAIL"} 
 const refused = (a) => a.status >= 400 && a.status < 500 && a.type?.startsWith("application/problem+json");
 
 const p = await newProduct("inputs");
+// On k3d Envoy stands in front: it refuses %00 itself (a bare 400), and resolves dot segments before it passes a path on.
+const byEnvoy = (path, a) => K3D && (path.includes("%00") ? a.status === 400 : path.includes("/../") && a.status === 200 && a.json?.product?.id === 2);
 console.log("== ids and paths");
 for (const id of ["0", "-1", "9223372036854775807", "9223372036854775808", "1e3", "1.0", "abc", "", "%20", "%31%00", "null", "1%2Fcheck", "1%252Fcheck", "..%2F1", "%2e%2e/1", "1;x=1", "1/../2", "1//", "//1", "%ff", "1%0d%0aX:y", "0x10000000", "%EF%BC%99%EF%BC%99%EF%BC%99%EF%BC%99%EF%BC%99%EF%BC%99", "1?format=xml", "1".repeat(7000)])
-{ const a = await raw("GET", `/api/products/${id}`); show(id === "1?format=xml" ? a.status === 200 : refused(a), `GET /api/products/${id.slice(0, 40)}`, a); }
+{ const a = await raw("GET", `/api/products/${id}`); show(id === "1?format=xml" ? a.status === 200 : refused(a) || byEnvoy(id, a), `GET /api/products/${id.slice(0, 40)}`, a); }
 for (const id of ["0x1", "%31", "+1", "01", "%EF%BC%91"]) { const a = await raw("GET", `/api/products/${id}`); show(a.status === 200 || refused(a), `GET /api/products/${id} (another way to write 1)`, a, `product ${a.json?.product?.id}`); }
 for (const q of ["", "category=nope", "category=pots&order=name", "category=pots&limit=0", "category=pots&limit=101", "category=pots&limit=x", "category=pots&after=1", "category=pots&after=99999.99_999999999999999999", "category=pots&after=", "category=pots&after=%27%20OR%201=1", "category=pots&category=seeds"])
 { const a = await raw("GET", `/api/products?${q}`); show(a.status === 200 || refused(a), `GET /api/products?${q}`, a, a.json?.products ? `${a.json.products.length} rows` : ""); }
 for (const q of ["before=-1", "before=x", "before=9223372036854775808", "limit=0", "limit=101"]) { const a = await raw("GET", `/api/products/1/reviews?${q}`); show(a.status === 200 || refused(a), `older reviews ?${q}`, a); }
-for (const s of ["A", "a%20b", "%C3%A9", "a".repeat(41), "-a", "a%0a", "a%2Fb", "%00"]) { const a = await raw("PUT", `/api/products/${p}/reviews/${s}`, `{"rating":3,"comment":""}`); show(refused(a), `review as ${s.slice(0, 20)}`, a); }
+for (const s of ["A", "a%20b", "%C3%A9", "a".repeat(41), "-a", "a%0a", "a%2Fb", "%00"]) { const a = await raw("PUT", `/api/products/${p}/reviews/${s}`, `{"rating":3,"comment":""}`); show(refused(a) || byEnvoy(s, a), `review as ${s.slice(0, 20)}`, a); }
 for (const [m, path] of [["POST", `/api/products/${p}`], ["DELETE", `/api/products/${p}`], ["PATCH", `/api/products/${p}/price`], ["TRACE", "/api/products/1"], ["GET", "/api/nothing"], ["GET", "/actuator/health"], ["GET", "/actuator/env"], ["GET", "/static/../application.yaml"], ["GET", "/application.yaml"], ["GET", "/BOOT-INF/classes/application.yaml"]])
 { const a = await raw(m, path); show(a.status >= 400 && a.status < 500, `${m} ${path}`, a); }
 
@@ -60,13 +63,14 @@ console.log("== the demo route");
 const id = "00000000-0000-0000-0000-000000000000";
 for (const [m, path, body] of [["POST", "/api/demo-visitors/runs", `{"scenario":"at-once","productId":1,"visitors":301}`], ["POST", "/api/demo-visitors/runs", `{"scenario":"at-once","productId":"http://postgres:5432/"}`], ["POST", "/api/demo-visitors/runs", "{}"], ["POST", "/api/demo-visitors/runs", "x".repeat(70_000)], ["GET", `/api/demo-visitors/runs/${id}`], ["GET", `/api/demo-visitors/runs/..%2F..%2Factuator%2Fhealth`], ["GET", "/api/demo-visitors/runs/%252e%252e%252factuator"], ["GET", "/api/demo-visitors/runs"], ["GET", "/api/demo-visitors/../actuator/health"], ["GET", "/api/demo-visitors//runs/1"], ["GET", "/api/demo-visitors/runs/http:%2F%2Fredis:6379"], ["GET", "/api/demo-visitors/actuator/env"]])
 { const a = await raw(m, path, body); show(refused(a), `${m} ${path} ${(body ?? "").slice(0, 60)}`, a); }
-const headers = { "Content-Type": "application/json", Host: "evil.example", "X-Forwarded-Host": "evil.example", "X-Forwarded-For": "1.2.3.4", Cookie: "a=" + "x".repeat(9000) };
+const headers = { "Content-Type": "application/json", ...(K3D ? {} : { Host: "evil.example" }), "X-Forwarded-Host": "evil.example", "X-Forwarded-For": "1.2.3.4", Cookie: "a=" + "x".repeat(9000) };
 { const a = await raw("GET", "/api/products/1", undefined, headers); show(a.status >= 400 && a.status < 500, "9 KB of cookies", a); }
 
 console.log("== what a cached read costs");
 const before = { hmget: Number(/cmdstat_hmget:calls=(\d+)/.exec(redis("INFO", "commandstats"))?.[1] ?? 0), all: Number(/total_commands_processed:(\d+)/.exec(redis("INFO", "stats"))[1]) };
 await ask("GET", `/api/products/${p}`);
-const hikari = async () => Number(/hikaricp_connections_acquire_seconds_count\{[^}]*\} (\S+)/.exec(await (await fetch("http://localhost:31150/actuator/prometheus")).text())[1]);
+const hikari = () => metric("hikaricp_connections_acquire_seconds_count");        // of every instance
+const instances = [...(await metrics()).matchAll(/^hikaricp_connections_acquire_seconds_count\{/gm)].length;
 await new Promise((r) => setTimeout(r, 1100));
 const mid = { c: redis("INFO", "commandstats"), a: await hikari(), t: Date.now() };
 for (let i = 0; i < 500; i++) await ask("GET", `/api/products/${p}`);
@@ -75,4 +79,4 @@ const calls = (t) => Object.fromEntries([...t.matchAll(/cmdstat_([a-z|_-]+):call
 const [c1, c2] = [calls(mid.c), calls(end.c)];
 const diff = Object.fromEntries(Object.keys(c2).map((k) => [k, c2[k] - (c1[k] ?? 0)]).filter(([, v]) => v));
 const seconds = (end.t - mid.t) / 1000;
-show(diff.hmget === 500 && end.a - mid.a <= seconds * 2 + 3, "500 cached reads", { status: 200, text: JSON.stringify(diff), ms: end.t - mid.t }, `${end.a - mid.a} connections taken in ${seconds.toFixed(1)} s (the sweeper takes one a second)`);
+show(diff.hmget === 500 && end.a - mid.a <= (seconds * 2 + 3) * instances, "500 cached reads", { status: 200, text: JSON.stringify(diff), ms: end.t - mid.t }, `${end.a - mid.a} connections taken in ${seconds.toFixed(1)} s (${instances} instance(s), the sweeper of each takes one a second)`);

@@ -15,7 +15,7 @@ const cut = (s) => docker("exec", "--privileged", name("redis"), "ip", "route", 
 const mend = (s) => docker("exec", "--privileged", name("redis"), "ip", "route", "del", "blackhole", address(s));
 
 /** Pages that app-2 had rebuilt and that Redis refused: too late, or older than what it knows. */
-const outdated = async () => Number(/^thistlewick_pages_outdated_total\S* (\S+)/m.exec(await (await fetch("http://localhost:31152/actuator/prometheus")).text())[1]);
+const outdated = async () => Number(/^thistlewick_pages_outdated_total\S* (\S+)/m.exec(await (await fetch("http://127.0.0.1:31152/actuator/prometheus")).text())[1]);
 
 const parts = {
   async rates() {

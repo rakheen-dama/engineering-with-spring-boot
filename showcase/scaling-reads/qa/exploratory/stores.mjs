@@ -1,17 +1,19 @@
 import http from "node:http";
-import { ask, BASE, cacheInUse, container, docker, newProduct, pause, play, queries, redis, report, sql, until } from "./lib.mjs";
+import { ask, BASE, cacheInUse, container, containers, newProduct, pause, play, queries, redis, report, sql, until } from "./lib.mjs";
 
 // Beyond the journeys (PLAN.md section 6): more people than there are places, reviews that arrive together, made-up
 // product numbers, Redis emptied by hand under load, Postgres frozen.
 
-const started = () => docker("inspect", "-f", "{{.State.StartedAt}} {{.RestartCount}} {{.State.OOMKilled}}", "showcase-scaling-reads-app-1");
+const started = () => containers.startedAt("app");
 const startedBefore = started();
 const agent = new http.Agent({ maxSockets: Infinity });
+/** An answer that isn't the app's has no code: the cluster's Gateway, say. */
+const codeOf = (text) => { try { return JSON.parse(text).code; } catch { return `not JSON: ${text.slice(0, 40)}`; } };
 const open = (path) => new Promise((resolve) => {
   const asked = performance.now();
   const request = http.get(BASE + path, { agent, timeout: 15_000 }, (response) => {
     let text = "";
-    response.on("data", (d) => (text += d)).on("end", () => resolve({ status: response.statusCode, code: JSON.parse(text).code, ms: performance.now() - asked }));
+    response.on("data", (d) => (text += d)).on("end", () => resolve({ status: response.statusCode, code: codeOf(text), ms: performance.now() - asked }));
   });
   request.on("timeout", () => request.destroy(new Error("timeout"))).on("error", (e) => resolve({ status: 0, code: e.code ?? e.message, ms: performance.now() - asked }));
 });

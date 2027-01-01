@@ -1,11 +1,8 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
-import { container, docker, pause, redis, sql, until, ask, cacheInUse } from "./lib.mjs";
+import { container, containers, pause, redis, redisMeanwhile, sql, until, ask, cacheInUse } from "./lib.mjs";
 import { call, ONE, race } from "./race.mjs";
 
 // One instance: does anybody see an older page after a confirmed change? node exploratory/staleness.mjs [part …]
 
-const APP = "showcase-scaling-reads-app-1";
 const ready = () => until("the app answers", async () => (await ask("GET", "/api/system/health")).json.status === "UP", 90_000);
 const parts = {
   async rates() {
@@ -60,7 +57,7 @@ const parts = {
     await race({ label: "Redis full", products: 10, readers: 4, writePause: 60, readPause: 10, during: async () => {
       const end = Date.now() + 20_000;
       for (let i = 0; Date.now() < end; i++) {
-        await promisify(execFile)("docker", ["exec", "showcase-scaling-reads-redis-1", "redis-cli", "EVAL", "for i=1,300 do redis.call('SET', 'filler:'..ARGV[1]..':'..i, string.rep('x', 20000), 'EX', 120) end", "0", String(i)]);
+        await redisMeanwhile("EVAL", "for i=1,300 do redis.call('SET', 'filler:'..ARGV[1]..':'..i, string.rep('x', 20000), 'EX', 120) end", "0", String(i));
       }
     } });
     console.log(`     ${evicted() - before} keys evicted, ${/used_memory_human:(\S+)/.exec(redis("INFO", "memory"))[1]} in use`);
@@ -104,5 +101,5 @@ const parts = {
 };
 const asked = process.argv.slice(2);
 for (const part of asked.length ? asked : Object.keys(parts)) { console.log(`== ${part} ${new Date().toISOString()}`); await parts[part](); }
-console.log(`the app: ${docker("inspect", "-f", "restarts {{.RestartCount}}, oom {{.State.OOMKilled}}", APP)}`);
+console.log(`the app (since, restarts, out of memory): ${containers.startedAt("app")}`);
 process.exit();

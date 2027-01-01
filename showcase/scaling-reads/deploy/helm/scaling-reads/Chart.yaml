@@ -1,0 +1,9 @@
+apiVersion: v2
+name: scaling-reads
+description: >-
+  Thistlewick, the scaling-reads showcase: the app (UI + API) and, for demos, the visitors, a crowd of simulated shoppers.
+  Installs no data store: Postgres, the cache and the trace collector come from values and existing Secrets, so the same
+  chart runs on the local k3d cluster and in production.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

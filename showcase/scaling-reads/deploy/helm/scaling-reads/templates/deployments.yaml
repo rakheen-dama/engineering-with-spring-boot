@@ -1,0 +1,112 @@
+{{- $root := . }}
+{{- range $name, $svc := .Values.services }}
+{{- if include "shop.enabled" (dict "root" $root "svc" $svc) }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "shop.labels" $root | nindent 4 }}
+    {{- include "shop.selector" (dict "root" $root "name" $name) | nindent 4 }}
+spec:
+  {{- if not (and $svc.autoscaling $svc.autoscaling.enabled) }}
+  replicas: {{ $svc.replicas }}
+  {{- end }}
+  revisionHistoryLimit: 3
+  {{- if $svc.demo }}
+  strategy: { type: Recreate }           # its runs are in its memory: never two pods
+  {{- else }}
+  strategy:                              # one pod more at a time: stated, because the database's connections count on it
+    rollingUpdate: { maxSurge: {{ $root.Values.rollout.maxSurge }}, maxUnavailable: 0 }
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "shop.selector" (dict "root" $root "name" $name) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "shop.labels" $root | nindent 8 }}
+        {{- include "shop.selector" (dict "root" $root "name" $name) | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $root.Template.BasePath "/configmaps.yaml") $root | sha256sum }}
+        prometheus.io/scrape: "true"
+        prometheus.io/path: /actuator/prometheus
+        prometheus.io/port: {{ $svc.managementPort | quote }}
+    spec:
+      serviceAccountName: scaling-reads
+      automountServiceAccountToken: false
+      enableServiceLinks: false          # no variables for every Service: the config is the ConfigMap, and nothing else
+      terminationGracePeriodSeconds: {{ $svc.terminationGracePeriodSeconds }}
+      {{- if gt (int (include "shop.minReplicas" (dict "svc" $svc))) 1 }}
+      # Pods of one service on different nodes and zones where there is room; never a reason not to start one.
+      topologySpreadConstraints:
+        {{- range $key := list "kubernetes.io/hostname" "topology.kubernetes.io/zone" }}
+        - maxSkew: 1
+          topologyKey: {{ $key }}
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "shop.selector" (dict "root" $root "name" $name) | nindent 14 }}
+        {{- end }}
+      {{- end }}
+      securityContext:
+        {{- toYaml $root.Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: {{ $name }}
+          image: {{ include "shop.image" (dict "root" $root "name" $name) }}
+          imagePullPolicy: {{ $root.Values.image.pullPolicy }}
+          ports:
+            - { name: http, containerPort: {{ $svc.port }} }
+            - { name: management, containerPort: {{ $svc.managementPort }} }
+          envFrom:
+            - configMapRef: { name: {{ $name }} }
+          {{- if eq $name "app" }}
+          env:
+            - name: INSTANCE_NAME        # must differ: a page says which instance built it
+              valueFrom: { fieldRef: { fieldPath: metadata.name } }
+            - name: THISTLEWICK_DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ $root.Values.database.secret }}, key: password } }
+            - name: REDIS_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ $root.Values.cache.secret }}, key: REDIS_PASSWORD } }
+          {{- end }}
+          {{- with $svc.preStopSeconds }}
+          lifecycle:
+            preStop: { sleep: { seconds: {{ . }} } }
+          {{- end }}
+          startupProbe:                  # a JVM start and Flyway take 10 to 30 s; looked at often, because a crowd may be waiting
+            httpGet: { path: /actuator/health/liveness, port: management }
+            periodSeconds: 2
+            timeoutSeconds: 3
+            failureThreshold: 90
+          livenessProbe:
+            httpGet: { path: /actuator/health/liveness, port: management }
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            {{- /*
+            The app's probe leaves both stores out (its "traffic" group). All pods share them, so an outage would take every
+            pod out of the Service, and the Gateway would answer 503 for cached pages too. /actuator/health/readiness still
+            says DOWN without the database, for monitoring.
+            */}}
+            httpGet: { path: /actuator/health/{{ ternary "traffic" "readiness" (eq $name "app") }}, port: management }
+            periodSeconds: 2
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            {{- toYaml $svc.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml $root.Values.containerSecurityContext | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            {{- if and (eq $name "app") $root.Values.database.caConfigMap }}
+            - { name: db-ca, mountPath: /etc/thistlewick/db-ca, readOnly: true }
+            {{- end }}
+      volumes:
+        - { name: tmp, emptyDir: {} }
+        {{- if and (eq $name "app") $root.Values.database.caConfigMap }}
+        - { name: db-ca, configMap: { name: {{ $root.Values.database.caConfigMap }} } }   # whose certificates the database may show
+        {{- end }}
+---
+{{- end }}
+{{- end }}

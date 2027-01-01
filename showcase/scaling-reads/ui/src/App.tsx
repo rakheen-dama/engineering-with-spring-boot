@@ -48,8 +48,9 @@ function Shell() {
   // The cache is "away", not "down": the shop works without it.
   const down = health ? Object.entries(health.services).filter(([, s]) => s !== "UP").map(([n, s]) => `${n} ${s === "AWAY" ? "away" : "down"}`) : [];
 
+  // Room at the end for the panel that lies over it: for its bar, and when it is open for the most it takes (Panel.tsx: 40vh).
   return (
-    <div className="min-h-screen pb-16">
+    <div className="min-h-screen pb-16 has-[[data-testid=behind-the-scenes-toggle][aria-expanded=true]]:pb-[calc(40vh+4rem)]">
       <header className="sticky top-0 z-30 border-b bg-card/95 backdrop-blur">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-3 px-4 py-2.5">
           <a href="#/catalogue" className="flex items-center gap-2 font-semibold">

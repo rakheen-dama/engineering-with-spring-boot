@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { cacheInUse, container, docker, newProduct, pause, sql, until } from "./lib.mjs";
+import { cacheInUse, container, containers, pause, sql, until } from "./lib.mjs";
 import { call, ONE } from "./race.mjs";
 
 // A fresh app, one trouble with Redis, and when all is well again: do people still get the page they asked for?
@@ -25,11 +25,11 @@ const troubles = {
 };
 const asked = process.argv.slice(2);
 for (const name of asked.length ? asked : Object.keys(troubles)) {
-  docker("restart", "showcase-scaling-reads-app-1");
+  containers.stop("app"); containers.start("app");
   await until("the app is up", async () => (await call("GET", `${ONE}/api/system/health`)).json?.services?.cache === "UP");
   const writes = await troubles[name]();
   await cacheInUse();
-  const oom = [...docker("logs", "--since", "60s", "showcase-scaling-reads-app-1").matchAll(/"type":"io.netty.util.internal.OutOfDirectMemoryError"/g)].length;
+  const oom = [...containers.logs("app", 60).matchAll(/"type":"io.netty.util.internal.OutOfDirectMemoryError"/g)].length;
   const r = spawnSync("node", ["exploratory/cached-crowd.mjs", "8", "100,300"], { encoding: "utf8" });
   const finished = r.status === 0;                     // null: it was killed, or never ran
   const tried = !name.includes("writer") || writes > 0;

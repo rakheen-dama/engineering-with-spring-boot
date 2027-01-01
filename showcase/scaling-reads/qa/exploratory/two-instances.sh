@@ -14,8 +14,8 @@ case "${1:-}" in
         two up -d --force-recreate app-2 front      # stopped ones still point to a network `run.sh down` has removed
         two up -d visitors
         for _ in $(seq 120); do
-            curl -fs --max-time 2 http://localhost:31152/actuator/health/readiness >/dev/null \
-                && curl -fs --max-time 4 http://localhost:31140/api/system/health | grep -q '"status":"UP"' && { echo "both are up: http://localhost:31140"; exit 0; }
+            curl -fs --max-time 2 http://127.0.0.1:31152/actuator/health/readiness >/dev/null \
+                && curl -fs --max-time 4 http://127.0.0.1:31140/api/system/health | grep -q '"status":"UP"' && { echo "both are up: http://127.0.0.1:31140"; exit 0; }
             sleep 1
         done
         echo "not up after 2 minutes" >&2; exit 1 ;;

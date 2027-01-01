@@ -93,6 +93,11 @@ a React UI and a deployment plan. The lesson modules are the *story*; the showca
     A real kill ends with exit code 137. Kafka: `strimzi.io/pause-reconciliation` counts on the `Kafka` resource, but not on its
     `StrimziPodSet`; empty the set's `spec.pods` too, and put them back. The label `strimzi.io/kind=Kafka` is on the topic operator as well;
     `strimzi.io/component-type=kafka` is the broker alone.
+  - Learned with scaling-reads (newest example): the stores' policies limit what they call, too (Postgres: only the Kubernetes API); production checks the
+    database's certificate (`sslmode=verify-full` with the CA mounted, not `require`); an alert for "every pod gone" needs `absent(...)`; connection sums count a
+    rollout's extra pod and one that is leaving; `k3d.sh up --no-build` restarts the pods of an existing install. Strava's `kill()` has a race (the kubelet may restart the pod first).
+  - **On k3d an app only has to show that it deploys and works** (the user, 2027-01-01): a fresh install, the journeys that don't break anything, an upgrade and a
+    rollback, a clean uninstall. Killing, freezing, load and several pods are tested on Compose.
 - **Health for `run.sh`:** containers built by Paketo have no shell tools, so compose healthchecks cover only the
   infra. The entry point answers `/api/system/health` from every service's readiness probe; `up` waits for it.
 

@@ -35,6 +35,9 @@ top right, and review it in one. Then *Visitors*: let 300 people in at once, or 
 second, and watch the eight copies. Open *Behind the scenes* at the bottom for what each request cost. Locally a page is
 kept for a minute, so you can watch it expire.
 
+**On Kubernetes:** `deploy/k3d.sh up` installs it on the local k3d cluster, at http://scaling-reads.localhost:38080, with Valkey in
+Redis' place. [`deploy/DEPLOYMENT.md`](deploy/DEPLOYMENT.md) has the charts, the production plan (never installed), a runbook and a cost estimate.
+
 ## Architecture
 
 ```mermaid
@@ -169,9 +172,10 @@ Redis). The user journeys are Playwright specs in `qa/` (see [ACCEPTANCE.md](ACC
   production.
 - **Made-up product numbers** each cost an index lookup. They share the 14 turns, so they can slow rebuilds down, but not
   cached pages or changes. Limiting a caller is an API gateway's job.
-- **In the first second after a start,** hundreds of people at once can make the cold app wait longer than 200 ms for
-  Redis. It then reads from Postgres for up to a second, and nobody sees anything wrong. (49 queries instead of 1 for 1,000
-  people, 0.7 s after a start.) Let a new instance warm up before it gets the whole crowd.
+- **A big crowd on an instance that hasn't had one yet** can make the app wait longer than 200 ms for a healthy Redis. It then
+  reads from Postgres for up to a second. Everybody still gets the right page or `busy`, but it costs more than one query: 17
+  to 159 for 1,000 people on k3d, just after a start (6 of 6 tries) and minutes later (3 of 3), and once right after another
+  crowd. With 300 people it was 0 of 9, though J3 failed on it once in eight runs. The cause isn't proven (`qa/QA.md`, m1).
 - **Both stores away at once:** an instance that loses Redis while Postgres is away can't look for open notes, so it
   doesn't read cached pages again until Postgres is back.
 - **In the first seconds of a Postgres freeze** some requests may be told `busy` instead of `database-unavailable`: until

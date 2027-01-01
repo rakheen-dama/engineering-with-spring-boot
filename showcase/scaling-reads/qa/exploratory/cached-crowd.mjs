@@ -1,4 +1,4 @@
-import { cacheInUse, docker, queries, redis, sql, until } from "./lib.mjs";
+import { cacheInUse, containers, metrics, queries, redis, sql, until } from "./lib.mjs";
 import { call, ONE } from "./race.mjs";
 
 // Everything is cached, nobody writes, Redis is well. N people open different products in the same moment. Expected: N
@@ -6,9 +6,9 @@ import { call, ONE } from "./race.mjs";
 // A freshly started app passes. To see it fail: exploratory/after-a-freeze.mjs
 const rounds = Number(process.argv[2] ?? 12);
 const ids = sql("SELECT product_id FROM product_summaries WHERE product_id BETWEEN 100 AND 299").split("\n").map(Number);
-const errors = async () => { const all = {}; for (const m of (await (await fetch("http://localhost:31150/actuator/prometheus")).text()).matchAll(/^lettuce_seconds_count\{db_operation="(\w+)".*?error="(\w+)".*?\} (\S+)/gm)) if (m[2] !== "none") all[`${m[1]} ${m[2]}`] = Number(m[3]); return all; };
+const errors = async () => { const all = {}; for (const m of (await metrics()).matchAll(/^lettuce_seconds_count\{db_operation="(\w+)".*?error="(\w+)".*?\} (\S+)/gm)) if (m[2] !== "none") all[`${m[1]} ${m[2]}`] = (all[`${m[1]} ${m[2]}`] ?? 0) + Number(m[3]); return all; };
 const minus = (a, b) => JSON.stringify(Object.fromEntries(Object.entries(a).map(([k, v]) => [k, v - (b[k] ?? 0)]).filter(([, v]) => v)));
-const direct = () => [...docker("logs", "--since", "5m", "showcase-scaling-reads-app-1").matchAll(/OutOfDirectMemoryError/g)].length;
+const direct = () => [...containers.logs("app", 300).matchAll(/OutOfDirectMemoryError/g)].length;
 const wrong = [], lines = [];
 let stuck = 0, gaveUp = 0, failed = 0, cold = 0;
 for (const people of (process.argv[3] ?? "50,100,200,300,400,500").split(",").map(Number)) {

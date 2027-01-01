@@ -1,12 +1,12 @@
 import http from "node:http";
-import { newProduct, sql } from "./lib.mjs";
+import { BASE, newProduct, sql } from "./lib.mjs";
 
 // Writers and readers at once, and a judge. For every answer to a read it knows which changes had been confirmed before
 // the read began. A change is confirmed either "everywhere" (from now on nobody may see an older page) or "in a few
 // seconds" (the README allows 3 s, at other instances than the one that made it).
 
-export const ONE = "http://localhost:31100";
-export const TWO = "http://localhost:31141";      // app-2 itself: compose.direct.yaml
+export const ONE = BASE;
+export const TWO = "http://127.0.0.1:31141";      // app-2 itself: compose.direct.yaml
 const agent = new http.Agent({ keepAlive: true, maxSockets: Infinity });
 
 export const call = (method, url, body) => new Promise((resolve) => {
@@ -23,9 +23,12 @@ export const call = (method, url, body) => new Promise((resolve) => {
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const add = (map, key) => (map[key] = (map[key] ?? 0) + 1);
 
-/** Writes to and reads from `products` new products until `during` is over (or for `seconds`). */
+/**
+ * Writes to and reads from `products` new products until `during` is over (or for `seconds`). `gateway`: several instances are
+ * behind the one address, so nobody knows which of them made a change.
+ */
 export async function race({ label, products = 4, writers = 2, readers = 5, writePause = 50, readPause = 5, writeTo = [ONE], readFrom = [ONE],
-  seconds = 10, during, settle = 4_000 }) {
+  seconds = 10, during, settle = 4_000, gateway = false }) {
   const shop = [];
   for (let i = 0; i < products; i++) shop.push({ id: await newProduct(`race-${label}`.replace(/[^A-Za-z0-9-]/g, "-").slice(0, 20)), firm: 1, firmAt: 0, soft: [], reviews: new Map(), prices: new Map() });
   const tally = { reads: {}, writes: {}, from: {}, old: [], wrongPrice: 0, slowestRead: 0, slowestWrite: 0, back: 0 };
@@ -87,7 +90,7 @@ export async function race({ label, products = 4, writers = 2, readers = 5, writ
   }
   // Nothing read or nothing changed shows nothing. At the instance that made a change nobody may miss it, whatever its answer said.
   const tried = tally.reads["200"] > 0 && (tally.writes.everywhere ?? 0) + (tally.writes["in a few s"] ?? 0) > 0;
-  const ok = tried && !tally.old.length && !wrongProduct.length && !wrong.length && !tally.wrongPrice && soft.longest <= 3 && soft.sameInstance === 0;
+  const ok = tried && !tally.old.length && !wrongProduct.length && !wrong.length && !tally.wrongPrice && soft.longest <= 3 && (gateway || soft.sameInstance === 0);
   console.log(`${ok ? "ok  " : "FAIL"} ${label}: reads ${JSON.stringify(tally.reads)} ${JSON.stringify(tally.from)}; writes ${JSON.stringify(tally.writes)}; slowest read ${Math.round(tally.slowestRead)} ms, write ${Math.round(tally.slowestWrite)} ms`);
   console.log(`     older than confirmed: ${tally.old.length}${tally.old.length ? ` ${JSON.stringify(tally.old.slice(0, 3))} … longest after ${Math.max(...tally.old.map((o) => o.sAfter))} s` : ""}; "in a few s": ${soft.count} older reads, the last ${soft.longest.toFixed(2)} s after (${soft.over3} after more than 3 s), ${soft.sameInstance} at the instance that made it${soft.sameInstance ? `, the last ${soft.sameLongest.toFixed(2)} s after ${JSON.stringify(soft.sameFrom)}` : ""}; books ${wrong.length ? JSON.stringify(wrong).slice(0, 600) : "agree"}`);
   if (wrongProduct.length) console.log(`     ANOTHER PRODUCT'S PAGE: ${wrongProduct.length} times, e.g. ${JSON.stringify(wrongProduct.slice(0, 3))}`);

@@ -1,38 +1,19 @@
-import { execFileSync } from "node:child_process";
 import { expect, type Page } from "@playwright/test";
 import { Api, eventually } from "./api";
+import { containers as outside, probe, sql } from "./stack";
 
-// Thistlewick's own QA helpers: products, the UI's moves, the books, and what only the outside can see: statements
-// counted by Postgres, commands seen by Redis, notes in the table, containers killed and frozen.
+// Thistlewick's own QA helpers: products, the UI's moves, and the books. What only the outside can see and do (stack.ts) is
+// passed on from here.
 
-const container = (service: string) => `showcase-scaling-reads-${service}-1`;
-const docker = (...args: string[]) => execFileSync("docker", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 << 20 });
-
+export { metric, monitor, probe, queries, redis, sql } from "./stack";
 export const containers = {
-  pause: (service: string) => docker("pause", container(service)),
-  unpause: (service: string) => docker("unpause", container(service)),
-  kill: (service: string) => docker("kill", container(service)),
-  stop: (service: string) => docker("stop", container(service)),
-  start: (service: string) => docker("start", container(service)),
-  restarts: (service: string) => Number(docker("inspect", "-f", "{{.RestartCount}}", container(service)).trim()),
-  startedAt: (service: string) => docker("inspect", "-f", "{{.State.StartedAt}}", container(service)).trim(),
-  async healthy(service: string) {
-    await eventually(async () => docker("inspect", "-f", "{{.State.Health.Status}}", container(service)).trim() === "healthy", 60_000, `${service} is healthy`);
-  },
+  ...outside,
+  healthy: (service: string) => eventually(async () => outside.isHealthy(service), 60_000, `${service} is healthy`),
 };
 
 export const TROWEL = 1;
 
-/** Runs a statement as the superuser, in the app's database. */
-export const sql = (statement: string) => docker("exec", container("postgres"), "psql", "-U", "postgres", "-d", "thistlewick", "-Atc", statement).trim();
-
-/** How often the product page was read from Postgres since it started, whoever asked. */
-export const queries = () =>
-  Number(sql("SELECT coalesce(sum(calls), 0) FROM pg_stat_statements WHERE query LIKE '%/* product-page */%' AND query NOT LIKE '%pg_stat_statements%'"));
-
 export const notes = () => Number(sql("SELECT count(*) FROM pending_refreshes"));
-
-export const redis = (...command: string[]) => docker("exec", container("redis"), "redis-cli", ...command).trim();
 
 export interface Copy {
   copy: number;
@@ -136,19 +117,6 @@ export async function tally(page: Page, api: Api, run: string, seconds = 30): Pr
   await expect(page.getByTestId("older")).toHaveText(String(t.olderThanConfirmed));
   console.log(`  ${t.answered} answered: ${JSON.stringify(t.told)}, copies ${JSON.stringify(t.copies)}, reviews ${t.reviewsConfirmed}, older ${t.olderThanConfirmed}${Object.keys(t.errors).length ? `, ${JSON.stringify(t.errors)}` : ""}`);
   return t;
-}
-
-/** One value of the app's Prometheus endpoint, summed over its labels. */
-export async function metric(name: string): Promise<number> {
-  const text = await (await fetch("http://localhost:31150/actuator/prometheus")).text();
-  const lines = text.split("\n").filter((l) => l.startsWith(`${name}{`) || l.startsWith(`${name} `));
-  expect(lines.length, `the metric ${name} is there`).toBeGreaterThan(0);
-  return lines.reduce((sum, l) => sum + Number(l.split(" ").pop()), 0);
-}
-
-export async function probe(group: "liveness" | "readiness" | "traffic"): Promise<"UP" | "DOWN"> {
-  const answer = await fetch(`http://localhost:31150/actuator/health/${group}`).catch(() => null);
-  return answer?.ok ? "UP" : "DOWN";
 }
 
 export const ready = async () => (await probe("readiness")) === "UP";

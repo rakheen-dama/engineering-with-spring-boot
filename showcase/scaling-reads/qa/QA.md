@@ -1,5 +1,115 @@
 # QA summary: scaling-reads (Thistlewick)
 
+## Run 3: k3d, independent
+
+**Run:** 2027-01-01, 10:16 to 13:01 UTC, k3d cluster `showcase`, commit `5c9e2d8e`, images built from it, after `deploy/k3d.sh reset` and `up --no-build` (66 s). By an agent
+that built, reviewed and fixed none of it. Everything in `qa/reports/2027-01-01-1017-k3d/` (local, not committed): videos and traces of the full run, `observer/`, and `qa/` with the output of every check below.
+
+**8 of 8 journeys pass in one run (3.5 min, no retries). No blocker, no major finding, 4 minor.** After the full run J6 and J7 passed five times each on their own. **J3 failed once in its eight runs on one pod** (m1).
+Nobody was given a page older than an answered change.
+
+**Scope.** On 2027-01-01 the user cut the Kubernetes pass down to "the app deploys and works". The checks below had been run by then; nothing was repeated or looked into further after that. What that leaves open is under "Not checked".
+
+**Conditions.** The laptop was shared. Other programs took part of the CPU even during the quiet runs, and from about 12:07 to 12:27 UTC it was so short of CPU that one app took 111 s to start instead of 4. Times are this laptop's, and some are worse than they need be.
+
+### Journeys (10:19:08–10:22:41 UTC)
+
+| | Result | Key numbers |
+|---|---|---|
+| J1 browse and read | ✅ 4.7 s | |
+| J2 a review shows up at once | ✅ 5.2 s | |
+| J3 a hot page expires | ✅ 60.5 s | 300 answers: 1 rebuilt, 88 waited, 211 from the cache; again: 300 from the cache |
+| J4 spread over the copies | ✅ 11.4 s | 2,000 `HMGET`s on 8 keys, 237 to 276 each |
+| J5 reviews while reading | ✅ 21.5 s | 4,000 reads, 21 queries, 20 reviews, 0 older |
+| J6 Redis dies, then freezes | ✅ 73.0 s | 12,000 answers, no error, no `busy`; from the cache again 0.5 s after it was healthy; the note gone after 0.3 s |
+| J7 the app is killed | ✅ 24.7 s | first page 12 s after the one before the kill; 1 query of the dead app, 1 of the new one |
+| J8 Postgres goes away | ✅ 7.4 s | |
+
+Five times each on their own, all passed: **J6 step 5**, the note gone 0.18, 0.24, 0.34, 1.00 and 1.04 s after the thaw (limit 5 s); **J7 step 2**, the first page 12, 12, 13, 13 and 14 s after the one before the kill (limit 50 s).
+
+### Findings
+
+- *Status: m1's README limit is widened, m2's trap is in the runbook, m3's sentence is corrected; m4 and the observer's four are left, by decision.*
+- **m1 (minor). A big crowd often makes a healthy cache count as away, at any time, not only in the first second after a start.** The README's known limit is too narrow. A product nobody has cached should cost one query:
+
+  | People at once, one pod | The pod | Crowds that cost more than 1 query | Queries |
+  |---|---|---|---|
+  | 1,000, Gateway | just started (6–8 s) | **6 of 6** | 17 to 85 |
+  | | 4 to 9 minutes old, never had a crowd | **3 of 3** | 116, 118, 159 |
+  | | had crowds, then 8 quiet minutes | 1 of 1 | 43 |
+  | | just started, then 3,000 gentle reads | 2 of 3 | 45, 40 |
+  | | seconds after another crowd | 1 of 6 | 69 |
+  | 300, visitors | just started; 9 to 10 minutes old; warm | 0 of 3; 0 of 2; 0 of 4 | 1 each |
+
+  Two pods, just started: 2 of 2 with 1,000 (55, 42), 1 of 2 with 300 (7); warm: 0 of 4. **J3:** on one pod 7 of 8 passed; the eighth, on a pod a minute and a half old, had 8 rebuilds in step 3 instead of 0. On two pods that had just started,
+  which isn't the journey's set-up, it failed 3 of 3 (2, 2 and 6 rebuilds).
+  *Harm:* more queries, one after the other. Everybody got the right page or the app's own `busy`, within 2 s.
+  *What happens:* in every bad crowd of 1,000 the log says `Redis is away (RedisCommandTimeoutException: Command timed out after 200 millisecond(s))`, and pages come from Postgres until the next look, up to a second later. Valkey was not slow: 2.7 µs per `HMGET`
+  on average, nothing in its slow log. In the traces of the crowd that cost 159, the first `HMGET` went out after 45 ms and had no answer 239 ms later, and neither had the others sent in that time. So the answers wait inside the app.
+  *Probable causes, not proven by changing them:* (1) all commands share one connection and one client thread, which used 140 to 210 ms of CPU in such a crowd and waited 50 to 210 ms more for a CPU, while code that isn't compiled yet
+  keeps all CPUs busy; (2) on a warm pod, the collector: the bad warm crowd had 178 ms of pauses, 98 of them one full collection of the 256 MB heap. Tracing isn't it: crowds nobody traced cost 17 and 75.
+  *J3's helper* (it takes "the cache is away" for "expired") was not the reason in any failure: the waits before the crowds fit the pages' age.
+  Reproduce: `QA_ENV=k3d node exploratory/k3d-crowds.mjs started 1000 3 gateway`.
+- **m2 (minor). After `kubectl scale` to 2, Helm refuses to upgrade or roll back.** `conflict with "kubectl" with subresource "scale" … .spec.replicas` (Helm 4.3.3): the runbook's `helm upgrade` and `helm rollback`, and `k3d.sh up`, which ends with an
+  error. The app goes on as it was. Seen 10 of 11 times; why one upgrade went through isn't known. After a scale to 0 it worked (2 of 2). `--force-conflicts` gets past it. The runbook's restore ends with exactly such a scale. In production the HPA is on and the chart
+  sets no number of pods, so it shouldn't happen there (read in the chart, not tried).
+- **m3 (minor, documentation). One of two pods killed: through the Gateway people do get errors for about a second.** 81 of 2,503 reads and 52 of 3,811 (two kills) were Envoy's bare 503, for 1.1 and 0.5 s. `DEPLOYMENT.md` says "without an error";
+  that was measured with the visitors, who don't pass the Gateway. Nothing answered was lost.
+- **m4 (minor). With a single pod, `kubectl delete pod` left 23 readers waiting for 10 s** before Envoy's bare 503 (seen once, tried once). Production has two pods or more.
+
+### What held
+
+**The promise, against my own record.** `exploratory/k3d-truth.mjs` writes down every change with the moment it was answered and every read with the moment it began, through the Gateway and at each pod by name. Afterwards it compares version, price and
+stars with its own books, and every answered change with Postgres. 46 runs: **503,085 pages and 79,970 answered changes: 0 older, 0 lost, 0 doubled, 0 of another product.** After "may take a few seconds" the last older page at the other pod came 0.63 s later (3 s allowed), at the
+same pod never. **Corrected after the review of #93:** in 19 of the 46 runs some changes were refused or got no answer, and the script then left out the price (not the version, not the stars) for the products concerned. *Would it notice?* An old page put back into the cache by hand was seen 6 times, and a review deleted by hand was missed at once.
+
+| Trouble, under 42 readers and writers | Times | What happened |
+|---|---|---|
+| Two pods, no trouble | 1 | both answered about half |
+| Rolling restart, upgrade, rollback | 12 (6 with two pods; two more rollbacks, which Helm refused (m2), aren't counted here, but are among the 46 runs) | every answer through the Gateway was the app's. Longest time without a page 0.2 to 2.6 s, while the new pod was cold; 5 changes were told `busy` |
+| App pod SIGKILLed (137) | 2 of two pods, 2 of one | see m3; with one pod away for 9 and 25 s, the second time so soon after the first that Kubernetes waited |
+| Cache SIGKILLed (137) | 4 | no error; used again after 2.2 to 5.3 s, once 14.7 s (a second kill within a minute) |
+| Postgres SIGKILLed (137) | 3 | 503 `database-unavailable` for what wasn't cached; back after 1.8 to 11.8 s |
+| `kubectl delete pod`, with and without `--force` | 12: cache, app, Postgres, with one and two pods | the same. With Postgres' pod gone by force some waited up to 6.0 s for their 503 |
+| Out of memory (`OOMKilled`) | cache 2, Postgres 2 | the same; back after 1.2 and 15.6 s, 3.0 and 28.4 s |
+
+- **More than 1,024 at once on two pods** (1,100, 1,600, 2,000 and 3,000, cached and not, twice): every answer that came was the app's, a page or `busy`; none was Envoy's. Once, with 3,000, 434 connections timed out without any answer; where isn't known. One pod, 1,100 and 1,600: all the app's.
+- **Network policies:** the app's script 52 of 52, twice. My own 58 of 58: pods in the Gateway's, the operator's and Jaeger's namespaces, pods elsewhere that carry the app's or the Gateway's labels, the stores by pod address, the kubelet, DNS to the internet over UDP. Each closed address was opened by somebody who may.
+- **Runbook, as written:** empty the cache (five times under load), rotate both passwords (twice each, no error, nothing older), restore the database (twice; without emptying the cache the undone price came back, as it warns), an app that starts without Postgres (ready 18 s after it was back), rollback (but m2).
+- **Books at the end:** 2,383 products and 63,681 reviews, no open note; one summary differs, the one whose review I had deleted by hand. No password in a log. No mixed-up answer, and no container out of memory but for the four on purpose.
+
+**Memory, highest seen in 2¾ hours** (working set, every 3 s or so): app **506 MiB** of 640 (with 3,000 at once), visitors 299 of 384, Postgres 268 of 512, Valkey 24 of 128.
+
+### Not checked
+- **Left out after the user's decision:** m1's causes tried out (a bigger heap, more connections, a longer limit, a warm-up before "ready"), more crowds on quiet pods, the unexplained upgrade of m2 and the 434 connections, and the rollouts again on a laptop that isn't starved.
+- The app itself out of memory; long freezes of a store under my own record (J6 and J7 freeze for seconds); two pods and J4 to J8; the UI beyond the journeys; the exploratory scripts of earlier runs, but for the network policies.
+- More than one node, the HPA, the production values.
+
+### Observer
+
+Another agent, from the full run's folder only (`observer.md` there). **No blocker, no major, four minor:**
+- **While Postgres is away, each look at the health logs a stack trace of about 11 KB,** and every open page looks every 2 s. Two in J8's 5 s. The same on compose.
+- **A shopper's name is in the traces,** because it is part of the path (`/reviews/alice`). Not in the logs.
+- **`/copies` still asks the cache while it is away:** 7 of 21 calls took 233 to 296 ms. No product page did.
+- **Documentation:** about half of J7's "12 s without the app" is the journey's way of killing (5.5 s until a new pod is asked for); the app itself needs about 5 s.
+
+Otherwise: no error line from the app, the visitors or Valkey; no container restarted; three failed traces, all J8's 503s; no password in logs, events or the traces read.
+
+## After the review of #93: what the k3d scripts could let pass
+
+2027-01-01, by an agent that fixed them. CodeRabbit's points about the scripts were true. Each was held against the recorded output of run 3; the big runs weren't repeated.
+
+| Script | What it could let pass | Run 3 |
+|---|---|---|
+| `k3d-trouble.mjs` | a command that failed: a rollback Helm refused was followed by "ok" | happened twice, with two pods. Run 3 had seen it (m2), didn't count them, and did two real ones instead |
+| `k3d-truth.mjs` | a wrong price, once any change of that product had failed; a run in which every change failed | the first in 19 of 46 runs: corrected above. The second never: every run has at least 410 answered changes |
+| `k3d-rollout.mjs` | with two pods, an upgrade or a rollback that ends with one; it could wait for ever | not used in run 3. The builder's run in `DEPLOYMENT.md` has no output left to look at; a refused command did stop this script |
+| `k3d-crowds.mjs` | nothing, but with two pods it added up their longest times | the sums are in the local files only, no number here comes from them |
+| `cached-crowd.mjs`, `many-products.mjs`, `inputs.mjs`, the app's log | with two pods, what only one of them says | not used in run 3 |
+| `support/`: freeze, kill, health, `MONITOR` | a container left frozen after an error, a pod that doesn't run, an end that is waited for without limit | nothing: one pod, no error, and J4's count was complete (2,000 of 2,000) |
+
+Afterwards, on a fresh install with one pod: J1, J2, J4 and J8 pass, each corrected script ran once in a short form and passed, and the cache was frozen and killed once through the helpers. Not run again: two pods, and the out-of-memory part of `k3d-trouble.mjs`.
+
 ## Review round: checks that could say "ok" for nothing
 
 **Run:** 2026-12-18, local, 17:14–18:36 UTC, after a fresh `run.sh reset`, done by the builder. **8 of 8 journeys pass (3.4 min).** CodeRabbit read run 2's
