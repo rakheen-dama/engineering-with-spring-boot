@@ -71,7 +71,7 @@ apps:
     lesson_services: [gateway, view-ingest, counter-service, topk-service]
     lesson_infra: [kafka, redis, timescaledb, jaeger]
     ui_idea: "Live board per window with an honest freshness line; closed sheets; counting room; the libraries' desks as a stand-in that compares the books"
-    status: deploy-plan                      # first pass done 2027-01-01: 8/8 on Compose (qa/QA.md); k3d, Helm and DEPLOYMENT.md come in the second pass
+    status: done                             # 2027-01-01: 8/8 on Compose; deployed on k3d, J1, J2 and J4 there (qa/QA.md)
     approved_at: 2026-12-31
     may_commit: true
     source_commit: 4cd73ef6

@@ -1,5 +1,60 @@
 # QA summary: top-k (Dueslip)
 
+## Run on k3d, with a review of the charts, independent
+
+**Run:** 2027-01-01 (15:35 to 15:56 UTC), k3d cluster `showcase`, branch `showcase/top-k-k3d` at `5f32f5f9`, the images that were there (`up --no-build`), one pod of each service. By an agent that built none of it. Other sessions used the laptop, too (load average 105 when the journeys began).
+Report folder: `qa/reports/2027-01-01-1740-k3d/` (the journeys' report, `look/`, `logs/`; local, not committed).
+
+**The app deploys and works: J1, J2 and J4 pass (3 of 3, once). 1 blocker: Kafka keeps nothing when its pod is replaced. 3 minor.**
+
+| What | Result |
+|---|---|
+| `k3d.sh reset`, then `up --no-build` | 166 s together; all pods ready, no restart |
+| J1, J2, J4 (15:40:34 to 15:44:12) | ✅ 28.4 s, 22.7 s, 2.7 min. J3 and J5 to J8 skipped, by decision. In J1 three requests were sent again (503), and every loan was counted |
+| `audit.ts`, right after | nothing wrong; 2,605 titles, each on one shard |
+| `k3d-network-policy.sh` | 117 connections, 0 wrong |
+| `qa-handing-in.ts`, without load | 134 titles exact; its only complaint is m4 of run 1 (a query string in the traces), known and left |
+| The page: board, counting room, desks, light and dark at 1440×900 | no error in the console, no failed request; four of the six pictures were looked at |
+| `helm upgrade` (`verify-full`, the CA mounted), then `helm rollback` | 31 s and 38 s; `live` with the same 337,951 loans after both; all 21 database connections used TLS |
+| The runbook's *Stop counting*, and *Restore*'s steps around the restore: scale to 0, wait, `HGET`, `setval`, `h upgrade --force-conflicts` | work; the board went on from the next revision. The restore itself wasn't tried |
+| **`kubectl rollout restart statefulset/kafka`**, with 20 loans a second | ❌ **B1** |
+| `k3d.sh down` / `reset` | 16 s / 23 s; no pod, volume, Secret or release left, then no namespace |
+
+Memory right after the journeys (`kubectl top`): 1.9 GiB. Kafka 424 MiB, loan-counter 299, gateway 272, loan-ingest 263, top-titles 246, desks 223, Postgres 211, Valkey 14.
+
+**After the review (the coordinator, 15:59 to 16:14 UTC), all of this with the corrected charts on a fresh install:** B1 is fixed as proposed, and m1 to m3 are corrected in `DEPLOYMENT.md`. J1, J2 and J4 pass again (3 of 3 in 3.1 min, no request sent again). Then Kafka's pod was replaced while 20 loans
+a second came in: the topic kept its id, `incomplete: false`, no gap, and the desks' own books agree with the board, 309,381 handed in and 309,381 counted; the audit finds nothing wrong, before and after. 117 connections, 0 wrong, with a stricter check of loan-counter's address (#95).
+The restore's step with the revisions, now with a million added in case the cache was behind (#95), was tried without a restore: the board went on `live` from 1,000,269. Reports: `qa/reports/2027-01-01-final-k3d/` (local).
+
+### Findings
+
+**Blocker**
+
+- **B1 (fixed). Kafka's data isn't on its volume: a replaced pod starts empty, and every figure says `incomplete` for good.** `deploy/helm/top-k-data/templates/kafka.yaml:101` mounts the volume at `/var/lib/kafka`, but the image declares `/var/lib/kafka/data` a volume of its own, so containerd puts a throwaway directory over exactly the place where Kafka writes.
+  In the pod `/proc/mounts` has both; `crictl inspect` shows the source `…/containers/<container id>/volumes/…`; and `data/` on the claim is empty while Kafka runs.
+  Seen 1 of 1: after the restart `loans` had a new topic id, its offsets began at 0, each of the four shards had a gap `topic-recreated`, and the board said `incomplete: true`. The 1,936 loans of those two minutes were counted; any that were answered and not yet counted would be lost.
+  The directory belongs to the container, so a container that is started again should lose it, too: a crash, or a stopped and started cluster or laptop (not tried).
+  **Smallest fix:** `mountPath: /var/lib/kafka/data`, as compose has it. Tried with a copy of the chart on a fresh install, same restart, same load: topic ids and offsets stayed, no gap, `incomplete: false`, and 1,978 of 1,978 loans counted. An existing install needs a `reset` with it.
+
+**Minor**
+
+- **m1. The restore in the runbook can't be followed as written** (`deploy/DEPLOYMENT.md:284`). It stops the only service that writes to the shards, and says what brings it back. But "restore into a new cluster" has neither a manifest (`bootstrap.recovery`) nor a link to one, and `HGET` and `setval` don't say where and as whom. What worked here:
+  `k exec deploy/valkey -- sh -c "REDISCLI_AUTH=<password> valkey-cli --user titles HGET top:board:ever revision"` and `k exec <primary> -c postgres -- psql -U postgres -d loans_0 -c "SELECT setval('snapshot_revision', <that>)"`. In production the cache lets in only who its policy names. *Start over* (line 287) has commands for k3d only.
+- **m2. "Helm refuses the next upgrade over `.spec.replicas`" didn't happen** (`deploy/DEPLOYMENT.md:277`, `:281`). After `k scale deployment/loan-counter --replicas=0` a plain `h upgrade` brought the pod back, 2 of 2 (Helm 4.3.3). `--force-conflicts` does no harm; say "if Helm refuses".
+- **m3. The licence `apache` (`deploy/DEPLOYMENT.md:79`): one error per shard, but not "every few hours" from the start.** All four came within 2 s of the install, and the next try was set for 58 minutes later; how it goes on wasn't waited for. It doesn't matter: the job only clears the history of jobs, there is no other that does anything, and the app uses none.
+
+### Looked at, and fine
+
+- **The database image:** the key in the repository is byte for byte the one Timescale publishes, with the fingerprint in the Dockerfile; both packages are pinned.
+- **loan-ingest's number:** the pod has the label `apps.kubernetes.io/pod-index: 0`, and Kafka lists `loan-ingest-0-0` to `-15`, also after an upgrade and a rollback.
+- **Rendering:** both values files lint, 24 and 25 resources, 16 in the data chart. The metrics and labels of the alerts are the running app's.
+- **`qa/`:** no journey, limit or contract was changed. `qa-handing-in` expects 202 for five odd paths on k3d, because Envoy makes them plain; DEPLOYMENT.md says so.
+- **Logs:** no secret in any of them. Services: one line each when something they need wasn't there yet. Kafka: 33 `OutOfOrderSequenceException`s while the desks handed in their first loans (run 1 saw the same on compose). Postgres: the licence, and three conflicts of CloudNativePG's that it tried again. No pod restarted; the events are probes during starts.
+
+### Not tried
+
+Two pods of anything, kills, freezes, load, a failover, a restore, the production values: by decision. Stopping and starting the cluster with the app on it. `up` over an install, and `up --replace`, were only read.
+
 ## Run 1: local, independent
 
 **Run:** 2027-01-01 (01:57 to 04:51 UTC), local (Docker Compose), branch `showcase/top-k` at `cb22a44a`, after `run.sh reset` and `run.sh up` with the five images built anew. By an agent that built, reviewed and integrated none of the app. Everything ran alone on the machine (`quiet.sh`). Report folder:

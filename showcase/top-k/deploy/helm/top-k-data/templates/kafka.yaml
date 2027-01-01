@@ -98,7 +98,8 @@ spec:
             readOnlyRootFilesystem: true
             capabilities: { drop: [ALL] }
           volumeMounts:
-            - { name: data, mountPath: /var/lib/kafka }
+            # Exactly here: the image declares this folder a volume of its own, which would lie over a mount one level up, and go with the container.
+            - { name: data, mountPath: /var/lib/kafka/data }
             - { name: config, mountPath: /opt/kafka/config }   # the start writes the settings there
             - { name: tmp, mountPath: /tmp }
       volumes:

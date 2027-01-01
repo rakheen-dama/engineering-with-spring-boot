@@ -78,8 +78,9 @@ for job in $(jobs -p); do wait "$job" || broken=$((broken + 1)); done
 pod=$(kc get pods -l app.kubernetes.io/name=gateway -o jsonpath='{.items[0].metadata.name}')
 if kc get --raw "/api/v1/namespaces/showcase-top-k/pods/$pod:8081/proxy/actuator/health/liveness" >/dev/null; then r=open; else r=blocked; fi
 echo "$r open the API server -> gateway:8081" >"$results/node"
-# Nor does anybody call loan-counter: whatever answers, it is the service, so somebody is behind that address.
-if kc get --raw "/api/v1/namespaces/showcase-top-k/services/loan-counter:8080/proxy/" 2>&1 | grep -qi "refused\|timeout\|unavailable\|dial"; then r=blocked; else r=open; fi
+# Nor does anybody call loan-counter. It has no page there, so its own "not found" is the answer that shows somebody is behind that address.
+said=$(kc get --raw "/api/v1/namespaces/showcase-top-k/services/loan-counter:8080/proxy/" 2>&1 || true)
+case $said in *NotFound* | *"could not find the requested resource"*) r=open ;; *) r=blocked ;; esac
 echo "$r open the API server -> loan-counter:8080" >>"$results/node"
 if curl -fsS --max-time 5 --resolve top-k.localhost:38080:127.0.0.1 http://top-k.localhost:38080/api/meta >/dev/null; then r=open; else r=blocked; fi
 echo "$r open the Gateway -> gateway:8080" >>"$results/node"
