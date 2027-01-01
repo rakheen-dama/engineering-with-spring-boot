@@ -1,0 +1,216 @@
+# Defaults shared by every environment. ../../values-local.yaml (k3d) and ../../values-production.yaml (documented,
+# never installed) override what differs. The defaults are production's where the two disagree.
+
+environment: production            # SHOWCASE_ENV: the badge in the UI's top bar
+
+image:
+  registry: ""                     # empty: the images imported into k3d (showcase-uber/<service>)
+  repository: showcase-uber        # <registry>/<repository>/<service>:<tag>
+  tag: latest
+  pullPolicy: IfNotPresent
+
+# The route from the cluster's Gateway (Gateway API) to the gateway service.
+route:
+  hostname: kerbline.example.com
+  parentRef: { name: showcase, namespace: envoy-gateway-system }
+  requestTimeout: 45s              # longer than the gateway service's own limits (a body 15 s, an exchange 30 s): its answer comes first
+  # Only with Envoy Gateway: how long it keeps an unused connection to a gateway pod. Must be less than the pod's own 60 s, or a request
+  # can meet a connection that is just being closed, and Envoy answers it with a bare 503.
+  envoyIdleTimeout: ""
+
+# The people switcher, a stand-in for a sign-in: with it whoever can open the page can act as anyone; without it every call that needs
+# a person is 401. It also opens the city's buttons and the drivers' push stream. Needs city.enabled.
+demo: false
+apiDocs: false                     # OpenAPI and Swagger UI
+jaegerUrl: ""                      # where the UI's trace links go
+temporalUiUrl: ""                  # and its links to a search's history; empty: none
+lessonUrl: https://github.com/rakheen-dama/engineering-with-spring-boot/tree/main/system-designs/uber
+
+observability:
+  otlpTracesEndpoint: http://otel-collector.observability:4318/v1/traces
+  otlpPort: 4318                   # the endpoint's port: what the NetworkPolicies allow
+  tracingSampling: "0.1"
+  logFormat: ecs                   # JSON lines with the trace id
+
+# Existing Secrets. Locally the uber-data chart makes them; in production an external secrets manager does.
+#   <prefix>db-ride                keys username, password
+#   <prefix>callers, cache         keys named after the environment variables (secretEnv under `services` says who reads which)
+secrets:
+  prefix: kerbline-
+
+# ride-service's database. Temporal has its own two, which are its own release's affair.
+database:
+  host: postgres.example.internal
+  port: 5432                       # also what the NetworkPolicies allow
+  # Appended to the JDBC URL. Over TLS name the CA too: sslmode=verify-full&sslrootcert=/etc/kerbline/db-ca/ca.pem.
+  # sslmode=require encrypts, but takes any server's certificate.
+  jdbcParams: ""
+  # An existing ConfigMap with the CA's certificates (PEM) under the key ca.pem, mounted read-only at /etc/kerbline/db-ca.
+  caConfigMap: ""
+  # The chart refuses to render unless
+  #   (most pods + rollout.maxSurge + as many that are leaving) x databasePool + reservedConnections <= maxConnections
+  # maxConnections states what this chart may use of the server's max_connections; it doesn't set it (DEPLOYMENT.md, "Scaling").
+  maxConnections: 200
+  reservedConnections: 20          # the migrations' own, superuser slots, the operator or provider, monitoring, somebody's psql
+
+kafka:
+  bootstrapServers: kafka.example.internal:9092
+  port: 9092                       # the brokers' port in bootstrapServers: what the NetworkPolicies allow
+  # uber.ride-requests, uber.ride-updates and uber.drivers are made outside the app (Strimzi KafkaTopic, Terraform)
+  manageTopics: true
+  replicationFactor: 3             # of the topics, if the services make them
+  # PLAINTEXT on k3d; SASL_SSL with SCRAM on a managed cluster, whose certificate and name the client checks by default.
+  # jaasSecret names an existing Secret whose key sasl.jaas.config holds the SCRAM login line.
+  security:
+    protocol: PLAINTEXT
+    saslMechanism: ""
+    jaasSecret: ""
+
+# Where every driver is: the shards, IN THIS ORDER FOR EVER. Which server a region is on is worked out from its place in the list.
+cache:
+  nodes: []                        # host:port
+  port: 6379                       # the same one: what the NetworkPolicies allow
+  tls: false                       # true: the servers' certificates and their names are checked
+
+# The Temporal server with the searches. matching-service can name an address and a namespace, but no certificate and no key.
+temporal:
+  address: temporal-frontend:7233
+  port: 7233
+  namespace: kerbline
+
+# The stand-in for everybody outside (the other drivers' phones, a crowd of riders, the maps and the push provider): on for the local
+# showcase, never in production. Without it partners.url is required: what answers /maps and /push as the city does
+# (contracts/openapi/internal-api.yaml). Nothing like it exists yet.
+city:
+  enabled: false
+partners:
+  url: ""
+  port: 443
+
+rollout:
+  maxSurge: 1                      # extra pods of a service while a new version rolls out
+# A pod that is stopped goes on serving this long before it begins to shut down: the time it takes until every node and the
+# Gateway have stopped sending it requests. Not for matching-service, which nobody calls, nor for the stand-in, which is stopped first.
+preStopSeconds: 5
+
+podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile: { type: RuntimeDefault }
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true     # Tomcat's work files, and the native libraries of H3 and Netty, go to the /tmp emptyDir
+  capabilities: { drop: [ALL] }
+
+# One entry per workload.
+#   port, managementPort    every actuator is on a port of its own, so no route reaches it. No port: it has no API
+#   calls                   the services it calls: the NetworkPolicies of both ends are made from this. The stand-in drops out
+#                           when it isn't installed
+#   callsPartners           asks for maps or sends pushes, whoever answers
+#   readiness               the health group that decides about traffic (configmaps.yaml)
+#   database, databasePool  its database; connections per pod
+#   kafka, cache, temporal  what else it uses
+#   secretEnv               Secret suffix -> the variables read from it (the keys have the same names)
+#   standInSecretEnv        the same, only with city.enabled
+#   terminationGracePeriodSeconds   preStopSeconds, the service's own shutdown, and some to spare
+#   resources               a CPU request and no CPU limit: a limit of one CPU throttled payment-system's services in up to 26% of
+#                           the periods (its DEPLOYMENT.md), and matching-service needs two to start quickly (PLAN.md, gap 15)
+#   javaToolOptions         sizes every JVM region, so that Paketo's memory calculator fits the limit (as in compose)
+services:
+  gateway:
+    replicas: 2
+    port: 8080
+    managementPort: 8081
+    calls: [ride-service, location-service, city]
+    readiness: traffic
+    secretEnv:
+      callers: [GATEWAY_TO_RIDE_TOKEN, GATEWAY_TO_LOCATION_TOKEN]
+    standInSecretEnv:
+      callers: [GATEWAY_TO_CITY_TOKEN]
+    # Up to 150 requests of each pod may be at one service, which takes 200 per pod: 3 x 150 fit three pods of ride- and of
+    # location-service, with 150 left for matching-service.
+    autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 3, cpu: 70 }
+    terminationGracePeriodSeconds: 45   # 5 + 26
+    resources:
+      requests: { cpu: 250m, memory: 512Mi }
+      limits: { memory: 512Mi }
+    javaToolOptions: -Xmx256m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=48m -Xss512k
+  ride-service:
+    replicas: 3
+    port: 8080
+    managementPort: 8081
+    calls: [location-service, city]
+    callsPartners: true            # the maps
+    readiness: traffic
+    database: rides
+    databaseUser: ride
+    databasePool: 10
+    kafka: true
+    secretEnv:
+      callers: [GATEWAY_TO_RIDE_TOKEN, MATCHING_TO_RIDE_TOKEN, RIDE_TO_LOCATION_TOKEN, RIDE_TO_CITY_TOKEN]
+    autoscaling: { enabled: true, minReplicas: 3, maxReplicas: 4, cpu: 70 }
+    terminationGracePeriodSeconds: 30   # 5 + 10 for each of its shutdown phases that has something to do
+    resources:
+      requests: { cpu: 250m, memory: 512Mi }
+      limits: { memory: 512Mi }
+    javaToolOptions: -Xmx224m -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=48m -Xss512k
+  location-service:
+    replicas: 3
+    port: 8080
+    managementPort: 8081
+    calls: []
+    readiness: traffic
+    kafka: true
+    cache: true
+    secretEnv:
+      callers: [GATEWAY_TO_LOCATION_TOKEN, RIDE_TO_LOCATION_TOKEN, MATCHING_TO_LOCATION_TOKEN]
+      cache: [LOCATION_REDIS_PASSWORD]
+    autoscaling: { enabled: true, minReplicas: 3, maxReplicas: 4, cpu: 70 }
+    terminationGracePeriodSeconds: 30
+    resources:
+      requests: { cpu: 250m, memory: 448Mi }
+      limits: { memory: 448Mi }
+    javaToolOptions: -Xmx192m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=48m -Xss512k --enable-native-access=ALL-UNNAMED   # H3 is a native library
+  matching-service:
+    replicas: 2                    # no HPA: it waits for answers, which CPU doesn't show. Four partitions: more than four pods don't help
+    managementPort: 8081           # nobody calls it: only its actuator listens
+    calls: [ride-service, location-service, city]
+    callsPartners: true            # the push provider
+    readiness: readiness           # its own, with Temporal: a rollout waits until the new pod's workers are there
+    kafka: true
+    temporal: true
+    secretEnv:
+      callers: [MATCHING_TO_RIDE_TOKEN, MATCHING_TO_LOCATION_TOKEN, MATCHING_TO_CITY_TOKEN]
+    terminationGracePeriodSeconds: 40   # its listeners stop first, then its workers, 10 s each
+    resources:
+      requests: { cpu: 250m, memory: 640Mi }
+      limits: { memory: 640Mi }    # compose: 576m, of which load took 418. Here what goes over the limit is killed
+    javaToolOptions: -Xmx256m -XX:MaxMetaspaceSize=144m -XX:ReservedCodeCacheSize=64m -Xss512k --enable-native-access=ALL-UNNAMED   # Netty, in Temporal's client
+  city:
+    standIn: true
+    replicas: 1                    # its drivers, its crowd and its switches are in its memory: a second pod would be a second city
+    port: 8080
+    managementPort: 8081
+    calls: [gateway]
+    readiness: traffic
+    secretEnv:
+      callers: [GATEWAY_TO_CITY_TOKEN, RIDE_TO_CITY_TOKEN, MATCHING_TO_CITY_TOKEN]
+    terminationGracePeriodSeconds: 30
+    resources:
+      requests: { cpu: 100m, memory: 448Mi }
+      limits: { memory: 448Mi }
+    javaToolOptions: -Xmx160m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=48m -Xss512k
+
+networkPolicy:
+  enabled: true
+  # Where the Gateway's proxy runs: the only source allowed to call the gateway service from outside the namespace.
+  gatewayNamespace: envoy-gateway-system
+  # Peers of the data stores, Temporal, the partners and the trace collector (NetworkPolicyPeer lists). An empty list that is
+  # needed stops the rendering: Kubernetes would read it as "anywhere".
+  postgres: []
+  kafka: []
+  cache: []
+  temporal: []
+  partners: []                     # without the stand-in: the maps' and the push provider's addresses
+  metrics: []                      # who may scrape the actuators; empty: nobody
+  otlp:
+    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: observability } }

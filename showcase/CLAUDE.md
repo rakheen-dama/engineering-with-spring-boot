@@ -64,8 +64,12 @@ a React UI and a deployment plan. The lesson modules are the *story*; the showca
     pinned with the date checked) **Envoy Gateway** (the Gateway implementation, chosen by the pilot: a conformant
     implementation installed by its own chart, independent of the Traefik version k3s bundles; it brings the
     Gateway API CRDs), CloudNativePG, Strimzi (watching every namespace) and Jaeger (`manifests/jaeger.yaml`, OTLP at
-    `jaeger.observability:4318`, UI at `http://jaeger.localhost:38080`). ECK and Temporal are added by the first app
-    that needs them.
+    `jaeger.observability:4318`, UI at `http://jaeger.localhost:38080`). ECK is added by the first app
+    that needs it.
+  - `temporal.sh up <namespace> <the app's values> | down <namespace>`: **one Temporal per app that needs it,** in the app's namespace, with its
+    two databases in the app's own Postgres, so that `down` forgets the workflows and the other apps don't pay for it. Temporal's official chart
+    (pinned, its digest checked) with `temporal-values.yaml`, which every app shares; an app's own part is its `deploy/values-temporal.yaml`.
+    UI at `http://temporal.localhost:38080`. uber's `deploy/` is the example.
   - `manifests/gateway.yaml`: GatewayClass `envoy` and the one Gateway, `showcase` in `envoy-gateway-system`, port 80
     for `*.localhost`, routes from every namespace. Each app adds an `HTTPRoute` for `<id>.localhost`. Its
     `ClientTrafficPolicy` `showcase-clients` keeps escaped slashes (`%2F`) unchanged, so the app refuses them itself
@@ -242,7 +246,7 @@ For a new app to appear runnable it needs only those scripts and a catalogue ent
 | Kafka | Strimzi (`v1` API, KRaft) | Managed Kafka (MSK, Confluent), or Strimzi |
 | Search | ECK | Elastic Cloud, or ECK |
 | Object storage | The lesson's RustFS image | S3 / GCS / Azure Blob (same S3 API) |
-| Temporal | Temporal's Helm chart | Temporal Cloud, or self-hosted |
+| Temporal | Temporal's Helm chart, a server per app (`k3d/temporal.sh`) | Temporal Cloud, or self-hosted |
 | Traces | Jaeger | OpenTelemetry Collector to the team's tracing backend |
 
 - **Never use Bitnami charts or images,** and **never use ingress-nginx** (retired). Use

@@ -11,7 +11,8 @@
 #     on port 80 for *.localhost, reached at http://<host>.localhost:38080;
 #   - CloudNativePG (PostgreSQL clusters), Strimzi (Kafka, KRaft, v1 API);
 #   - Jaeger (OTLP at jaeger.observability:4318, UI at http://jaeger.localhost:38080).
-# ECK and Temporal are added here by the first app that needs them. Never Bitnami, never ingress-nginx.
+# ECK is added here by the first app that needs it. Temporal isn't here: it holds an app's data, so each app that needs it has a server
+# of its own in its own namespace, installed by temporal.sh. Never Bitnami, never ingress-nginx.
 #
 # Safety: every command names the context k3d-showcase; nothing is applied to any other cluster. Every chart comes
 # from an OCI registry, so no Helm repository (and no local repository list) is involved.

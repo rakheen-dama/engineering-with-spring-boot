@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 import { expect, test } from "@playwright/test";
 import { sameMoment } from "../support/api";
 import { driverHasTwoOffers, driverHasTwoRides, neverTwo, notSettled, overlaps, rideHasTwoOffers } from "../support/books";
+import { asContainers, inside, workload, WORKLOADS } from "../support/cluster";
 import { area, away, destinationOf, metresBetween, typed } from "../support/geo";
 import { cameBack, container, SERVICES, SETUP, unwell, type Container, type OfferRow, type RideRow } from "../support/infra";
 import { by, first, left } from "../support/wait";
@@ -68,6 +69,23 @@ test("containers: one that is missing, down, unhealthy, or came back by itself",
   expect(cameBack(all, all)).toEqual([]);
   expect(cameBack(all, but({ restarts: 1, startedAt: "b" }))[0]).toContain("crashed and came back");
   expect(cameBack(all, all.toSpliced(kafka, 1))[0]).toContain("is gone");
+});
+
+test("pods, in the words of compose: ready, not ready, crashing, on its way out, and somebody else's", () => {
+  const label = (name: string, more: Record<string, string> = {}) => ({ "app.kubernetes.io/name": name, ...more });
+  const pod = (labels: Record<string, string>, { ready = true, state = { running: { startedAt: "a" } } as object, restartCount = 0, ...metadata } = {}) =>
+    ({ metadata: { labels, ...metadata }, status: { phase: "Running", conditions: [{ type: "Ready", status: ready ? "True" : "False" }], containerStatuses: [{ state, restartCount }] } });
+  const seen = (...items: object[]) => asContainers(JSON.stringify({ items }));
+  expect(seen(pod(label("gateway")))).toEqual([{ name: "gateway", status: "running", health: "healthy", restarts: 0, startedAt: "a", exit: 0 }]);
+  expect(seen(pod(label("gateway"), { ready: false }))[0].health).toBe("unhealthy");
+  expect(seen(pod(label("city"), { ready: false, restartCount: 3, state: { waiting: { reason: "CrashLoopBackOff" } } }))[0]).toMatchObject({ status: "CrashLoopBackOff", restarts: 3 });
+  expect(seen(pod(label("gateway"), { deletionTimestamp: "now" } as object), pod(label("netcheck")), pod({}), pod(label("temporal", { "app.kubernetes.io/component": "database" })))).toEqual([]);
+  const stores = [{ "cnpg.io/cluster": "uber-pg", "app.kubernetes.io/name": "postgresql" }, label("kafka", { "strimzi.io/component-type": "kafka" }), label("entity-operator", { "strimzi.io/component-type": "entity-operator" }),
+    label("valkey", { "app.kubernetes.io/instance": "valkey-2" }), label("temporal", { "app.kubernetes.io/component": "history" })];
+  expect(stores.map(workload)).toEqual(["postgres", "kafka", "topic-operator", "redis-2", "temporal-history"]);
+  expect(new Set(WORKLOADS).size).toBe(WORKLOADS.length);
+  expect(inside("redis-3", ["id"]).join(" ")).toBe("--context k3d-showcase -n showcase-uber exec -i deployment/valkey-3 -c valkey -- id");
+  expect(inside("postgres", ["psql"]).join(" ")).toContain("exec -i service/uber-pg-rw -c postgres -- psql");
 });
 
 test("waiting ends at its deadline, and an answer that comes after it is none", async () => {

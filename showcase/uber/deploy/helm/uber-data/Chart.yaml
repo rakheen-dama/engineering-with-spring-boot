@@ -1,0 +1,10 @@
+apiVersion: v2
+name: uber-data
+description: >-
+  Local data stores for Kerbline (the uber showcase) on the k3d cluster: a CloudNativePG cluster with ride-service's database and the
+  Temporal server's two, a single-node Strimzi Kafka (KRaft) with the three topics, the network policies in front of them and of the
+  three caches, and every Secret the other releases read. Local only: in production these are managed services (the app chart's
+  values-production.yaml).
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

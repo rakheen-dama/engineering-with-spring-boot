@@ -1,0 +1,58 @@
+# The uber chart on the local k3d cluster (showcase/k3d), next to the releases uber-data, valkey-1 to -3 and temporal. ./k3d.sh up
+# installs all of them; DEPLOYMENT.md has the commands one by one.
+
+environment: k3d
+
+route:
+  hostname: uber.localhost             # http://uber.localhost:38080
+  envoyIdleTimeout: 30s
+
+demo: true
+apiDocs: true
+jaegerUrl: http://jaeger.localhost:38080
+temporalUiUrl: http://temporal.localhost:38080
+observability:
+  otlpTracesEndpoint: http://jaeger.observability:4318/v1/traces   # showcase/k3d/manifests/jaeger.yaml
+  tracingSampling: "1.0"
+
+database:
+  host: uber-pg-rw                     # the CloudNativePG cluster of the uber-data chart
+  maxConnections: 75                   # of its 180: Temporal's four and its Job for the tables may use 102 there
+
+kafka:
+  bootstrapServers: uber-kafka-bootstrap:9092
+  replicationFactor: 1                 # one broker
+
+cache:
+  nodes: ["valkey-1:6379", "valkey-2:6379", "valkey-3:6379"]   # in this order for ever
+
+city:
+  enabled: true
+
+# One pod each, no HPA.
+services:
+  gateway:
+    replicas: 1
+    autoscaling: { enabled: false }
+    resources: { requests: { cpu: 100m } }
+  ride-service:
+    replicas: 1
+    autoscaling: { enabled: false }
+    resources: { requests: { cpu: 100m } }
+  location-service:
+    replicas: 1
+    autoscaling: { enabled: false }
+    resources: { requests: { cpu: 100m } }
+  matching-service:
+    replicas: 1
+    resources: { requests: { cpu: 100m } }
+
+networkPolicy:
+  postgres:
+    - podSelector: { matchLabels: { cnpg.io/cluster: uber-pg } }
+  kafka:
+    - podSelector: { matchLabels: { strimzi.io/cluster: uber, strimzi.io/component-type: kafka } }
+  cache:
+    - podSelector: { matchLabels: { app.kubernetes.io/name: valkey } }
+  temporal:
+    - podSelector: { matchLabels: { app.kubernetes.io/name: temporal, app.kubernetes.io/component: frontend } }

@@ -1,0 +1,98 @@
+{{- /*
+Only the calls the architecture has, both ends made from the `calls` lists in values.yaml:
+  the Gateway's proxy -> gateway;  gateway -> ride-, location-service, the stand-in, and every actuator (its health view reads each
+  readiness group), of matching-service only that;  ride-service -> location-service, the maps;  matching-service -> ride-,
+  location-service, the push provider, Temporal;  the stand-in -> gateway, as anybody's phone
+  the metrics' scraper (networkPolicy.metrics) -> every actuator
+  each service -> Postgres, Kafka and the caches where it uses them;  everyone -> DNS, the trace collector
+Each pod is denied everything else, in and out.
+*/ -}}
+{{- if .Values.networkPolicy.enabled }}
+{{- $root := . }}
+{{- $v := .Values }}
+{{- $np := .Values.networkPolicy }}
+{{- range $name, $svc := .Values.services }}
+{{- if include "kerb.enabled" (dict "root" $root "name" $name) }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "kerb.labels" $root | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "kerb.selector" (dict "root" $root "name" $name) | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    {{- if eq $name "gateway" }}
+    - from:                              # the cluster's Gateway
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ $np.gatewayNamespace }} } }
+      ports: [{ port: http }]
+    {{- end }}
+    {{- with $np.metrics }}
+    - from:                              # whoever scrapes /actuator/prometheus
+        {{- toYaml . | nindent 8 }}
+      ports: [{ port: management }]
+    {{- end }}
+    {{- range $caller, $callerSvc := $v.services }}
+    {{- if and (has $name $callerSvc.calls) (include "kerb.enabled" (dict "root" $root "name" $caller)) }}
+    - from:
+        {{- include "kerb.pods" (dict "root" $root "name" $caller) | nindent 8 }}
+      ports: [{ port: http }{{ if eq $caller "gateway" }}, { port: management }{{ end }}]
+    {{- end }}
+    {{- end }}
+    {{- if not $svc.port }}
+    - from:                              # the gateway's health view
+        {{- include "kerb.pods" (dict "root" $root "name" "gateway") | nindent 8 }}
+      ports: [{ port: management }]
+    {{- end }}
+  egress:
+    - to:                                # DNS
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }
+          podSelector: { matchLabels: { k8s-app: kube-dns } }
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+    - to:                                # traces
+        {{- include "kerb.peers" (dict "name" "otlp" "peers" $np.otlp) | nindent 8 }}
+      ports: [{ port: {{ $v.observability.otlpPort }} }]
+    {{- if eq $name "gateway" }}
+    - to:                                # matching-service has no API: only its health
+        {{- include "kerb.pods" (dict "root" $root "name" "matching-service") | nindent 8 }}
+      ports: [{ port: management }]
+    {{- end }}
+    {{- range $target := $svc.calls }}
+    {{- if include "kerb.enabled" (dict "root" $root "name" $target) }}
+    - to:
+        {{- include "kerb.pods" (dict "root" $root "name" $target) | nindent 8 }}
+      ports: [{ port: http }{{ if eq $name "gateway" }}, { port: management }{{ end }}]
+    {{- end }}
+    {{- end }}
+    {{- if and $svc.callsPartners (not $v.city.enabled) }}
+    - to:                                # the real maps and push provider
+        {{- include "kerb.peers" (dict "name" "partners" "peers" $np.partners) | nindent 8 }}
+      ports: [{ port: {{ $v.partners.port }} }]
+    {{- end }}
+    {{- if $svc.database }}
+    - to:
+        {{- include "kerb.peers" (dict "name" "postgres" "peers" $np.postgres) | nindent 8 }}
+      ports: [{ port: {{ $v.database.port }} }]
+    {{- end }}
+    {{- if $svc.kafka }}
+    - to:
+        {{- include "kerb.peers" (dict "name" "kafka" "peers" $np.kafka) | nindent 8 }}
+      ports: [{ port: {{ $v.kafka.port }} }]
+    {{- end }}
+    {{- if $svc.cache }}
+    - to:
+        {{- include "kerb.peers" (dict "name" "cache" "peers" $np.cache) | nindent 8 }}
+      ports: [{ port: {{ $v.cache.port }} }]
+    {{- end }}
+    {{- if $svc.temporal }}
+    - to:
+        {{- include "kerb.peers" (dict "name" "temporal" "peers" $np.temporal) | nindent 8 }}
+      ports: [{ port: {{ $v.temporal.port }} }]
+    {{- end }}
+---
+{{- end }}
+{{- end }}
+{{- end }}

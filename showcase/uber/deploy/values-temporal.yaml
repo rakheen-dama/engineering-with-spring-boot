@@ -1,0 +1,31 @@
+# Kerbline's own part of its Temporal on k3d. Everything else is ../../k3d/temporal-values.yaml, and ../../k3d/temporal.sh installs it.
+# Local only: DEPLOYMENT.md, "Temporal", says what production needs.
+
+showcase:
+  postgres: { cnpg.io/cluster: uber-pg }
+  callers: [matching-service]
+
+server:
+  config:
+    persistence:
+      datastores:
+        default:
+          sql: { connectAddr: "uber-pg-rw:5432", existingSecret: kerbline-db-temporal }
+        visibility:
+          sql: { connectAddr: "uber-pg-rw:5432", existingSecret: kerbline-db-temporal }
+    namespaces:
+      namespace:
+        - { name: kerbline, retention: 24h }   # a finished search can be looked at for a day, as on Compose
+  # A server that starts without Postgres ends, and Kubernetes' pauses between two tries grow to five minutes: so it waits first.
+  additionalInitContainers:
+    - name: wait-for-postgres
+      image: temporalio/server:1.32.3
+      command: [sh, -c, "until nc -z -w 2 uber-pg-rw 5432; do sleep 1; done"]
+      resources: { requests: { cpu: 10m, memory: 8Mi }, limits: { memory: 32Mi } }
+      securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+
+web:
+  additionalEnv:                       # a list, so all of it: the first two are temporal-values.yaml's
+    - { name: TEMPORAL_CORS_ORIGINS, value: "http://temporal.localhost:38080" }
+    - { name: TEMPORAL_DISABLE_NEWS_FETCH, value: "true" }
+    - { name: TEMPORAL_DEFAULT_NAMESPACE, value: kerbline }

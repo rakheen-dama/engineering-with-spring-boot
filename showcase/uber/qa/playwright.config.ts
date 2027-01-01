@@ -1,9 +1,11 @@
 import { defineConfig } from "@playwright/test";
+import { BASE_URL, K3D } from "./support/env";
 
-//   BASE_URL    the app's entry point (http://localhost:31100)
+//   QA_ENV      local (compose, the default) | k3d (../deploy/k3d.sh up), where J5, J6 and J8 are skipped (support/fixtures.ts)
+//   BASE_URL    the app's entry point (http://localhost:31100, on k3d http://uber.localhost:38080)
 //   QA_PROJECT  its compose project (showcase-uber)
-//   QA_RUN      the report folder's name (default <date>-local); reports go to reports/<QA_RUN>/
-const reports = `reports/${process.env.QA_RUN ?? `${new Date().toISOString().slice(0, 10)}-local`}`;
+//   QA_RUN      the report folder's name (default <date>-<env>); reports go to reports/<QA_RUN>/
+const reports = `reports/${process.env.QA_RUN ?? `${new Date().toISOString().slice(0, 10)}-${K3D ? "k3d" : "local"}`}`;
 
 export default defineConfig({
   testDir: "./journeys",
@@ -21,5 +23,5 @@ export default defineConfig({
     ["json", { outputFile: `${reports}/results.json` }],
   ],
   // Every person is a context of their own, with a video and a picture at the end: support/fixtures.ts makes them.
-  use: { baseURL: process.env.BASE_URL ?? "http://localhost:31100", trace: "retain-on-failure" },
+  use: { baseURL: BASE_URL, trace: "retain-on-failure" },
 });
