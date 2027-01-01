@@ -1,0 +1,250 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dueslip.example/events/counting.schema.json",
+  "title": "Counting",
+  "description": "How counting is doing, for the operator (events.md, \"The operator's figures\"). Topic top-titles.snapshots, key counting; every publication.",
+  "type": "object",
+  "required": [
+    "zone",
+    "revision",
+    "computedAt",
+    "countedUpTo",
+    "partitions",
+    "repeats",
+    "setAside",
+    "gaps"
+  ],
+  "properties": {
+    "zone": {
+      "type": "string",
+      "description": "The network's time zone, for example Europe/London (windows.md)."
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991,
+      "description": "Grows with every publication. Also in the header `revision`. A lower one never replaces a higher one."
+    },
+    "computedAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z$",
+      "description": "When loan-counter worked these figures out, by its clock."
+    },
+    "countedUpTo": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z$",
+      "description": "Every loan answered with 202 before this moment is in the figures (freshness.md)."
+    },
+    "partitions": {
+      "type": "array",
+      "minItems": 1,
+      "description": "In order of partition.",
+      "items": {
+        "type": "object",
+        "required": [
+          "partition",
+          "shard",
+          "position",
+          "end",
+          "waiting",
+          "countedUpTo",
+          "loansPerSecond",
+          "rowsPerSecond",
+          "held"
+        ],
+        "properties": {
+          "partition": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "shard": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "position": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "end": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "waiting": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "countedUpTo": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z$",
+            "description": "Every loan answered with 202 before this moment is in the figures (freshness.md)."
+          },
+          "loansPerSecond": {
+            "type": "number",
+            "minimum": 0
+          },
+          "rowsPerSecond": {
+            "type": "number",
+            "minimum": 0
+          },
+          "held": {
+            "type": "boolean",
+            "description": "A transaction is open, and nothing behind it can be read."
+          }
+        }
+      }
+    },
+    "repeats": {
+      "type": "object",
+      "required": [
+        "requests",
+        "lastMinute"
+      ],
+      "properties": {
+        "requests": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "lastMinute": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "setAside": {
+      "type": "object",
+      "required": [
+        "count",
+        "latest"
+      ],
+      "properties": {
+        "count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "latest": {
+          "type": "array",
+          "maxItems": 20,
+          "description": "The latest first.",
+          "items": {
+            "type": "object",
+            "required": [
+              "partition",
+              "firstOffset",
+              "lastOffset",
+              "deskId",
+              "loans",
+              "reason",
+              "at"
+            ],
+            "properties": {
+              "partition": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "firstOffset": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "lastOffset": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "deskId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "loans": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "reason": {
+                "enum": [
+                  "unreadable",
+                  "refused-by-database"
+                ]
+              },
+              "at": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z$"
+              }
+            }
+          }
+        }
+      }
+    },
+    "gaps": {
+      "type": "object",
+      "required": [
+        "count",
+        "latest"
+      ],
+      "properties": {
+        "count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "latest": {
+          "type": "array",
+          "maxItems": 20,
+          "description": "The latest first.",
+          "items": {
+            "type": "object",
+            "required": [
+              "partition",
+              "reason",
+              "fromOffset",
+              "toOffset",
+              "loanedFrom",
+              "loanedTo",
+              "noticedAt"
+            ],
+            "properties": {
+              "partition": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "reason": {
+                "enum": [
+                  "records-expired",
+                  "log-shorter",
+                  "topic-recreated"
+                ]
+              },
+              "fromOffset": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "toOffset": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "loanedFrom": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z$"
+              },
+              "loanedTo": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z$"
+              },
+              "noticedAt": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z$"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

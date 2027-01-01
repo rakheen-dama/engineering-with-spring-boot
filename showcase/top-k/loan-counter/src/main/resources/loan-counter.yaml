@@ -1,0 +1,134 @@
+# loan-counter: counts the loans and publishes the lists. Every value that differs between environments comes from an
+# environment variable (.env.example lists them); the defaults here are production's, except addresses, which are for
+# bootRun against `run.sh infra` on this machine. No secret has a default.
+server:
+  port: ${PORT:31102}
+  shutdown: graceful
+  tomcat:
+    accept-count: 1024             # a burst of new connections waits instead of losing its first packets
+
+spring:
+  application:
+    name: loan-counter
+  jackson:                                        # numbers are read as sent: 1.5 is not a whole number, and "12" is
+    deserialization:                               # not a number (no silent truncation); a field the request doesn't
+      accept-float-as-int: false                   # have is refused (a client's response records that should tolerate
+      fail-on-unknown-properties: true             # new fields say so: @JsonIgnoreProperties(ignoreUnknown = true))
+    mapper:
+      allow-coercion-of-scalars: false
+  threads:
+    virtual:
+      enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  mvc:
+    problemdetails:
+      enabled: true                                # errors are RFC 9457 ProblemDetail
+  autoconfigure:
+    # Four shard databases, not one: the service makes a pool per shard and migrates each (db/counter).
+    exclude:
+      - org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration
+      - org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:127.0.0.1:31122}
+    admin:
+      auto-create: false                           # topics are declared in the background: a start never waits for Kafka
+      operation-timeout: 10s
+      properties:
+        request.timeout.ms: 2000
+        default.api.timeout.ms: 5000               # else closing the client waits a minute for what nobody answers
+    consumer:
+      group-id: loan-counter
+      auto-offset-reset: none                      # where to go on is in the shard; a position Kafka no longer has is a gap
+      enable-auto-commit: false                    # the position is in the shard, written with the counts
+      isolation-level: read_committed
+      max-poll-records: 5000
+      properties:
+        session.timeout.ms: 10000                  # an instance that was killed holds its partitions this long
+        heartbeat.interval.ms: 3000
+        allow.auto.create.topics: false
+        metadata.max.age.ms: 5000                  # notice a topic created after this consumer within seconds
+        reconnect.backoff.max.ms: 1000
+        # Kafka's name may not resolve yet (its container is down): look again, for ten years. By default a start fails.
+        bootstrap.resolve.timeout.ms: 315360000000
+    producer:
+      acks: all
+      properties:
+        enable.idempotence: true
+        max.block.ms: 1000                         # publishing is tried again with the next list
+        request.timeout.ms: 1000
+        delivery.timeout.ms: 1000
+        linger.ms: 0
+        reconnect.backoff.max.ms: 1000
+
+management:
+  server:
+    port: ${MANAGEMENT_PORT:31152}   # actuator on its own port: probes and Prometheus, never on one the gateway forwards to
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState, counting        # all shards answer, Kafka answers, and the loans are being read
+  otlp:
+    metrics:
+      export:
+        enabled: false     # metrics are scraped from /actuator/prometheus; Jaeger takes traces only
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING:0.1}         # of the traces that start here; a caller's decision is followed
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTLP_TRACES_ENDPOINT:http://127.0.0.1:31131/v1/traces}
+
+logging:
+  level:
+    org.apache.kafka: ERROR                        # else a line per try to connect while Kafka is away, twice a second
+    # Else a stack trace each for every broken connection; what fails for it says so once.
+    org.springframework.transaction.interceptor.TransactionInterceptor: "OFF"
+    org.springframework.transaction.support.TransactionTemplate: "OFF"
+    org.springframework.jdbc.support.JdbcTransactionManager: "OFF"
+    com.zaxxer.hikari.pool.ProxyConnection: ERROR
+    com.zaxxer.hikari.pool.PoolBase: ERROR
+  structured:
+    format:
+      console: ${LOG_FORMAT:ecs}                   # JSON lines with the trace id; LOG_FORMAT= for plain text
+
+springdoc:
+  api-docs:
+    enabled: false                                 # nobody calls it
+  swagger-ui:
+    enabled: false
+
+counter:
+  database:
+    urls: ${COUNTER_DB_URLS:jdbc:postgresql://127.0.0.1:31120/loans_0,jdbc:postgresql://127.0.0.1:31120/loans_1,jdbc:postgresql://127.0.0.1:31120/loans_2,jdbc:postgresql://127.0.0.1:31120/loans_3}   # the shards, in order: partition p is on shard p modulo their number
+    username: ${COUNTER_DB_USER:counter}
+    password: ${COUNTER_DB_PASSWORD}
+    pool-size: ${COUNTER_DB_POOL:4}                  # per shard
+    connection-timeout: 2s
+    socket-timeout: 10s                              # a server that doesn't answer
+  topics:
+    loans: loans
+    snapshots: top-titles.snapshots
+    create: ${COUNTER_CREATE_TOPICS:true}            # false where topics are managed elsewhere
+    partitions: 4                                    # of loans; snapshots has one
+    replicas: ${KAFKA_REPLICATION_FACTOR:1}
+    retention: 14d                                   # of loans
+  time-zone: ${NETWORK_TIME_ZONE:Europe/London}      # when a day and a month begin; never change it with data in the shards
+  opening-figures: ${OPENING_FIGURES:}               # a file with totals from before Dueslip, read once; empty: none
+  sum-for: 1s                                        # then one write per shard
+  publish-every: 2s
+  keep: 1000                                         # titles in a list
+  oldest: 7d                                         # loan-ingest refuses older loans; a sheet is final this long after its end,
+  clock-allowance: 5m                                # and this much more
+  keep-keys: 8d                                      # of requests already counted: longer than `oldest`
+  keep-minutes: 2h                                   # behind the last 60 minutes
+  keep-hours: 35d

@@ -1,0 +1,126 @@
+# gateway: the entry point (Spring Cloud Gateway Server Web MVC) and the UI. Every value that differs between environments comes from an
+# environment variable (.env.example lists them); the defaults here are production's, except addresses, which are for
+# bootRun against `run.sh infra` on this machine. No secret has a default.
+server:
+  port: ${PORT:31100}
+  shutdown: graceful
+  tomcat:
+    connection-timeout: 5s         # a caller that goes silent in the middle of a request
+    keep-alive-timeout: 60s        # between two requests silence is no fault
+    max-swallow-size: 4MB          # a body refused for its size is read to its end, so the answer arrives
+    accept-count: 1024             # a burst of new connections waits instead of losing its first packets
+  compression:                     # the page's 100 rows are about 10 KB
+    enabled: true
+    mime-types: [application/json, text/csv]
+    min-response-size: 2KB
+
+spring:
+  application:
+    name: gateway
+  jackson:                                        # numbers are read as sent: 1.5 is not a whole number, and "12" is
+    deserialization:                               # not a number (no silent truncation); a field the request doesn't
+      accept-float-as-int: false                   # have is refused (a client's response records that should tolerate
+      fail-on-unknown-properties: true             # new fields say so: @JsonIgnoreProperties(ignoreUnknown = true))
+    mapper:
+      allow-coercion-of-scalars: false
+  threads:
+    virtual:
+      enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 10s
+  mvc:
+    problemdetails:
+      enabled: true                                # errors are RFC 9457 ProblemDetail
+  servlet:
+    multipart:
+      enabled: false                               # a body is passed on as it comes, whatever it says it is
+  http:
+    clients:                                       # every routed call; none is retried at the edge
+      connect-timeout: 2s                          # longer than TCP's first retransmission (1 s)
+      read-timeout: 5s                             # each service has its own: gateway.services.*.read-timeout
+  cloud:
+    gateway:
+      server:
+        webmvc:
+          form-filter:                             # it rebuilds form bodies; nothing here takes forms
+            enabled: false
+
+management:
+  server:
+    port: ${MANAGEMENT_PORT:31150}   # actuator on its own port: probes and Prometheus, never on one the gateway forwards to
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState
+  otlp:
+    metrics:
+      export:
+        enabled: false     # metrics are scraped from /actuator/prometheus; Jaeger takes traces only
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING:0.1}         # of the traces that start here; a caller's decision is followed
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTLP_TRACES_ENDPOINT:http://127.0.0.1:31131/v1/traces}
+
+logging:
+  level:
+    # At INFO they write down a header they can't read, whole: a desk's pass, a caller token (contracts/desk-pass.md).
+    org.apache.coyote.http11.Http11Processor: WARN
+    org.apache.tomcat.util.http.parser.Cookie: WARN
+  structured:
+    format:
+      console: ${LOG_FORMAT:ecs}                   # JSON lines with the trace id; LOG_FORMAT= for plain text
+
+springdoc:
+  api-docs:
+    enabled: ${API_DOCS_ENABLED:true}                # stated, not defaulted (springdoc warns otherwise)
+    path: /api/docs/gateway
+  swagger-ui:
+    enabled: ${SWAGGER_UI_ENABLED:true}
+    path: /swagger-ui.html                           # its list of services: DocsList
+
+gateway:
+  demo: ${DEMO:false}                                # the stand-in's screen and /api/demo/**. compose: true
+  counting-room: ${COUNTING_ROOM:false}              # the operator's figures: there is no sign-in to protect them. compose: true
+  exchange-timeout: 8s                               # sending a request and getting the first of its answer; under a desk's 10 s
+  services:                                          # health-url: its actuator, on a port no route reaches
+    loan-ingest:
+      url: ${INGEST_URL:http://127.0.0.1:31101}
+      health-url: ${INGEST_HEALTH_URL:http://127.0.0.1:31151}
+      token: ${GATEWAY_TO_INGEST_TOKEN}
+      read-timeout: 5s                               # it gives up after 4 s
+    top-titles:
+      url: ${TITLES_URL:http://127.0.0.1:31103}
+      health-url: ${TITLES_HEALTH_URL:http://127.0.0.1:31153}
+      token: ${GATEWAY_TO_TITLES_TOKEN}
+      read-timeout: 2s
+    desks:                                           # routed, and asked for its health, only with the demo on
+      url: ${DESKS_URL:http://127.0.0.1:31140}
+      health-url: ${DESKS_HEALTH_URL:http://127.0.0.1:31154}
+      token: ${GATEWAY_TO_DESKS_TOKEN}
+      read-timeout: 5s
+  unrouted:                                          # no route leads there: only whether they are ready is asked
+    loan-counter: ${COUNTER_HEALTH_URL:http://127.0.0.1:31152}
+  environment: ${SHOWCASE_ENV:local}
+  jaeger-url: ${JAEGER_URL:http://localhost:31130}   # for the browser
+  lesson-url: ${LESSON_URL:https://github.com/rakheen-dama/engineering-with-spring-boot/tree/main/system-designs/top-k}
+
+api:
+  max-body-size: ${API_MAX_BODY_SIZE:64KB}           # larger request bodies are refused with 413 (BodyLimit)
+  # Requests at once, counted apart so that a burst of desks can't blank the board; one more is refused, 503 busy (Places).
+  max-concurrent-handing-in: ${API_MAX_CONCURRENT_HANDING_IN:120}
+  max-concurrent-reading: ${API_MAX_CONCURRENT_READING:120}
+  max-concurrent-demo: ${API_MAX_CONCURRENT_DEMO:20}
+  max-concurrent-requests: ${API_MAX_CONCURRENT_REQUESTS:400}   # those and all others, the page's files for one (RequestLimit)
+  max-body-time: 6s                                  # waiting for a body, all in all (SlowCallers)
+  max-answer-time: 8s                                # from an answer's first byte to its last

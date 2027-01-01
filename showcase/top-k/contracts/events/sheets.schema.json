@@ -1,0 +1,167 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dueslip.example/events/sheets.schema.json",
+  "title": "List of sheets",
+  "description": "Every sheet there is, without its titles: hours, days, months, the latest first in each. Topic top-titles.snapshots, key sheets; every publication, after the sheets it names.",
+  "type": "object",
+  "required": [
+    "zone",
+    "revision",
+    "computedAt",
+    "countedUpTo",
+    "sheets"
+  ],
+  "properties": {
+    "zone": {
+      "type": "string",
+      "description": "The network's time zone, for example Europe/London (windows.md)."
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991,
+      "description": "Grows with every publication. Also in the header `revision`. A lower one never replaces a higher one."
+    },
+    "computedAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z$",
+      "description": "When loan-counter worked these figures out, by its clock."
+    },
+    "countedUpTo": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z$",
+      "description": "Every loan answered with 202 before this moment is in the figures (freshness.md)."
+    },
+    "sheets": {
+      "type": "array",
+      "maxItems": 34,
+      "items": {
+        "type": "object",
+        "required": [
+          "kind",
+          "id",
+          "start",
+          "end",
+          "openUntil",
+          "openUntilDay",
+          "status",
+          "loans",
+          "cameInLater",
+          "revision"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "hour",
+              "day",
+              "month"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^\\d{4}-(\\d\\d|\\d\\d-\\d\\d|\\d\\d-\\d\\dT\\d\\dZ)$"
+          },
+          "start": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z$"
+          },
+          "end": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z$",
+            "description": "Excluded."
+          },
+          "openUntil": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z$",
+            "description": "end + 7 x 24 hours."
+          },
+          "openUntilDay": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^\\d{4}-\\d\\d-\\d\\d$",
+            "description": "The date, in the network's zone, of the last moment before openUntil."
+          },
+          "status": {
+            "enum": [
+              "open",
+              "final",
+              "incomplete"
+            ],
+            "description": "counting.md, \"Status\"."
+          },
+          "loans": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "All loans of the sheet, not only the listed titles'."
+          },
+          "cameInLater": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Of those, the ones that loan-ingest took at or after the sheet's end."
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "The revision this sheet was last sent with."
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "hour"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "id": {
+                  "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\dZ$"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "day"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "id": {
+                  "pattern": "^\\d{4}-\\d\\d-\\d\\d$"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "month"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "id": {
+                  "pattern": "^\\d{4}-\\d\\d$"
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

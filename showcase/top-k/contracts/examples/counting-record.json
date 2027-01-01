@@ -1,0 +1,84 @@
+{
+  "zone": "Europe/London",
+  "revision": 184233,
+  "computedAt": "2026-12-30T14:07:42.100Z",
+  "countedUpTo": "2026-12-30T14:07:39.850Z",
+  "partitions": [
+    {
+      "partition": 0,
+      "shard": 0,
+      "position": 81000,
+      "end": 81010,
+      "waiting": 10,
+      "countedUpTo": "2026-12-30T14:07:40.900Z",
+      "loansPerSecond": 230.5,
+      "rowsPerSecond": 26.5,
+      "held": false
+    },
+    {
+      "partition": 1,
+      "shard": 1,
+      "position": 81001,
+      "end": 81001,
+      "waiting": 0,
+      "countedUpTo": "2026-12-30T14:07:40.900Z",
+      "loansPerSecond": 230.5,
+      "rowsPerSecond": 26.5,
+      "held": false
+    },
+    {
+      "partition": 2,
+      "shard": 2,
+      "position": 81002,
+      "end": 81032,
+      "waiting": 30,
+      "countedUpTo": "2026-12-30T14:07:39.850Z",
+      "loansPerSecond": 230.5,
+      "rowsPerSecond": 26.5,
+      "held": true
+    },
+    {
+      "partition": 3,
+      "shard": 3,
+      "position": 81003,
+      "end": 81003,
+      "waiting": 0,
+      "countedUpTo": "2026-12-30T14:07:40.900Z",
+      "loansPerSecond": 230.5,
+      "rowsPerSecond": 26.5,
+      "held": false
+    }
+  ],
+  "repeats": {
+    "requests": 17,
+    "lastMinute": 3
+  },
+  "setAside": {
+    "count": 1,
+    "latest": [
+      {
+        "partition": 1,
+        "firstOffset": 4410,
+        "lastOffset": 4419,
+        "deskId": "desk-13",
+        "loans": 10,
+        "reason": "refused-by-database",
+        "at": "2026-12-29T09:12:00.000Z"
+      }
+    ]
+  },
+  "gaps": {
+    "count": 1,
+    "latest": [
+      {
+        "partition": 3,
+        "reason": "records-expired",
+        "fromOffset": 900,
+        "toOffset": 1200,
+        "loanedFrom": "2026-11-01T08:55:00.000Z",
+        "loanedTo": "2026-11-25T09:01:00.000Z",
+        "noticedAt": "2026-11-25T09:00:00.000Z"
+      }
+    ]
+  }
+}

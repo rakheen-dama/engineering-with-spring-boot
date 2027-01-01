@@ -65,16 +65,16 @@ apps:
     source_commit: e45821e7910c75477c2e4d5dabb97663cd06a96f
 
   - id: top-k
-    title: "YouTube top K: the most viewed videos"
+    title: "Top K: what the libraries lend most, right now"
     type: system-design
     source: system-designs/top-k
     lesson_services: [gateway, view-ingest, counter-service, topk-service]
     lesson_infra: [kafka, redis, timescaledb, jaeger]
-    ui_idea: "Live leaderboard per window (hour/day/all-time); view traffic generator; freshness indicator"
-    status: approved                         # 2026-12-18 by the orchestrator (user delegated); plan in .claude/worktrees until its turn
-    approved_at: 2026-12-18
+    ui_idea: "Live board per window with an honest freshness line; closed sheets; counting room; the libraries' desks as a stand-in that compares the books"
+    status: deploy-plan                      # first pass done 2027-01-01: 8/8 on Compose (qa/QA.md); k3d, Helm and DEPLOYMENT.md come in the second pass
+    approved_at: 2026-12-31
     may_commit: true
-    source_commit: null
+    source_commit: 4cd73ef6
 
   - id: strava
     title: "Strava: record a run anywhere, follow a friend live"

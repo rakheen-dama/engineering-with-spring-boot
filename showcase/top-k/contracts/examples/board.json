@@ -1,0 +1,62 @@
+{
+  "window": "last-60-minutes",
+  "zone": "Europe/London",
+  "start": "2026-12-30T13:08:00.000Z",
+  "end": "2026-12-30T14:08:00.000Z",
+  "revision": 184233,
+  "computedAt": "2026-12-30T14:07:42.100Z",
+  "countedUpTo": "2026-12-30T14:07:39.850Z",
+  "loans": 1290,
+  "incomplete": false,
+  "waiting": 40,
+  "titles": [
+    {
+      "rank": 1,
+      "titleId": "hw-0112",
+      "title": "The Salt Orchard",
+      "author": "Ines Marlowe",
+      "loans": 41
+    },
+    {
+      "rank": 2,
+      "titleId": "hw-0007",
+      "title": "A Lantern for Winter",
+      "author": "Tobias Renn",
+      "loans": 38
+    },
+    {
+      "rank": 3,
+      "titleId": "qa-1-a",
+      "title": null,
+      "author": null,
+      "loans": 38
+    },
+    {
+      "rank": 4,
+      "titleId": "hw-0450",
+      "title": "Nine Quiet Bridges",
+      "author": "Oona Feld",
+      "loans": 12
+    }
+  ],
+  "facts": [
+    {
+      "key": "merged",
+      "text": "Merged from 4 shards: 1 + 1 + 2 + 0 of the first 4 titles"
+    },
+    {
+      "key": "rows",
+      "text": "1,840 loans since the last publication became 212 row updates"
+    },
+    {
+      "key": "window-moved",
+      "text": "The window moved at 14:07: 13:07 left, 14:07 came in"
+    },
+    {
+      "key": "computed-once",
+      "text": "Computed once for everyone, 0.4 s ago; this answer was one Redis read"
+    }
+  ],
+  "serverTime": "2026-12-30T14:07:42.500Z",
+  "state": "live"
+}

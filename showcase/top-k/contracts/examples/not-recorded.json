@@ -1,0 +1,7 @@
+{
+  "type": "about:blank",
+  "title": "Service Unavailable",
+  "status": 503,
+  "detail": "The loans may not have been recorded. Hand them in again with the same key.",
+  "code": "not-recorded"
+}

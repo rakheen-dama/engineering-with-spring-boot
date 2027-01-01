@@ -1,0 +1,116 @@
+# loan-ingest: takes loans in, a request in one Kafka transaction. Every value that differs between environments comes from an
+# environment variable (.env.example lists them); the defaults here are production's, except addresses, which are for
+# bootRun against `run.sh infra` on this machine. No secret has a default.
+server:
+  port: ${PORT:31101}
+  shutdown: graceful
+  tomcat:
+    accept-count: 1024             # a burst of new connections waits instead of losing its first packets
+
+spring:
+  application:
+    name: loan-ingest
+  jackson:                                        # numbers are read as sent: 1.5 is not a whole number, and "12" is
+    deserialization:                               # not a number (no silent truncation); a field the request doesn't
+      accept-float-as-int: false                   # have is refused (a client's response records that should tolerate
+      fail-on-unknown-properties: true             # new fields say so: @JsonIgnoreProperties(ignoreUnknown = true))
+    mapper:
+      allow-coercion-of-scalars: false
+    read:
+      strict-duplicate-detection: true             # a field that is there twice is refused: only the last one would count
+  threads:
+    virtual:
+      enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 10s
+  mvc:
+    problemdetails:
+      enabled: true                                # errors are RFC 9457 ProblemDetail
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:127.0.0.1:31122}
+    admin:
+      auto-create: false                           # topics are declared in the background: a start never waits for Kafka
+      operation-timeout: 10s
+      properties:
+        request.timeout.ms: 2000
+        default.api.timeout.ms: 5000               # else closing the client waits a minute for what nobody answers
+    producer:
+      acks: all                                    # 202 means the loans are on the broker
+      properties:
+        enable.idempotence: true
+        linger.ms: 5                               # a request's loans in few batches
+        max.block.ms: 1000                         # a send in progress, a commit or an abort: 1 s each at most
+        request.timeout.ms: 2000
+        delivery.timeout.ms: 3000
+        transaction.timeout.ms: 10000              # then Kafka ends what a dead instance left open; nothing behind it is counted before
+        reconnect.backoff.max.ms: 1000
+
+management:
+  server:
+    port: ${MANAGEMENT_PORT:31151}   # actuator on its own port: probes and Prometheus, never on one the gateway forwards to
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,kafka   # every partition of `loans` answers, the producers are open
+  otlp:
+    metrics:
+      export:
+        enabled: false     # metrics are scraped from /actuator/prometheus; Jaeger takes traces only
+  tracing:
+    sampling:
+      probability: ${TRACING_SAMPLING:0.1}         # of the traces that start here; a caller's decision is followed
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTLP_TRACES_ENDPOINT:http://127.0.0.1:31131/v1/traces}
+
+logging:
+  level:
+    org.apache.kafka: ERROR                        # else a line per try to connect while Kafka is away, twice a second
+    # Of a request that it refuses, or a cookie that it can't read, Tomcat logs the text at INFO: a desk's whole pass, if it is there.
+    org.apache.coyote.http11.Http11Processor: WARN
+    org.apache.tomcat.util.http.parser.Cookie: WARN
+    org.springframework.web.servlet.PageNotFound: ERROR   # it repeats the method that was sent
+  structured:
+    format:
+      console: ${LOG_FORMAT:ecs}                   # JSON lines with the trace id; LOG_FORMAT= for plain text
+
+springdoc:
+  api-docs:
+    enabled: ${API_DOCS_ENABLED:true}                # stated, not defaulted (springdoc warns otherwise)
+    path: /v3/api-docs
+  swagger-ui:
+    enabled: false                                 # the gateway serves one Swagger UI for every service
+
+ingest:
+  instance: ${INGEST_INSTANCE:0}                     # a number of its own for every instance: loan-ingest-<instance>-0 to -15
+  producers: 16                                      # as many requests write at the same time
+  send-timeout: 2s                                   # a request's, waiting for a producer included; it is answered within 4 s
+  producer-wait: 1s                                  # of these 2 s, at most this long for a producer to be free
+  topics:
+    loans: loans
+    create: ${INGEST_CREATE_TOPICS:true}             # false where topics are managed elsewhere
+    partitions: 4                                    # for good: another number would move titles to other shards
+    replicas: ${KAFKA_REPLICATION_FACTOR:1}
+    retention: 14d
+  max-loans: 500                                     # in a request
+  oldest: 7d                                         # a loan lent longer ago is refused; loan-counter relies on it
+  max-ahead: 1m                                      # a desk's clock may be this much fast
+  passes:
+    key: ${DESK_PASS_KEY}
+    blocked: ${BLOCKED_DESKS:}                       # desks whose passes no longer count
+
+callers:                                                 # who may call this service
+  gateway: ${GATEWAY_TO_INGEST_TOKEN}
+
+api:
+  max-body-size: ${API_MAX_BODY_SIZE:64KB}           # larger request bodies are refused with 413
+  max-concurrent-requests: ${API_MAX_CONCURRENT_REQUESTS:128}   # one more is refused, 503 busy

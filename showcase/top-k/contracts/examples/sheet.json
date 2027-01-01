@@ -1,0 +1,47 @@
+{
+  "kind": "day",
+  "id": "2026-12-29",
+  "start": "2026-12-29T00:00:00.000Z",
+  "end": "2026-12-30T00:00:00.000Z",
+  "openUntil": "2027-01-06T00:00:00.000Z",
+  "openUntilDay": "2027-01-05",
+  "status": "open",
+  "loans": 5120,
+  "cameInLater": 40,
+  "zone": "Europe/London",
+  "revision": 184201,
+  "computedAt": "2026-12-30T14:07:42.100Z",
+  "countedUpTo": "2026-12-30T14:07:39.850Z",
+  "titles": [
+    {
+      "rank": 1,
+      "titleId": "hw-0112",
+      "title": "The Salt Orchard",
+      "author": "Ines Marlowe",
+      "loans": 41
+    },
+    {
+      "rank": 2,
+      "titleId": "hw-0007",
+      "title": "A Lantern for Winter",
+      "author": "Tobias Renn",
+      "loans": 38
+    },
+    {
+      "rank": 3,
+      "titleId": "qa-1-a",
+      "title": null,
+      "author": null,
+      "loans": 38
+    },
+    {
+      "rank": 4,
+      "titleId": "hw-0450",
+      "title": "Nine Quiet Bridges",
+      "author": "Oona Feld",
+      "loans": 12
+    }
+  ],
+  "serverTime": "2026-12-30T14:07:42.500Z",
+  "state": "live"
+}

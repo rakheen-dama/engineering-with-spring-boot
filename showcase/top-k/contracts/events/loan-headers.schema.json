@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dueslip.example/events/loan-headers.schema.json",
+  "title": "Headers of a loan",
+  "description": "The headers of a record on loans, as an object of their texts.",
+  "type": "object",
+  "required": [
+    "request-key",
+    "copy"
+  ],
+  "properties": {
+    "request-key": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,31}:[A-Za-z0-9_.:-]{1,64}:[0-9a-f]{32}$"
+    },
+    "copy": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "first": {
+      "const": "1"
+    },
+    "traceparent": {
+      "type": "string"
+    }
+  }
+}

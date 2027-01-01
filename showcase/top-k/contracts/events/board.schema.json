@@ -1,0 +1,159 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dueslip.example/events/board.schema.json",
+  "title": "Board",
+  "description": "One window that is under way. Topic top-titles.snapshots, keys board:<window>; every publication.",
+  "type": "object",
+  "required": [
+    "window",
+    "zone",
+    "start",
+    "end",
+    "revision",
+    "computedAt",
+    "countedUpTo",
+    "loans",
+    "incomplete",
+    "waiting",
+    "titles",
+    "facts"
+  ],
+  "if": {
+    "properties": {
+      "window": {
+        "const": "ever"
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "start": {
+        "type": "null"
+      },
+      "end": {
+        "type": "null"
+      }
+    }
+  },
+  "else": {
+    "properties": {
+      "start": {
+        "type": "string"
+      },
+      "end": {
+        "type": "string"
+      }
+    }
+  },
+  "properties": {
+    "window": {
+      "enum": [
+        "last-60-minutes",
+        "today",
+        "this-month",
+        "ever"
+      ]
+    },
+    "zone": {
+      "type": "string",
+      "description": "The network's time zone, for example Europe/London (windows.md)."
+    },
+    "start": {
+      "oneOf": [
+        {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "end": {
+      "oneOf": [
+        {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 9007199254740991,
+      "description": "Grows with every publication. Also in the header `revision`. A lower one never replaces a higher one."
+    },
+    "computedAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z$",
+      "description": "When loan-counter worked these figures out, by its clock."
+    },
+    "countedUpTo": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d\\.\\d{3}Z$",
+      "description": "Every loan answered with 202 before this moment is in the figures (freshness.md)."
+    },
+    "loans": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "All loans in the window, not only the listed titles'."
+    },
+    "incomplete": {
+      "type": "boolean",
+      "description": "Loans of this window are missing (counting.md, \"Status\")."
+    },
+    "waiting": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "About how many loans are waiting to be counted."
+    },
+    "titles": {
+      "type": "array",
+      "maxItems": 1000,
+      "description": "Most loans first; equal counts by the bytes of titleId. No title twice.",
+      "items": {
+        "type": "object",
+        "required": [
+          "titleId",
+          "loans"
+        ],
+        "properties": {
+          "titleId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$"
+          },
+          "loans": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      }
+    },
+    "facts": {
+      "type": "array",
+      "description": "README.md, \"Facts\".",
+      "items": {
+        "type": "object",
+        "required": [
+          "key",
+          "text"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

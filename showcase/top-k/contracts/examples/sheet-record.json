@@ -1,0 +1,33 @@
+{
+  "kind": "day",
+  "id": "2026-12-29",
+  "start": "2026-12-29T00:00:00.000Z",
+  "end": "2026-12-30T00:00:00.000Z",
+  "openUntil": "2027-01-06T00:00:00.000Z",
+  "openUntilDay": "2027-01-05",
+  "status": "open",
+  "loans": 5120,
+  "cameInLater": 40,
+  "zone": "Europe/London",
+  "revision": 184201,
+  "computedAt": "2026-12-30T14:06:38.100Z",
+  "countedUpTo": "2026-12-30T14:06:35.850Z",
+  "titles": [
+    {
+      "titleId": "hw-0112",
+      "loans": 41
+    },
+    {
+      "titleId": "hw-0007",
+      "loans": 38
+    },
+    {
+      "titleId": "qa-1-a",
+      "loans": 38
+    },
+    {
+      "titleId": "hw-0450",
+      "loans": 12
+    }
+  ]
+}

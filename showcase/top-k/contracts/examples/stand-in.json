@@ -1,0 +1,68 @@
+{
+  "ready": true,
+  "lending": {
+    "loansPerSecond": 200
+  },
+  "loans": {
+    "lent": 48213,
+    "handedIn": 47993,
+    "toHandIn": 220
+  },
+  "requests": {
+    "waiting": 4,
+    "repeated": 5
+  },
+  "van": {
+    "outOfReach": true,
+    "loansOnBoard": 180
+  },
+  "line": {
+    "cut": false
+  },
+  "answersToLose": 0,
+  "comparison": {
+    "id": 2,
+    "status": "done",
+    "reason": null,
+    "startedAt": "2026-12-30T14:05:00.000Z",
+    "finishedAt": "2026-12-30T14:05:04.300Z",
+    "countedUpTo": "2026-12-30T14:05:01.900Z",
+    "toHandIn": 180,
+    "windows": [
+      {
+        "window": "ever",
+        "titlesCompared": 600,
+        "titlesNotListed": 0,
+        "handedIn": 326886,
+        "counted": 326886,
+        "differ": 0,
+        "differing": []
+      },
+      {
+        "window": "today",
+        "titlesCompared": 600,
+        "titlesNotListed": 0,
+        "handedIn": 9120,
+        "counted": 9119,
+        "differ": 1,
+        "differing": [
+          {
+            "titleId": "hw-0007",
+            "handedIn": 31,
+            "counted": 30
+          }
+        ]
+      },
+      {
+        "window": "this-month",
+        "titlesCompared": 598,
+        "titlesNotListed": 2,
+        "handedIn": 47990,
+        "counted": 47990,
+        "differ": 0,
+        "differing": []
+      }
+    ]
+  },
+  "serverTime": "2026-12-30T14:07:42.500Z"
+}

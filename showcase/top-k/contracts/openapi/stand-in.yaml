@@ -1,0 +1,113 @@
+openapi: 3.1.0
+info:
+  title: The desks (not part of Dueslip)
+  version: "1"
+  description: >
+    The buttons of the stand-in that plays the libraries (stand-in.md), at the gateway, which passes them on unchanged to `desks`. Only with DEMO=true, else 404 `not-found`. x-role `anyone`: whoever can open the page can press them. Every change may be repeated, except `compare` and `loseAnswers`, and answers
+    how things stand now. Any operation may also answer 503 `busy` or `books-unavailable`, 502 and 504. Bodies: unknown fields are refused, 400 `invalid-request`.
+servers: [{ url: "http://127.0.0.1:31100" }]
+paths:
+  /api/demo/desks:
+    get:
+      x-service: desks
+      x-role: anyone
+      operationId: desks
+      summary: How things stand
+      responses: { "200": { $ref: "#/components/responses/Desks" } }
+  /api/demo/lending:
+    put:
+      x-service: desks
+      x-role: anyone
+      operationId: lend
+      summary: Lend this many books a second from now on; 0 stops new lending, and what is waiting is still handed in
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Lending" } } } }
+      responses: { "200": { $ref: "#/components/responses/Desks" }, "400": { $ref: "#/components/responses/Problem" } }
+  /api/demo/van:
+    put:
+      x-service: desks
+      x-role: anyone
+      operationId: van
+      summary: Take the van out of reach, or bring it back
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Van" } } } }
+      responses: { "200": { $ref: "#/components/responses/Desks" }, "400": { $ref: "#/components/responses/Problem" } }
+  /api/demo/line:
+    put:
+      x-service: desks
+      x-role: anyone
+      operationId: line
+      summary: Cut the line for everyone, or reconnect
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Line" } } } }
+      responses: { "200": { $ref: "#/components/responses/Desks" }, "400": { $ref: "#/components/responses/Problem" } }
+  /api/demo/lost-answers:
+    post:
+      x-service: desks
+      x-role: anyone
+      operationId: loseAnswers
+      summary: Lose the next answers (added to those still to be lost, 100 at most)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/LostAnswers" } } } }
+      responses: { "200": { $ref: "#/components/responses/Desks" }, "400": { $ref: "#/components/responses/Problem" } }
+  /api/demo/comparison:
+    post:
+      x-service: desks
+      x-role: anyone
+      operationId: compare
+      summary: Compare the books with the board (stand-in.md, "Comparing the books"); no body
+      description: "The result is in `comparison` of `desks`, by its id. 409 `comparison-running`: one is under way."
+      responses:
+        "202": { $ref: "#/components/responses/Desks" }
+        "409": { $ref: "#/components/responses/Problem" }
+components:
+  responses:
+    Desks: { description: How things stand, content: { application/json: { schema: { $ref: "#/components/schemas/Desks" } } } }
+    Problem: { description: "README.md, \"Error codes\"", content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+  schemas:
+    Problem: { type: object, required: [status, detail, code], properties: { status: { type: integer }, detail: { type: string }, code: { type: string } } }
+    Lending: { type: object, additionalProperties: false, required: [loansPerSecond], properties: { loansPerSecond: { type: integer, minimum: 0, maximum: 2000 } } }
+    Van: { type: object, additionalProperties: false, required: [outOfReach], properties: { outOfReach: { type: boolean } } }
+    Line: { type: object, additionalProperties: false, required: [cut], properties: { cut: { type: boolean } } }
+    LostAnswers: { type: object, additionalProperties: false, required: [count], properties: { count: { type: integer, minimum: 1, maximum: 100 } } }
+    Desks:
+      type: object
+      required: [ready, lending, loans, requests, van, line, answersToLose, comparison, serverTime]
+      properties:
+        ready: { type: boolean, description: "the first loans have all been handed in" }
+        lending: { type: object, required: [loansPerSecond], properties: { loansPerSecond: { type: integer } } }
+        loans:
+          type: object
+          required: [lent, handedIn, toHandIn]
+          description: "ever, the first loans included, the opening figures not. lent = handedIn + toHandIn"
+          properties: { lent: { type: integer }, handedIn: { type: integer, description: with a 202 }, toHandIn: { type: integer } }
+        requests:
+          type: object
+          required: [waiting, repeated]
+          properties: { waiting: { type: integer, description: "sealed, without a 202 yet" }, repeated: { type: integer, description: "sent more than once, since the stand-in started" } }
+        van: { type: object, required: [outOfReach, loansOnBoard], properties: { outOfReach: { type: boolean }, loansOnBoard: { type: integer, description: the van's part of toHandIn } } }
+        line: { type: object, required: [cut], properties: { cut: { type: boolean } } }
+        answersToLose: { type: integer }
+        comparison: { oneOf: [{ $ref: "#/components/schemas/Comparison" }, { type: "null" }], description: "the last one; null before the first" }
+        serverTime: { type: string, format: date-time }
+    Comparison:
+      type: object
+      required: [id, status, reason, startedAt, finishedAt, countedUpTo, toHandIn, windows]
+      properties:
+        id: { type: integer }
+        status: { type: string, enum: [running, done, failed] }
+        reason: { type: [string, "null"], enum: [unsettled, not-counted-yet, null], description: only when failed }
+        startedAt: { type: string, format: date-time }
+        finishedAt: { type: [string, "null"], format: date-time }
+        countedUpTo: { type: [string, "null"], format: date-time, description: "the oldest of the three answers'" }
+        toHandIn: { type: integer, description: "lent and in neither book nor board" }
+        windows:
+          type: array
+          description: "ever, today, this-month; empty unless done"
+          items:
+            type: object
+            required: [window, titlesCompared, titlesNotListed, handedIn, counted, differ, differing]
+            properties:
+              window: { type: string, enum: [ever, today, this-month] }
+              titlesCompared: { type: integer }
+              titlesNotListed: { type: integer, description: "not among the first 1,000, so not compared; both together are 600" }
+              handedIn: { type: integer, description: "by the desks' books, for the compared titles; for ever with the opening figures" }
+              counted: { type: integer, description: by the board, for the same titles }
+              differ: { type: integer }
+              differing: { type: array, maxItems: 20, items: { type: object, required: [titleId, handedIn, counted], properties: { titleId: { type: string }, handedIn: { type: integer }, counted: { type: integer } } } }

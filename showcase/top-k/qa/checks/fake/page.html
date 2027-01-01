@@ -1,0 +1,115 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Dueslip (fake)</title>
+<style>body{font:14px sans-serif;margin:1em} [data-testid^="row-"]{height:18px;overflow:hidden} .dim{opacity:.6}</style>
+<nav></nav><main></main>
+<script type="module">
+// The fake's own page: the contracts' test ids and nothing else.
+const broken = new Set([/* BROKEN */]);
+const main = document.querySelector("main");
+const params = new URLSearchParams(location.search);
+const ask = (path, more) => fetch(path, { signal: AbortSignal.timeout(5000), ...more });
+const el = (id, parent = main, tag = "div") => {
+  let e = parent.querySelector(`:scope > [data-testid="${id}"]`);
+  if (!e) { e = document.createElement(tag); e.dataset.testid = id; parent.append(e); }
+  return e;
+};
+const time = (at, server) => {
+  const t = (d, o) => new Intl.DateTimeFormat("en-GB", { timeZone: zone, ...o }).format(new Date(d));
+  const day = (d) => t(d, { day: "numeric", month: "long" });
+  return t(at, { hour: "2-digit", minute: "2-digit", second: "2-digit" }) + (day(at) === day(server) ? "" : ` on ${day(at)}`);
+};
+let zone = "Europe/London";
+const every = (ms, fn) => { const again = async () => { await fn().catch(() => {}); setTimeout(again, ms * (0.9 + Math.random() * 0.2)); }; again(); };
+
+if (location.pathname === "/") {
+  let shown = null, frozen = false, seenRevision = 0, draws = 0;
+  const window_ = params.get("window") ?? "last-60-minutes";
+  const [line, since, list] = [el("freshness"), el("since"), el("board")];
+  const draw = (b) => {
+    draws++;
+    zone = b.zone;
+    Object.assign(list.dataset, { window: b.window, revision: b.revision, countedUpTo: b.countedUpTo, start: b.start ?? "", loans: b.loans });
+    since.textContent = b.start ? `since ${time(b.start, b.start).slice(0, 5)}` : "ever";
+    if (broken.has("since-unsaid")) since.textContent = "the last hour";
+    if (broken.has("rows-remount") && draws % 3 === 0) list.replaceChildren();
+    const keep = new Set();
+    b.titles.forEach((t, i) => {
+      if (broken.has("row-missing") && i === 50) return;
+      const row = el(`row-${t.titleId}`, list);
+      keep.add(row);
+      Object.assign(row.dataset, { rank: t.rank, loans: t.loans });
+      const blank = broken.has("row-blank") && i === 20 && draws % 3 === 0;
+      row.innerHTML = blank ? "" : `<b>${t.rank}</b> <span>${t.title ?? "not in the catalogue"} ${t.title ? "" : t.titleId}</span> <i>${t.loans.toLocaleString("en-GB")}</i>`;
+      list.append(row);
+    });
+    for (const row of [...list.children]) if (!keep.has(row)) row.remove();
+  };
+  const say = (state, text) => { line.dataset.state = state; line.textContent = text; };
+  every(2000, async () => {
+    if (frozen) return;
+    let b;
+    try {
+      const r = await ask(`/v1/board/${window_}`);
+      if (!r.ok) throw new Error(r.status);
+      b = await r.json();
+    } catch {
+      if (broken.has("page-reloads")) return location.reload();
+      if (broken.has("needs-reload")) frozen = true;
+      if (broken.has("offline-unsaid") || !shown) return;
+      if (broken.has("offline-empties")) list.replaceChildren();
+      list.classList.add("dim");
+      return say("offline", broken.has("offline-no-time") ? "Can't reach the board." : `Can’t reach the board. Figures from ${time(shown.countedUpTo, shown.serverTime)}`);
+    }
+    if (shown && b.revision < shown.revision && !broken.has("page-goes-back")) return;
+    if (broken.has("page-goes-back") && draws === 2) b = seenRevision;
+    else if (draws === 0) seenRevision = b;
+    shown = b;
+    list.classList.remove("dim");
+    draw(b);
+    const state = broken.has("page-live") ? "live" : b.state;
+    say(state, state === "live" ? "Every loan handed in up to 4 seconds ago is counted" : state === "stopped" ? `Counting has stopped. Figures as of ${broken.has("line-now") ? time(b.serverTime, b.serverTime) : time(b.countedUpTo, b.serverTime)}` : `Counted up to ${time(b.countedUpTo, b.serverTime)}`);
+  });
+  if (params.get("title")) every(2000, async () => {
+    const t = await (await ask(`/v1/titles/${params.get("title")}`)).json();
+    const panel = el("title-panel", document.body);
+    panel.dataset.title = t.titleId;
+    for (const w of t.windows) Object.assign(el(`title-window-${w.window}`, panel).dataset, { rank: w.rank ?? "", loans: w.loans ?? "" });
+    for (const d of t.days) Object.assign(el(`title-day-${d.id}`, panel).dataset, { rank: d.rank ?? "", loans: d.loans ?? "" });
+  });
+}
+const sheetPath = /^\/sheets\/([a-z]+)\/([^/]+)$/.exec(location.pathname);
+if (sheetPath) every(2000, async () => {
+  const s = await (await ask(`/v1/sheets/${sheetPath[1]}/${sheetPath[2]}`)).json();
+  Object.assign(el("sheet").dataset, { kind: s.kind, id: s.id, status: s.status, loans: s.loans, later: broken.has("sheet-page-later") ? 0 : s.cameInLater });
+  el("sheet-status").textContent = s.status === "open" ? `open until ${new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "long" }).format(new Date(s.openUntilDay))}` : s.status;
+});
+if (location.pathname === "/sheets") every(2000, async () => {
+  for (const s of (await (await ask("/v1/sheets")).json()).sheets) Object.assign(el(`sheet-${s.kind}-${s.id}`).dataset, { status: s.status, loans: s.loans, later: s.cameInLater });
+});
+if (location.pathname === "/counting") every(2000, async () => {
+  const c = await (await ask("/api/counting")).json();
+  el("repeats").dataset.count = broken.has("repeats-off-screen") ? 0 : c.repeats.requests;
+  el("set-aside").dataset.count = c.setAside.count;
+  el("gaps").dataset.count = c.gaps.count;
+});
+if (location.pathname === "/desks") {
+  const press = (method, what, body) => ask(`/api/demo/${what}`, { method, headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body) });
+  const button = (id, fn) => { const b = el(id, main, "button"); b.textContent = id; b.onclick = fn; };
+  const input = (id) => el(id, main, "input");
+  el("not-dueslip").textContent = "This is not Dueslip.";
+  input("lend-rate"); input("lose-count");
+  button("lend-start", () => press("PUT", "lending", { loansPerSecond: Number(input("lend-rate").value) }));
+  button("lend-stop", () => press("PUT", "lending", { loansPerSecond: 0 }));
+  button("lose-answers", () => press("POST", "lost-answers", { count: Number(input("lose-count").value) }));
+  button("compare", () => press("POST", "comparison"));
+  every(1000, async () => {
+    const d = await (await ask("/api/demo/desks")).json();
+    el("requests-waiting").dataset.count = broken.has("waiting-unsaid") ? 0 : d.requests.waiting;
+    el("requests-waiting").textContent = d.requests.waiting;
+    if (!d.comparison) return;
+    Object.assign(el("comparison").dataset, { id: d.comparison.id, status: d.comparison.status });
+    for (const w of d.comparison.windows) Object.assign(el(`comparison-${w.window}`).dataset, { compared: w.titlesCompared, notListed: w.titlesNotListed, handedIn: w.handedIn, counted: w.counted, differ: w.differ });
+  });
+}
+</script>
