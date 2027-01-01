@@ -69,9 +69,9 @@ export async function start({ label, products = 6, writers = 2, readers = 4, wri
         for (const x of c) if (!x.everywhere && x.a < e.b && x.version > e.version) { const s = e.b - x.a; if (x.pod && x.pod === e.by) v.softSamePod++; v.soft++; v.softLongest = Math.max(v.softLongest, s); }
         // what the page says against what belongs to its version
         const last = [...c].filter((x) => x.price !== undefined && x.version <= e.version).sort((x, y) => y.version - x.version)[0];
-        // A price change without a clear answer may have been saved: then the page may have its price, which is nobody else's. No other.
+        // A price change without a clear answer may have been saved: then a page with a later version may have its price, which is nobody else's. No other.
         const maybe = (price) => changes.get(id).some((x) => x.maybe && x.price === price && x.b < e.a);
-        if (last && last.price !== e.price && !maybe(e.price)) v.wrongContent.push({ id, version: e.version, price: e.price, mine: last.price });
+        if (last && last.price !== e.price && (last.version === e.version || !maybe(e.price))) v.wrongContent.push({ id, version: e.version, price: e.price, mine: last.price });
         const at = byVersion.get(e.version), shown = at?.shopper && e.newest.find((n) => n[0] === at.shopper); if (shown) { v.compared = (v.compared ?? 0) + 1; if (shown[1] !== at.rating || shown[2] !== at.comment) v.wrongContent.push({ id, version: e.version, shown, mine: [at.shopper, at.rating, at.comment] }); }
       }
       // afterwards: every answered change is in Postgres, none doubled, and every pod and copy agrees

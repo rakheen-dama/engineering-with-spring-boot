@@ -250,7 +250,8 @@ product's books with its cached copies; ask it once a minute for a few popular p
 
 ## Runbook
 
-First say which cluster and namespace they mean: `alias kubectl='kubectl --context <CLUSTER> -n thistlewick'`, on k3d `alias kubectl='kubectl --context k3d-showcase -n showcase-scaling-reads'`.
+First say which cluster and namespace both tools mean: `alias kubectl='kubectl --context <CLUSTER> -n thistlewick' helm='helm --kube-context <CLUSTER>'`, on k3d
+`alias kubectl='kubectl --context k3d-showcase -n showcase-scaling-reads' helm='helm --kube-context k3d-showcase -n showcase-scaling-reads'` (and leave out `-n thistlewick` below).
 
 The steps marked † need the production services and were worked out from their documentation. The others were tried on k3d on 2027-01-01 (the restore with `pg_dump` and `pg_restore --clean`).
 
