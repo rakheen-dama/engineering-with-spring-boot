@@ -48,9 +48,15 @@ up() {
 
 down() {
     local out
-    out="$(hm uninstall temporal -n "$1" --wait 2>&1)" && return 0
-    case "$out" in *"release: not found"*) return 0 ;; esac     # helm's own "not installed", nothing else
-    die "helm uninstall temporal failed: $out"
+    if ! out="$(hm uninstall temporal -n "$1" --wait 2>&1)"; then
+        case "$out" in
+            *"release: not found"*) ;;                          # helm's own "not installed", nothing else
+            *) die "helm uninstall temporal failed: $out" ;;
+        esac
+    fi
+    # Helm leaves a Job that failed (they are hooks), and its pod would keep an app's `down` waiting.
+    kubectl --context "$CONTEXT" -n "$1" delete job -l app.kubernetes.io/instance=temporal --ignore-not-found --wait --timeout=60s >/dev/null \
+        || die "the Jobs of Temporal's chart are still there"
 }
 
 case "${1:-}" in

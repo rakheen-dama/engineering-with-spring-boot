@@ -20,7 +20,8 @@ x-pod: &pod
   runAsUser: 1000                      # the images' user `temporal`; Kubernetes wants the number
   seccompProfile: { type: RuntimeDefault }
 
-# On a new and empty database one or two of the four end and are started again: each writes the cluster's record, and one wins. Harmless.
+# On a new and empty database one or two of the four end and are started again: each writes the cluster's record, and one wins. So may one
+# that is replaced together with the others: it looks for those that are gone, and gives up after a while. Both are harmless.
 server:
   image: { tag: 1.32.3 }
   versionCheckDisabled: true           # no calls to the internet

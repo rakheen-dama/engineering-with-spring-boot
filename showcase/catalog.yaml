@@ -95,7 +95,7 @@ apps:
     lesson_services: [gateway, ride-service, location-service, matching-service, city]
     lesson_infra: [postgres, kafka, redis, temporal, jaeger]
     ui_idea: "The browser as the rider's and the driver's phone: price, search, offer with a countdown; dispatch map with regions and searches"
-    status: deploy-plan                      # first pass done 2026-12-31: 8/8 on Compose (qa/QA.md); k3d, Helm and DEPLOYMENT.md come in the second pass
+    status: done                             # 2026-12-31: 8/8 on Compose; 2027-01-01: deployed on k3d, J1-J4 and J7 there (qa/QA.md)
     approved_at: 2026-12-30
     may_commit: true
     source_commit: f33bf034
