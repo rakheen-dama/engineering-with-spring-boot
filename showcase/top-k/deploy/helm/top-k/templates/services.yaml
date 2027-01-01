@@ -1,0 +1,27 @@
+{{- $root := . }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: top-k
+  labels:
+    {{- include "dueslip.labels" . | nindent 4 }}
+automountServiceAccountToken: false     # no service talks to the Kubernetes API
+---
+{{- range $name, $svc := .Values.services }}
+{{- if include "dueslip.enabled" (dict "root" $root "name" $name) }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "dueslip.labels" $root | nindent 4 }}
+    {{- include "dueslip.selector" (dict "root" $root "name" $name) | nindent 4 }}
+spec:
+  selector:
+    {{- include "dueslip.selector" (dict "root" $root "name" $name) | nindent 4 }}
+  ports:
+    - { name: http, port: {{ $svc.port }}, targetPort: http }
+    - { name: management, port: {{ $svc.managementPort }}, targetPort: management }   # actuator: the gateway's health view
+---
+{{- end }}
+{{- end }}

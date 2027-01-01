@@ -1,14 +1,16 @@
 // The independent QA: handing in, at the limits and beyond. Every answer is held against contracts/openapi/handing-in.yaml, and at the end every
-// title against what was taken. On the running app, nobody else lending. Not a journey.
+// title against what was taken. On the running app, nobody else lending. Not a journey. With QA_ENV=k3d through the Gateway.
 //   node exploratory/qa-handing-in.ts
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { connect } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
-import { ask, D, H, MIN, pass, say } from "./qa-books.ts";
+import { clusterSecrets, podLog } from "../support/cluster.ts";
+import { K3D } from "../support/env.ts";
+import { ask, D, H, HOST, MIN, NAMED, pass, say } from "./qa-books.ts";
 import { audit, docker, ready, standing, until } from "./qa-parts.ts";
 
-const env = Object.fromEntries(readFileSync(new URL("../../.env", import.meta.url), "utf8").split("\n").filter((l) => /^[A-Z_]+=/.test(l)).map((l) => [l.split("=")[0], l.slice(l.indexOf("=") + 1)]));
+const env: Record<string, string> = K3D ? clusterSecrets() : Object.fromEntries(readFileSync(new URL("../../.env", import.meta.url), "utf8").split("\n").filter((l) => /^[A-Z_]+=/.test(l)).map((l) => [l.split("=")[0], l.slice(l.indexOf("=") + 1)]));
 const run = `qh-${Date.now().toString(36)}`;
 const wrong: string[] = [];
 const expected = new Map<string, number>(); // what must be in ever, exactly
@@ -22,14 +24,14 @@ const hand = (body: string, { key = randomUUID() as string, auth = `Bearer ${pas
 const told = (a: { status: number; body: any }) => `${a.status} ${a.body?.code ?? ""}`.trim();
 /** Bytes as they are, and everything that comes back until the connection ends or `ms` are over. */
 const raw = (bytes: (string | number)[], ms = 12_000, leave = -1) => new Promise<string>((ok) => {
-  const c = connect(31100, "127.0.0.1"); let all = "";
+  const c = connect(HOST.port, HOST.host); let all = "";
   const end = setTimeout(() => c.destroy(), ms);
   c.on("data", (d) => (all += d)).on("error", () => {}).on("close", () => { clearTimeout(end); ok(all); });
   void (async () => { for (const b of bytes) { if (typeof b === "number") await sleep(b); else if (!c.destroyed) c.write(b); } if (leave >= 0) { await sleep(leave); c.destroy(); } })();
 });
 const first = (answer: string) => (answer ? `${answer.split(" ")[1]} ${/"code":"([^"]+)"/.exec(answer)?.[1] ?? ""}`.trim() : "no answer");
 const head = (length: number | null, more: string[] = [], { key = randomUUID() as string, line = "POST /v1/loans HTTP/1.1" } = {}) =>
-  [line, "Host: 127.0.0.1:31100", `Authorization: Bearer ${pass("qa-1")}`, "Content-Type: application/json", ...(key ? [`Idempotency-Key: ${key}`] : []), ...(length === null ? [] : [`Content-Length: ${length}`]), ...more, "", ""].join("\r\n");
+  [line, `Host: ${NAMED}`, `Authorization: Bearer ${pass("qa-1")}`, "Content-Type: application/json", ...(key ? [`Idempotency-Key: ${key}`] : []), ...(length === null ? [] : [`Content-Length: ${length}`]), ...more, "", ""].join("\r\n");
 
 await until(60_000, "ready", ready);
 const marker = `LEAK${Date.now()}`; // never to be repeated back
@@ -112,7 +114,11 @@ for (const gz of ["gzip", "br"]) { const a = await hand(text([[title(), Date.now
 
 say("── methods and paths");
 for (const method of ["GET", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS", "TRACE", "PROPFIND"]) { const a = await hand(text([[title(), Date.now()]]), { method }); check([405, 501, 404].includes(a.status) || (method === "OPTIONS" && a.status < 405), `${method} /v1/loans`, told(a)); }
-for (const path of ["/v1/loans/", "/v1//loans", "/v1/./loans", "/v1/x/../loans", "/v1/loans;a=b", "/v1/%6coans", "/V1/loans", "/v1/loans%2f", "/v1/loans%00", "//v1/loans", "/v1/loans/..", "/api/../v1/loans", "/v1\\loans"]) { const a = await hand(text([[title(), Date.now()]]), { path }); check([400, 404, 405].includes(a.status), `POST ${path}`, told(a)); }
+for (const path of ["/v1/loans/", "/v1//loans", "/v1/./loans", "/v1/x/../loans", "/v1/loans;a=b", "/v1/%6coans", "/V1/loans", "/v1/loans%2f", "/v1/loans%00", "//v1/loans", "/v1/loans/..", "/api/../v1/loans", "/v1\\loans"]) {
+  // On k3d Envoy makes these plain before Dueslip sees them: then it is the right address, and the loan counts.
+  const t = title(), a = await hand(text([[t, Date.now()]]), { path }), plain = K3D && ["/v1/./loans", "/v1/x/../loans", "/v1/%6coans", "/api/../v1/loans", "/v1\\loans"].includes(path);
+  check(plain ? a.status === 202 : [400, 404, 405].includes(a.status), `POST ${path}`, told(a)); if (plain) will(t, 1);
+}
 { const t = title(), a = await hand(text([[t, Date.now()]]), { path: `/v1/loans?x=${marker}` }); check(told(a) === "202", "a query is ignored", told(a)); if (a.status === 202) will(t, 1); }
 
 say("── headers");
@@ -132,7 +138,7 @@ for (const [what, more] of [["our own caller token, true", { "X-Caller-Token": e
   await one("Expect: 100-continue", /^(100|202)/, (b) => [head(b.length, ["Expect: 100-continue", "Connection: close"]), 300, b], false);
   will(`${run}-${(titles - 1).toString(36)}`, 1);
   await one("HTTP/1.0", /^(202|4)/, (b) => [head(b.length, [], { line: "POST /v1/loans HTTP/1.0" }), b]);
-  await one("a whole address in the line", /^(202|4)/, (b) => [head(b.length, ["Connection: close"], { line: "POST http://127.0.0.1:31100/v1/loans HTTP/1.1" }), b]);
+  await one("a whole address in the line", /^(202|4)/, (b) => [head(b.length, ["Connection: close"], { line: `POST http://${NAMED}/v1/loans HTTP/1.1` }), b]);
   // Two requests in one go on one connection: both count.
   const [t1, t2] = [title(), title()], [b1, b2] = [body(t1), body(t2)];
   const both = await raw([head(b1.length) + b1 + head(b2.length, ["Connection: close"]) + b2]);
@@ -190,13 +196,13 @@ say(`${last.length} loans at the edges looked for in ${places} places; ever exac
 
 say("── nothing told");
 const secrets = [...Object.entries(env).filter(([, v]) => String(v).length >= 20), ["pass qa-1", pass("qa-1").split(".")[1]], ["pass qa-2", pass("qa-2").split(".")[1]], ["what was sent in a wrong place (QA.md, m4)", marker]] as [string, string][];
-for (const c of (await standing()).keys()) {
+for (const c of K3D ? ["gateway", "loan-ingest", "loan-counter", "top-titles", "desks", "kafka"] : (await standing()).keys()) {
   const { execFileSync } = await import("node:child_process");
-  const log = execFileSync("sh", ["-c", `docker logs ${c} 2>&1`], { maxBuffer: 1 << 28 }).toString();
+  const log = K3D ? podLog(c, new Date(Date.now() - 24 * H)) : execFileSync("sh", ["-c", `docker logs ${c} 2>&1`], { maxBuffer: 1 << 28 }).toString();
   for (const [k, v] of secrets) if (log.includes(v)) check(false, `${k} is in ${c}'s log`, log.split("\n").find((l) => l.includes(v))!.slice(0, 300).replaceAll(v, "…"));
 }
 for (const s of ["gateway", "loan-ingest", "top-titles"]) {
-  const t = await fetch(`http://127.0.0.1:31130/api/v3/traces?${new URLSearchParams({ "query.service_name": s, "query.start_time_min": new Date(Date.now() - 20 * MIN).toISOString(), "query.start_time_max": new Date().toISOString(), "query.num_traces": "3000" })}`).then((r) => r.text());
+  const t = await fetch(`${K3D ? "http://jaeger.localhost:38080" : "http://127.0.0.1:31130"}/api/v3/traces?${new URLSearchParams({ "query.service_name": s, "query.start_time_min": new Date(Date.now() - 20 * MIN).toISOString(), "query.start_time_max": new Date().toISOString(), "query.num_traces": "3000" })}`).then((r) => r.text());
   for (const [k, v] of secrets) if (t.includes(v)) check(false, `${k} is in ${s}'s traces`, t.slice(Math.max(0, t.indexOf(v) - 200), t.indexOf(v)));
   say(`      ${s}: ${t.length} characters of traces`);
 }

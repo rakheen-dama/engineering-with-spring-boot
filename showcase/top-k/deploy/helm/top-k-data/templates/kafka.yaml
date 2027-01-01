@@ -1,0 +1,106 @@
+{{- /*
+Kafka as compose runs it: one node, broker and controller, the services make their topics. What differs is who talks over which port:
+  CLIENTS     9092, advertised as the Service `kafka`: the services;
+  BROKER      on the pod's own loopback. The transaction coordinator sends commit markers to each partition's leader, here itself. Through
+              the Service that would depend on the pod being ready and on a network policy, and counting would stand still without it;
+  CONTROLLER  the same. QA's tools in the pod use 127.0.0.1:9094, too.
+*/ -}}
+{{- $kafka := .Values.kafka }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: kafka
+  labels:
+    {{- include "data.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "data.kafkaSelector" . | nindent 4 }}
+  ports:
+    - { name: clients, port: 9092, targetPort: clients }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: kafka
+  labels:
+    {{- include "data.labels" . | nindent 4 }}
+spec:
+  serviceName: kafka
+  replicas: 1                            # production: managed Kafka, three brokers
+  selector:
+    matchLabels:
+      {{- include "data.kafkaSelector" . | nindent 6 }}
+  # The volume goes with the release, as Postgres' does, and never alone: to loan-counter an empty Kafka beside full shards is a topic
+  # made anew, and every figure would say `incomplete` for good.
+  persistentVolumeClaimRetentionPolicy: { whenDeleted: Delete, whenScaled: Retain }
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: {{ $kafka.storage }}
+  template:
+    metadata:
+      labels:
+        {{- include "data.labels" . | nindent 8 }}
+        {{- include "data.kafkaSelector" . | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false          # the image takes every variable KAFKA_* for a setting, and a Service `kafka` would bring KAFKA_PORT
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000                  # the image's appuser, as a number
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: kafka
+          image: {{ $kafka.image }}
+          imagePullPolicy: IfNotPresent
+          ports:
+            - { name: clients, containerPort: 9092 }
+          env:
+            - { name: KAFKA_NODE_ID, value: "1" }
+            - { name: KAFKA_PROCESS_ROLES, value: "broker,controller" }
+            - { name: KAFKA_LISTENERS, value: "CLIENTS://:9092,BROKER://127.0.0.1:9094,CONTROLLER://127.0.0.1:9093" }
+            - { name: KAFKA_ADVERTISED_LISTENERS, value: "CLIENTS://kafka:9092,BROKER://127.0.0.1:9094" }
+            - { name: KAFKA_LISTENER_SECURITY_PROTOCOL_MAP, value: "CLIENTS:PLAINTEXT,BROKER:PLAINTEXT,CONTROLLER:PLAINTEXT" }
+            - { name: KAFKA_INTER_BROKER_LISTENER_NAME, value: BROKER }
+            - { name: KAFKA_CONTROLLER_LISTENER_NAMES, value: CONTROLLER }
+            - { name: KAFKA_CONTROLLER_QUORUM_VOTERS, value: "1@127.0.0.1:9093" }
+            - { name: KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR, value: "1" }
+            - { name: KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR, value: "1" }
+            - { name: KAFKA_TRANSACTION_STATE_LOG_MIN_ISR, value: "1" }
+            # A transaction whose producer died is ended after its 10 s (loan-ingest.yaml); this is how often Kafka looks for one.
+            - { name: KAFKA_TRANSACTION_ABORT_TIMED_OUT_TRANSACTION_CLEANUP_INTERVAL_MS, value: "2000" }
+            - { name: KAFKA_AUTO_CREATE_TOPICS_ENABLE, value: "false" }   # the services declare theirs
+            - { name: KAFKA_HEAP_OPTS, value: "-Xmx{{ $kafka.heap }} -Xms{{ $kafka.heap }}" }
+            - { name: KAFKA_LOG_DIRS, value: /var/lib/kafka/data }
+            - { name: LOG_DIR, value: /tmp/logs }
+          startupProbe:                  # the port opens about 15 s after a start
+            tcpSocket: { port: clients }
+            periodSeconds: 2
+            failureThreshold: 150
+          readinessProbe:
+            tcpSocket: { port: clients }
+            periodSeconds: 2
+          livenessProbe:
+            tcpSocket: { port: clients }
+            periodSeconds: 10
+            failureThreshold: 6
+          resources:
+            {{- toYaml $kafka.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/kafka }
+            - { name: config, mountPath: /opt/kafka/config }   # the start writes the settings there
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: config, emptyDir: {} }
+        - { name: tmp, emptyDir: {} }

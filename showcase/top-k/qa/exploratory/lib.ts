@@ -3,7 +3,8 @@ import { fileURLToPath } from "node:url";
 import { board, desksRest, everyServiceIsReady } from "../support/api.ts";
 import { BoardWatch, type Seen } from "../support/board-watch.ts";
 import { Desk, last202, lastAcceptedAt, Rush, type Receipt } from "../support/desk.ts";
-import { PROJECT } from "../support/env.ts";
+import { podLog } from "../support/cluster.ts";
+import { K3D, PROJECT } from "../support/env.ts";
 import { cameBack, container, containers, start, unwell } from "../support/infra.ts";
 import isThere from "../support/ready.ts";
 import { differences, Truth } from "../support/truth.ts";
@@ -95,7 +96,7 @@ export const runSh = (...args: string[]) =>
 /** Warnings and errors in the services' logs since a moment, the same ones counted together. To read, not a check. */
 function logged(from: number, services = ["gateway", "loan-ingest", "loan-counter", "top-titles", "desks"]) {
   for (const service of services) {
-    const out = execFileSync("sh", ["-c", `docker logs --since ${new Date(from).toISOString()} ${container(service)} 2>&1`], { encoding: "utf8", maxBuffer: 1 << 27 });
+    const out = K3D ? podLog(service, new Date(from)) : execFileSync("sh", ["-c", `docker logs --since ${new Date(from).toISOString()} ${container(service)} 2>&1`], { encoding: "utf8", maxBuffer: 1 << 27 });
     const lines = out.split("\n").filter((l) => /"level":\s*"(ERROR|WARN)"|\b(ERROR|WARN)\b/.test(l)).map((l) => {
       try {
         const { log, message } = JSON.parse(l);

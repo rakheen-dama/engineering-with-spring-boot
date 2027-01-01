@@ -1,0 +1,134 @@
+{{- $root := . }}
+{{- $v := .Values }}
+{{- range $name, $svc := .Values.services }}
+{{- if include "dueslip.enabled" (dict "root" $root "name" $name) }}
+{{- $opening := include "dueslip.opening" (dict "root" $root "svc" $svc) }}
+apiVersion: apps/v1
+kind: {{ $svc.kind }}
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "dueslip.labels" $root | nindent 4 }}
+    {{- include "dueslip.selector" (dict "root" $root "name" $name) | nindent 4 }}
+spec:
+  {{- if not (and $svc.autoscaling $svc.autoscaling.enabled) }}
+  replicas: {{ $svc.replicas }}
+  {{- end }}
+  revisionHistoryLimit: 3
+  {{- if eq $svc.kind "StatefulSet" }}
+  serviceName: {{ $name }}
+  # Pods don't wait for each other. With the default, a rollout whose new pod never gets ready must be put right by hand, even after a rollback.
+  podManagementPolicy: Parallel
+  # One pod after the other, and each is gone before its successor starts: there is never a second one with its number.
+  updateStrategy: { type: RollingUpdate }
+  {{- else if $svc.standIn }}
+  strategy: { type: Recreate }           # what it lends is in its memory: never two
+  {{- else }}
+  strategy:                              # one pod more at a time: stated, because the database's connections count on it
+    rollingUpdate: { maxSurge: {{ $v.rollout.maxSurge }}, maxUnavailable: 0 }
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "dueslip.selector" (dict "root" $root "name" $name) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "dueslip.labels" $root | nindent 8 }}
+        {{- include "dueslip.selector" (dict "root" $root "name" $name) | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $root.Template.BasePath "/configmaps.yaml") $root | sha256sum }}
+        prometheus.io/scrape: "true"
+        prometheus.io/path: /actuator/prometheus
+        prometheus.io/port: {{ $svc.managementPort | quote }}
+    spec:
+      serviceAccountName: top-k
+      automountServiceAccountToken: false
+      enableServiceLinks: false          # no variables for every Service: the config is the ConfigMap, and nothing else
+      terminationGracePeriodSeconds: {{ $svc.terminationGracePeriodSeconds }}
+      {{- if gt (int (include "dueslip.minReplicas" (dict "svc" $svc))) 1 }}
+      # Pods of one service on different nodes and zones where there is room; never a reason not to start one.
+      topologySpreadConstraints:
+        {{- range $key := list "kubernetes.io/hostname" "topology.kubernetes.io/zone" }}
+        - maxSkew: 1
+          topologyKey: {{ $key }}
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "dueslip.selector" (dict "root" $root "name" $name) | nindent 14 }}
+        {{- end }}
+      {{- end }}
+      securityContext:
+        {{- toYaml $v.podSecurityContext | nindent 8 }}
+      containers:
+        - name: {{ $name }}
+          image: {{ include "dueslip.image" (dict "root" $root "name" $name) }}
+          imagePullPolicy: {{ $v.image.pullPolicy }}
+          ports:
+            - { name: http, containerPort: {{ $svc.port }} }
+            - { name: management, containerPort: {{ $svc.managementPort }} }
+          envFrom:
+            - configMapRef: { name: {{ $name }} }
+          {{- if or (eq $svc.kind "StatefulSet") $svc.database $svc.secretEnv }}
+          env:
+            {{- if eq $svc.kind "StatefulSet" }}
+            - name: INGEST_INSTANCE      # the pod's own number: 0 for loan-ingest-0
+              valueFrom: { fieldRef: { fieldPath: "metadata.labels['apps.kubernetes.io/pod-index']" } }
+            {{- end }}
+            {{- with $svc.database }}
+            - name: {{ upper . }}_DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ $v.secrets.prefix }}db-{{ . }}, key: password } }
+            {{- end }}
+            {{- with $svc.secretEnv }}
+            {{- include "dueslip.secretEnv" (dict "root" $root "from" .) | trim | nindent 12 }}
+            {{- end }}
+            {{- if and $svc.standInSecretEnv $v.desks.enabled }}
+            {{- include "dueslip.secretEnv" (dict "root" $root "from" $svc.standInSecretEnv) | trim | nindent 12 }}
+            {{- end }}
+            {{- if and $svc.kafka $v.kafka.security.jaasSecret }}
+            - name: SPRING_KAFKA_PROPERTIES_SASL_JAAS_CONFIG
+              valueFrom: { secretKeyRef: { name: {{ $v.kafka.security.jaasSecret }}, key: sasl.jaas.config } }
+            {{- end }}
+          {{- end }}
+          {{- if and $v.preStopSeconds $svc.preStop }}
+          lifecycle:
+            preStop: { sleep: { seconds: {{ $v.preStopSeconds }} } }
+          {{- end }}
+          startupProbe:                  # a JVM's start; where it is `readiness`, also the wait for Kafka or for the first figures
+            httpGet: { path: /actuator/health/{{ $svc.startup }}, port: management }
+            periodSeconds: 2
+            timeoutSeconds: 3
+            failureThreshold: 300
+          livenessProbe:
+            httpGet: { path: /actuator/health/liveness, port: management }
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            httpGet: { path: /actuator/health/{{ $svc.readiness }}, port: management }
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            {{- toYaml $svc.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml $v.containerSecurityContext | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            {{- if $opening }}
+            - { name: opening-figures, mountPath: /etc/dueslip/figures, readOnly: true }
+            {{- end }}
+            {{- if and $svc.database $v.database.caSecret }}
+            - { name: db-ca, mountPath: /etc/dueslip/db-ca, readOnly: true }
+            {{- end }}
+      volumes:
+        - { name: tmp, emptyDir: {} }
+        {{- if $opening }}
+        - { name: opening-figures, configMap: { name: opening-figures } }
+        {{- end }}
+        {{- if and $svc.database $v.database.caSecret }}
+        - name: db-ca                    # who signed the database's certificate. The same Secret has the CA's key, which stays out
+          secret: { secretName: {{ $v.database.caSecret }}, items: [{ key: ca.crt, path: ca.crt }] }
+        {{- end }}
+---
+{{- end }}
+{{- end }}

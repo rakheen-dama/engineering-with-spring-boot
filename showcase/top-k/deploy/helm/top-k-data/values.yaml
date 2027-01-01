@@ -1,0 +1,71 @@
+# Local data stores for the top-k showcase. Needs CloudNativePG from showcase/k3d/platform.sh, and the image that k3d.sh builds from
+# ../../../postgres/Dockerfile. Names here are what the app chart's values-local.yaml points at. clients: the pods that may open a
+# connection (NetworkPolicy).
+
+# Where the Kubernetes API answers: on the node itself, which is what a policy sees behind the Service `kubernetes`. These are the
+# ranges Docker takes its networks from, not the node's one address: that can change when the cluster is started again.
+apiServer: { cidrs: [172.16.0.0/12, 192.168.0.0/16], port: 6443 }
+
+postgres:
+  cluster: top-k-pg                    # the Service top-k-pg-rw is every service's address
+  image: showcase-top-k/postgres:18.7-timescaledb-2.32.2   # compose: timescale/timescaledb:2.32.2-pg18
+  timescaledb: "2.32.2"
+  # What compose's postgres/init.sh makes. Each role may connect to its own databases only; the Secret dueslip-db-<role> has its
+  # password. Only the shards have TimescaleDB, and its background workers.
+  databases:
+    - { name: loans_0, owner: counter, timescaledb: true }
+    - { name: loans_1, owner: counter, timescaledb: true }
+    - { name: loans_2, owner: counter, timescaledb: true }
+    - { name: loans_3, owner: counter, timescaledb: true }
+    - { name: desks, owner: desks }    # the stand-in's
+  clients: [loan-counter, desks]
+  storage: 4Gi
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 768Mi }          # compose: mem_limit 512m. Here the operator's own process is in the pod, too
+  # fsync, synchronous_commit and full_page_writes keep Postgres' defaults (on).
+  parameters:
+    max_connections: "120"             # compose: 60. values-local.yaml states the same number, and what it is made of
+    log_lock_waits: "on"
+    timescaledb.telemetry_level: "off"
+    # Only features under the Apache 2 licence are switched on: the app needs hypertables and drop_chunks, nothing of the Community Edition.
+    timescaledb.license: apache
+    # What the image on compose sets for itself (timescaledb-tune, for 512 MB and one CPU), read there with SHOW on 2027-01-01.
+    shared_buffers: 128MB
+    effective_cache_size: 384MB
+    work_mem: 8MB
+    maintenance_work_mem: 64MB
+    wal_buffers: 3936kB
+    min_wal_size: 512MB
+    max_wal_size: 1GB
+    checkpoint_completion_target: "0.9"
+    random_page_cost: "1.1"
+    effective_io_concurrency: "256"
+    jit: "off"
+    max_locks_per_transaction: "128"
+    default_toast_compression: lz4
+    autovacuum_naptime: 10s            # the measurements in ../../../README.md were made with autovacuum looking this often
+    autovacuum_max_workers: "10"
+
+# Not by Strimzi, which installs no version that is safe for this app: DEPLOYMENT.md, "Kafka 4.2.2".
+kafka:
+  image: apache/kafka:4.2.2            # as in compose
+  storage: 4Gi
+  clients: [loan-ingest, loan-counter, top-titles]
+  resources:
+    requests: { cpu: 100m, memory: 1Gi }
+    limits: { memory: 1Gi }            # compose: 768m, and it had 748 MiB at most, mostly file cache
+  heap: 384m
+
+valkey:
+  release: valkey                      # its own chart (../../values-valkey.yaml); here only its network policy
+  clients: [top-titles]
+
+# Secrets dueslip-<name>: random, made once and kept on upgrades. The keys are the environment variables' names.
+secrets:
+  cache: [TITLES_REDIS_PASSWORD, DEFAULT_USER_PASSWORD]
+  passes: [DESK_PASS_KEY]              # what a desk's pass is signed with
+  callers:                             # one token per callee, all different
+    - GATEWAY_TO_INGEST_TOKEN
+    - GATEWAY_TO_TITLES_TOKEN
+    - GATEWAY_TO_DESKS_TOKEN

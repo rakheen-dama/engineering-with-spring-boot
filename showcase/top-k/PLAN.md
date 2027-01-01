@@ -585,3 +585,47 @@ Throwaway code against real brokers, on the laptop, without HTTP, passes or Spri
    1,000 requests of 20 over 50 connections: 1.5 to 5.2 s. Their memory: 2.5 MB more heap.
 4. **The position to save is the consumer's own** (`position()`), not "the last record + 1", or the mark stops when the loans do.
 5. Kafka's port opens 14 to 16 s after a start, not 10: J7.2 adds up to 42 s of its 90.
+
+## Kubernetes (second pass)
+
+Planned, built and tried on 2027-01-01. `deploy/DEPLOYMENT.md` is the guide; this is what was decided and why. Copied from `digital-wallet/deploy` (charts, guide), `scaling-reads/deploy` and
+`strava/deploy` (Valkey).
+
+**Scope.** The user, 2027-01-01: on k3d it is enough to show that the app can be deployed; intense resilience testing doesn't belong there, and the laptop hasn't the resources. So on k3d: a fresh install with one pod of each
+service, J1, J2 and J4 in one run, the audit of the shards, odd requests through the Gateway, the network policies, one upgrade and rollback, a clean uninstall. J3 and J5 to J8 stop or kill a part, or close a shard: on compose only, skipped on k3d with that
+reason (`qa/support/fixtures.ts`; no journey file changed). No helpers that kill or freeze on k3d.
+
+### Decisions
+| | Decided | Why |
+|---|---|---|
+| A. Kafka | `apache/kafka:4.2.2` as a StatefulSet in the data chart | No released Kafka newer than 4.2 has the fix for KAFKA-20734, and Strimzi 1.4.0 takes only 4.3.0 to 4.3.2 and 4.4.0. An older Strimzi would break the apps on 4.4.0. Ends with a Strimzi that lists 4.3.3 or 4.4.1 |
+| B. Postgres | CloudNativePG with our own image, TimescaleDB 2.32.2 | As in compose. CloudNativePG's own image has 2.32.0, whose background jobs fail on Postgres 18.7 |
+| C. `timescaledb.license: apache` | Yes | It shows that the app needs nothing of the Community Edition |
+| D. Envoy closes idle connections after 30 s | Yes, on k3d | The gateway service does so after 60 s, and a request at that moment would be lost |
+| E. Pods | One each on k3d; two or more in the production values | Two of each but the desks ran on compose |
+| F. First request | loan-ingest and top-titles get none until their producers are open, or they have figures | Otherwise a rollout sends desks to a pod that can't write |
+| G. Production's Postgres | In the cluster, two instances, asynchronous | No managed Postgres on AWS has TimescaleDB. What a failover loses is read from Kafka again |
+| Tests of two pods, kills, rollouts under load, a new judge | Dropped | Resilience tests, outside the scope |
+
+### How it is built
+- **loan-ingest is a StatefulSet,** `Parallel`: `INGEST_INSTANCE` is the label `apps.kubernetes.io/pod-index`. No change of code.
+- **Kafka's listeners:** clients on 9092 through the Service `kafka`; the broker to itself (commit markers) and the controller on the pod's loopback, so neither the Service nor a policy can stop the counting.
+- **Kafka's volume goes with the release.** Kept beside new shards, its loans would be counted a second time; gone beside old ones, every figure would say `incomplete`.
+- **The services make the topics,** as in compose: without an operator there is nobody else.
+- **The extension is made by the operator,** so `counter` has no more rights than in compose. `allowConnections` is never set: the operator would open a shard again that J6 closes.
+- **Readiness without Kafka, Valkey and Postgres** (health group `traffic`); loan-counter's own says whether it counts.
+- **The opening figures** are a ConfigMap from `contracts/data/opening.csv` (`--set-file`). With the stand-in on, the chart doesn't render without them.
+- **Connections:** (pods + 1 + leaving) × 20 for loan-counter, 7 for the stand-in, 15 others: 82 of 120 on k3d, 115 of 150 in production. The chart refuses more.
+- **QA:** address, SQL, pods and the desks' key go through kubectl with `QA_ENV=k3d` (`qa/support/cluster.ts`).
+
+### What came out differently, and what was found
+- **With the licence `apache`, TimescaleDB's own job for old job history fails** and logs one error per shard, every few hours. Harmless: there are no other jobs.
+- **Settings compared by `SHOW`:** the plan's list lacked `wal_buffers`, `min_wal_size`, `effective_io_concurrency` and `default_toast_compression`; they are set. `timescaledb.max_background_workers` is the default on both.
+- **loan-counter exports no consumer lag,** and its group's place in Kafka isn't the real one. So "counting falls behind" has no alert; a probe has to ask the board (DEPLOYMENT.md, "SLOs and alerts").
+- **Production's connection sum counts every leaving pod,** so a third loan-counter needs a higher `max_connections` than 150.
+
+### The risks that were checked
+| | Outcome |
+|---|---|
+| T1. Our image, the extension or the migration fail under the operator | They work, at the first try. A shard closed by hand stayed closed |
+| T5. Envoy answers for the app | It passes on the 413, both keys and the missing length. It makes odd paths plain, as in the other apps |

@@ -1,10 +1,11 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { setTimeout as sleep } from "node:timers/promises";
 import { expect, test, type Page } from "@playwright/test";
 import type { BoardAnswer, SheetHead, SheetsAnswer } from "../support/api";
 import { faults, seenFrom, wentBack } from "../support/board-watch";
 import { Desk, passOf } from "../support/desk";
+import { clusterSecrets, podsIn } from "../support/cluster";
 import { BASE_URL } from "../support/env";
 import { cameBack, container, docker, SERVICES, unwell, type Container } from "../support/infra";
 import { inRequestsOf, popular, titlesOf, titlesOnEveryShard } from "../support/loans";
@@ -156,6 +157,31 @@ test("docker: what it said, and never the command, which may hold a pass", async
   } finally {
     process.env.PATH = path;
   }
+});
+
+test("k3d: the pods under compose's names, and the secrets under .env's", () => {
+  const pod = (name: string, state: object, more: { phase?: string; leaving?: boolean; ready?: boolean } = {}) => ({
+    metadata: { name: `${name}-0`, labels: { "app.kubernetes.io/name": name }, ...(more.leaving ? { deletionTimestamp: "2027-01-01T10:00:00Z" } : {}) },
+    status: { phase: more.phase ?? "Running", containerStatuses: [{ ready: more.ready ?? true, restartCount: 2, state }] },
+  });
+  const running = { running: { startedAt: "2027-01-01T09:00:00Z" } };
+  const seen = podsIn({ items: [pod("postgresql", running), pod("valkey", running, { ready: false }), pod("gateway", running, { leaving: true }), pod("initdb", {}, { phase: "Succeeded" }), pod("desks", { waiting: { reason: "CrashLoopBackOff" } }, { ready: false })] });
+  expect(seen.map((p) => [p.service, p.status, p.ready, p.restarts, p.startedAt])).toEqual([["postgres", "running", true, 2, "2027-01-01T09:00:00Z"], ["redis", "running", false, 2, "2027-01-01T09:00:00Z"], ["desks", "CrashLoopBackOff", false, 2, ""]]);
+
+  const bin = test.info().outputPath("bin");
+  mkdirSync(bin, { recursive: true });
+  const secret = (name: string, data: Record<string, string>) => ({ metadata: { name }, data: Object.fromEntries(Object.entries(data).map(([k, v]) => [k, Buffer.from(v).toString("base64")])) });
+  writeFileSync(`${bin}/list.json`, JSON.stringify({ items: [secret("dueslip-db-counter", { username: "counter", password: "pw" }), secret("dueslip-passes", { DESK_PASS_KEY: "key" })] }));
+  writeFileSync(`${bin}/kubectl`, `#!/bin/sh\necho "$*" > '${bin}/called'\ncat '${bin}/list.json'\n`);
+  chmodSync(`${bin}/kubectl`, 0o755);
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  try {
+    expect(clusterSecrets()).toEqual({ COUNTER_DB_PASSWORD: "pw", DESK_PASS_KEY: "key" });
+  } finally {
+    process.env.PATH = path;
+  }
+  expect(readFileSync(`${bin}/called`, "utf8"), "never the current context").toMatch(/^--context k3d-showcase -n showcase-top-k get secrets /);
 });
 
 test("an answer that isn't what it says", () => {

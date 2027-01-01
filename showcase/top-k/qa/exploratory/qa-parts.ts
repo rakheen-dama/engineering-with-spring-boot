@@ -1,6 +1,8 @@
 import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
+import { inPostgres } from "../support/cluster.ts";
+import { K3D } from "../support/env.ts";
 import { ask, say } from "./qa-books.ts";
 
 // The independent QA: breaking parts from outside, and an audit of the shards of its own.
@@ -14,7 +16,8 @@ const act = (verb: string, ...more: string[]) => async (...services: string[]) =
 export const kill = act("kill"), start = act("start"), stop = act("stop", "-t", "30"), freeze = act("pause"), thaw = act("unpause");
 /** So little of a CPU from now on (compose: 1, Redis 0.5). */
 export const slow = (s: string, cpus: number) => { say(`  ${s} gets ${cpus} CPU`); return docker(["update", "--cpus", String(cpus), box(s)]); };
-export const psql = (db: string, sql: string) => docker(["exec", "-i", box("postgres"), "psql", "-U", "postgres", "-d", db, "-XqAt", "-F", " ", "-v", "ON_ERROR_STOP=1"], sql);
+const PSQL = ["psql", "-U", "postgres", "-XqAt", "-F", " ", "-v", "ON_ERROR_STOP=1", "-d"];
+export const psql = (db: string, sql: string) => (K3D ? inPostgres([...PSQL, db], sql, 60) : docker(["exec", "-i", box("postgres"), ...PSQL, db], sql));
 export async function close(n: number) {
   say(`  close shard ${n}`);
   await psql("postgres", `ALTER DATABASE loans_${n} WITH ALLOW_CONNECTIONS false;`);

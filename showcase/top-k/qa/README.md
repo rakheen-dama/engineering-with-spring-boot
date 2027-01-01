@@ -7,12 +7,15 @@ npm ci && PLAYWRIGHT_SKIP_BROWSER_GC=1 npx playwright install --only-shell chrom
 ../run.sh reset && ../run.sh up
 npx playwright test                              # J1 to J8, one after the other, about 10 minutes
 npx playwright test j4                           # one
+QA_ENV=k3d npx playwright test                   # on the k3d cluster (../deploy/k3d.sh up): J1, J2 and J4
 ```
 
 - **On a quiet machine,** under `caffeinate -is`: the limits are seconds. An error that begins with `setup:` is the machine's or the test's fault, not the app's.
 - **In order, one at a time, no retries.** They share the app, and J5 to J8 kill parts of it. J1 needs an empty last hour: a second run needs a `reset`, or an hour without loans, and a third one never fits into the 1,000 places (ACCEPTANCE.md, "How the limits add up").
 - Not in the 5 minutes before midnight in London: a journey that would begin then waits until it is over.
-- Reports, with a video and a last picture of every page, are in `reports/<date>-local/` (`QA_RUN` names another one). `BASE_URL`, `QA_PROJECT` and `QA_ZONE` name another address, project or time zone; the desks' key comes from `../.env` or `DESK_PASS_KEY`.
+- **On k3d** the report shows J3 and J5 to J8 as skipped, with the reason: they stop or kill a part, or close a shard, and that is tried on compose only. Kubectl takes docker's place for the shards and for looking at the
+  pods, and the desks' key comes from the cluster's Secret. Start again with `../deploy/k3d.sh down` and `up`: J1 needs an empty last hour there, too.
+- Reports, with a video and a last picture of every page, are in `reports/<date>-<env>/` (`QA_RUN` names another one). `BASE_URL`, `QA_PROJECT` and `QA_ZONE` name another address, project or time zone; the desks' key comes from `../.env` or `DESK_PASS_KEY`.
 
 ## Before, during and after each journey
 
@@ -32,7 +35,7 @@ If a run was ended from outside: `docker start showcase-top-k-<service>-1`, and 
 | `support/page-watch.ts` | a script in the page that looks after every change and ten times a second: rows missing, blank or in another element, a board that goes back. What the page should show is what it was told: the same revision's answer |
 | `support/desk.ts` | a desk: passes, requests, 502 and 503 sent again with the same key and the same text. `Rush`: so many loans a second, each due at its time, whatever becomes of the ones before |
 | `support/shards.ts` | psql in its container: who holds which title, closing and opening a shard; and Kafka's hash, to choose titles on every shard |
-| `support/infra.ts`, `fixtures.ts`, `screen.ts` | docker; `journey`; **everything the journeys know about the pages** |
+| `support/infra.ts`, `cluster.ts`, `fixtures.ts`, `screen.ts` | docker, and on k3d kubectl; `journey`; **everything the journeys know about the pages** |
 | `support/loans.ts`, `api.ts`, `wait.ts`, `ready.ts`, `env.ts` | which titles and how many loans; the API; deadlines; is everything there; addresses |
 | `support/capture.sh` | every container's log and memory, for the observer: `APP_ID=top-k support/capture.sh start\|stop <report-dir>` |
 
@@ -71,4 +74,6 @@ On the running app, nothing beside them. Each ends with 1 if something was wrong
 | `node exploratory/change-of-day.ts` | midnight with loans coming in; its head says how to have one at any full hour |
 | `node exploratory/incomplete.ts [unreadable]` | a gap makes the right boards and sheets `incomplete`, and no others; `unreadable` puts a record into Kafka that nobody can read, and needs a `reset` afterwards |
 | `node exploratory/screens.ts` | the README's pictures (`../docs/screens/`) |
-| `node exploratory/audit.ts` | the shards' own tables agree with each other. After everything else |
+| `node exploratory/audit.ts` | the shards' own tables agree with each other. After everything else. Also on k3d (`QA_ENV=k3d`) |
+| `node exploratory/qa-handing-in.ts` | odd requests, sizes, keys, passes and bodies, and that each loan taken is counted once. Also on k3d, through the Gateway |
+| `exploratory/k3d-network-policy.sh` | k3d only: who reaches whom, and who must not |

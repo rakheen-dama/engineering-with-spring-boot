@@ -1,0 +1,9 @@
+apiVersion: v2
+name: top-k
+description: >-
+  Dueslip, the top-k showcase: gateway (UI + API), loan-ingest, loan-counter, top-titles and, for demos, the stand-in for the libraries'
+  desks. Installs no data store: Postgres with TimescaleDB, Kafka, the cache and the trace collector come from values and existing
+  Secrets, so the same chart runs on the local k3d cluster and in production.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

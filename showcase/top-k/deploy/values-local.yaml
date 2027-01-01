@@ -1,0 +1,60 @@
+# The top-k chart on the local k3d cluster (showcase/k3d), next to the releases top-k-data and valkey. ./k3d.sh up installs all
+# three; DEPLOYMENT.md has the commands one by one.
+
+environment: k3d
+
+route:
+  hostname: top-k.localhost            # http://top-k.localhost:38080
+  envoyIdleTimeout: 30s
+
+countingRoom: true
+apiDocs: true
+jaegerUrl: http://jaeger.localhost:38080
+observability:
+  otlpTracesEndpoint: http://jaeger.observability:4318/v1/traces   # showcase/k3d/manifests/jaeger.yaml
+  tracingSampling: "1.0"
+
+database:
+  host: top-k-pg-rw                    # the CloudNativePG cluster of the top-k-data chart
+  maxConnections: 120                  # its max_connections. One loan-counter needs 3 x 20 + the stand-in's 7 + 15 = 82; two, 122
+
+kafka:
+  bootstrapServers: kafka:9092         # the top-k-data chart's
+  manageTopics: false                  # loan-ingest and loan-counter make them, as in compose
+  replicationFactor: 1                 # one broker
+
+cache:
+  host: valkey
+  tls: false
+
+desks:                                 # as in compose
+  enabled: true
+  tracingSampling: "0.01"
+  retryFirst: 2s
+  retryMost: 10s
+
+# One pod each, no HPA. The limits are compose's.
+services:
+  gateway:
+    replicas: 1
+    autoscaling: { enabled: false }
+    resources: { requests: { cpu: 100m } }
+  loan-ingest:
+    replicas: 1
+    autoscaling: { enabled: false }
+    resources: { requests: { cpu: 100m } }
+  loan-counter:
+    replicas: 1
+    resources: { requests: { cpu: 100m } }
+  top-titles:
+    replicas: 1
+    autoscaling: { enabled: false }
+    resources: { requests: { cpu: 100m } }
+
+networkPolicy:
+  postgres:
+    - podSelector: { matchLabels: { cnpg.io/cluster: top-k-pg } }
+  kafka:
+    - podSelector: { matchLabels: { app.kubernetes.io/name: kafka, app.kubernetes.io/instance: top-k-data } }
+  cache:
+    - podSelector: { matchLabels: { app.kubernetes.io/name: valkey, app.kubernetes.io/instance: valkey } }
