@@ -1,5 +1,6 @@
 package com.engineeringwithspringboot.showcase.topk.loancounter.reading;
 
+import com.engineeringwithspringboot.showcase.topk.loancounter.support.OutageLog;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -24,15 +25,16 @@ class Reader implements SmartLifecycle, Session.Listener {
 
     private final Session.Tools tools;
     private final ConsumerFactory<?, ?> settings;
+    private final OutageLog outage;
     private final CountDownLatch stopped = new CountDownLatch(1);
     private Thread thread;
     private volatile long lastRound = System.nanoTime();
-    private volatile boolean still;
     private volatile String refusal;
 
-    Reader(Session.Tools tools, ConsumerFactory<?, ?> settings) {
+    Reader(Session.Tools tools, ConsumerFactory<?, ?> settings, OutageLog outage) {
         this.tools = tools;
         this.settings = settings;
+        this.outage = outage;
     }
 
     private void run() {
@@ -81,18 +83,12 @@ class Reader implements SmartLifecycle, Session.Listener {
 
     @Override
     public void goesOn() {
-        if (still) {
-            still = false;
-            log.info("counting goes on");
-        }
+        outage.goesOn("counting");
     }
 
     @Override
     public void standsStill(RuntimeException why) {
-        if (!still) {
-            still = true;
-            log.warn("counting stands still, and is tried again every second ({}: {})", why.getClass().getSimpleName(), why.getMessage());
-        }
+        outage.failed("counting", why);
     }
 
     @Override

@@ -1,14 +1,17 @@
 package com.engineeringwithspringboot.showcase.topk.loancounter.shards;
 
 import com.engineeringwithspringboot.showcase.topk.loancounter.CounterProperties;
-import com.engineeringwithspringboot.showcase.topk.loancounter.support.OutageLog;
 import com.engineeringwithspringboot.showcase.topk.loancounter.windows.NetworkTime;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.sql.SQLException;
 import java.time.InstantSource;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CountDownLatch;
@@ -51,14 +54,15 @@ public class Shards implements SmartLifecycle, DisposableBean {
         final Shard shard;
         final HikariDataSource pool;
         final String url;
-        final OutageLog outage;
         volatile boolean ready;
+        /** Why it isn't, as far as the last try has told. */
+        volatile RuntimeException failure;
 
         Entry(Shard shard, HikariDataSource pool, String url) {
             this.shard = shard;
             this.pool = pool;
             this.url = url;
-            this.outage = new OutageLog(log, "the database of " + shard);
+            this.failure = new ShardNotReady(shard.index());
         }
     }
 
@@ -118,6 +122,28 @@ public class Shards implements SmartLifecycle, DisposableBean {
         return entry.shard;
     }
 
+    /**
+     * For the log: which shards take no connection or aren't ready, and why. Asked side by side, over connections of their own: those
+     * of the pools are left to the counting.
+     */
+    public Map<String, Throwable> unanswered() {
+        var asked = entries.stream().map(entry -> CompletableFuture.supplyAsync(() -> problem(entry), threads)).toList();
+        var unanswered = new LinkedHashMap<String, Throwable>();
+        for (int i = 0; i < asked.size(); i++) {
+            var shard = entries.get(i).shard.toString();
+            asked.get(i).join().ifPresent(problem -> unanswered.put(shard, problem));
+        }
+        return unanswered;
+    }
+
+    private Optional<Throwable> problem(Entry entry) {
+        try (var _ = forMigrating(entry.url).getConnection()) {
+            return entry.ready ? Optional.empty() : Optional.of(entry.failure);
+        } catch (SQLException e) {
+            return Optional.of(e);
+        }
+    }
+
     /** Why counting can't begin, whatever is tried: something found after the start that would have prevented it. Null: nothing. */
     public String refusal() {
         return refusal;
@@ -167,11 +193,10 @@ public class Shards implements SmartLifecycle, DisposableBean {
             identity.check(entry.shard);
             preparations.forEach(preparation -> preparation.prepare(entry.shard));
             entry.ready = true;
-            entry.outage.answered();
         } catch (CannotCount e) {
             throw e;
         } catch (RuntimeException e) {
-            entry.outage.failed(e);
+            entry.failure = e;
         }
     }
 

@@ -99,6 +99,19 @@ class ErrorsTest {
                 .POST(BodyPublishers.ofString(App.loans("a")))), "Idempotency-Key");
     }
 
+    /** Only the last one would count, and the loans of the others be gone behind a 202. */
+    @Test
+    void aFieldThatIsThereTwice() {
+        var now = Instant.now().toString();
+        var a = App.loan("a", now);
+        isInvalid(app.post(pass, key, "{\"loans\":[" + a + "],\"loans\":[" + App.loan("b", now) + "]}"), "loans");
+        isInvalid(app.post(pass, key, "{\"loans\":[" + a + "],\"loans\":[" + a + "]}"), "loans");
+        isInvalid(app.post(pass, key, "{\"loans\":null,\"loans\":[" + a + "]}"), "loans");
+        isInvalid(app.post(pass, key, "{\"loans\":[" + a + "," + a.replace("}", ",\"titleId\":\"b\"}") + "]}"), "loans[1].titleId");
+        isInvalid(app.post(pass, key, "{\"loans\":[" + a.replace("}", ",\"loanedAt\":\"" + now + "\"}") + "]}"), "loans[0].loanedAt");
+        assertThat(app.post(pass, key, "{\"loans\":[" + a + "," + a + "]}").status()).as("the same book twice").isEqualTo(202);
+    }
+
     /** 21,000 empty loans fit into 64 KB. The answer names what is wrong with a few of them. */
     @Test
     void aSmallAnswerToALotOfNonsense() {

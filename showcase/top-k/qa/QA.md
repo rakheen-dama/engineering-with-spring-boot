@@ -35,11 +35,14 @@ No blocker.
   Repeat: `curl -s -o /dev/null -w '%{http_code}\n' -H 'If-Modified-Since: Tue, 01 Jan 1980 00:00:01 GMT' http://127.0.0.1:31100/` answers 304. In a browser, in `qa/`: `npx playwright test -c exploratory/playwright.config.ts qa-upgrade` (a small proxy plays the build of before, with the gateway's own headers; both tests fail now).
   **Cause:** the date, as above. No fix was tried; for the page's files the date would have to go (`setUseLastModified(false)`), or an `ETag` of the content to come, which says what has changed.
 
-**Minor**
+  **Status: fixed** in the fix round (below), by an `ETag` made from the content, and no date.
+
+**Minor** (m2 was fixed in the fix round, the others are **left, by decision**; those that somebody would notice are in README's known limits)
 
 - **m1. A sheet's `countedUpTo` can go back by about a second.** For a moment after a sheet has changed, `GET /v1/sheets/{kind}/{id}` answers with the sheet's own time, and then, for the same revision, with the list's, which was read a little earlier: `2027-01-01T00Z`, revision 24, 03:50:00.076 and then 03:49:58.965. The figures are the same, and both times are true. Seen 5 times in about two and a half hours of asking.
   `Figures.sheet` takes the list's times whenever the revisions agree, also if the sheet's are later. Repeat: `node exploratory/qa-faults.ts slow-kafka` prints it, not in every run.
 - **m2. A body that names `loans` twice gets a 202, and only the second list counts** (`{"loans":[…],"loans":[…]}`). `accepted` says how many were taken, so a desk could notice. Seen 3 of 3. Every other odd body was a 400. Repeat: `node exploratory/qa-handing-in.ts`.
+  **Status: fixed** in the fix round (below): the loans of the first list were answered with 202 and never counted.
 - **m3. While the network says nothing, a press on another window seems to do nothing.** With a stalled network (not a cut one) the old window stays chosen until the question is given up after 5 s; only a pale line under the pressed tab tells. Seen 6 of 6. It is the contract's 5 s; the figures shown are those of the window that is named.
 - **m4. A client's query string is in the traces as it came** (`http.url` of the gateway's call: `…/v1/loans?x=…`), 3 of 3. No query of Dueslip's holds anything private; a desk that put its pass there by mistake would find it in Jaeger.
 - **m5. A Kafka that is there but too slow isn't one line in the log.** loan-counter writes an ERROR with a stack trace for every record of a publication that ran out of time (`LoggingProducerListener`, 1 KB each): 37 lines in five bursts of 6 to 9, all while Kafka had 5 to 20% of a CPU. Killed, frozen or cut off it was one line, as it should. Repeat: `node exploratory/qa-faults.ts slow-kafka,slow-ingest+kafka`.
@@ -88,9 +91,33 @@ No blocker.
 - A sheet that turns `final` or a key that is forgotten after 8 days; the change of day, `incomplete` and two copies of the other services (done by the integrator, not repeated); clocks that disagree (a stated limit).
 - Redis or Postgres wiped alone, a full disk, a lost volume.
 - Firefox, Safari, a real phone, a screen reader; k3d.
-- M1 with two real builds or two real apps one after the other.
+- M1 with two real builds (done in the fix round, below) or two real apps one after the other.
 - Logs and traces beyond what a finding needed: that is the observer's.
 
 ### Observer
 
-*(to be filled in by the observer)*
+Read from the recording of the journeys above, by an agent of its own; nothing was repeated. 0 blockers, 1 major, 5 minor.
+
+- **Major, fixed in the fix round (below): loan-counter's log didn't say what was broken.** One closed shard (J6.1) and all of Postgres killed (J6.2) gave the same lines, with the outermost error ("JDBC rollback failed") and no shard; and each outage was two lines at its begin and two at its end, in J7 (Kafka) too, where the README promises one.
+- **Minor, left, by decision** (README's known limits have them):
+  - m1. desks says that its database isn't answering when its own five connections are all in use; once, for 0.1 s, at the first start.
+  - m2. loan-ingest says that Kafka isn't answering at a start without load; once, for 4.6 s.
+  - m3. Right after loan-ingest's restart under load (J5.3), 16 `not-recorded` answers took over 4 s, the slowest 4,672 ms, close to the gateway's 5 s. None became a 504.
+  - m4. After its restart (J8.1) top-titles answered 19 board reads with 503 in 1.5 s, until it was connected to Redis, and logged nothing about it.
+  - m5. At the first start 11 `OutOfOrderSequenceException`s in Kafka's log and 9 errors and warnings in Postgres's, outside any outage; no loan was lost, and the cause wasn't looked into.
+- **Clean:** every other service logged one line when a part went and one when it came back. No stack trace. All 3,122 server spans with a 5xx are marked as errors, and every one falls into an outage that the journeys made. Board reads took 7 ms in the median and 93 ms at most. No trace comes from health checks, pollers or jobs. None of the 8 secrets and 123 possible passes is in 165 files. No container restarted or was killed for memory.
+- **Noted:** a trace ends at loan-ingest, since loan-counter makes none; the contracts don't promise more.
+
+## Fix round (2027-01-01, 05:17 to 05:51 UTC)
+
+Three findings, each with a test that was seen failing before the fix. On fresh systems with new images, alone on the machine; afterwards the code is frozen.
+
+| Finding | Now | Seen on the running app |
+|---|---|---|
+| QA's M1, the old page after an upgrade | The page has an `ETag` made from its content and no date; an old date is answered with the whole page. Files with a hash in their name are still kept for a year, and are a 404 once they are gone (`UiFilesTest`) | One browser profile, kept on disk, over four changes of the gateway's image between builds with two different UIs, the first one from before the fix: the right page each time, on a visit, a reload and another screen. `qa-upgrade` fails 2 of 2 with the old image and passes 2 of 2 with the new one |
+| The observer's major one, loan-counter's log | One line when an outage begins, with the shards that don't answer, or Kafka, and the innermost cause; one when it is over (`OutagesTest`, `OutageLogTest`) | J6.1: "shard 2 isn't answering (PSQLException: FATAL: database "loans_2" is not currently accepting connections)". J6.2: shards 0 to 3, each "UnknownHostException: postgres". J7: "Kafka isn't answering (TimeoutException: …)". Six lines for three outages |
+| QA's m2, a field named twice | 400 `invalid-request` that names it: `loans`, or `loans[1].titleId` (`ErrorsTest`) | Both, through the gateway. `qa-handing-in` finds nothing wrong any more but m4, which is left |
+
+`qa-upgrade` was changed in one place: its proxy gave the old build's page the new build's `ETag`, which no real old build would have. Now that page has its own, if the gateway's is made from the content.
+
+**All journeys pass (8 of 8, 9.7 min, once, no retries).** J5.3's last answer other than 202 came 13.4 s after the kill. 51 secrets and passes in no log or trace, no container restarted or killed for memory. Tests, all run anew: gateway 268, loan-ingest 130, loan-counter 307. Report folder: `qa/reports/2027-01-01-fix-local/` (local, not committed).

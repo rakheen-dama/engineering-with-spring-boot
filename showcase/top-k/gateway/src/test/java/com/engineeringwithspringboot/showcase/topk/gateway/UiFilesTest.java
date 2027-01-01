@@ -29,6 +29,29 @@ class UiFilesTest extends EdgeTest {
         }
     }
 
+    /**
+     * In the image every file has the same date, whatever the build: a browser that is told "not modified" by it keeps the page of
+     * the build before. What is in the page decides.
+     */
+    @Test
+    void aPageFromAnotherBuildIsNotTakenForThisOne() {
+        for (var file : List.of("/", "/sheets/day/2026-12-29", "/favicon.svg", "/assets/test.js")) {
+            var now = get(file);
+            assertThat(now.headers().firstValue("Last-Modified")).as(file).isEmpty();
+            var byDate = send(request("GET", file).header("If-Modified-Since", "Fri, 01 Jan 2100 00:00:00 GMT"));
+            assertThat(byDate.statusCode()).as(file + ", kept with a date").isEqualTo(200);
+            assertThat(byDate.body()).as(file).isEqualTo(now.body());
+        }
+        for (var file : List.of("/", "/sheets/day/2026-12-29", "/favicon.svg")) {
+            var tag = get(file).headers().firstValue("ETag").orElse("none");
+            assertThat(send(request("GET", file).header("If-None-Match", tag)).statusCode()).as(file + ", kept from this build").isEqualTo(304);
+            var other = send(request("GET", file).header("If-None-Match", "\"another-build\"").header("If-Modified-Since", "Fri, 01 Jan 2100 00:00:00 GMT"));
+            assertThat(other.statusCode()).as(file + ", kept from another").isEqualTo(200);
+        }
+        assertThat(get("/sheets").headers().firstValue("ETag")).isEqualTo(get("/").headers().firstValue("ETag"))
+                .isNotEqualTo(get("/favicon.svg").headers().firstValue("ETag"));
+    }
+
     /** Anyone can make up addresses of screens: a cache of them would grow until the heap is full. */
     @Test
     void addressesOfScreensAreNotRemembered(@Autowired @Qualifier("resourceHandlerMapping") HandlerMapping files) {

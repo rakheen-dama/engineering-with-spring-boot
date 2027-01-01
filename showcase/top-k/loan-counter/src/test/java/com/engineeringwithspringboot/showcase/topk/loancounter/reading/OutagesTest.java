@@ -8,13 +8,20 @@ import com.engineeringwithspringboot.showcase.topk.loancounter.support.Burst;
 import com.engineeringwithspringboot.showcase.topk.loancounter.support.Counter;
 import com.engineeringwithspringboot.showcase.topk.loancounter.support.Desks;
 import com.engineeringwithspringboot.showcase.topk.loancounter.support.Kafka;
+import com.engineeringwithspringboot.showcase.topk.loancounter.support.Postgres;
 import com.engineeringwithspringboot.showcase.topk.loancounter.support.Watch;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 /** What counting needs goes away and comes back, and nobody touches the service. */
+@ExtendWith(OutputCaptureExtension.class)
 class OutagesTest {
 
     private static void awaitReadiness(App app, int status) {
@@ -50,9 +57,50 @@ class OutagesTest {
         }
     }
 
+    /**
+     * Whoever is on duty reads which shard it is and why, once, and once that it is over; and can tell one shard from all of
+     * Postgres. The reading thread and the publishing loop both notice.
+     */
+    @Test
+    void theLogSaysWhatIsBroken(CapturedOutput output) throws Exception {
+        var counter = new Counter(Kafka.shared());
+        try (var app = counter.app(); var burst = new Burst(counter, 20)) {
+            awaitReadiness(app, 200);
+            counter.awaitCounted();
+            assertThat(said(output)).isEmpty();
+            int lines = 0;
+            for (var away : List.of(List.of(2), List.of(0, 1, 2, 3))) {
+                counter.close(away);
+                try {
+                    TimeUnit.SECONDS.sleep(6);
+                } finally {
+                    away.forEach(shard -> counter.open(shard, true));
+                }
+                counter.awaitCounted();
+                int expected = lines += 2;
+                await("one line more").atMost(Duration.ofSeconds(20)).until(() -> said(output).size() >= expected);
+                TimeUnit.SECONDS.sleep(3);
+                assertThat(said(output)).hasSize(expected);
+                var began = said(output).get(expected - 2);
+                for (int shard = 0; shard < 4; shard++) {
+                    assertThat(began.contains("shard " + shard + " ")).as("shard " + shard + " in: " + began).isEqualTo(away.contains(shard));
+                }
+                assertThat(began).startsWith("WARN").contains("is not currently accepting connections").doesNotContain("Kafka", Postgres.PASSWORD, "jdbc:");
+                assertThat(said(output).get(expected - 1)).startsWith("INFO");
+            }
+            counter.assertExact(burst.end());
+        }
+    }
+
+    /** What loan-counter itself has logged about outages: level and text. */
+    private static List<String> said(CapturedOutput output) {
+        return Pattern.compile(" (WARN|ERROR|INFO) .* c\\.e\\.s\\.t\\S*\\.(?:Reader|PublishingLoop|Shards|OutageLog) +: (.*)").matcher(output.getAll())
+                .results().map(line -> line.group(1) + " " + line.group(2)).toList();
+    }
+
     /** Gaps 3 and 4: it starts without Kafka, isn't ready, and counts once Kafka is there; also after a kill. */
     @Test
-    void kafkaComesLateAndIsKilled() {
+    void kafkaComesLateAndIsKilled(CapturedOutput output) throws Exception {
         var kafka = new Kafka();
         var counter = new Counter(kafka);
         try (var app = counter.app(); var desks = new Desks(kafka, counter.topic)) {
@@ -73,6 +121,12 @@ class OutagesTest {
             try (var after = new Desks(kafka, counter.topic)) {
                 after.handIn("a");
                 counter.awaitCounted();
+            }
+            TimeUnit.SECONDS.sleep(5);
+            assertThat(said(output)).as("one line when it is away, one when it is back, twice").hasSize(4);
+            for (int outage = 0; outage < 2; outage++) {
+                assertThat(said(output).get(2 * outage)).startsWith("WARN").contains("Kafka").doesNotContain("shard");
+                assertThat(said(output).get(2 * outage + 1)).startsWith("INFO");
             }
             assertThat(counter.ever()).isEqualTo(Map.of("a", 3L, "b", 2L, "c", 2L, "d", 2L, "e", 2L, "f", 2L, "g", 2L));
         } finally {
@@ -107,7 +161,7 @@ class OutagesTest {
 
     /** And without its databases. */
     @Test
-    void shardsThatComeLate() {
+    void shardsThatComeLate(CapturedOutput output) {
         var counter = new Counter(Kafka.shared());
         counter.open(3, false);
         try (var app = counter.app(); var desks = new Desks(counter.kafka, counter.topic)) {
@@ -116,6 +170,9 @@ class OutagesTest {
             counter.open(3, true);
             counter.assertExact(desks);
             awaitReadiness(app, 200);
+            await("that it is over").atMost(Duration.ofSeconds(20)).until(() -> said(output).size() >= 2);
+            assertThat(said(output)).hasSize(2);
+            assertThat(said(output).getFirst()).startsWith("WARN").contains("shard 3 ", "is not currently accepting connections").doesNotContain("shard 0 ");
         }
     }
 }

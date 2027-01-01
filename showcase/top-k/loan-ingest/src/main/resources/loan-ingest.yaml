@@ -16,6 +16,8 @@ spring:
       fail-on-unknown-properties: true             # new fields say so: @JsonIgnoreProperties(ignoreUnknown = true))
     mapper:
       allow-coercion-of-scalars: false
+    read:
+      strict-duplicate-detection: true             # a field that is there twice is refused: only the last one would count
   threads:
     virtual:
       enabled: true

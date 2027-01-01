@@ -66,13 +66,13 @@ class ServiceTest {
 
             // A shard goes, and comes back: nobody touches the service, and it says each once.
             open(shards.get(2), false);
-            await("a round that fails").atMost(Duration.ofSeconds(20)).until(() -> lines(output, "what a publication needs isn't answering") == 1);
+            await("a round that fails").atMost(Duration.ofSeconds(20)).until(() -> lines(output, "counting and publishing wait: shard 2 isn't answering") == 1);
             long last = board("ever").revision();
             open(shards.get(2), true);
             await("the next publication").atMost(Duration.ofSeconds(30)).until(() -> board("ever").revision() >= last + 2);
             assertThat(board("ever").json().required("loans").asLong()).isEqualTo(278_674);
-            assertThat(lines(output, "what a publication needs isn't answering")).isEqualTo(1);
-            assertThat(lines(output, "what a publication needs is back")).isEqualTo(1);
+            assertThat(lines(output, "counting and publishing wait: shard 2 isn't answering")).isEqualTo(1);
+            await("that it is over").atMost(Duration.ofSeconds(20)).until(() -> lines(output, "counting and publishing go on") == 1);
         }
     }
 

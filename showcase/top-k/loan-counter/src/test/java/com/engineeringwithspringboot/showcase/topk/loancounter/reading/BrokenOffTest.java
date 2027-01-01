@@ -15,6 +15,7 @@ import com.engineeringwithspringboot.showcase.topk.loancounter.support.App;
 import com.engineeringwithspringboot.showcase.topk.loancounter.support.Counter;
 import com.engineeringwithspringboot.showcase.topk.loancounter.support.Desks;
 import com.engineeringwithspringboot.showcase.topk.loancounter.support.Kafka;
+import com.engineeringwithspringboot.showcase.topk.loancounter.support.OutageLog;
 import com.engineeringwithspringboot.showcase.topk.loancounter.support.Postgres;
 import com.engineeringwithspringboot.showcase.topk.loancounter.windows.NetworkTime;
 import java.sql.DriverManager;
@@ -76,7 +77,7 @@ class BrokenOffTest {
             desks.handIn("a", "b", "c", "d", "e", "f", "g", "h");
         }
         reader = new Reader(new Session.Tools(bean(CounterProperties.class), bean(Shards.class), bean(LoansTopic.class), bean(Topics.class),
-                records, bean(NetworkTime.class), bean(InstantSource.class), writer, bean(Starts.class)), bean(ConsumerFactory.class));
+                records, bean(NetworkTime.class), bean(InstantSource.class), writer, bean(Starts.class)), bean(ConsumerFactory.class), bean(OutageLog.class));
         reader.start();
     }
 

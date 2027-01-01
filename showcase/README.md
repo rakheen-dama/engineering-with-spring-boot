@@ -18,7 +18,7 @@ See [`catalog.yaml`](catalog.yaml) for status and ports.
 | Payment system | `system-designs/payment-system` | 🟢 done ([app](payment-system/README.md)) |
 | Digital wallet | `system-designs/digital-wallet` | 🟡 runs locally ([app](digital-wallet/README.md)); Kubernetes later |
 | YouTube: upload, process, stream | `system-designs/youtube` | 🟡 runs locally ([app](youtube/README.md)); Kubernetes later |
-| YouTube top K | `system-designs/top-k` | ⚪ planned |
+| Top K: what the libraries lend most | `system-designs/top-k` | 🟡 runs locally ([app](top-k/README.md)); Kubernetes later |
 | Strava: record, follow, compare | `system-designs/strava` | 🟢 done ([app](strava/README.md)) |
 | Uber: a driver for every rider | `system-designs/uber` | 🟡 runs locally ([app](uber/README.md)); Kubernetes later |
 | News aggregator | `system-designs/news-aggregator` | ⚪ planned |

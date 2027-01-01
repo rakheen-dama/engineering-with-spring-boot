@@ -106,7 +106,7 @@ Each is the lesson's tested answer; [ORIGIN.md](ORIGIN.md) has the assumptions, 
 - Waiting is bounded: 1 s for a Kafka producer or a database connection, 0.5 s for Redis, 4 s for handing in, 8 s for anything through the gateway.
 - Requests at once are limited, handing in and reading apart, so a burst of desks can't take the board away. One more is refused with 503 `busy`, before anything is read or written.
 - A desk's pass and the services' tokens are in no log, trace or error.
-- An outage is one line in the log when it begins and one when it ends.
+- An outage is one line in the log when it begins and one when it ends. loan-counter's names the shards that don't answer, or Kafka, and the cause.
 - A database user for each service, and one Redis user that may touch `top:*` only. The desks reach nothing but the front door.
 - The desks' screen and the counting room are off unless `DEMO` and `COUNTING_ROOM` are on, as compose sets them.
 
@@ -218,6 +218,10 @@ contracts (`contractsTest`) and runs the main flow once through everything. The 
 - Lists hold 1,000 titles. Below that a title says "not among the first 1,000".
 - Boards and sheets that lost loans say `incomplete` for good. Putting that right is the office's work, outside this app.
 - Tried in Chromium only.
+- On a network that says nothing at all (not one that is cut), a press on another window shows only a pale line until the page gives up after 5 s.
+- With the keyboard, "Behind the scenes" comes after all 100 rows of the board.
+- A day or month from before Dueslip began is a sheet with 0 loans that says "final".
+- The wall shows 20 titles, on a 4K screen too.
 
 **Counting**
 - A desk that seals one loan into two requests has it counted twice. A refused request must not be split and sent under a new key: an earlier copy may already count.
@@ -226,6 +230,7 @@ contracts (`contractsTest`) and runs the main flow once through everything. The 
 - A very popular title has one partition and one shard. Reading that partition is the limit.
 - One shard down stops the whole board, and counting on the other three.
 - The shards are read one after the other: titles on different ones may be a second apart. `countedUpTo` holds for all.
+- A sheet's `countedUpTo` can go back by about a second between two answers of the same revision. Both are true, and the figures are the same.
 - `countedUpTo` holds while the servers' clocks agree to 250 ms. A clock of loan-counter's that jumps ahead and back leaves it in the future until real time catches up; by more than 8 days, it also clears keys that are still needed.
 - A first start on a topic that has already lost records marks everything `incomplete`.
 - If Kafka loses the end of its log, and new loans have passed the old position before loan-counter looks, nothing notices.
@@ -234,7 +239,8 @@ contracts (`contractsTest`) and runs the main flow once through everything. The 
 **When parts fail**
 - After a crash of loan-counter nobody counts for up to 10 s, until Kafka gives its partitions away.
 - A loan-ingest that starts under 2,000 loans a second on one CPU needs 13 to 20 s until it takes them: 7 to 12 s to start, and its first questions to Kafka take longer than the second they
-  have. It then logs once that Kafka isn't answering, which isn't Kafka's fault.
+  have. It then logs once that Kafka isn't answering, which isn't Kafka's fault. A start without load can log that too (once, for 4.6 s).
+- Right after such a start, answers to desks can take up to 4.7 s, close to the 5 s after which the gateway gives up with a 504.
 - After a crash of loan-ingest without a restart, counting waits 10 to 12 s for Kafka to end what was left open.
 - Two loan-ingests need numbers of their own (`INGEST_INSTANCE`). With the same one they end each other's transactions, and desks get 503.
 - If the shards are wiped, wipe Redis too: revisions begin at 1 again, and Redis takes only higher ones. `./run.sh reset` does both, and an open page has to be loaded again.
@@ -243,6 +249,12 @@ contracts (`contractsTest`) and runs the main flow once through everything. The 
 - A desk line that was cut for about three hours at 2,000 loans a second can't be sealed within a minute any more (an estimate; 8.6 s were measured after 30 minutes).
 - A press on *The desks* that is carried out after its 5 s could undo a newer one; the page shows it at its next question.
 - An answer through the gateway can take 8 s to its first byte, and more to its last.
+- loan-counter's line names what didn't answer when the outage began. What else goes away before it is over mostly isn't said, and if a shard takes connections but fails at its work, the line has the cause and not the shard. With two copies of loan-counter, one that isn't publishing can say late that an outage is over.
+- A Kafka that is there but far too slow isn't one line: loan-counter logs an error for every record that ran out of time (37 in one run).
+- top-titles answers 503 for the first 1 or 2 s after a start, until it is connected to Redis, and logs nothing about it.
+- The desks log that their database isn't answering when only their five connections are all in use, as in the first second of a fresh start.
+- At the first start, Kafka logs some `OutOfOrderSequenceException`s and Postgres a few errors of TimescaleDB's scheduler. No loan was lost by it.
+- What a client puts into the query of an address is in the traces as it came. Nothing of Dueslip's belongs there; a desk's pass goes into its header.
 - The desks' readiness checks their database, not their tables.
 
 **Locally**

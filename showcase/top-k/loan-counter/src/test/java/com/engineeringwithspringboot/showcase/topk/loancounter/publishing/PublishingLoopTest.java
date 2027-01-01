@@ -3,12 +3,14 @@ package com.engineeringwithspringboot.showcase.topk.loancounter.publishing;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import com.engineeringwithspringboot.showcase.topk.loancounter.support.OutageLog;
 import com.engineeringwithspringboot.showcase.topk.loancounter.support.Settings;
 import com.engineeringwithspringboot.showcase.topk.loancounter.support.TestClock;
 import com.engineeringwithspringboot.showcase.topk.loancounter.windows.NetworkTime;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -22,7 +24,8 @@ class PublishingLoopTest {
 
     private static final Duration LONG = Duration.ofMinutes(5);
     private static final String AGAIN = "publishing again";
-    private static final String NEEDS = "what a publication needs ";
+    private static final String WAITS = "counting and publishing wait: Kafka isn't answering (IllegalStateException: Kafka is away)";
+    private static final String GOES_ON = "counting and publishing go on";
 
     private final Rounds rounds = new Rounds();
     private PublishingLoop loop;
@@ -58,7 +61,7 @@ class PublishingLoopTest {
     }
 
     private void start(Duration patience) {
-        loop = new PublishingLoop(rounds, Duration.ofMillis(5), patience, new SimpleMeterRegistry());
+        loop = new PublishingLoop(rounds, Duration.ofMillis(5), patience, new OutageLog(() -> Map.of("Kafka", new IllegalStateException("Kafka is away"))), new SimpleMeterRegistry());
         loop.start();
     }
 
@@ -144,7 +147,7 @@ class PublishingLoopTest {
         loop.stop();
         start(Duration.ZERO);
         rounds(10, () -> false);
-        assertThat(lines(output, "partition 2 has no mark") + lines(output, AGAIN) + lines(output, NEEDS)).isZero();
+        assertThat(lines(output, "partition 2 has no mark") + lines(output, AGAIN) + lines(output, "OutageLog")).isZero();
     }
 
     /** Only a publication shows that everything it needs is there. */
@@ -154,13 +157,15 @@ class PublishingLoopTest {
         rounds(2, () -> {
             throw new IllegalStateException("Kafka is away");
         });
-        assertThat(lines(output, NEEDS + "isn't answering")).isEqualTo(1);
+        await("a line").atMost(Duration.ofSeconds(10)).until(() -> lines(output, WAITS) == 1);
         rounds(2, () -> {
             throw new Publisher.NotNow("partition 2 has no mark");
         });
         rounds(2, () -> false);
-        assertThat(lines(output, NEEDS + "is back")).isZero();
+        assertThat(lines(output, GOES_ON)).isZero();
         rounds(2, () -> true);
-        assertThat(lines(output, NEEDS + "is back")).isEqualTo(1);
+        await("a line").atMost(Duration.ofSeconds(10)).until(() -> lines(output, GOES_ON) == 1);
+        rounds(2, () -> true);
+        assertThat(lines(output, "OutageLog")).as("one each").isEqualTo(2);
     }
 }

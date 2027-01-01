@@ -20,7 +20,9 @@ import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.filter.ServerHttpObservationFilter;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 import tools.jackson.core.JacksonException;
+import tools.jackson.core.TokenStreamContext;
 import tools.jackson.core.exc.InputCoercionException;
+import tools.jackson.core.exc.StreamReadException;
 import tools.jackson.databind.exc.MismatchedInputException;
 import tools.jackson.databind.exc.UnrecognizedPropertyException;
 
@@ -33,6 +35,8 @@ import tools.jackson.databind.exc.UnrecognizedPropertyException;
 class ApiErrors extends ResponseEntityExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(ApiErrors.class);
+    /** How Jackson's text begins: it has no exception of its own for a field that is there twice. */
+    private static final String TWICE = "Duplicate Object property";
 
     private final Tracer tracer;
 
@@ -71,6 +75,9 @@ class ApiErrors extends ResponseEntityExceptionHandler {
             }
             if (cause instanceof InputCoercionException number && !number.getPath().isEmpty()) {
                 return invalid(ex, List.of(new Problem(path(number), "is out of range")), headers, request);
+            }
+            if (cause instanceof StreamReadException twice && twice.getOriginalMessage().startsWith(TWICE)) {
+                return invalid(ex, List.of(new Problem(path(twice.processor().streamReadContext()), "is there more than once")), headers, request);
             }
         }
         return invalid(ex, List.of(new Problem("body", "must be JSON as the API describes it")), headers, request);
@@ -138,6 +145,15 @@ class ApiErrors extends ResponseEntityExceptionHandler {
             }
         }
         return path.toString();
+    }
+
+    /** The same, from where the parser stands: a field's name that is there twice is noticed before anything is read into it. */
+    private static String path(TokenStreamContext place) {
+        if (place.inRoot()) {
+            return "";
+        }
+        var before = path(place.getParent());
+        return place.inArray() ? before + "[" + place.getCurrentIndex() + "]" : before + (before.isEmpty() ? "" : ".") + place.currentName();
     }
 
     private static String message(MismatchedInputException mismatch) {

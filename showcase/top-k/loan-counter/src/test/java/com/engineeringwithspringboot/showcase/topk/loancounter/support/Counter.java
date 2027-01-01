@@ -69,6 +69,19 @@ public final class Counter {
         }
     }
 
+    /** Closes these shards to connections, and ends all those that there are in the same moment. */
+    public void close(List<Integer> closing) {
+        var names = closing.stream().map(shard -> urls.get(shard).substring(urls.get(shard).lastIndexOf('/') + 1)).toList();
+        try (var connection = Postgres.as("postgres", "postgres", "postgres"); var statement = connection.createStatement()) {
+            for (var name : names) {
+                statement.execute("ALTER DATABASE " + name + " ALLOW_CONNECTIONS false");
+            }
+            statement.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname IN ('" + String.join("', '", names) + "')");
+        } catch (SQLException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     /** Of all shards together, title by title. */
     public Map<String, Long> ever() {
         var ever = new HashMap<String, Long>();

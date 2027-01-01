@@ -1,7 +1,11 @@
 // The independent QA: somebody has had Dueslip's page open before, and then a new build is put in its place. (Or: another showcase app was at
-// this address before: they all live at localhost:31100.) A small proxy plays the build of before: the same headers, another page.
+// this address before: they all live at localhost:31100.) A small proxy plays the build of before: the same headers, another page, and that page's
+// own ETag if the gateway makes it from the content (an MD5).
 import { test, expect } from "@playwright/test";
+import { createHash } from "node:crypto";
 import { createServer, request } from "node:http";
+
+const tag = (page: Buffer) => `"${createHash("md5").update(page).digest("hex")}"`;
 
 for (const kept of [true, false])
   test(`after an upgrade the new page comes${kept ? "" : ", also if the browser has thrown the old script away"}`, async ({ browser }) => {
@@ -11,7 +15,11 @@ for (const kept of [true, false])
       const up = request({ host: "127.0.0.1", port: 31100, path: q.url, method: q.method, headers: { ...q.headers, host: "127.0.0.1:31100", "accept-encoding": "identity" } }, (r) => {
         const parts: Buffer[] = []; r.on("data", (d) => parts.push(d)).on("end", () => {
           let body = Buffer.concat(parts); const headers = { ...r.headers }; if (q.url === "/") asked.push(`/ (If-Modified-Since: ${q.headers["if-modified-since"] ?? "none"}) ${r.statusCode}`);
-          if (old && q.url === "/" && r.statusCode === 200) { body = Buffer.from(body.toString().replace(/\/assets\/index-[^"]+\.js/, "/assets/index-OLDBUILD.js").replace(/<link rel="stylesheet"[^>]*>/, "")); headers["content-length"] = String(body.length); }
+          if (old && q.url === "/" && r.statusCode === 200) {
+            const made = headers.etag === tag(body); // from the content: then the other page has another one. Made from anything else, it stays
+            body = Buffer.from(body.toString().replace(/\/assets\/index-[^"]+\.js/, "/assets/index-OLDBUILD.js").replace(/<link rel="stylesheet"[^>]*>/, "")); headers["content-length"] = String(body.length);
+            if (made) headers.etag = tag(body);
+          }
           a.writeHead(r.statusCode!, headers); a.end(body);
         });
       }); q.pipe(up);

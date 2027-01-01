@@ -1,7 +1,6 @@
 package com.engineeringwithspringboot.showcase.topk.loancounter.publishing;
 
 import com.engineeringwithspringboot.showcase.topk.loancounter.CounterProperties;
-import com.engineeringwithspringboot.showcase.topk.loancounter.shards.ShardNotReady;
 import com.engineeringwithspringboot.showcase.topk.loancounter.support.OutageLog;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
@@ -27,7 +26,7 @@ class PublishingLoop implements SmartLifecycle {
     private final Duration every;
     private final Duration patience;
     private final Timer took;
-    private final OutageLog outage = new OutageLog(log, "what a publication needs");
+    private final OutageLog outage;
     private volatile CountDownLatch stopped;
     private Thread thread;
     // The rest is that thread's alone.
@@ -38,15 +37,16 @@ class PublishingLoop implements SmartLifecycle {
     private boolean nothingIsSaid;
 
     @Autowired
-    PublishingLoop(Publisher publisher, CounterProperties properties, MeterRegistry meters) {
-        this(publisher, properties.publishEvery(), A_START, meters);
+    PublishingLoop(Publisher publisher, CounterProperties properties, OutageLog outage, MeterRegistry meters) {
+        this(publisher, properties.publishEvery(), A_START, outage, meters);
     }
 
     /** @param patience how long nothing may be published before it is said */
-    PublishingLoop(Publisher publisher, Duration every, Duration patience, MeterRegistry meters) {
+    PublishingLoop(Publisher publisher, Duration every, Duration patience, OutageLog outage, MeterRegistry meters) {
         this.publisher = publisher;
         this.every = every;
         this.patience = patience;
+        this.outage = outage;
         this.took = Timer.builder("counter.publication").description("One publication, from its lock to Kafka's last answer").register(meters);
     }
 
@@ -81,15 +81,13 @@ class PublishingLoop implements SmartLifecycle {
             }
             if (publisher.publish()) {                                         // else another instance is at it
                 took.record(System.nanoTime() - began, TimeUnit.NANOSECONDS);
-                outage.answered();
+                outage.goesOn("publishing");
                 published();
             }
         } catch (Publisher.NotNow e) {
             nothingToPublish(e, began);
-        } catch (ShardNotReady e) {
-            log.debug("nothing is published yet: {}", e.getMessage());         // Shards has said why
         } catch (RuntimeException e) {
-            outage.failed(e);
+            outage.failed("publishing", e);
         } catch (Error e) {
             // Whatever it was, this thread is the only one that publishes. What it keeps in memory may be half written.
             startAfresh = true;
