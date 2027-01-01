@@ -42,10 +42,10 @@ database:
   # An existing ConfigMap with the CA's certificates (PEM) under the key ca.pem, mounted read-only at /etc/thistlewick/db-ca.
   caConfigMap: ""
   # The chart refuses to render unless
-  #   (most app pods + rollout.maxSurge + 1 that is leaving) x poolPerPod + reservedConnections <= maxConnections
+  #   (most app pods + rollout.maxSurge + as many that are leaving) x poolPerPod + reservedConnections <= maxConnections
   # maxConnections states the database's own max_connections; it doesn't set it (DEPLOYMENT.md, "Scaling").
   poolPerPod: 20
-  maxConnections: 200
+  maxConnections: 300
   reservedConnections: 20          # superuser slots, the operator or provider, monitoring, somebody's psql
 
 # Finished pages. ONE server, without a replica and without anything on disk: a cache that restarts must be empty, never old

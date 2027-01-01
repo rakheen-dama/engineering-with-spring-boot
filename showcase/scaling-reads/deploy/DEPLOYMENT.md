@@ -79,7 +79,7 @@ hears of. ElastiCache's "durability" might allow a replica one day; nobody has t
 |---|---|---|
 | Cluster | k3d `showcase`, one node, k3s v1.36.8 | Amazon EKS, 3 nodes across 3 AZs |
 | Routing | Envoy Gateway v1.10.1, plain HTTP | The platform team's Gateway (TLS terminates there), `thistlewick.example.com` |
-| PostgreSQL | CloudNativePG 1.31, Postgres 18.7, one instance, `max_connections` 100 | Amazon RDS for PostgreSQL 18, Multi-AZ, TLS with its certificate checked, `max_connections` 200 |
+| PostgreSQL | CloudNativePG 1.31, Postgres 18.7, one instance, `max_connections` 120 | Amazon RDS for PostgreSQL 18, Multi-AZ, TLS with its certificate checked, `max_connections` 300 |
 | Cache | Valkey 9.2.2, 64 MB, `allkeys-lru`, nothing on disk | ElastiCache for Valkey, **one node**, `allkeys-lru`, TLS and AUTH, cluster mode off, no snapshots |
 | A page is kept | 60 s | 5 minutes |
 | Secrets | Made once by the data chart, kept on upgrades | AWS Secrets Manager, synced by External Secrets Operator |
@@ -182,8 +182,10 @@ it has to refuse), and the app's `javaToolOptions` (64 MB of direct memory and G
 | Cache | Vertical | One node, see above | `evicted_keys`, memory. Pages it drops are made again |
 
 - **The limits are per pod:** 14 reads at the database, 400 requests waiting for it, 512 in all. With the cache away, six pods may have 84 reads at Postgres.
-- **Connections:** (most pods + 1 new + 1 that is leaving) × 20 + 20 for others: 180 of 200 in production, 100 of 100 here with the two pods QA runs. Kubernetes
-  doesn't count a leaving pod any more, but it keeps its connections until it has finished. The chart refuses to render values that could ask for more.
+- **Connections:** (most pods + 1 new + as many that are leaving) × 20 + 20 for others: 280 of 300 in production, 120 of 120 here with two pods. Kubernetes
+  doesn't count a leaving pod any more and goes on to the next, but a pod may keep its connections for up to 35 s, and a new one can be ready after 10. So several can be leaving at once,
+  at most all the old ones. This is the worst case worked out, not measured. The chart refuses to render values that could ask for more. RDS' own default would be enough too:
+  [memory / 9,531,392](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/CHAP_Limits.html#RDS_Limits.MaxConnections), about 830 on a db.m7g.large (worked out from AWS's example for that size, 2027-01-01).
 - **A rush is over before an HPA acts:** scale-up waits for 180 s of sustained load, so that a JVM's start adds no pod. Before a day in the papers, raise `minReplicas`.
 - **Roll out in a quiet hour.** A crowd on a new pod can make it count the cache as away for up to a second ("Differences from compose"). Nobody sees anything wrong.
 - **Rollouts:** one pod more at a time. A stopped pod goes on serving for 5 s (`preStopSeconds`), until nobody sends it requests any more, then has 20 s to finish.
@@ -248,6 +250,8 @@ product's books with its cached copies; ask it once a minute for a few popular p
 
 ## Runbook
 
+First say which cluster and namespace they mean: `alias kubectl='kubectl --context <CLUSTER> -n thistlewick'`, on k3d `alias kubectl='kubectl --context k3d-showcase -n showcase-scaling-reads'`.
+
 The steps marked † need the production services and were worked out from their documentation. The others were tried on k3d on 2027-01-01 (the restore with `pg_dump` and `pg_restore --clean`).
 
 | Task | How |
@@ -257,7 +261,7 @@ The steps marked † need the production services and were worked out from their
 | Roll back | `helm rollback scaling-reads <revision> -n thistlewick --wait`. Safe while the older release works with the newer schema and the older page format. |
 | Change the number of pods | In the values file, then `helm upgrade`. After `kubectl scale` to 2, Helm refused the next upgrade, rollback or `k3d.sh up` with a conflict over `.spec.replicas` (10 of 11 times; the app goes on as it was); `--force-conflicts` gets past it. With an HPA the chart sets no number, so this shouldn't happen (not tried). |
 | Empty the cache | `kubectl exec deployment/valkey -- sh -c 'REDISCLI_AUTH="$VALKEY_PROBE_PASSWORD" valkey-cli FLUSHALL'`. Under load it costs one query for each product somebody asks for. In production, where no pod has a shell: † `aws elasticache reboot-cache-cluster --cache-cluster-id <ID> --cache-node-ids-to-reboot 0001`, which [clears the node](https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/nodes.rebooting.html). |
-| Restore the database | The cache remembers higher versions than a restored database has, and goes on showing what was undone (tried: the undone price came from the cache). So, in this order: `kubectl scale deployment/app --replicas=0`; restore (RDS: † to a new server, then put its address into `database.host` and upgrade with `helm`); **empty the cache**; `kubectl scale deployment/app --replicas=2` (without an HPA the next `helm upgrade` needs `--force-conflicts`, see above). Emptied while old pods still run, it fills with the old pages again. |
+| Restore the database | The cache remembers higher versions than a restored database has, and goes on showing what was undone (tried: the undone price came from the cache). So, in this order: `kubectl scale deployment/app --replicas=0`; `kubectl wait --for=delete pod -l app.kubernetes.io/name=app --timeout=60s` (a pod that is still leaving could put an old page back); restore (RDS: † to a new server, then put its address into `database.host` and upgrade with `helm`); **empty the cache**; `kubectl scale deployment/app --replicas=2` (without an HPA the next `helm upgrade` needs `--force-conflicts`, see above). Emptied while old pods still run, it fills with the old pages again. |
 | Postgres failed over | † RDS Multi-AZ copies every commit [synchronously](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Concepts.MultiAZSingleStandby.html), so nothing to do. After a failover that may have lost commits (a replica promoted by hand): as after a restore. |
 | Rotate the database password | Put the new one into the Secret, then `kubectl rollout restart deployment/app`. On k3d CloudNativePG gives it to the role by itself (after 1 s); in production † `ALTER ROLE thistlewick PASSWORD …` first. Open connections go on working meanwhile; new ones are refused, so do the steps together. |
 | Rotate the cache's password | On k3d: the new one into the Secret, then `kubectl rollout restart deployment/valkey deployment/app`. Pages come from Postgres until both are back. In production † without a gap: [`modify-replication-group --auth-token … --auth-token-update-strategy ROTATE`](https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/auth.html) (both work), sync the Secret, restart the app, then the same with `SET`. |

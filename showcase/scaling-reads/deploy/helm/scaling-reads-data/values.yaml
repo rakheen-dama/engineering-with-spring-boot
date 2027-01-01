@@ -17,9 +17,9 @@ postgres:
     limits: { memory: 512Mi }          # compose: mem_limit 512m
   parameters:
     shared_buffers: 128MB              # Postgres' default, which compose runs with
-    # (2 app pods + 1 new and 1 leaving in a rollout) x a pool of 20 = 80, and 20 for the rest: superuser slots,
+    # (2 app pods + 1 new and 2 leaving in a rollout) x a pool of 20 = 100, and 20 for the rest: superuser slots,
     # CloudNativePG's own connections, psql. values-local.yaml states the same number.
-    max_connections: "100"
+    max_connections: "120"
     log_lock_waits: "on"
     # Counts every statement: how QA (and whoever runs this) knows how many page rebuilds there were. This parameter is
     # what makes CloudNativePG load the library and create the extension.

@@ -46,17 +46,39 @@ valkey_chart() {
     echo "$file"
 }
 
-# A listing that fails stops the script: "can't tell" must never read as "nothing runs". (The cluster is up here.)
-others_running() {
-    local projects releases
+# A listing that fails stops the script: "can't tell" must never read as "nothing runs".
+others_local() {
+    local projects
     projects="$(docker compose ls --format json)" || die "can't tell which showcase app runs: docker compose ls failed"
-    releases="$(hm list -A -o json)" || die "can't tell which showcase app runs on $CONTEXT: helm list failed"
     python3 -c 'import json,sys
 for p in json.loads(sys.argv[1]):
-    if p["Name"].startswith("showcase-") and "running" in p["Status"]: print("local", p["Name"])
-for r in json.loads(sys.argv[2]):
-    if r["namespace"].startswith("showcase-") and r["namespace"] != sys.argv[3]: print("k3d", r["namespace"] + "/" + r["name"])' \
-        "$projects" "$releases" "$NS"
+    if p["Name"].startswith("showcase-") and "running" in p["Status"]: print("local", p["Name"])' "$projects"
+}
+others_on_k3d() {                        # the cluster must be up
+    local releases
+    releases="$(hm list -A -o json)" || die "can't tell which showcase app runs on $CONTEXT: helm list failed"
+    python3 -c 'import json,sys
+for r in json.loads(sys.argv[1]):
+    if r["namespace"].startswith("showcase-") and r["namespace"] != sys.argv[2]: print("k3d", r["namespace"] + "/" + r["name"])' \
+        "$releases" "$NS"
+}
+
+# make_way <replace: true|false> <what one of the two above printed>
+make_way() {
+    local replace=$1 others=$2 where what ns stopped=""
+    [ -n "$others" ] || return 0
+    $replace || die "another showcase app is running: $(echo "$others" | tr '\n' ' ')- stop it, or run: ./k3d.sh up --replace"
+    while read -r where what; do
+        case "$where" in
+            local) say "Stopping $what"; docker compose -p "$what" down </dev/null ;;
+            k3d)                         # by the app's own script, once: it knows the order (Kafka's topics before Kafka)
+                ns="${what%%/*}"
+                [ "$ns" = "$stopped" ] && continue
+                stopped="$ns"
+                say "Uninstalling $ns"
+                "$REPO_ROOT/showcase/${ns#showcase-}/deploy/k3d.sh" down </dev/null || die "could not uninstall $ns" ;;
+        esac
+    done <<<"$others"
 }
 
 # Pods can be Ready before the Gateway has programmed a new route (a few seconds): poll, like run.sh.
@@ -86,25 +108,14 @@ cmd_up() {
         esac
     done
     docker info >/dev/null 2>&1 || die "Docker is not running"
-    if ! platform_ready; then "$REPO_ROOT/showcase/k3d/platform.sh" up; else k3d cluster start showcase >/dev/null; fi
 
+    # Compose first: starting a stopped cluster brings back whatever app is still installed on it, beside the local one.
     local others
-    others="$(others_running)" || exit 1
-    if [ -n "$others" ]; then
-        $replace || die "another showcase app is running: $(echo "$others" | tr '\n' ' ')- stop it, or run: ./k3d.sh up --replace"
-        local ns stopped=""
-        while read -r where what; do
-            case "$where" in
-                local) say "Stopping $what"; docker compose -p "$what" down ;;
-                k3d)                     # by the app's own script, once: it knows the order (Kafka's topics before Kafka)
-                    ns="${what%%/*}"
-                    [ "$ns" = "$stopped" ] && continue
-                    stopped="$ns"
-                    say "Uninstalling $ns"
-                    "$REPO_ROOT/showcase/${ns#showcase-}/deploy/k3d.sh" down </dev/null || die "could not uninstall $ns" ;;
-            esac
-        done <<<"$others"
-    fi
+    others="$(others_local)" || exit 1
+    make_way $replace "$others"
+    if ! platform_ready; then "$REPO_ROOT/showcase/k3d/platform.sh" up; else k3d cluster start showcase >/dev/null; fi
+    others="$(others_on_k3d)" || exit 1
+    make_way $replace "$others"
 
     local valkey
     valkey="$(valkey_chart)" || exit 1

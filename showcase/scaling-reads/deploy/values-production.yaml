@@ -41,7 +41,7 @@ database:
   # ConfigMap holds Amazon's public bundle (DEPLOYMENT.md, "Before the first install").
   jdbcParams: sslmode=verify-full&sslrootcert=/etc/thistlewick/db-ca/ca.pem
   caConfigMap: thistlewick-db-ca
-  maxConnections: 200                  # the parameter group's max_connections. Needed: (6 pods + 1 new + 1 leaving) x 20 + 20 = 180
+  maxConnections: 300                  # the parameter group's max_connections. Needed: (6 pods + 1 new + 6 leaving) x 20 + 20 = 280
 
 cache:
   host: <THISTLEWICK_CACHE>.<ID>.<REGION>.cache.amazonaws.com   # the primary endpoint; cluster mode off

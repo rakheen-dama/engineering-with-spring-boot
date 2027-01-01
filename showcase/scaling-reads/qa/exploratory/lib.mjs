@@ -1,11 +1,11 @@
 import { BASE_URL, K3D } from "../support/env.ts";
-import { containers, docker, metrics, probe, queries, redis, redisMeanwhile, sql } from "../support/stack.ts";
+import { containers, docker, metric, metrics, probe, queries, redis, redisMeanwhile, sql } from "../support/stack.ts";
 
 // What the exploratory checks share. Run them one at a time, with nothing else heavy on the machine. QA_ENV=k3d: on the
 // cluster (support/stack.ts has the differences).
 
 export const BASE = BASE_URL;
-export { containers, docker, K3D, metrics, probe, queries, redis, redisMeanwhile, sql };
+export { containers, docker, K3D, metric, metrics, probe, queries, redis, redisMeanwhile, sql };
 /** pause | unpause | kill | start, done to a service's container */
 export const container = (verb, service) => containers[verb](service);
 export const pause = (ms) => new Promise((r) => setTimeout(r, ms));

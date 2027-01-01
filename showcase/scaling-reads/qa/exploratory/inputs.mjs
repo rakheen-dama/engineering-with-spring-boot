@@ -1,5 +1,5 @@
 import http from "node:http";
-import { ask, BASE, K3D, metrics, newProduct, redis, sql } from "./lib.mjs";
+import { ask, BASE, K3D, metric, metrics, newProduct, redis, sql } from "./lib.mjs";
 
 // Odd ids, paths, bodies and texts. Prints every answer; FAIL: a 5xx, an answer that isn't a problem, or a stored surprise.
 
@@ -69,7 +69,8 @@ const headers = { "Content-Type": "application/json", ...(K3D ? {} : { Host: "ev
 console.log("== what a cached read costs");
 const before = { hmget: Number(/cmdstat_hmget:calls=(\d+)/.exec(redis("INFO", "commandstats"))?.[1] ?? 0), all: Number(/total_commands_processed:(\d+)/.exec(redis("INFO", "stats"))[1]) };
 await ask("GET", `/api/products/${p}`);
-const hikari = async () => Number(/hikaricp_connections_acquire_seconds_count\{[^}]*\} (\S+)/.exec(await metrics())[1]);
+const hikari = () => metric("hikaricp_connections_acquire_seconds_count");        // of every instance
+const instances = [...(await metrics()).matchAll(/^hikaricp_connections_acquire_seconds_count\{/gm)].length;
 await new Promise((r) => setTimeout(r, 1100));
 const mid = { c: redis("INFO", "commandstats"), a: await hikari(), t: Date.now() };
 for (let i = 0; i < 500; i++) await ask("GET", `/api/products/${p}`);
@@ -78,4 +79,4 @@ const calls = (t) => Object.fromEntries([...t.matchAll(/cmdstat_([a-z|_-]+):call
 const [c1, c2] = [calls(mid.c), calls(end.c)];
 const diff = Object.fromEntries(Object.keys(c2).map((k) => [k, c2[k] - (c1[k] ?? 0)]).filter(([, v]) => v));
 const seconds = (end.t - mid.t) / 1000;
-show(diff.hmget === 500 && end.a - mid.a <= seconds * 2 + 3, "500 cached reads", { status: 200, text: JSON.stringify(diff), ms: end.t - mid.t }, `${end.a - mid.a} connections taken in ${seconds.toFixed(1)} s (the sweeper takes one a second)`);
+show(diff.hmget === 500 && end.a - mid.a <= (seconds * 2 + 3) * instances, "500 cached reads", { status: 200, text: JSON.stringify(diff), ms: end.t - mid.t }, `${end.a - mid.a} connections taken in ${seconds.toFixed(1)} s (${instances} instance(s), the sweeper of each takes one a second)`);

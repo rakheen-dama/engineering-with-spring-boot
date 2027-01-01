@@ -43,20 +43,35 @@ const frozen = new Map<string, { node: string; id: string }[]>();
 export function freeze(service: string) {
   const now = podsOf(service).filter((p) => running(p) && staying(p));
   if (!now.length) throw new Error(`k3d: no pod of ${service} runs`);
-  frozen.set(service, now.map((p) => ({ node: p.spec.nodeName!, id: status(p)!.containerID! })));
-  for (const pod of now) task(pod, "pause");
+  pause(service, now);
+}
+/** Each container is written down once it is paused, and crossed out once it goes on: whatever fails, thaw() knows what is left. */
+function pause(service: string, pods: Pod[]) {
+  const paused: { node: string; id: string }[] = [];
+  frozen.set(service, paused);
+  for (const pod of pods) {
+    task(pod, "pause");
+    paused.push({ node: pod.spec.nodeName!, id: status(pod)!.containerID! });
+  }
 }
 export function thaw(service: string) {
-  const all = frozen.get(service) ?? [];
-  frozen.delete(service);
-  for (const { node, id } of all) {
+  const left = frozen.get(service) ?? [], failures: unknown[] = [];
+  for (const one of [...left]) {
+    const crossOut = () => left.splice(left.indexOf(one), 1);
     try {
-      onNode(node, id, "resume");
+      try {
+        onNode(one.node, one.id, "resume");
+      } catch (e) {
+        if (podsOf(service).some((p) => status(p)?.containerID === one.id)) throw e;
+        crossOut();
+        throw new Error(`k3d: ${service} was frozen for so long that Kubernetes restarted it: what comes next would prove nothing`);
+      }
+      crossOut();
     } catch (e) {
-      if (podsOf(service).some((p) => status(p)?.containerID === id)) throw e;
-      throw new Error(`k3d: ${service} was frozen for so long that Kubernetes restarted it: what comes next would prove nothing`);
+      failures.push(e);                // the others all the same
     }
   }
+  if (failures.length) throw failures[0];
 }
 
 const fence = (on: boolean) =>
@@ -81,17 +96,24 @@ const scale = (service: string, copies: number) => kubectl("scale", `deployment/
 export function kill(service: string) {
   const now = podsOf(service).filter(running);
   if (!now.length) throw new Error(`k3d: no pod of ${service} runs`);
-  for (const pod of now) task(pod, "pause");
-  if (service === "postgres") fence(true);
-  else {
-    // Not before the kubelet itself has begun to stop the pod, which it says in an event. A deletion timestamp isn't enough: on a
-    // busy machine the kubelet saw the dead container first, started it again, and the new one took half a minute to stop.
-    scale(service, 0);
-    until(`the kubelet stops ${service}`, 20, () => now.every((p) => stopping(p)));
+  try {
+    pause(service, now);
+    if (service === "postgres") fence(true);
+    else {
+      // Not before the kubelet itself has begun to stop the pod, which it says in an event. A deletion timestamp isn't enough: on a
+      // busy machine the kubelet saw the dead container first, started it again, and the new one took half a minute to stop.
+      scale(service, 0);
+      until(`the kubelet stops ${service}`, 20, () => now.every((p) => stopping(p)));
+    }
+    for (const pod of now) {
+      task(pod, "kill", "-s", "SIGKILL");
+      frozen.get(service)!.shift();    // in the order they were paused
+    }
+  } catch (e) {
+    try { thaw(service); } catch { /* the first failure says more */ }
+    throw e;
   }
-  for (const pod of now) task(pod, "kill", "-s", "SIGKILL");
   if (service !== "postgres") until(`${service} is gone`, 60, () => podsOf(service).length === 0);
-  frozen.delete(service);
 }
 /** One pod's process only. Kubernetes starts it again by itself, which is what somebody who runs two pods relies on. */
 export const killPod = (pod: Pod) => void task(pod, "kill", "-s", "SIGKILL");
@@ -136,8 +158,15 @@ export function exec(service: string, ...args: string[]): string[] {
 }
 const inside = (service: string, ...args: string[]) => command("kubectl", ...exec(service, ...args));
 
-/** What every pod of the app answers on its management port, which only the cluster reaches: through the API server. */
-export const management = (path: string) => podsOf("app").filter((p) => running(p) && staying(p)).map((p) => {
+/** The log of every pod of a service, those on their way out too. */
+export function logs(service: string, seconds: number) {
+  const pods = podsOf(service);
+  if (!pods.length) throw new Error(`k3d: there is no pod of ${service}`);
+  return pods.map((p) => kubectl("logs", p.metadata.name, `--since=${seconds}s`, "--tail=-1")).join("\n");
+}
+
+/** What every pod of the app answers on its management port, which only the cluster reaches: through the API server. A pod that doesn't run answers nothing. */
+export const management = (path: string) => podsOf("app").filter(staying).map((p) => {
   try {
     return kubectl("get", "--raw", `/api/v1/namespaces/${PROJECT}/pods/${p.metadata.name}:8081/proxy${path}`);
   } catch {

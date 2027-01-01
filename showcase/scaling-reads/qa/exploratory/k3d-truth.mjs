@@ -68,8 +68,10 @@ export async function start({ label, products = 6, writers = 2, readers = 4, wri
         if (lo && e.version < firmMax[lo - 1]) v.old.push({ id, saw: e.version, confirmed: firmMax[lo - 1], after: Math.round(e.b - firm.slice(0, lo).find((x) => x.version > e.version).a), from: e.from, by: e.by, way: e.way, at: new Date(e.t).toISOString() });
         for (const x of c) if (!x.everywhere && x.a < e.b && x.version > e.version) { const s = e.b - x.a; if (x.pod && x.pod === e.by) v.softSamePod++; v.soft++; v.softLongest = Math.max(v.softLongest, s); }
         // what the page says against what belongs to its version
-        const last = [...c].filter((x) => x.price !== undefined && x.version <= e.version).sort((x, y) => y.version - x.version)[0], unsure = changes.get(id).some((x) => x.maybe);
-        if (last && !unsure && last.price !== e.price) v.wrongContent.push({ id, version: e.version, price: e.price, mine: last.price });
+        const last = [...c].filter((x) => x.price !== undefined && x.version <= e.version).sort((x, y) => y.version - x.version)[0];
+        // A price change without a clear answer may have been saved: then the page may have its price, which is nobody else's. No other.
+        const maybe = (price) => changes.get(id).some((x) => x.maybe && x.price === price && x.b < e.a);
+        if (last && last.price !== e.price && !maybe(e.price)) v.wrongContent.push({ id, version: e.version, price: e.price, mine: last.price });
         const at = byVersion.get(e.version), shown = at?.shopper && e.newest.find((n) => n[0] === at.shopper); if (shown) { v.compared = (v.compared ?? 0) + 1; if (shown[1] !== at.rating || shown[2] !== at.comment) v.wrongContent.push({ id, version: e.version, shown, mine: [at.shopper, at.rating, at.comment] }); }
       }
       // afterwards: every answered change is in Postgres, none doubled, and every pod and copy agrees
@@ -82,7 +84,7 @@ export async function start({ label, products = 6, writers = 2, readers = 4, wri
       const check = (await ask(GATEWAY, "GET", `/api/products/${id}/check`)).json; if (!check?.agrees || check.pendingRefresh !== null || check.reviews !== rows.size) v.books.push({ id, check });
       for (const way of typeof ways === "function" ? ways() : ways) { const r = await ask(way, "GET", `/api/products/${id}`); if (r.status === 200 && r.json.product.version !== version) v.books.push({ id, way: way.name, shows: r.json.product.version, version }); }
     }
-    v.ok = v.pages > 0 && Object.keys(v.writes).length > 0 && !v.old.length && !v.wrongContent.length && !v.foreign && !v.lost.length && !v.books.length && v.softLongest <= 3000 && !v.softSamePod;
+    v.ok = v.pages > 0 && [...changes.values()].flat().some((x) => x.ok) && !v.old.length && !v.wrongContent.length && !v.foreign && !v.lost.length && !v.books.length && v.softLongest <= 3000 && !v.softSamePod;
     if (log) fs.writeFileSync(log, JSON.stringify({ changes: [...changes], events }));
     const s = (x) => JSON.stringify(x);
     console.log(`${v.ok ? "ok  " : "FAIL"} ${label}: reads ${s(v.reads)} from ${s(v.from)} by ${s(v.by)}; changes ${s(v.writes)}; slowest read ${Math.round(v.slowestRead)}, change ${Math.round(v.slowestWrite)} ms`);

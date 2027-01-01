@@ -3,7 +3,8 @@
 //   node exploratory/k3d-crowds.mjs <started|a word of yours> <people> [rounds] [gateway]     started: each on a pod that has just started
 import { GATEWAY, ask, nap, kc, product, queries, valkey } from "./k3d-truth.mjs"; import http from "node:http";
 export const pods = () => JSON.parse(kc("get", "pods", "-l", "app.kubernetes.io/name=app", "-o", "json")).items.filter((p) => !p.metadata.deletionTimestamp);
-export function prom() { const all = {}; for (const p of pods()) { const t = kc("get", "--raw", `/api/v1/namespaces/showcase-scaling-reads/pods/${p.metadata.name}:8081/proxy/actuator/prometheus`); for (const l of t.split("\n")) { if (!l || l[0] === "#") continue; const i = l.lastIndexOf(" "); all[l.slice(0, i)] = (all[l.slice(0, i)] ?? 0) + Number(l.slice(i + 1)); } } return all; }
+// Every pod's metrics, added up by name and labels; of the longest times (_max) the longest.
+export function prom() { const all = {}; for (const p of pods()) { const t = kc("get", "--raw", `/api/v1/namespaces/showcase-scaling-reads/pods/${p.metadata.name}:8081/proxy/actuator/prometheus`); for (const l of t.split("\n")) { if (!l || l[0] === "#") continue; const i = l.lastIndexOf(" "), name = l.slice(0, i), v = Number(l.slice(i + 1)); all[name] = /_max(\{|$)/.test(name) ? Math.max(all[name] ?? 0, v) : (all[name] ?? 0) + v; } } return all; }
 // CPU time and time spent waiting for a CPU, of every thread of the (first) pod's JVM, by group, in ms
 import { execFileSync } from "node:child_process";
 export function threads() { const g = {}; try { const id = pods()[0].status.containerStatuses[0].containerID.replace("containerd://", "");

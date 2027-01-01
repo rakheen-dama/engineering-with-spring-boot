@@ -30,7 +30,7 @@ export const containers = {
   startedAt: (service: string) => (K3D ? cluster.since(service) : docker("inspect", "-f", "{{.State.StartedAt}} {{.RestartCount}} {{.State.OOMKilled}}", container(service))),
   isHealthy: (service: string) => (K3D ? cluster.healthy(service) : docker("inspect", "-f", "{{.State.Health.Status}}", container(service)) === "healthy"),
   logs: (service: string, seconds: number) =>
-    K3D ? cluster.kubectl("logs", `deployment/${service}`, `--since=${seconds}s`, "--tail=-1") : docker("logs", "--since", `${seconds}s`, container(service)),
+    K3D ? cluster.logs(service, seconds) : docker("logs", "--since", `${seconds}s`, container(service)),
 };
 
 /** A command in a service's container: the program and its arguments. */
@@ -64,14 +64,17 @@ export async function redisMeanwhile(...args: string[]) {
 export function monitor() {
   const [name, all] = within("redis", "sh", "-c", `${CLI} MONITOR & cat >/dev/null; kill $!`);
   const child: ChildProcess = spawn(name, all);
-  let seen = "";
+  let seen = "", over = false;
+  const closed = new Promise<void>((done) => child.once("close", () => { over = true; done(); }));
   child.stdout!.setEncoding("utf8").on("data", (text: string) => (seen += text));
   return {
     seen: () => seen,
     async stop() {
-      const closed = once(child, "close");
+      if (over) throw new Error("MONITOR had ended before it was told to: it didn't see everything");
       child.stdin!.end();
+      const late = setTimeout(() => child.kill("SIGKILL"), 10_000);
       await closed;
+      clearTimeout(late);
     },
   };
 }

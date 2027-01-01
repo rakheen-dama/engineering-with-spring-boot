@@ -61,12 +61,12 @@ Five times each on their own, all passed: **J6 step 5**, the note gone 0.18, 0.2
 
 **The promise, against my own record.** `exploratory/k3d-truth.mjs` writes down every change with the moment it was answered and every read with the moment it began, through the Gateway and at each pod by name. Afterwards it compares version, price and
 stars with its own books, and every answered change with Postgres. 46 runs: **503,085 pages and 79,970 answered changes: 0 older, 0 lost, 0 doubled, 0 of another product.** After "may take a few seconds" the last older page at the other pod came 0.63 s later (3 s allowed), at the
-same pod never. *Would it notice?* An old page put back into the cache by hand was seen 6 times, and a review deleted by hand was missed at once.
+same pod never. **Corrected after the review of #93:** in 19 of the 46 runs some changes were refused or got no answer, and the script then left out the price (not the version, not the stars) for the products concerned. *Would it notice?* An old page put back into the cache by hand was seen 6 times, and a review deleted by hand was missed at once.
 
 | Trouble, under 42 readers and writers | Times | What happened |
 |---|---|---|
 | Two pods, no trouble | 1 | both answered about half |
-| Rolling restart, upgrade, rollback | 12 (6 with two pods) | every answer through the Gateway was the app's. Longest time without a page 0.2 to 2.6 s, while the new pod was cold; 5 changes were told `busy` |
+| Rolling restart, upgrade, rollback | 12 (6 with two pods; two more rollbacks, which Helm refused (m2), aren't counted here, but are among the 46 runs) | every answer through the Gateway was the app's. Longest time without a page 0.2 to 2.6 s, while the new pod was cold; 5 changes were told `busy` |
 | App pod SIGKILLed (137) | 2 of two pods, 2 of one | see m3; with one pod away for 9 and 25 s, the second time so soon after the first that Kubernetes waited |
 | Cache SIGKILLed (137) | 4 | no error; used again after 2.2 to 5.3 s, once 14.7 s (a second kill within a minute) |
 | Postgres SIGKILLed (137) | 3 | 503 `database-unavailable` for what wasn't cached; back after 1.8 to 11.8 s |
@@ -94,6 +94,21 @@ Another agent, from the full run's folder only (`observer.md` there). **No block
 - **Documentation:** about half of J7's "12 s without the app" is the journey's way of killing (5.5 s until a new pod is asked for); the app itself needs about 5 s.
 
 Otherwise: no error line from the app, the visitors or Valkey; no container restarted; three failed traces, all J8's 503s; no password in logs, events or the traces read.
+
+## After the review of #93: what the k3d scripts could let pass
+
+2027-01-01, by an agent that fixed them. CodeRabbit's points about the scripts were true. Each was held against the recorded output of run 3; the big runs weren't repeated.
+
+| Script | What it could let pass | Run 3 |
+|---|---|---|
+| `k3d-trouble.mjs` | a command that failed: a rollback Helm refused was followed by "ok" | happened twice, with two pods. Run 3 had seen it (m2), didn't count them, and did two real ones instead |
+| `k3d-truth.mjs` | a wrong price, once any change of that product had failed; a run in which every change failed | the first in 19 of 46 runs: corrected above. The second never: every run has at least 410 answered changes |
+| `k3d-rollout.mjs` | with two pods, an upgrade or a rollback that ends with one; it could wait for ever | not used in run 3. The builder's run in `DEPLOYMENT.md` has no output left to look at; a refused command did stop this script |
+| `k3d-crowds.mjs` | nothing, but with two pods it added up their longest times | the sums are in the local files only, no number here comes from them |
+| `cached-crowd.mjs`, `many-products.mjs`, `inputs.mjs`, the app's log | with two pods, what only one of them says | not used in run 3 |
+| `support/`: freeze, kill, health, `MONITOR` | a container left frozen after an error, a pod that doesn't run, an end that is waited for without limit | nothing: one pod, no error, and J4's count was complete (2,000 of 2,000) |
+
+Afterwards, on a fresh install with one pod: J1, J2, J4 and J8 pass, each corrected script ran once in a short form and passed, and the cache was frozen and killed once through the helpers. Not run again: two pods, and the out-of-memory part of `k3d-trouble.mjs`.
 
 ## Review round: checks that could say "ok" for nothing
 
