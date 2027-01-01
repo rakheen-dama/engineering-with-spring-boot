@@ -2,16 +2,18 @@ import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
-import { EDGE_URL, INSIDE, PROJECT } from "./env";
+import * as cluster from "./cluster";
+import { EDGE_URL, INSIDE, K3D, PROJECT } from "./env";
 import { by, within } from "./wait";
 
-// What only the outside can see, with the commands of contracts/README.md, "Names QA relies on". Compose only so far.
+// What only the outside can see, with the commands of contracts/README.md, "Names QA relies on", and on k3d with
+// kubectl (cluster.ts), as far as the journeys that run there need it.
 
 export const container = (service: string) => `${PROJECT}-${service}-1`;
 
 /** docker, without holding up the browsers. Never shows its arguments in an error: they may hold addresses. */
 export function docker(args: string[], { input, seconds = 30 }: { input?: string; seconds?: number } = {}): Promise<string> {
-  if ((process.env.QA_ENV ?? "local") !== "local") throw new Error("support/stack.ts knows compose only (QA_ENV=local)");
+  if (K3D) throw new Error(`this is for compose only: docker ${args[0]}`);
   return new Promise((resolve, reject) => {
     const child = execFile("docker", args, { encoding: "utf8", maxBuffer: 1 << 27, timeout: seconds * 1000 }, (error, stdout, stderr) =>
       error ? reject(new Error(`docker ${args.slice(0, 2).join(" ")}: ${stderr.trim().slice(-500) || error.code}`)) : resolve(stdout));
@@ -20,8 +22,12 @@ export function docker(args: string[], { input, seconds = 30 }: { input?: string
   });
 }
 
-const inStorage = (script: string, args: string[] = [], input?: string) =>
-  docker(["exec", "-i", container("rustfs"), "sh", "-c", script, "sh", ...args], { input });
+/** A command inside a service's container. */
+const inside = (service: string, command: string[], input?: string) =>
+  K3D ? cluster.inside(service, command, input) : docker(["exec", "-i", container(service), ...command], { input });
+const logs = (service: string) => (K3D ? cluster.logs(service) : docker(["logs", container(service)]));
+
+const inStorage = (script: string, args: string[] = [], input?: string) => inside("rustfs", ["sh", "-c", script, "sh", ...args], input);
 
 const uuid = (id: string) => {
   if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) throw new Error("not an id");
@@ -32,18 +38,22 @@ const uuid = (id: string) => {
 export const isRunning = async (service: string) => (await docker(["inspect", "-f", "{{.State.Running}}", container(service)])).trim() === "true";
 /** Where somebody on this machine might look for storage: its usual ports, the one `run.sh infra` opens, and its addresses in the networks. */
 export async function storageFromHere(): Promise<{ inside: string[]; tried: Record<string, string> }> {
-  const addresses = (await docker(["inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", container("rustfs")])).trim().split(/\s+/).filter(Boolean);
+  const addresses = K3D ? await cluster.addresses("rustfs")
+    : (await docker(["inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", container("rustfs")])).trim().split(/\s+/).filter(Boolean);
   // From inside, the same address answers: so it is storage's, and what is tried from here could have worked.
-  const inside = await Promise.all(addresses.map(async (a) => inStorage(`curl -s -o /dev/null -w "%{http_code}" --max-time 5 "http://$1:9000/health/ready"`, [a])));
+  // (On k3d the edge asks: storage's own pod may not call its Service.)
+  const ask = 'curl -s -o /dev/null -w "%{http_code}" --max-time 5 "http://$1:9000/health/ready"';
+  const answers = await Promise.all(addresses.map((a) => inside(K3D ? "edge" : "rustfs", ["sh", "-c", ask, "sh", a])));
   const tried: Record<string, string> = {};
   await Promise.all([...addresses.map((a) => `${a}:9000`), "localhost:9000", "localhost:31141", "rustfs:9000"].map(async (at) => {
     const answer = await fetch(`http://${at}/health/ready`, { signal: AbortSignal.timeout(3000) }).catch(() => null);
     tried[at] = answer ? `${answer.status} ${answer.headers.get("server") ?? ""}`.trim() : "no answer";
   }));
-  return { inside, tried };
+  return { inside: answers, tried };
 }
-/** Ports a container opens on this machine, like "8080/tcp -> 127.0.0.1:31140". */
-export const publishedPorts = async (service: string) => (await docker(["port", container(service)])).trim().split("\n").filter(Boolean);
+/** Ports a container opens on this machine, like "8080/tcp -> 127.0.0.1:31140"; on k3d the ways into the cluster that lead to it. */
+export const publishedPorts = async (service: string) =>
+  K3D ? cluster.waysIn(service) : (await docker(["port", container(service)])).trim().split("\n").filter(Boolean);
 
 // ── The edge ──
 /** One file through the edge, all of it. The address is a permission, so an error doesn't show it. */
@@ -68,7 +78,7 @@ export interface EdgeLine {
 }
 
 async function edgeLines(): Promise<EdgeLine[]> {
-  return (await docker(["logs", container("edge")])).split("\n").flatMap((line) => {
+  return (await logs("edge")).split("\n").flatMap((line) => {
     if (!line.startsWith('{"time"')) return []; // nginx's own start-up lines
     try {
       return [JSON.parse(line)];
@@ -147,7 +157,7 @@ interface RelayLine {
   processing: string;
 }
 const relayLines = async (): Promise<RelayLine[]> =>
-  (await docker(["logs", container("storage-events")])).split("\n").filter((l) => l.startsWith('{"time"')).map((l) => JSON.parse(l));
+  (await logs("storage-events")).split("\n").filter((l) => l.startsWith('{"time"')).map((l) => JSON.parse(l));
 
 /**
  * Storage's event for a clip once more, from storage's container through the relay. `processing` is what processing-service
@@ -176,7 +186,7 @@ export interface Run {
   type: string;
   status: string;
 }
-const temporal = (...args: string[]) => docker(["exec", container("temporal"), "temporal", ...args]);
+const temporal = (...args: string[]) => inside("temporal", ["temporal", ...args]);
 export const workflowOf = (clip: string) => `process-${uuid(clip)}`;
 
 /** Every run Temporal knows of a clip, the finished ones too, the newest first. */
@@ -228,7 +238,7 @@ export async function forgetRun(clip: string) {
 /** In psql, as its administrator. Rows of columns, as text. Values go in as :'name'. */
 export async function sql(query: string, values: Record<string, string> = {}): Promise<string[][]> {
   const given = Object.entries(values).flatMap(([k, v]) => ["-v", `${k}=${v}`]);
-  const out = await docker(["exec", "-i", container("postgres"), "psql", "-U", "postgres", "-d", "videos", "-X", "-q", "-A", "-t", "-F", "\t", "-v", "ON_ERROR_STOP=1", ...given], { input: query });
+  const out = await inside("postgres", ["psql", "-U", "postgres", "-d", "videos", "-X", "-q", "-A", "-t", "-F", "\t", "-v", "ON_ERROR_STOP=1", ...given], query);
   return out.split("\n").filter(Boolean).map((line) => line.split("\t"));
 }
 /** A clip's status and version: every change adds one to the version. */
@@ -246,11 +256,12 @@ export const savedPosition = async (person: string, clip: string) => {
 // ── Who asked video-service without a token ──
 /** Requests video-service answered 401, by its own count, since it started. */
 export async function refusedCallers(): Promise<number> {
-  const metrics = await docker(["exec", container("redis"), "wget", "-qO-", "-T", "5", INSIDE.videoMetrics]);
+  const metrics = K3D ? await cluster.metrics("video-service") : await inside("redis", ["wget", "-qO-", "-T", "5", INSIDE.videoMetrics]);
   if (!metrics.includes("http_server_requests_seconds_count")) throw new Error("video-service has no request counts");
   return countOf401(metrics);
 }
 export const countOf401 = (metrics: string) =>
   metrics.split("\n").filter((l) => l.startsWith("http_server_requests_seconds_count{") && l.includes('status="401"')).reduce((sum, l) => sum + Number(l.split(" ").at(-1)), 0);
 /** The same request as a playlist would make, by hand, on the network ffmpeg is on. */
-export const askedByHand = async (address: string) => Number(await inStorage(`curl -s -o /dev/null -w "%{http_code}" --max-time 5 "$1"`, [address]));
+export const askedByHand = async (address: string) =>
+  K3D ? cluster.statusForFfmpeg(address) : Number(await inStorage(`curl -s -o /dev/null -w "%{http_code}" --max-time 5 "$1"`, [address]));

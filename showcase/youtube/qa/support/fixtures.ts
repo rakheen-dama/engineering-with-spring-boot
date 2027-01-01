@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { expect, test as base, type APIRequestContext, type Browser, type Page } from "@playwright/test";
 import { health, Person, type Name } from "./api";
-import { BASE_URL, invocation } from "./env";
+import { BASE_URL, invocation, K3D } from "./env";
 import { clipA as clipAFile } from "./files";
 import { service } from "./infra";
 import { Benchreel } from "./screen";
@@ -152,8 +152,18 @@ export class Journey {
   }
 }
 
+/** On k3d the app only has to show that it deploys and works: what stops or kills a part of it is tried on compose, where nothing else runs. */
+const COMPOSE_ONLY: Record<string, string> = {
+  J4: "J4 kills Redis",
+  J5: "J5 stops processing-service, and deletes a run in Temporal",
+  J6: "J6 kills processing-service",
+  J7: "J7 kills storage for two minutes",
+};
+
 export const test = base.extend<{ journey: Journey }>({
-  journey: async ({ playwright }, use) => {
+  journey: async ({ playwright }, use, info) => {
+    const why = COMPOSE_ONLY[info.title.slice(0, 2)];
+    info.skip(K3D && !!why, `${why}, which is tried on compose only (deploy/DEPLOYMENT.md)`);
     const request = await playwright.request.newContext({ baseURL: BASE_URL });
     const journey = new Journey(request, () =>
       playwright.chromium.launch({

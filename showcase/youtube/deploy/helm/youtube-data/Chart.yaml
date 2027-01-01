@@ -1,0 +1,10 @@
+apiVersion: v2
+name: youtube-data
+description: >-
+  Local data stores for Benchreel (the youtube showcase) on the k3d cluster: two CloudNativePG clusters (video-service's database, and
+  the Temporal server's two), object storage (RustFS) with the relay for its events beside it and the Job that prepares it, the network
+  policies in front of them and of the cache, and every Secret the other releases read. Local only: in production these are managed
+  services (the app chart's values-production.yaml).
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

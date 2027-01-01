@@ -1,0 +1,65 @@
+# The youtube chart on the local k3d cluster (showcase/k3d), next to the releases youtube-data, valkey and temporal. ./k3d.sh up
+# installs all of them; DEPLOYMENT.md has the commands one by one.
+
+environment: k3d
+
+route:
+  hostname: youtube.localhost          # http://youtube.localhost:38080
+  envoyIdleTimeout: 30s
+
+# Names of their own and not paths of the page's: a browser keeps the three apart, as with compose's three ports.
+uploadBaseUrl: http://upload.youtube.localhost:38080
+watchBaseUrl: http://watch.youtube.localhost:38080
+edge:
+  enabled: true
+  watchHostname: watch.youtube.localhost
+  uploadHostname: upload.youtube.localhost
+
+demoPeople: true
+apiDocs: true
+jaegerUrl: http://jaeger.localhost:38080
+temporalRunsUrl: http://temporal.localhost:38080/namespaces/default/workflows
+
+limits:                                # as compose
+  maxFileSize: 500MB
+  maxClipLength: 10m
+  retryPauseMax: 30s
+
+observability:
+  otlpTracesEndpoint: http://jaeger.observability:4318/v1/traces   # showcase/k3d/manifests/jaeger.yaml
+  tracingSampling: "1.0"
+
+database:
+  host: youtube-pg-rw                  # a CloudNativePG cluster of the youtube-data chart
+  maxConnections: 70                   # needed: (1 + 1 + 1) x 10 + 20 = 50
+cache:
+  host: valkey
+
+# One pod each, no HPA.
+services:
+  gateway:
+    replicas: 1
+    autoscaling: { enabled: false }
+    resources: { requests: { cpu: 100m } }
+  video-service:
+    replicas: 1
+    autoscaling: { enabled: false }
+    resources: { requests: { cpu: 100m } }
+  processing-service:
+    replicas: 1
+    autoscaling: { enabled: false }
+    # As little CPU as everybody: where CPU is short it is shared by what was requested, and transcoding must not go before the page.
+    resources: { requests: { cpu: 100m, memory: 1Gi } }
+    workFolder: 4Gi                    # three files of 500 MB
+
+networkPolicy:
+  postgres:
+    - podSelector: { matchLabels: { cnpg.io/cluster: youtube-pg } }
+  cache:
+    - podSelector: { matchLabels: { app.kubernetes.io/name: valkey } }
+  storage:
+    - podSelector: { matchLabels: { app.kubernetes.io/name: rustfs } }
+  storageEvents:                       # the relay, in storage's pod
+    - podSelector: { matchLabels: { app.kubernetes.io/name: rustfs } }
+  temporal:
+    - podSelector: { matchLabels: { app.kubernetes.io/name: temporal, app.kubernetes.io/component: frontend } }

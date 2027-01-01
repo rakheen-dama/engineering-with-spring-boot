@@ -1,0 +1,64 @@
+# Local data stores for the youtube showcase. Needs the operators from showcase/k3d/platform.sh (CloudNativePG).
+# Names here are what the app chart's values-local.yaml and values-temporal.yaml point at. clients: the pods that may open a connection.
+
+# Where the Kubernetes API answers: on the node itself, which is what a policy sees behind the Service `kubernetes`. These are the
+# ranges Docker takes its networks from, not the node's one address: that can change when the cluster is started again.
+apiServer: { cidrs: [172.16.0.0/12, 192.168.0.0/16], port: 6443 }
+
+postgres:
+  image: ghcr.io/cloudnative-pg/postgresql:18.7-minimal-trixie   # compose: postgres:18.7-alpine
+  # Two servers, because Compose promises that clips go on being transcoded while Postgres is away: there Temporal has a file of its own.
+  # A role may connect to its own databases only; the Secret benchreel-db-<role> has its password. <cluster>-rw is the address.
+  clusters:
+    youtube-pg:
+      databases: [{ name: videos, owner: videos }]
+      clients: [video-service]
+      storage: 2Gi
+      parameters:
+        # video-service 3 x 10 in a rollout, 20 for others: 50 (values-local.yaml)
+        max_connections: "70"          # compose: 30
+        log_lock_waits: "on"
+    temporal-pg:
+      databases: [{ name: temporal, owner: temporal }, { name: temporal_visibility, owner: temporal }]
+      clients: []                      # only Temporal's own pods (templates/networkpolicies.yaml)
+      temporal: true
+      storage: 2Gi
+      parameters:
+        # four servers x (20 + 5), the Job for the tables 2, 10 for others: 112
+        max_connections: "120"
+        log_lock_waits: "on"
+  resources:                           # of each
+    requests: { cpu: 50m, memory: 256Mi }
+    limits: { memory: 512Mi }
+
+storage:
+  image: rustfs/rustfs:1.0.7           # as compose
+  bucket: clips
+  size: 10Gi
+  clients: [video-service, processing-service, edge, storage-setup]
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 512Mi }          # compose: 384m
+  # The files compose runs. A chart can't read files outside its folder, so they are passed in:
+  #   --set-file storage.setupScript=../storage-setup/setup.sh --set-file storage.relayTemplate=../storage-events/nginx.conf.template
+  setupScript: ""
+  relayTemplate: ""
+  relay:                               # passes storage's events on (templates/storage.yaml)
+    image: nginx:1.30.9-alpine
+    resources:
+      requests: { cpu: 10m, memory: 16Mi }
+      limits: { memory: 32Mi }
+    target: processing-service         # a Service of the app chart, and its pods' name
+    targetPort: 8080
+
+# The release of the official Valkey chart that k3d.sh installs beside this one (../../values-valkey.yaml). Here: who may call it.
+valkey:
+  release: valkey
+  clients: [video-service]
+
+# Secrets benchreel-<name>: random, made once and kept on upgrades. The keys are the environment variables' names.
+secrets:
+  cache: [REDIS_PASSWORD]
+  storage: [STORAGE_ADMIN_SECRET, VIDEO_STORAGE_SECRET, PROCESSING_STORAGE_SECRET, EDGE_STORAGE_SECRET]
+  # EDGE_SECRET signs the watching addresses, STORAGE_EVENTS_TOKEN comes with every event; then one token per caller and callee.
+  callers: [EDGE_SECRET, STORAGE_EVENTS_TOKEN, GATEWAY_TO_VIDEO_TOKEN, GATEWAY_TO_PROCESSING_TOKEN, PROCESSING_TO_VIDEO_TOKEN]

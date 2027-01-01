@@ -1,0 +1,28 @@
+# Benchreel's own part of its Temporal on k3d. Everything else is ../../k3d/temporal-values.yaml, and ../../k3d/temporal.sh installs it.
+# Local only: DEPLOYMENT.md, "Temporal", says what production needs.
+
+showcase:
+  postgres: { cnpg.io/cluster: temporal-pg }     # a server of its own: clips go on while video-service's is away
+  callers: [processing-service]
+
+server:
+  config:
+    persistence:
+      datastores:
+        default:
+          sql: { connectAddr: "temporal-pg-rw:5432", existingSecret: benchreel-db-temporal }
+        visibility:
+          sql: { connectAddr: "temporal-pg-rw:5432", existingSecret: benchreel-db-temporal }
+    namespaces:
+      namespace:
+        - { name: default, retention: 24h }      # the name compose's development server has; a finished run can be looked at for a day
+  dynamicConfig:
+    # Runs that history keeps in memory. Fewer than the shared 2,000: a clip's run has a task for every piece and quality.
+    history.hostLevelCacheMaxSize: [{ value: 500 }]
+  # A server that starts without Postgres ends, and Kubernetes' pauses between two tries grow to five minutes: so it waits first.
+  additionalInitContainers:
+    - name: wait-for-postgres
+      image: temporalio/server:1.32.3
+      command: [sh, -c, "until nc -z -w 2 temporal-pg-rw 5432; do sleep 1; done"]
+      resources: { requests: { cpu: 10m, memory: 8Mi }, limits: { memory: 32Mi } }
+      securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }

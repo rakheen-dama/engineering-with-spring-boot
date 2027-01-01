@@ -1,0 +1,83 @@
+{{- /*
+Each service's configuration as environment variables (the services read nothing else), under the names of .env.example. What
+isn't here keeps the service's own default, as in compose. Secrets: deployments.yaml takes them from existing Secrets.
+*/ -}}
+{{- include "bench.checkConnections" . }}
+{{- $root := . }}
+{{- $v := .Values }}
+{{- range $name, $svc := .Values.services }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "bench.labels" $root | nindent 4 }}
+    {{- include "bench.selector" (dict "root" $root "name" $name) | nindent 4 }}
+data:
+  PORT: {{ $svc.port | quote }}
+  MANAGEMENT_PORT: {{ $svc.managementPort | quote }}
+  JAVA_TOOL_OPTIONS: {{ $svc.javaToolOptions | quote }}
+  BPL_JVM_THREAD_COUNT: "50"           # requests run on virtual threads
+  LOG_FORMAT: {{ $v.observability.logFormat | quote }}
+  TRACING_SAMPLING: {{ $v.observability.tracingSampling | quote }}
+  OTLP_TRACES_ENDPOINT: {{ $v.observability.otlpTracesEndpoint | quote }}
+  API_DOCS_ENABLED: {{ $v.apiDocs | quote }}
+  {{- /*
+  What Kubernetes probes before it sends traffic: this pod has started and isn't shutting down. The database and Temporal are left
+  out on purpose. Every pod shares them, so an outage would take all pods out of their Service at once, and people would get a bare
+  503 instead of the app's own. The readiness group still has them: it is what /api/system/health shows.
+  */}}
+  MANAGEMENT_ENDPOINT_HEALTH_GROUP_TRAFFIC_INCLUDE: readinessState
+  {{- with $svc.database }}
+  VIDEO_DB_URL: {{ printf "jdbc:postgresql://%s:%v/%s%s" $v.database.host $v.database.port . (ternary (printf "?%s" $v.database.jdbcParams) "" (ne $v.database.jdbcParams "")) | quote }}
+  VIDEO_DB_USER: {{ $svc.databaseUser | quote }}
+  VIDEO_DB_POOL: {{ $svc.databasePool | quote }}
+  {{- end }}
+  {{- if $svc.cache }}
+  REDIS_HOST: {{ $v.cache.host | quote }}
+  REDIS_PORT: {{ $v.cache.port | quote }}
+  {{- if $v.cache.tls }}
+  SPRING_DATA_REDIS_SSL_ENABLED: "true"
+  {{- end }}
+  {{- end }}
+  {{- if $svc.storage }}
+  STORAGE_URL: {{ $v.storage.url | quote }}
+  STORAGE_BUCKET: {{ $v.storage.bucket | quote }}
+  STORAGE_REGION: {{ $v.storage.region | quote }}
+  MAX_CLIP_LENGTH: {{ $v.limits.maxClipLength | quote }}
+  {{- end }}
+  {{- if eq $name "gateway" }}
+  VIDEO_URL: {{ printf "http://video-service:%v" (index $v.services "video-service").port | quote }}
+  VIDEO_HEALTH_URL: {{ printf "http://video-service:%v" (index $v.services "video-service").managementPort | quote }}
+  PROCESSING_URL: {{ printf "http://processing-service:%v" (index $v.services "processing-service").port | quote }}
+  PROCESSING_HEALTH_URL: {{ printf "http://processing-service:%v" (index $v.services "processing-service").managementPort | quote }}
+  UPLOAD_BASE_URL: {{ $v.uploadBaseUrl | quote }}
+  WATCH_BASE_URL: {{ $v.watchBaseUrl | quote }}
+  DEMO_PEOPLE: {{ $v.demoPeople | quote }}
+  SHOWCASE_ENV: {{ $v.environment | quote }}
+  JAEGER_URL: {{ $v.jaegerUrl | quote }}
+  TEMPORAL_RUNS_URL: {{ $v.temporalRunsUrl | quote }}
+  LESSON_URL: {{ $v.lessonUrl | quote }}
+  SWAGGER_UI_ENABLED: {{ $v.apiDocs | quote }}
+  # Buckets for the latency SLO (DEPLOYMENT.md): without them there are only counts and sums.
+  MANAGEMENT_METRICS_DISTRIBUTION_SLO_HTTP_SERVER_REQUESTS: 100ms,250ms,500ms,1s,5s
+  {{- end }}
+  {{- if eq $name "video-service" }}
+  UPLOAD_BASE_URL: {{ $v.uploadBaseUrl | quote }}
+  WATCH_BASE_URL: {{ $v.watchBaseUrl | quote }}
+  MAX_FILE_SIZE: {{ $v.limits.maxFileSize | quote }}
+  {{- end }}
+  {{- if eq $name "processing-service" }}
+  VIDEO_URL: {{ printf "http://video-service:%v" (index $v.services "video-service").port | quote }}
+  TEMPORAL_ADDRESS: {{ $v.temporal.address | quote }}
+  TEMPORAL_NAMESPACE: {{ $v.temporal.namespace | quote }}
+  RETRY_PAUSE_MAX: {{ $v.limits.retryPauseMax | quote }}
+  TRANSCODE_SLOTS: {{ $svc.transcodeSlots | quote }}
+  WORK_DIR: /work
+  FFMPEG: /usr/bin/ffmpeg              # whole paths: they are started with an empty environment
+  FFPROBE: /usr/bin/ffprobe
+  PRLIMIT: /usr/bin/prlimit
+  CHOOM: /usr/bin/choom
+  {{- end }}
+---
+{{- end }}

@@ -1,0 +1,49 @@
+{{- /*
+The edge: nginx in front of storage. The rules (who gets what) are compose's file, passed in with --set-file; nginx.conf is this
+chart's, because what it says is about where nginx runs: as nobody, on a read-only disk, with storage behind a Service whose address
+stays, and a port for the probes.
+*/ -}}
+{{- with .Values.edge }}
+{{- if .enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: edge
+  labels:
+    {{- include "bench.labels" $ | nindent 4 }}
+data:
+  nginx.conf: |
+    worker_processes 2;
+    error_log /dev/stderr notice;
+    pid /tmp/nginx.pid;
+
+    events {
+        worker_connections 1024;
+    }
+
+    http {
+        include /etc/nginx/mime.types;
+        server_tokens off;
+        sendfile on;
+        keepalive_timeout 65s;
+
+        upstream storage {
+            server {{ (urlParse $.Values.storage.url).host }};
+            keepalive 16;
+        }
+
+        # The probes'. The other two ports answer only to addresses that are permissions.
+        server {
+            listen 8082;
+            access_log off;
+            return 200;
+        }
+
+        include /etc/nginx/conf.d/*.conf;
+    }
+  default.conf.template: |
+    {{- required "pass the edge's rules: --set-file edge.rules=../edge/default.conf.template" .rules | nindent 4 }}
+  05-empty-cache.sh: |
+    {{- required "pass the script: --set-file edge.emptyCacheScript=../edge/empty-cache.sh" .emptyCacheScript | nindent 4 }}
+{{- end }}
+{{- end }}

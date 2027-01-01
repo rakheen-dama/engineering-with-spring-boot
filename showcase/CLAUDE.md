@@ -75,7 +75,8 @@ a React UI and a deployment plan. The lesson modules are the *story*; the showca
     `ClientTrafficPolicy` `showcase-clients` keeps escaped slashes (`%2F`) unchanged, so the app refuses them itself
     as it does under compose (Envoy's default answered a 307 to the unescaped, normalized path), does the same for
     doubled slashes, and states the
-    header limit (60 KiB, above an app's 8 KB, so the app answers its own 431).
+    header limit (60 KiB, above an app's 8 KB, so the app answers its own 431). The proxy's access log leaves out youtube's `upload.` and
+    `watch.` hosts, whose addresses are permissions: an app that puts a token in an address adds its host there.
 - **An app on k3d:** namespace `showcase-<id>`; charts `helm/<id>` (the app) and `helm/<id>-data` (local data
   stores, which also creates the Secrets the app chart reads); `deploy/k3d.sh up [--replace] [--no-build] | down |
   reset | status` runs the documented commands (images, `k3d image import`, data chart, app chart, health) and

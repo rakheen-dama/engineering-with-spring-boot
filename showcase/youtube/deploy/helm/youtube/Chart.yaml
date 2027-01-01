@@ -1,0 +1,9 @@
+apiVersion: v2
+name: youtube
+description: >-
+  Benchreel, the youtube showcase: gateway (UI + API), video-service, processing-service (ffmpeg) and, where there is no CDN, the edge
+  (nginx: watching, and the upload door). Installs no data store: Postgres, the cache, object storage, Temporal and the trace collector
+  come from values and existing Secrets, so the same chart runs on the local k3d cluster and in production.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

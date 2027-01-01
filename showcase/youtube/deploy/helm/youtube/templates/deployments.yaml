@@ -1,0 +1,122 @@
+{{- $root := . }}
+{{- $v := .Values }}
+{{- range $name, $svc := .Values.services }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "bench.labels" $root | nindent 4 }}
+    {{- include "bench.selector" (dict "root" $root "name" $name) | nindent 4 }}
+spec:
+  {{- if not $svc.autoscaling.enabled }}
+  replicas: {{ $svc.replicas }}
+  {{- end }}
+  revisionHistoryLimit: 3
+  strategy:                              # one pod more at a time: stated, because the database's connections count on it
+    rollingUpdate: { maxSurge: {{ $v.rollout.maxSurge }}, maxUnavailable: 0 }
+  selector:
+    matchLabels:
+      {{- include "bench.selector" (dict "root" $root "name" $name) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "bench.labels" $root | nindent 8 }}
+        {{- include "bench.selector" (dict "root" $root "name" $name) | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $root.Template.BasePath "/configmaps.yaml") $root | sha256sum }}
+        prometheus.io/scrape: "true"
+        prometheus.io/path: /actuator/prometheus
+        prometheus.io/port: {{ $svc.managementPort | quote }}
+    spec:
+      serviceAccountName: youtube
+      automountServiceAccountToken: false
+      enableServiceLinks: false          # no variables for every Service: the config is the ConfigMap, and nothing else
+      terminationGracePeriodSeconds: {{ $svc.terminationGracePeriodSeconds }}
+      {{- if gt (int (include "bench.minReplicas" $svc)) 1 }}
+      # Pods of one service on different nodes and zones where there is room; never a reason not to start one.
+      topologySpreadConstraints:
+        {{- range $key := list "kubernetes.io/hostname" "topology.kubernetes.io/zone" }}
+        - maxSkew: 1
+          topologyKey: {{ $key }}
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "bench.selector" (dict "root" $root "name" $name) | nindent 14 }}
+        {{- end }}
+      {{- end }}
+      {{- with $svc.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $svc.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml $v.podSecurityContext | nindent 8 }}
+        {{- with $svc.runAsUser }}
+        runAsUser: {{ . }}
+        runAsGroup: {{ . }}
+        {{- end }}
+      containers:
+        - name: {{ $name }}
+          image: {{ include "bench.image" (dict "root" $root "name" $name) }}
+          imagePullPolicy: {{ $v.image.pullPolicy }}
+          ports:
+            - { name: http, containerPort: {{ $svc.port }} }
+            - { name: management, containerPort: {{ $svc.managementPort }} }
+          envFrom:
+            - configMapRef: { name: {{ $name }} }
+          env:
+            {{- with $svc.databaseUser }}
+            - name: VIDEO_DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ $v.secrets.prefix }}db-{{ . }}, key: password } }
+            {{- end }}
+            {{- range $suffix, $keys := $svc.secretEnv }}
+            {{- range $keys }}
+            - name: {{ . }}
+              valueFrom: { secretKeyRef: { name: {{ $v.secrets.prefix }}{{ $suffix }}, key: {{ . }} } }
+            {{- end }}
+            {{- end }}
+          {{- if $v.preStopSeconds }}
+          lifecycle:
+            preStop: { sleep: { seconds: {{ $v.preStopSeconds }} } }
+          {{- end }}
+          startupProbe:                  # a JVM start and Flyway take tens of seconds
+            httpGet: { path: /actuator/health/liveness, port: management }
+            periodSeconds: 2
+            timeoutSeconds: 3
+            failureThreshold: 90
+          livenessProbe:
+            httpGet: { path: /actuator/health/liveness, port: management }
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:                # not the stores: see configmaps.yaml
+            httpGet: { path: /actuator/health/traffic, port: management }
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            {{- toYaml $svc.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml $v.containerSecurityContext | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            {{- if $svc.workFolder }}
+            - { name: work, mountPath: /work }
+            {{- end }}
+            {{- if and $svc.database $v.database.caConfigMap }}
+            - { name: db-ca, mountPath: /etc/benchreel/db-ca, readOnly: true }
+            {{- end }}
+      volumes:
+        - { name: tmp, emptyDir: {} }
+        {{- with $svc.workFolder }}
+        - { name: work, emptyDir: { sizeLimit: {{ . }} } }
+        {{- end }}
+        {{- if and $svc.database $v.database.caConfigMap }}
+        - { name: db-ca, configMap: { name: {{ $v.database.caConfigMap }} } }   # whose certificates the database may show
+        {{- end }}
+---
+{{- end }}
