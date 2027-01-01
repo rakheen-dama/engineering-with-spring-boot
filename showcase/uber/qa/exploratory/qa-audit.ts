@@ -1,7 +1,9 @@
 // Independent QA: the tables as a whole, after something was broken. Every answer is a list of what is wrong; empty is right.
-//   node exploratory/qa-audit.ts [minutes back=60]      looks and changes nothing
+//   node exploratory/qa-audit.ts [minutes back=60]      looks and changes nothing. On k3d, too: QA_ENV=k3d
 import { neverTwo } from "../support/books.ts";
-import { container, databaseNow, docker, offersSince, ridesSince, sql } from "../support/infra.ts";
+import { cachePassword } from "../support/cluster.ts";
+import { K3D } from "../support/env.ts";
+import { databaseNow, exec, offersSince, REDIS, ridesSince, sql } from "../support/infra.ts";
 import { within } from "../support/wait.ts";
 
 const list = async (what: string, query: string, values: Record<string, string> = {}) => (await sql(query, values)).map((r) => `${what}: ${r.join(" ")}`);
@@ -38,9 +40,11 @@ export async function handedOver(seconds = 30): Promise<string[]> {
 }
 async function copies(): Promise<string[]> {
   const known = new Map<string, string>();
-  for (const shard of ["redis-1", "redis-2", "redis-3"]) {
-    const script = `export REDISCLI_AUTH=$LOCATION_REDIS_PASSWORD; redis-cli --user location --scan --pattern 'geo:driver:*' | while read k; do echo "$k $(redis-cli --user location HMGET $k busy version | tr '\\n' ' ')"; done`;
-    for (const line of (await docker(["exec", container(shard), "sh", "-c", script])).split("\n").filter(Boolean)) {
+  // On k3d the container doesn't have the password in its environment: it comes from the Secret, through the script's input.
+  const [cli, input] = K3D ? ["valkey-cli", `${cachePassword()}\n`] : ["redis-cli", undefined];
+  for (const shard of REDIS) {
+    const script = `${K3D ? "read -r LOCATION_REDIS_PASSWORD; " : ""}export REDISCLI_AUTH=$LOCATION_REDIS_PASSWORD; ${cli} --user location --scan --pattern 'geo:driver:*' | while read k; do echo "$k $(${cli} --user location HMGET $k busy version </dev/null | tr '\\n' ' ')"; done`;
+    for (const line of (await exec(shard, ["sh", "-c", script], { input })).split("\n").filter(Boolean)) {
       const [key, busy, version] = line.split(" ");
       if (version) known.set(key.slice("geo:driver:".length), `${busy} ${version}`);
     }

@@ -1,0 +1,9 @@
+apiVersion: v2
+name: uber
+description: >-
+  Kerbline, the uber showcase: gateway (UI + API), ride-service, location-service, matching-service and, for demos, the stand-in for
+  everybody outside (other phones, maps, push). Installs no data store: Postgres, Kafka, the three caches, Temporal and the trace
+  collector come from values and existing Secrets, so the same chart runs on the local k3d cluster and in production.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

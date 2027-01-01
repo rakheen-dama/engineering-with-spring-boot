@@ -50,7 +50,7 @@ function open({ as, method, path, body, headers = {}, seconds = 10 }: Call): { c
   // Looking up "localhost" took 5 s now and then on macOS: a request that was half sent meanwhile was rightly given up by the gateway (408).
   const to = new URL(path, BASE_URL);
   const host = to.host;
-  if (to.hostname === "localhost") to.hostname = "127.0.0.1"; // where compose.yaml publishes the port
+  if (/(^|\.)localhost$/.test(to.hostname)) to.hostname = "127.0.0.1"; // where compose.yaml publishes the port, and the cluster its own
   const call = request(to, { method, headers: { Host: host, ...given }, signal: AbortSignal.timeout(seconds * 1000), agent: false });
   const answer = new Promise<Answer>((resolve, reject) => {
     call.on("error", (e) => reject(new Error(`${method} ${path}: no answer (${e.message})`)));

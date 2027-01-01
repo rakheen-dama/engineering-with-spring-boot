@@ -1,0 +1,209 @@
+# Temporal's own chart (temporalio/helm-charts 1.9.0) on the local k3d cluster, for every app that needs Temporal (temporal.sh). One
+# server each of frontend, history, matching and worker, the UI, and a pod with the command line tools. An app's
+# deploy/values-temporal.yaml has the rest: Postgres' address and Secret, the Temporal namespace, who may call.
+# Lists in an app's file replace those here; maps are merged.
+
+# What the objects at the end of this file need to know. The chart ignores it.
+showcase:
+  uiHost: temporal.localhost           # http://temporal.localhost:38080, the same for every app: only one runs
+  postgres: {}                         # an app's: the labels of its Postgres' pods
+  callers: []                          # an app's: the pods that may call the frontend (app.kubernetes.io/name)
+
+serviceAccount: { create: false, name: temporal }   # the app's data chart makes it, without a token
+
+x-container: &container
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities: { drop: [ALL] }
+x-pod: &pod
+  runAsNonRoot: true
+  runAsUser: 1000                      # the images' user `temporal`; Kubernetes wants the number
+  seccompProfile: { type: RuntimeDefault }
+
+# On a new and empty database one or two of the four end and are started again: each writes the cluster's record, and one wins. So may one
+# that is replaced together with the others: it looks for those that are gone, and gives up after a while. Both are harmless.
+server:
+  image: { tag: 1.32.3 }
+  versionCheckDisabled: true           # no calls to the internet
+  # One pod of each, and never two at once: a second set of connections, and a second member that the others would look for.
+  deploymentStrategy: { type: Recreate }
+  securityContext:
+    <<: *pod
+    fsGroup: 1000
+  readinessProbe: { tcpSocket: { port: rpc }, periodSeconds: 2 }     # the chart looks every 10 s
+  config:
+    logLevel: warn
+    persistence:
+      numHistoryShards: 16             # for good: it can't be changed once there is data. Production: 512 and more
+      datastores:                      # connectAddr and existingSecret: an app's
+        default:
+          sql: &store
+            createDatabase: false      # CloudNativePG makes both databases
+            manageSchema: true
+            pluginName: postgres12
+            driverName: postgres12
+            connectProtocol: tcp
+            databaseName: temporal
+            user: temporal
+            maxConns: 20               # for each of the four
+            maxIdleConns: 20
+            maxConnLifetime: 1h
+        visibility:
+          sql:
+            <<: *store
+            databaseName: temporal_visibility
+            maxConns: 5
+            maxIdleConns: 5
+    namespaces: { create: true }       # which: an app's
+  # Read when a server starts, and the chart doesn't restart one when this changes: kubectl rollout restart.
+  dynamicConfig:
+    # How many workflows history keeps in memory, for an hour, also those that are over. The default, 128,000, isn't reached
+    # before the pod's memory is (showcase/uber/temporal/dynamicconfig.yaml has the measurement).
+    history.hostLevelCacheMaxSize: [{ value: 2000 }]
+  # GOMEMLIMIT: there is no swap here, so what goes over the limit is killed. Go collects its garbage before that.
+  frontend: &small
+    containerSecurityContext: *container
+    resources: { requests: { cpu: 50m, memory: 96Mi }, limits: { memory: 256Mi } }
+    additionalEnv: [{ name: GOMEMLIMIT, value: 220MiB }]
+  matching: *small
+  worker:
+    <<: *small
+    readinessProbe: { tcpSocket: { port: membership }, periodSeconds: 2 }   # it has no rpc port
+  history:
+    containerSecurityContext: *container
+    resources: { requests: { cpu: 50m, memory: 128Mi }, limits: { memory: 512Mi } }
+    additionalEnv: [{ name: GOMEMLIMIT, value: 450MiB }]
+
+web:
+  image: { tag: 2.60.0 }               # Compose's; the chart's own is 2.59.0
+  deploymentStrategy: { type: Recreate }
+  securityContext: *pod
+  containerSecurityContext: *container
+  readinessProbe: { httpGet: { path: /healthz, port: http } }
+  resources: { requests: { cpu: 10m, memory: 16Mi }, limits: { memory: 128Mi } }
+  additionalEnv:
+    - { name: TEMPORAL_CORS_ORIGINS, value: "http://temporal.localhost:38080" }
+    - { name: TEMPORAL_DISABLE_NEWS_FETCH, value: "true" }     # no calls to the internet
+
+# `temporal workflow list` and the like: kubectl -n <namespace> exec deployment/temporal-admintools -- temporal ...
+admintools:
+  image: { tag: 1.32.3 }
+  deploymentStrategy: { type: Recreate }
+  securityContext: *pod
+  containerSecurityContext: *container
+  resources: { requests: { cpu: 10m, memory: 16Mi }, limits: { memory: 128Mi } }
+
+schema:                                # the two Jobs
+  backoffLimit: 10
+  activeDeadlineSeconds: 240           # before temporal.sh gives up
+  securityContext: *pod
+  containerSecurityContext: *container
+  resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { memory: 128Mi } }
+
+# The chart knows neither Gateway API nor NetworkPolicy. The Job for the tables runs before these exist, so for that minute its own
+# side is open; Postgres' side is the app's data chart's, and there already.
+extraObjects:
+  - |
+    # The UI. It can end and change workflows, and asks nobody who they are: for this machine only.
+    apiVersion: gateway.networking.k8s.io/v1
+    kind: HTTPRoute
+    metadata:
+      name: temporal
+      namespace: {{ .Release.Namespace }}
+    spec:
+      parentRefs: [{ name: showcase, namespace: envoy-gateway-system }]
+      hostnames: [{{ .Values.showcase.uiHost | quote }}]
+      rules:
+        - backendRefs: [{ name: temporal-web, port: 8080 }]
+  - |
+    # The four talk to each other and to Postgres.
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata:
+      name: temporal-server
+      namespace: {{ .Release.Namespace }}
+    spec:
+      podSelector: &four
+        matchLabels: { app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/name: temporal }
+        matchExpressions: [{ key: app.kubernetes.io/component, operator: In, values: [frontend, history, matching, worker] }]
+      policyTypes: [Ingress, Egress]
+      ingress:
+        - from: [{ podSelector: *four }]
+          ports: &theirs [{ port: 7233, endPort: 7235 }, { port: 6933, endPort: 6935 }, { port: 6939 }]
+      egress:
+        - to:
+            - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }
+              podSelector: { matchLabels: { k8s-app: kube-dns } }
+          ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+        - to: [{ podSelector: *four }]
+          ports: *theirs
+        - to: [{ podSelector: { matchLabels: {{ required "showcase.postgres: the labels of Postgres' pods" .Values.showcase.postgres | toJson }} } }]
+          ports: [{ port: 5432 }]
+  - |
+    # Who may ask it something: the app's own pods, the UI, the command line tools, and the Job that makes the namespace.
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata:
+      name: temporal-frontend
+      namespace: {{ .Release.Namespace }}
+    spec:
+      podSelector:
+        matchLabels: { app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/name: temporal, app.kubernetes.io/component: frontend }
+      policyTypes: [Ingress]
+      ingress:
+        - from:
+            - podSelector:
+                matchExpressions: [{ key: app.kubernetes.io/name, operator: In, values: {{ required "showcase.callers: who may call Temporal" .Values.showcase.callers | toJson }} }]
+            - podSelector:
+                matchLabels: { app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/name: temporal }
+                matchExpressions: [{ key: app.kubernetes.io/component, operator: In, values: [web, admintools, database] }]
+          ports: [{ port: 7233 }]
+  - |
+    # The UI, the tools and the Jobs: the frontend, and nobody calls them, but for the cluster's Gateway, which calls the UI (below).
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata:
+      name: temporal-clients
+      namespace: {{ .Release.Namespace }}
+    spec:
+      podSelector:
+        matchLabels: { app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/name: temporal }
+        matchExpressions: [{ key: app.kubernetes.io/component, operator: In, values: [web, admintools, database] }]
+      policyTypes: [Ingress, Egress]
+      ingress: []
+      egress:
+        - to:
+            - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }
+              podSelector: { matchLabels: { k8s-app: kube-dns } }
+          ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+        - to:
+            - podSelector:
+                matchLabels: { app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/name: temporal, app.kubernetes.io/component: frontend }
+          ports: [{ port: 7233 }]
+  - |
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata:
+      name: temporal-web
+      namespace: {{ .Release.Namespace }}
+    spec:
+      podSelector:
+        matchLabels: { app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/name: temporal, app.kubernetes.io/component: web }
+      policyTypes: [Ingress]
+      ingress:
+        - from: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: envoy-gateway-system } } }]
+          ports: [{ port: 8080 }]
+  - |
+    # The Job for the tables, on an upgrade: Postgres too.
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata:
+      name: temporal-schema
+      namespace: {{ .Release.Namespace }}
+    spec:
+      podSelector:
+        matchLabels: { app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/name: temporal, app.kubernetes.io/component: database }
+      policyTypes: [Egress]
+      egress:
+        - to: [{ podSelector: { matchLabels: {{ .Values.showcase.postgres | toJson }} } }]
+          ports: [{ port: 5432 }]

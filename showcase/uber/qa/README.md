@@ -7,10 +7,12 @@ npm ci && PLAYWRIGHT_SKIP_BROWSER_GC=1 npx playwright install --only-shell chrom
 ../run.sh up
 npx playwright test                              # J0 to J8, one after the other
 npx playwright test j4                           # one
+QA_ENV=k3d npx playwright test                   # on the k3d cluster (../deploy/k3d.sh up): J0 to J4, and J7
 ```
 
 - **On a quiet machine,** under `caffeinate -is`: several limits are 4 to 6 s. An error that contains `setup:` is the machine's or the test's fault, not the app's.
 - **One at a time, no retries.** They share the app, and J5 and J6 kill parts of it.
+- **On k3d** nothing is killed and there is no crowd: the report shows J5, J6 and J8 as skipped, with the reason. The journeys look at the pods and the database through `kubectl`.
 - Reports, with a video and a last picture of every person's screen, are in `reports/<date>-local/` (`QA_RUN` names another one). `QA_PROJECT` and `BASE_URL` name another project or address.
 - J0 isn't of ACCEPTANCE.md: the page and the API are there.
 
@@ -27,7 +29,7 @@ If a run was ended from outside: `docker start showcase-uber-<service>-1`.
 | File | What |
 |---|---|
 | `support/books.ts` | **"never two at once"**, from the times in the database: an offer is open from `offered_at` to the earlier of `answered_at` and `expires_at`, a driver has a ride from `matched_at` to `ended_at` |
-| `support/infra.ts` | docker, and `rides`, `offers`, `drivers` through psql. The database's times are compared with each other only, never with this machine's clock |
+| `support/infra.ts` | docker, or on k3d kubectl (`cluster.ts`), and `rides`, `offers`, `drivers` through psql. The database's times are compared with each other only, never with this machine's clock |
 | `support/api.ts` | the API as one person; `sameMoment`: every request has a connection of its own and has sent all but its last byte, then the last bytes go out in one go |
 | `support/people.ts` | riders, drivers and the dispatcher at their screens. "On duty": a position was answered with 204; "asked": the screen shows the offer **and** `offers` has it; "matched": the rider's screen shows it with the driver |
 | `support/screen.ts` | **everything the journeys know about the pages**: the contracts' test ids, and what the UI does where those leave something open |
@@ -71,3 +73,5 @@ On the running app, nothing beside them. Each ends with 1 if something was wrong
 | `node exploratory/hidden-tab.ts [seconds=75]` | a driver's page in a hidden tab of a real Chrome (`CHROME`) |
 | `npm run explore -- down-up` | `run.sh down` and `up` in the middle of a search; and after them a search reaches a driver within 13 s |
 | `npm run explore -- screens` | takes the README's pictures |
+| `node exploratory/qa-audit.ts [minutes back=60]` | the tables as a whole: what is wrong in them, if anything. Also on k3d (`QA_ENV=k3d`); the other scripts know compose only |
+| `exploratory/k3d-network-policy.sh` | k3d only: who reaches whom, and who must not |

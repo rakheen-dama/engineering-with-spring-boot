@@ -1,16 +1,31 @@
 import { execFile } from "node:child_process";
-import { PROJECT } from "./env.ts";
+import { asContainers, inside, kubectl, WORKLOADS } from "./cluster.ts";
+import { K3D, PROJECT } from "./env.ts";
 
-// What only the outside can see and do, through docker, with the names of contracts/README.md, "Names QA relies on".
+// What only the outside can see and do, through docker, with the names of contracts/README.md, "Names QA relies on". On k3d through kubectl,
+// and only looking: nothing is stopped or killed there, and fixtures.ts skips the journeys that do.
 
-export const container = (service: string, copy = 1) => `${PROJECT}-${service}-${copy}`;
+/** On k3d there is one pod of each, called by its service's name. */
+export const container = (service: string, copy = 1) => (K3D ? service : `${PROJECT}-${service}-${copy}`);
 export const REDIS = ["redis-1", "redis-2", "redis-3"]; // shards 0, 1 and 2, in this order
 
+interface How {
+  input?: string;
+  seconds?: number;
+}
 /** docker, without holding up the browsers. */
-export function docker(args: string[], { input, seconds = 30 }: { input?: string; seconds?: number } = {}): Promise<string> {
+export async function docker(args: string[], how: How = {}): Promise<string> {
+  if (K3D) throw new Error(`this is for compose only: docker ${args.slice(0, 2).join(" ")}`);
+  return run("docker", args, how);
+}
+/** A command inside a service's container. */
+export const exec = (service: string, command: string[], how: How = {}) =>
+  K3D ? run("kubectl", inside(service, command), how) : docker(["exec", "-i", container(service), ...command], how);
+
+function run(program: string, args: string[], { input, seconds = 30 }: How): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = execFile("docker", args, { encoding: "utf8", maxBuffer: 1 << 27, timeout: seconds * 1000 }, (error, stdout, stderr) =>
-      error ? reject(new Error(`docker ${args.slice(0, 2).join(" ")}: ${stderr.trim().slice(-500) || error.message.split("\n")[0]}`)) : resolve(stdout));
+    const child = execFile(program, args, { encoding: "utf8", maxBuffer: 1 << 27, timeout: seconds * 1000 }, (error, stdout, stderr) =>
+      error ? reject(new Error(`${program} ${args.slice(0, 2).join(" ")}: ${stderr.trim().slice(-500) || error.message.split("\n")[0]}`)) : resolve(stdout));
     child.stdin!.on("error", () => {}); // it may end before it has read everything
     child.stdin!.end(input ?? "");
   });
@@ -30,18 +45,20 @@ export interface Container {
   startedAt: string;
   exit: number;
 }
-export const SERVICES = ["gateway", "ride-service", "location-service", "matching-service", "city", "postgres", "kafka", ...REDIS, "temporal", "temporal-ui", "jaeger"];
+export const SERVICES = K3D ? WORKLOADS : ["gateway", "ride-service", "location-service", "matching-service", "city", "postgres", "kafka", ...REDIS, "temporal", "temporal-ui", "jaeger"];
 /** They do their work once and end. */
-export const SETUP = ["temporal-schema", "temporal-namespace"];
+export const SETUP = K3D ? [] : ["temporal-schema", "temporal-namespace"];
 const LOOK = "{{.Name}}\t{{.State.Status}}\t{{if .State.Health}}{{.State.Health.Status}}{{end}}\t{{.RestartCount}}\t{{.State.StartedAt}}\t{{.State.ExitCode}}";
 
 export async function look(names: string[]): Promise<Container[]> {
+  if (K3D) return (await containers()).filter((c) => names.includes(c.name));
   return (await docker(["inspect", "-f", LOOK, ...names])).split("\n").filter(Boolean).map((line) => {
     const [name, status, health, restarts, startedAt, exit] = line.split("\t");
     return { name: name.replace(/^\//, ""), status, health, restarts: Number(restarts), startedAt, exit: Number(exit) };
   });
 }
 export async function containers(): Promise<Container[]> {
+  if (K3D) return asContainers(await run("kubectl", kubectl("get", "pods", "-o", "json"), {}));
   const names = (await docker(["ps", "-a", "--filter", `label=com.docker.compose.project=${PROJECT}`, "--format", "{{.Names}}"])).split("\n").filter(Boolean);
   return names.length ? look(names) : [];
 }
@@ -68,7 +85,7 @@ export const cameBack = (before: Container[], now: Container[]): string[] =>
 /** In psql as its administrator. Rows of columns, as text; null is empty. Values go in as :'name'. */
 export async function sql(query: string, values: Record<string, string> = {}): Promise<string[][]> {
   const given = Object.entries(values).flatMap(([k, v]) => ["-v", `${k}=${v}`]);
-  const out = await docker(["exec", "-i", container("postgres"), "psql", "-U", "postgres", "-d", "rides", "-X", "-q", "-A", "-t", "-F", "\t", "-v", "ON_ERROR_STOP=1", ...given], { input: `${query.trim()};\n` });
+  const out = await exec("postgres", ["psql", "-U", "postgres", "-d", "rides", "-X", "-q", "-A", "-t", "-F", "\t", "-v", "ON_ERROR_STOP=1", ...given], { input: `${query.trim()};\n` });
   return out.split("\n").filter(Boolean).map((line) => line.split("\t"));
 }
 

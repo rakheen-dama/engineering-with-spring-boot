@@ -1,7 +1,7 @@
 import { expect, test as base, type Browser, type BrowserContext } from "@playwright/test";
 import { Dispatcher, everyServiceIsReady, heard, UNDER_WAY } from "./api.ts";
 import { neverTwo } from "./books.ts";
-import { BASE_URL } from "./env.ts";
+import { BASE_URL, K3D } from "./env.ts";
 import { area, type Area, type AreaName } from "./geo.ts";
 import { cameBack, container, containers, databaseNow, isRunning, kill, look, offersSince, ridesSince, start, unwell, type Container } from "./infra.ts";
 import { DispatcherAtWork, Driver, ridePage, Rider, Somebody } from "./people.ts";
@@ -143,9 +143,17 @@ export class Journey {
   }
 }
 
+/** Journeys for compose only: on k3d Kerbline has to show that it deploys and works, not what it survives. */
+const COMPOSE_ONLY: Partial<Record<AreaName, string>> = {
+  J5: "it kills matching-service",
+  J6: "it kills all three caches",
+  J8: "it is a crowd of 250 people",
+};
+
 export const test = base.extend<{ where: AreaName; journey: Journey }>({
   where: ["J1", { option: true }],
   journey: async ({ browser, where }, use, info) => {
+    info.skip(K3D && where in COMPOSE_ONLY, `${COMPOSE_ONLY[where]}, which is tried on compose only (deploy/DEPLOYMENT.md)`);
     const notes = new Set<string>();
     heard.by = (line, method) => {
       // Polling would bury the rest: of calls that only ask, one of a kind is enough.

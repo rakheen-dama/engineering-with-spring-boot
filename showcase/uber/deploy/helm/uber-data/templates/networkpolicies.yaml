@@ -1,0 +1,83 @@
+{{- /*
+Who may open a connection to a data store: the pods that need it, and the store's operator. The app chart's policies say the same
+from the caller's side; these also hold for pods that have no policy of their own. Who may call Kafka is written by Strimzi (the
+listener's networkPolicyPeers in kafka.yaml), and who may call Temporal is in showcase/k3d/temporal-values.yaml. The stores themselves call nobody, except what their operators' parts need:
+CloudNativePG's instance manager, in Postgres' pod, the Kubernetes API (which it finds by address, without DNS); Kafka, itself
+and the Kubernetes API, where it reads its certificates (without it, it doesn't start); Strimzi's topic operator, the same two.
+*/ -}}
+{{- $pg := .Values.postgres.cluster }}
+{{- $kafka := .Values.kafka.cluster }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $pg }}
+  labels:
+    {{- include "data.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { cnpg.io/cluster: {{ $pg }} }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        {{- include "data.clients" .Values.postgres.clients | nindent 8 }}
+        - podSelector:                   # the Temporal server's four, and the Job that makes its tables
+            matchLabels: { app.kubernetes.io/name: temporal, app.kubernetes.io/instance: temporal }
+            matchExpressions: [{ key: app.kubernetes.io/component, operator: In, values: [frontend, history, matching, worker, database] }]
+      ports: [{ port: 5432 }]
+    - from:                              # CloudNativePG: the instance manager's status, and SQL
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: cnpg-system } }
+      ports: [{ port: 8000 }, { port: 5432 }]
+  egress:
+    {{- include "data.apiServer" . | nindent 4 }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $kafka }}-kafka-egress
+  labels:
+    {{- include "data.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { strimzi.io/cluster: {{ $kafka }}, strimzi.io/component-type: kafka }
+  policyTypes: [Egress]
+  egress:
+    {{- include "data.dns" . | nindent 4 }}
+    - to:                                # broker and controller are one pod, and talk over the network all the same
+        - podSelector: { matchLabels: { strimzi.io/cluster: {{ $kafka }}, strimzi.io/component-type: kafka } }
+      ports: [{ port: 9090 }, { port: 9091 }]
+    {{- include "data.apiServer" . | nindent 4 }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $kafka }}-topic-operator-egress
+  labels:
+    {{- include "data.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { strimzi.io/cluster: {{ $kafka }}, strimzi.io/component-type: entity-operator }
+  policyTypes: [Egress]
+  egress:
+    {{- include "data.dns" . | nindent 4 }}
+    {{- include "data.apiServer" . | nindent 4 }}
+    - to:
+        - podSelector: { matchLabels: { strimzi.io/cluster: {{ $kafka }}, strimzi.io/component-type: kafka } }
+      ports: [{ port: 9091 }]
+{{- range $release := .Values.valkey.releases }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $release }}
+  labels:
+    {{- include "data.labels" $ | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: valkey, app.kubernetes.io/instance: {{ $release }} }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        {{- include "data.clients" $.Values.valkey.clients | nindent 8 }}
+      ports: [{ port: 6379 }]
+  egress: []                             # they call nobody, not even each other
+{{- end }}

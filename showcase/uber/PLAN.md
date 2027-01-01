@@ -165,3 +165,40 @@ Run with the lesson's own images and options, Temporal replaced by `temporalio/s
    dedicated worker fired every second (Chrome 160, one run, its throttling set to begin after 5 s instead of minutes). So the driver's phone runs in a worker.
 
 All three passed; the plan stands.
+
+## Kubernetes (second pass)
+
+Planned, built and installed on 2027-01-01. [`deploy/DEPLOYMENT.md`](deploy/DEPLOYMENT.md) is the guide; this is what was decided, and why.
+
+**Scope.** The user, 2027-01-01: on k3d it is enough to show that the app can be deployed. So there: a fresh install with one pod of each, the journeys that break nothing, the audit of the rows, a check of the network policies,
+one upgrade and rollback, a clean uninstall. Kills (J5, J6), the crowd (J8) and pairs of services stay on Compose, where they passed. Dropped from the first plan with that: freeze and kill helpers, pairs and
+rollouts under load on k3d, and a second judge made from people's own records.
+
+| Need | On k3d | Why |
+|---|---|---|
+| Postgres | CloudNativePG, one instance, databases `rides`, `temporal`, `temporal_visibility` | As on Compose. No extension of ours: `earthdistance` was the lesson's. Temporal's `btree_gin` is trusted, so its owner can create it |
+| Kafka | Strimzi, one node, 4.4.0, three topics as resources | As on Compose, with its 500 ms of `group.initial.rebalance.delay.ms`. The services keep off creating topics. Nothing here uses transactions, so KAFKA-20734 can't touch it |
+| Three caches | The official Valkey chart, three releases | Shards, in this order for ever. The scripts use nothing that only Redis has |
+| Temporal | Its own chart, 1.9.0 with server 1.32.3 | What Compose, the lesson and every measurement ran; 1.33.0 needs newer tables |
+
+**Decisions**
+- **A. One Temporal for each app that needs it, installed by a shared script** (`showcase/k3d/temporal.sh`, `temporal-values.yaml`), with its databases in the app's own Postgres. The user's note said that uber brings Temporal "to the
+  platform": the recipe is shared there, the server isn't. `down` must forget the searches with their rides, the other apps shouldn't pay its memory, and only one app runs at a time. youtube uses the same script with its own values.
+- **B. Chart 1.9.0, not the newest.** See the table.
+- **C. Two rules in the route.** The push stream has no time limit; everything else 45 s, above the gateway's own 30 s. Envoy drops unused connections after 30 s, before the gateway does.
+- **D. One pod of each on k3d,** Temporal's four included. Production values have two or more.
+- **E. matching-service has 640 MiB,** not Compose's 576: under load it stood at 94% once, and here what goes over the limit is killed.
+- **F. No TLS and key for Temporal Cloud in matching-service now:** product code that nothing here could try.
+
+**Details worth keeping**
+- **Readiness without the stores,** so an outage is the app's own 503. matching-service alone is ready only with Temporal: nobody calls it, and a rollout should wait for its workers.
+- **No CPU limit:** matching-service needs two to start in 5 s and not 9 (gap 15). H3 and Netty unpack native libraries into `/tmp`, an emptyDir.
+- **Temporal's chart** knows neither Gateway API nor NetworkPolicy, and can't switch the service-account token off: the first two are its `extraObjects`, the account is the data chart's. A change of `dynamicConfig` restarts nothing.
+- **Its four servers race on an empty database:** each wants to write the cluster's record, and the losers end and start again. Seen at both fresh installs, harmless, left alone.
+- **Production's gateway pods stop at 3,** with at least 3 of ride- and of location-service: a gateway pod may have 150 requests at one service, and a pod there takes 200.
+- **A restore of `rides`** also needs empty caches: location-service keeps each driver's version for a day, and a restored database is behind it.
+
+**What came out** (each once): `up` from nothing 95 s, `down` 22 s; J1, J2, J3, J4 and J7 in one run of 3.2 min; 27 rides and 31 offers, nobody with two at once; 157 connections as the policies say; the push stream open for 135 s;
+upgrade 14 s, rollback 13 s, a restart of Temporal's history 3 s, each followed by a ride with a driver after 3 to 4 s; 2.5 GiB in use. No product code was changed.
+
+**Not tried:** production values, more than one pod on Kubernetes, failovers, kills and load there. Temporal with two pods of each service and a Postgres of its own isn't even written down as a values file.

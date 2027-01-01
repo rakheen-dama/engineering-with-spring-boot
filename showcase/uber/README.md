@@ -50,6 +50,9 @@ Only one showcase app runs at a time: `up` refuses while another is running and 
 seconds. Say nothing once: the search goes on without Dee, who is left alone for two minutes, or until "I'm back". Then, as Gwen, send 150 drivers and press
 "The concert is over". *In Temporal* opens a search's history; *Behind the scenes* has the calls and their traces.
 
+**On Kubernetes:** `deploy/k3d.sh up` installs it on the local k3d cluster, at http://uber.localhost:38080, with one pod of each service and Temporal from its own chart
+(http://temporal.localhost:38080). [`deploy/DEPLOYMENT.md`](deploy/DEPLOYMENT.md) has the charts, what was and wasn't tried there, the production plan (never installed), a runbook and a cost estimate.
+
 ## Architecture
 
 ```mermaid

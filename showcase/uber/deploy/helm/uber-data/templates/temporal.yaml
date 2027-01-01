@@ -1,0 +1,9 @@
+# Who Temporal's pods are (values-temporal.yaml). Made here because its chart can't switch the token off: nothing of it talks to the
+# Kubernetes API.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: temporal
+  labels:
+    {{- include "data.labels" . | nindent 4 }}
+automountServiceAccountToken: false

@@ -1,0 +1,65 @@
+# Local data stores for the uber showcase. Needs the operators from showcase/k3d/platform.sh (CloudNativePG, Strimzi).
+# Names here are what the app chart's values-local.yaml and values-temporal.yaml point at. clients: the pods that may open a connection.
+
+# Where the Kubernetes API answers: on the node itself, which is what a policy sees behind the Service `kubernetes`. These are the
+# ranges Docker takes its networks from, not the node's one address: that can change when the cluster is started again.
+apiServer: { cidrs: [172.16.0.0/12, 192.168.0.0/16], port: 6443 }
+
+postgres:
+  cluster: uber-pg                     # the Service uber-pg-rw is ride-service's and Temporal's address
+  image: ghcr.io/cloudnative-pg/postgresql:18.7-minimal-trixie   # compose: postgres:18.7-alpine
+  # What compose's postgres/init.sh makes. A role may connect to its own databases only; the Secret kerbline-db-<role> has its password.
+  databases:
+    - { name: rides, owner: ride }
+    - { name: temporal, owner: temporal }
+    - { name: temporal_visibility, owner: temporal }
+  clients: [ride-service]              # and Temporal's pods (templates/networkpolicies.yaml)
+  storage: 4Gi
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 768Mi }          # compose: 512m. Temporal's pods have up to 100 connections here
+  # fsync, synchronous_commit and full_page_writes keep Postgres' defaults (on): a driver's yes stands on them.
+  parameters:
+    shared_buffers: 128MB              # Postgres' default, which compose runs with
+    # Temporal 4 x (20 + 5) and its Job for the tables 2, ride-service 3 x 10 in a rollout, 20 for others: 152
+    max_connections: "180"             # compose: 160. values-local.yaml says how many of them are ride-service's
+    log_lock_waits: "on"
+
+kafka:
+  cluster: uber                        # bootstrap: uber-kafka-bootstrap:9092
+  version: 4.4.0                       # compose: apache/kafka:4.4.0
+  metadataVersion: 4.4-IV2
+  storage: 2Gi
+  clients: [ride-service, location-service, matching-service]
+  resources:
+    requests: { cpu: 100m, memory: 768Mi }
+    limits: { memory: 1Gi }            # compose: 768m; on k3d the memory-mapped index files count (webhooks' QA, K4)
+  heap: 384m
+  topicOperator:
+    resources:
+      requests: { cpu: 50m, memory: 192Mi }
+      limits: { memory: 384Mi }
+  # What the services declare themselves on compose (off here: *_CREATE_TOPICS=false). contracts/events.md
+  topicPartitions: 4
+  topics:
+    - { name: uber.ride-requests, retentionMs: 3600000 }    # 1 hour
+    - { name: uber.ride-updates, retentionMs: 3600000 }
+    - { name: uber.drivers, retentionMs: 86400000 }         # 24 hours
+
+# The three releases of the official Valkey chart that k3d.sh installs beside this one (../../values-valkey.yaml). Here: who may call them.
+valkey:
+  releases: [valkey-1, valkey-2, valkey-3]
+  clients: [location-service]
+
+# Secrets kerbline-<name>: random, made once and kept on upgrades. The keys are the environment variables' names.
+secrets:
+  cache: [LOCATION_REDIS_PASSWORD, DEFAULT_USER_PASSWORD]
+  callers:                             # one token per caller and callee, all different (contracts/README.md, "Caller tokens")
+    - GATEWAY_TO_RIDE_TOKEN
+    - GATEWAY_TO_LOCATION_TOKEN
+    - GATEWAY_TO_CITY_TOKEN
+    - RIDE_TO_LOCATION_TOKEN
+    - RIDE_TO_CITY_TOKEN
+    - MATCHING_TO_RIDE_TOKEN
+    - MATCHING_TO_LOCATION_TOKEN
+    - MATCHING_TO_CITY_TOKEN

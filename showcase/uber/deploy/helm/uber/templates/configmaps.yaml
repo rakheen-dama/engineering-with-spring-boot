@@ -1,0 +1,92 @@
+{{- /*
+Each workload's configuration as environment variables (the services read nothing else), under the names of .env.example. What
+isn't here keeps the service's own default, as in compose. Secrets: deployments.yaml takes them from existing Secrets.
+*/ -}}
+{{- include "kerb.checkConnections" . }}
+{{- $root := . }}
+{{- $v := .Values }}
+{{- $city := .Values.city.enabled }}
+{{- if and $v.demo (not $city) }}{{ fail "demo needs city.enabled: its buttons and the drivers' push stream are the city's" }}{{ end }}
+{{- range $name, $svc := .Values.services }}
+{{- if include "kerb.enabled" (dict "root" $root "name" $name) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "kerb.labels" $root | nindent 4 }}
+    {{- include "kerb.selector" (dict "root" $root "name" $name) | nindent 4 }}
+data:
+  {{- with $svc.port }}
+  PORT: {{ . | quote }}
+  {{- end }}
+  MANAGEMENT_PORT: {{ $svc.managementPort | quote }}
+  JAVA_TOOL_OPTIONS: {{ $svc.javaToolOptions | quote }}
+  BPL_JVM_THREAD_COUNT: "50"           # requests run on virtual threads
+  LOG_FORMAT: {{ $v.observability.logFormat | quote }}
+  TRACING_SAMPLING: {{ $v.observability.tracingSampling | quote }}
+  OTLP_TRACES_ENDPOINT: {{ $v.observability.otlpTracesEndpoint | quote }}
+  API_DOCS_ENABLED: {{ $v.apiDocs | quote }}
+  {{- /*
+  What Kubernetes probes before it sends traffic: this pod has started and isn't shutting down. The database and the caches are left
+  out on purpose. Every pod shares them, so an outage would take all pods out of their Service at once, and people would get a bare
+  503 instead of the app's own. The readiness group still has them: it is what /api/system/health shows.
+  */}}
+  MANAGEMENT_ENDPOINT_HEALTH_GROUP_TRAFFIC_INCLUDE: readinessState
+  {{- with $svc.database }}
+  RIDE_DB_URL: {{ printf "jdbc:postgresql://%s:%v/%s%s" $v.database.host $v.database.port . (ternary (printf "?%s" $v.database.jdbcParams) "" (ne $v.database.jdbcParams "")) | quote }}
+  RIDE_DB_USER: {{ $svc.databaseUser | quote }}
+  RIDE_DB_POOL: {{ $svc.databasePool | quote }}
+  {{- end }}
+  {{- if $svc.kafka }}
+  KAFKA_BOOTSTRAP_SERVERS: {{ $v.kafka.bootstrapServers | quote }}
+  KAFKA_REPLICATION_FACTOR: {{ $v.kafka.replicationFactor | quote }}
+  {{ trimSuffix "-service" $name | upper }}_CREATE_TOPICS: {{ not $v.kafka.manageTopics | quote }}
+  {{- if ne $v.kafka.security.protocol "PLAINTEXT" }}
+  SPRING_KAFKA_SECURITY_PROTOCOL: {{ $v.kafka.security.protocol | quote }}
+  {{- with $v.kafka.security.saslMechanism }}
+  SPRING_KAFKA_PROPERTIES_SASL_MECHANISM: {{ . | quote }}
+  {{- end }}
+  {{- end }}
+  {{- end }}
+  {{- if $svc.cache }}
+  REDIS_NODES: {{ join "," (required "cache.nodes is required" $v.cache.nodes) | quote }}
+  REDIS_TLS: {{ $v.cache.tls | quote }}
+  {{- end }}
+  {{- if $svc.temporal }}
+  TEMPORAL_ADDRESS: {{ $v.temporal.address | quote }}
+  TEMPORAL_NAMESPACE: {{ $v.temporal.namespace | quote }}
+  {{- end }}
+  {{- /* Whom it calls, and whose health the gateway shows. */}}
+  {{- range $target := $svc.calls }}
+  {{- if and (ne $target "city") (ne $target "gateway") }}
+  {{ trimSuffix "-service" $target | upper }}_URL: {{ include "kerb.url" (dict "root" $root "name" $target) | quote }}
+  {{- end }}
+  {{- end }}
+  {{- if $svc.callsPartners }}
+  CITY_URL: {{ include "kerb.partnersUrl" $root | quote }}
+  {{- end }}
+  {{- if eq $name "gateway" }}
+  RIDE_HEALTH_URL: {{ include "kerb.managementUrl" (dict "root" $root "name" "ride-service") | quote }}
+  LOCATION_HEALTH_URL: {{ include "kerb.managementUrl" (dict "root" $root "name" "location-service") | quote }}
+  MATCHING_HEALTH_URL: {{ include "kerb.managementUrl" (dict "root" $root "name" "matching-service") | quote }}
+  {{- if $city }}
+  CITY_URL: {{ include "kerb.url" (dict "root" $root "name" "city") | quote }}
+  CITY_HEALTH_URL: {{ include "kerb.managementUrl" (dict "root" $root "name" "city") | quote }}
+  {{- end }}
+  # Buckets for the latency SLO (DEPLOYMENT.md): without them there are only counts and sums.
+  MANAGEMENT_METRICS_DISTRIBUTION_SLO_HTTP_SERVER_REQUESTS: 100ms,250ms,500ms,1s,5s
+  DEMO: {{ $v.demo | quote }}
+  SHOWCASE_ENV: {{ $v.environment | quote }}
+  JAEGER_URL: {{ $v.jaegerUrl | quote }}
+  TEMPORAL_UI_URL: {{ $v.temporalUiUrl | quote }}
+  LESSON_URL: {{ $v.lessonUrl | quote }}
+  SWAGGER_UI_ENABLED: {{ $v.apiDocs | quote }}
+  {{- end }}
+  {{- if $svc.standIn }}
+  DEMO: "true"                         # its buttons and its drivers
+  KERBLINE_URL: {{ include "kerb.url" (dict "root" $root "name" "gateway") | quote }}
+  {{- end }}
+---
+{{- end }}
+{{- end }}

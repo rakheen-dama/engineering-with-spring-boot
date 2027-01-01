@@ -1,5 +1,55 @@
 # QA summary: uber (Kerbline)
 
+## Run on k3d, with a review of the charts, independent
+
+**Run:** 2027-01-01 (16:41 to 17:10 UTC), k3d cluster `showcase`, branch `showcase/uber-k3d` at `cc884f61`, the images that were there (`up --no-build`), one pod of each service. By an agent that built none of it. The journeys ran alone (`quiet.sh`); 14.9 GB were swapped out on the laptop when they began.
+Report folder: `qa/reports/2027-01-01-1841-k3d/` (the journeys' report and videos, `pages/`, `logs/`; local, not committed).
+
+**The app deploys and works: J0, J1, J2, J3, J4 and J7 pass (6 of 6, once). No blocker, 1 major (a step of the runbook), 2 minor.**
+
+| What | Result |
+|---|---|
+| `k3d.sh reset` with nothing there, then `up --no-build` | 1 s and 133 s; all 17 pods ready, no restart |
+| J0, J1, J2, J3, J4, J7 (4.1 min) | ✅ 0.5 s, 34 s, 13 s, 56 s, 1.6 min, 42 s. J5, J6 and J8 skipped, by decision. J4.4: the yes won 4 of 12. J7: matched 4.4 s after the pushes were back (12) |
+| `qa-audit.ts`, right after, and again at the end | nothing wrong: 27 rides and 32 offers, then 44 and 42 |
+| `k3d-network-policy.sh` | 157 connections, 0 wrong, 26 s |
+| The route's two rules | the push stream was still open after 100 s, when the client ended it; a body that trickled in on the other rule got the app's own 408 after 16 s, before Envoy's 45 s, which was therefore not seen itself |
+| The page and Temporal's UI, light and dark at 1440×900 | no error in the console; three of the seven pictures were looked at |
+| `helm upgrade` (another sampling rate), then `helm rollback` | both came through; the next ride had its driver after 7.0 s and 8.8 s (3.3 s before) |
+| `kubectl rollout restart` of Temporal's four | all 67 workflows still there, the next ride matched after 4.6 s. Its worker ended once more 53 s later: m1 |
+| `kubectl delete pod uber-pg-1` | ready after 16 s with the same rides and workflows; next ride 3.3 s. Nothing else restarted |
+| `kubectl delete pod uber-dual-role-0` (Kafka) | ready after 24 s with the same records; next ride 3.3 s |
+| Where the data is (`/proc/mounts`) | Postgres' and Kafka's data directories are on their claims |
+| The production values | render (25 resources); the API server takes them in a dry run. The gateway's code drops the city without the demo, so its missing token stops nothing (read, not run) |
+| The metrics the alerts name | present on the running gateway, ride-service and history, with those labels. The rules themselves weren't run again |
+| `k3d.sh up --no-build` over the install, with the gateway scaled to 0 before | 71 s, the gateway is back, next ride 5.4 s |
+| `k3d.sh down`, then `reset` | 24 s; no pod, volume, Secret, topic or release left, then no namespace |
+
+Memory right after the journeys: 2.5 GiB (Kafka 626 MiB, matching-service 331, ride-service 261, location-service 259, Postgres 231, gateway 226, city 198). No secret's value is in any log. Warnings of Kerbline's own services: one line for each outage that J7 or a replaced pod made.
+Temporal logged some hundred errors while Postgres' pod was away, and none of its pods restarted for it.
+
+### Findings
+
+*All three are corrected, as are four points of CodeRabbit's (#96): the same M1, an alert that counted refused offers as offers, a password rotation that forgot the caches, and a failed Job of Temporal's that `down` left behind.*
+
+**Major**
+
+- **M1. "Deploy new workflow code" lets old searches meet the new code** (`deploy/DEPLOYMENT.md:289`). It scales matching-service to 0, waits a minute, and says that "every open search is over by then". The *rides* are; the *workflows* aren't: only a worker can end them, and there is none. The new code then goes on with the old histories, which is what the step is there to prevent.
+  Seen 2 of 2. 66 s after the stop all three rides were `NO_DRIVERS` and all three `MatchWorkflow`s `Running`. The second time a `batch-<region>` was open too: Temporal ended the searches after their 5 min, but the batch has no time limit (`OutsideSteps.java:52`) and was still `Running` after 6 min. Waiting longer doesn't help, then.
+  What a changed workflow does with such a history wasn't tried. If the batch gets stuck, its id stays taken, and each search in that region should wait 10 s for it and then go on alone (read in the code).
+  **Smallest fix, tried once:** close the gateway instead and leave matching-service running: `k scale deployment/gateway --replicas=0`, wait a minute, and `k exec deployment/temporal-admintools -- temporal workflow list -n kerbline --query 'ExecutionStatus="Running"'` (in production in Temporal's namespace) must be empty. It was, 66 s later, with three searches open at the stop. Then deploy, or roll back, and open the gateway again with `--replicas=2`.
+  Logs: `logs/runbook-workflow-code.txt`, `runbook-open-batch.txt`, `runbook-other-order.txt`.
+
+**Minor**
+
+- **m1. Temporal's worker also restarts when all four are replaced together,** not only "on a new and empty database" (`deploy/DEPLOYMENT.md:69`, `:140`, `showcase/k3d/temporal-values.yaml:23`). `failed to start ringpop … join duration of 52.9s exceeded max 30s`, exit code 1, 53 s after its start; the next start was fine. Likely it was still trying the addresses of the pods that were gone. Searches went on. On the empty database none restarted this time. Fix: say so there.
+- **m2. On k3d the restore opens Kerbline too early** (`deploy/DEPLOYMENT.md:295`, and *Close Kerbline*, `:294`). The steps are right for production, and each service has a command that brings it back: matching-service step 3, ride- and location-service step 4, the gateway step 6. But `values-local.yaml` states a number for every service, so there the `h upgrade` of step 3 starts all of them, the gateway too, before anybody has looked at the rides (seen with `k3d.sh up` after the gateway was at 0). Fix: one sentence.
+
+**Temporal for the next app.** Rendered with values as youtube would have (namespace `default`, a Postgres `temporal-pg`, its own Secret and caller), nothing of uber's is in the result. Two things to know: the container that waits for Postgres is in uber's own values file, so youtube needs its own copy; and the cache of 2,000 workflows was measured with uber's short searches.
+**Helm and `k scale`:** after a scale to 0 a plain `h upgrade` brought matching-service back, without a conflict (once, Helm 4.3.3).
+
+**Not tried, and why:** J5, J6, J8, kills, load and several pods (on Compose, by decision); a restore itself; the production values beyond the dry run; `promtool` and `kubeconform` again; changed workflow code; the images weren't built anew (no product code changed in this commit).
+
 ## Run 1: local, independent
 
 **Run:** 2026-12-31 (00:24 to 02:17 UTC), local (Docker Compose), branch `showcase/uber` at `8e8c4639`, after `run.sh reset` and `run.sh up` with the five images built anew. By an agent
