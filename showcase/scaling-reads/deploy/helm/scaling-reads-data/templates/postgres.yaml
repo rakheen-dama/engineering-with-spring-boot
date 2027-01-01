@@ -1,0 +1,47 @@
+{{- $pg := .Values.postgres }}
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: {{ $pg.cluster }}
+  labels:
+    {{- include "data.labels" . | nindent 4 }}
+spec:
+  instances: 1                           # a laptop; production is a managed, multi-AZ database
+  # A stop first waits this long for clients to leave by themselves (the default is 3 minutes). Pooled connections
+  # never do, so go on to a fast shutdown, as `docker stop` does locally.
+  smartShutdownTimeout: 1
+  imageName: {{ $pg.image }}
+  storage:
+    size: {{ $pg.storage }}
+  resources:
+    {{- toYaml $pg.resources | nindent 4 }}
+  postgresql:
+    parameters:
+      {{- toYaml $pg.parameters | nindent 6 }}
+    # The app's role may connect to its own database and is rejected everywhere else. These rules come before
+    # CloudNativePG's closing catch-all rule.
+    pg_hba:
+      - host {{ $pg.database }} {{ $pg.role }} all scram-sha-256
+      - host all {{ $pg.role }} all reject
+  managed:
+    roles:
+      - name: {{ $pg.role }}
+        ensure: present
+        login: true
+        passwordSecret:
+          name: thistlewick-db
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: {{ $pg.cluster }}-{{ $pg.database }}
+  labels:
+    {{- include "data.labels" . | nindent 4 }}
+spec:
+  cluster:
+    name: {{ $pg.cluster }}
+  name: {{ $pg.database }}
+  owner: {{ $pg.role }}
+  ensure: present
+  extensions:                            # the operator makes it anyway; listed, so that `applied` waits for it
+    - { name: pg_stat_statements, ensure: present }

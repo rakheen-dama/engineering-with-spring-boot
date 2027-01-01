@@ -1,4 +1,4 @@
-import { cacheInUse, queries, redis, sql, until } from "./lib.mjs";
+import { cacheInUse, metrics, queries, redis, sql, until } from "./lib.mjs";
 import { call, ONE } from "./race.mjs";
 
 // On a freshly started app this passes. After a long freeze of Redis it doesn't (QA.md, B1; after-a-freeze.mjs).
@@ -6,7 +6,7 @@ import { call, ONE } from "./race.mjs";
 // Many products expire together (a Redis that came back empty) and 500 people want them. One rebuild each is fine; but
 // are the pages stored, or does the burst itself make the app believe that Redis is away? `lost` counts that.
 const ids = sql("SELECT product_id FROM product_summaries WHERE product_id BETWEEN 100 AND 1099").split("\n").map(Number);
-const lost = async () => Number(/^thistlewick_cache_lost_total\S* (\S+)/m.exec(await (await fetch("http://localhost:31150/actuator/prometheus")).text())[1]);
+const lost = async () => Number(/^thistlewick_cache_lost_total\S* (\S+)/m.exec(await metrics())[1]);
 const stats = () => redis("INFO", "stats").match(/total_commands_processed:(\d+)/)[1];
 let bad = 0, rounds = 0, stuck = 0; const wrong = [];
 const inUse = () => cacheInUse().then(() => true);

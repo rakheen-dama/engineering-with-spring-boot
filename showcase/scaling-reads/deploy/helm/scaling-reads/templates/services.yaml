@@ -1,0 +1,27 @@
+{{- $root := . }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: scaling-reads
+  labels:
+    {{- include "shop.labels" . | nindent 4 }}
+automountServiceAccountToken: false     # nothing here talks to the Kubernetes API
+---
+{{- range $name, $svc := .Values.services }}
+{{- if include "shop.enabled" (dict "root" $root "svc" $svc) }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "shop.labels" $root | nindent 4 }}
+    {{- include "shop.selector" (dict "root" $root "name" $name) | nindent 4 }}
+spec:
+  selector:
+    {{- include "shop.selector" (dict "root" $root "name" $name) | nindent 4 }}
+  ports:
+    - { name: http, port: {{ $svc.port }}, targetPort: http }
+    - { name: management, port: {{ $svc.managementPort }}, targetPort: management }   # actuator: Prometheus, the app's view of the visitors
+---
+{{- end }}
+{{- end }}

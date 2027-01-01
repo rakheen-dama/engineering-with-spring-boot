@@ -1,11 +1,8 @@
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
-import { container, docker, pause, redis, sql, until, ask, cacheInUse } from "./lib.mjs";
+import { container, containers, K3D, pause, redis, redisMeanwhile, sql, until, ask, cacheInUse } from "./lib.mjs";
 import { call, ONE, race } from "./race.mjs";
 
 // One instance: does anybody see an older page after a confirmed change? node exploratory/staleness.mjs [part …]
 
-const APP = "showcase-scaling-reads-app-1";
 const ready = () => until("the app answers", async () => (await ask("GET", "/api/system/health")).json.status === "UP", 90_000);
 const parts = {
   async rates() {
@@ -17,7 +14,7 @@ const parts = {
     await race({ label: "300 readers, 100 products, 100 writers", products: 100, writers: 1, readers: 3, writePause: 400, readPause: 0, seconds: 15 });
   },
   async freeze() {
-    for (const s of [0.15, 0.3, 1, 3, 10, 75, 90]) {
+    for (const s of [0.15, 0.3, 1, 3, 10, ...(K3D ? [15] : [75, 90])]) {     // Kubernetes restarts what is frozen for longer
       await cacheInUse();
       await race({ label: `Redis frozen ${s} s`, products: 5, readers: 4, writePause: 150, readPause: 20, during: async () => {
         await pause(1_500); container("pause", "redis");
@@ -28,9 +25,10 @@ const parts = {
   },
   async flood() {                                  // marks are tried even while Redis is frozen: where do the unsent ones go?
     await cacheInUse();
-    await race({ label: "Redis frozen 25 s under 60 writers without a pause", products: 30, writers: 2, readers: 2, writePause: 0, readPause: 20, during: async () => {
+    const s = K3D ? 15 : 25;
+    await race({ label: `Redis frozen ${s} s under 60 writers without a pause`, products: 30, writers: 2, readers: 2, writePause: 0, readPause: 20, during: async () => {
       await pause(1_000); container("pause", "redis");
-      try { await pause(25_000); } finally { container("unpause", "redis"); }
+      try { await pause(s * 1_000); } finally { container("unpause", "redis"); }
       const back = Date.now(); await cacheInUse(); console.log(`     the cache in use again ${Date.now() - back} ms after the thaw`); await pause(4_000);
     } });
   },
@@ -60,7 +58,7 @@ const parts = {
     await race({ label: "Redis full", products: 10, readers: 4, writePause: 60, readPause: 10, during: async () => {
       const end = Date.now() + 20_000;
       for (let i = 0; Date.now() < end; i++) {
-        await promisify(execFile)("docker", ["exec", "showcase-scaling-reads-redis-1", "redis-cli", "EVAL", "for i=1,300 do redis.call('SET', 'filler:'..ARGV[1]..':'..i, string.rep('x', 20000), 'EX', 120) end", "0", String(i)]);
+        await redisMeanwhile("EVAL", "for i=1,300 do redis.call('SET', 'filler:'..ARGV[1]..':'..i, string.rep('x', 20000), 'EX', 120) end", "0", String(i));
       }
     } });
     console.log(`     ${evicted() - before} keys evicted, ${/used_memory_human:(\S+)/.exec(redis("INFO", "memory"))[1]} in use`);
@@ -104,5 +102,5 @@ const parts = {
 };
 const asked = process.argv.slice(2);
 for (const part of asked.length ? asked : Object.keys(parts)) { console.log(`== ${part} ${new Date().toISOString()}`); await parts[part](); }
-console.log(`the app: ${docker("inspect", "-f", "restarts {{.RestartCount}}, oom {{.State.OOMKilled}}", APP)}`);
+console.log(`the app (since, restarts, out of memory): ${containers.startedAt("app")}`);
 process.exit();

@@ -35,6 +35,9 @@ top right, and review it in one. Then *Visitors*: let 300 people in at once, or 
 second, and watch the eight copies. Open *Behind the scenes* at the bottom for what each request cost. Locally a page is
 kept for a minute, so you can watch it expire.
 
+**On Kubernetes:** `deploy/k3d.sh up` installs it on the local k3d cluster, at http://scaling-reads.localhost:38080, with Valkey in
+Redis' place. [`deploy/DEPLOYMENT.md`](deploy/DEPLOYMENT.md) has the charts, the production plan (never installed), a runbook and a cost estimate.
+
 ## Architecture
 
 ```mermaid

@@ -29,11 +29,11 @@ public final class Instance implements AutoCloseable {
         this.pages = context.getBean(ProductPages.class);
     }
 
-    public static Instance start(Stores stores, String name, Map<String, Object> more) {
+    public static Instance start(Stores stores, String name, Map<String, Object> more, Class<?>... parts) {
         var properties = new LinkedHashMap<>(stores.properties());
         properties.put("INSTANCE_NAME", name);
         properties.putAll(more);
-        var instance = new Instance(new SpringApplicationBuilder(ThistlewickApplication.class, HeldCopies.class)
+        var instance = new Instance(new SpringApplicationBuilder(ThistlewickApplication.class, HeldCopies.class).sources(parts)
                 .run(properties.entrySet().stream().map(p -> "--" + p.getKey() + "=" + p.getValue()).toArray(String[]::new)));
         instance.awaitCache();
         return instance;

@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { cacheInUse, container, docker, newProduct, pause, sql, until } from "./lib.mjs";
+import { cacheInUse, container, containers, K3D, pause, sql, until } from "./lib.mjs";
 import { call, ONE } from "./race.mjs";
 
 // A fresh app, one trouble with Redis, and when all is well again: do people still get the page they asked for?
@@ -20,16 +20,16 @@ const troubles = {
   "Redis frozen 5 s, 20 readers": () => under(20, 0, frozen(5)),
   "Redis frozen 5 s, 20 readers, 5 writers": () => under(20, 5, frozen(5)),
   "Redis frozen 10 s, 60 writers": () => under(0, 60, frozen(10)),
-  "Redis frozen 25 s, 60 writers": () => under(0, 60, frozen(25)),
+  ...(K3D ? {} : { "Redis frozen 25 s, 60 writers": () => under(0, 60, frozen(25)) }),      // Kubernetes restarts what is frozen for so long
   "Redis killed for 5 s, 20 readers, 20 writers": () => under(20, 20, async () => { container("kill", "redis"); await pause(5_000); container("start", "redis"); }),
 };
 const asked = process.argv.slice(2);
 for (const name of asked.length ? asked : Object.keys(troubles)) {
-  docker("restart", "showcase-scaling-reads-app-1");
+  containers.stop("app"); containers.start("app");
   await until("the app is up", async () => (await call("GET", `${ONE}/api/system/health`)).json?.services?.cache === "UP");
   const writes = await troubles[name]();
   await cacheInUse();
-  const oom = [...docker("logs", "--since", "60s", "showcase-scaling-reads-app-1").matchAll(/"type":"io.netty.util.internal.OutOfDirectMemoryError"/g)].length;
+  const oom = [...containers.logs("app", 60).matchAll(/"type":"io.netty.util.internal.OutOfDirectMemoryError"/g)].length;
   const r = spawnSync("node", ["exploratory/cached-crowd.mjs", "8", "100,300"], { encoding: "utf8" });
   const finished = r.status === 0;                     // null: it was killed, or never ran
   const tried = !name.includes("writer") || writes > 0;

@@ -411,3 +411,179 @@ Corrected on 2026-12-18, after the build: J7 step 3 asked for "queries +1" over 
 already in frozen Postgres's socket, and Postgres runs it after the thaw, with no app running (shown three times out of three by
 `qa/exploratory/killed-rebuild.mjs`). ACCEPTANCE.md now counts the two apart: at most 1 while no app runs, exactly 1 for the
 first read.
+
+## Kubernetes (second pass)
+
+Planned 2027-01-01 by reading only: nothing below was run, except a look at the cluster's load balancer and a one-line try in Node (section 8). Copied from `contention/deploy` (app + demo pod + Postgres) and `strava/deploy`
+(Valkey, `qa/support/cluster.ts`). Marks: **[docs]** official documentation, **[source]** read in the source of the pinned version, **[repo]** measured or written by an earlier app here, **[unchecked]** not verified.
+
+### 1. Workloads (namespace `showcase-scaling-reads`; releases `scaling-reads-data`, `valkey`, `scaling-reads`)
+
+| | app | visitors (demo only, `visitors.enabled`) |
+|---|---|---|
+| Kind, ports | Deployment; 8080, actuator 8081 | the same |
+| Replicas | k3d **1, no HPA** (decision A); QA scales to 2. Production 2–6 (HPA) | k3d 1; production: none, and no demo route |
+| Strategy | RollingUpdate, `maxSurge 1`, `maxUnavailable 0` (the connection sum counts on it) | Recreate: runs are kept in its memory, a second pod would answer "no run" |
+| Startup, liveness | `/actuator/health/liveness`; startup every **2 s**, 90 tries (J7 needs the app back within 50 s of a read) | the same |
+| Readiness | `/actuator/health/traffic`: already in `application.yaml`, without either store | `/actuator/health/readiness` |
+| Stopping | `preStop` sleep 5 s + Spring's 20 s + 10 s spare = grace **35 s** | grace 30 s |
+
+- Both: non-root, read-only root, `/tmp` emptyDir, `enableServiceLinks: false`, no service-account token, no CPU limit. PodDisruptionBudget `minAvailable 1` and spread only with 2 or more app pods.
+- **An app pod dies:** nothing is lost. A change between commit and mark left a note; any pod applies it, a new pod before its port opens (`BeforeTheFirstReader`). Its turn in the cache runs out after 6 s, and others wait 1 s at most.
+  With one pod the Gateway answers its own bare 503 until the new one is ready.
+- **Postgres away while a pod starts:** Flyway fails and the pod restarts with growing pauses until the database is back (as in contention **[repo]**). Running pods go on.
+
+### 2. Data stores
+
+**Postgres: CloudNativePG**, one instance, `ghcr.io/cloudnative-pg/postgresql:18.7-minimal-trixie`, database and role `thistlewick`, 1Gi volume.
+- Compose sets `max_connections=60`, `shared_preload_libraries=pg_stat_statements`, `log_lock_waits=on`. Here: `max_connections: "80"` (section 5), `log_lock_waits: "on"`, `shared_buffers: 128MB` (Postgres' default, which compose runs with).
+- `shared_preload_libraries` isn't set by hand. A parameter `pg_stat_statements.max: "5000"` makes the operator load the library and create the extension in every database **[docs: postgresql_conf, 1.31]**. The `Database` also lists it
+  under `extensions` **[docs: declarative_database_management]**, so that `status.applied`, which `k3d.sh` waits for, covers it. That `minimal` has the library is **[unchecked]** (it installs Debian's `postgresql-18` **[source]**): check T2.
+- `permissions.connect` isn't needed: the only role owns the database, and the operator takes `CONNECT` from everybody else **[docs]**. `pg_hba` rules as in strava. `smartShutdownTimeout: 1`.
+
+**Cache: Valkey 9.2.2, official chart 1.1.1** with strava's pinned archive and digest (downloaded and compared today: same digest). Not the lesson's image, because nothing used is Redis' own:
+
+| Used | By | In Valkey |
+|---|---|---|
+| `HMGET`, `HGETALL`, `TTL`, `TIME`, `PING`, `SET NX PX`, `EVAL`, `EVALSHA` | `Copies.java` | all from before the fork; `EVALSHA` falls back on the code `NOSCRIPT`, which Valkey sends too **[source: server.c]** |
+| Scripts with `#!lua`; inside: `redis.call`, `TIME`, `HGET`, `HSET`, `DEL`, `PEXPIRE` | `Copies.WRITE`, `GIVE_BACK` | the first line is read as `#!<engine>` **[source: eval.c]**; running them is T1 |
+| `MONITOR` lines `time [db address] "HMGET" …`, scripts marked `lua` | J4 | same format and mark **[source: replication.c]** |
+| `INFO` `evicted_keys`, `used_memory_human`, `cmdstat_*`, `total_commands_processed`; `CLIENT PAUSE`, `FLUSHALL`, `--scan` | `qa/exploratory` | **[unchecked]**, T1 |
+
+`values-valkey.yaml`: `maxmemory 64mb`, `maxmemory-policy allkeys-lru`, `save ""`, `appendonly no`, limit 128Mi, one user `default` with all rights (the app sends a password and no user name; QA needs `MONITOR`), password from our Secret.
+- **`deploymentStrategy: Recreate`, written out although it is the chart's default [source].** Two caches at once would break the promise: a change marked in one and its note deleted, an old page alive in the other.
+- **Probes.** The chart's run `valkey-cli ping` inside the container: liveness every 10 s, 1 s limit, 3 failures **[source]**. So a freeze of more than about 20–30 s becomes a restart with an empty cache. That is safe, but no longer the
+  trouble that was asked for. Readiness: every 1 s but 20 failures. It is back at once after a start, and a short freeze doesn't take it out of its Service, which would only add seconds to J6's "within 5 s".
+
+**Try before building, with throwaway files in scratch**
+- **T1, Valkey under this app, on Compose (about 10 min):** an override file with `image: valkey/valkey:9.2.2-alpine3.25` for `redis`, then J1–J8, `inputs.mjs`, `after-a-freeze.mjs "Redis frozen 10 s, 60 writers"`, `staleness.mjs kills full`.
+  (If that image has no `redis-server`/`redis-cli` names, say `valkey-…` in the override.) A failure here is Valkey's, not Kubernetes'. If one can't be explained: a StatefulSet of one pod with `redis:8.12.1-alpine`.
+- **T2, the data chart alone on k3d (10 min):** the view `pg_stat_statements` answers in `thistlewick`; fence and lift the fence, timed; freeze Postgres for 10 and 20 s, no restart; freeze Valkey for 10 s, no restart; kill it, `DBSIZE` is 0.
+- **T3, the way in (5 min, as soon as the app runs):** `stores.mjs`' 1,000 at once and `outages.mjs crowd` (1,600) through `127.0.0.1:38080`.
+
+### 3. Secrets and configuration
+
+| Variable | k3d | Production |
+|---|---|---|
+| `THISTLEWICK_DB_PASSWORD` | Secret `thistlewick-db` (`username`, `password`; `cnpg.io/reload`), made once by the data chart, kept on upgrades | the same name, synced by External Secrets from Secrets Manager |
+| `REDIS_PASSWORD` | Secret `thistlewick-cache`, likewise; the Valkey chart reads it too | the cache's AUTH token |
+| `INSTANCE_NAME` | **the pod's name** (`metadata.name`): must differ, a page says who built it | the same |
+| `THISTLEWICK_DB_URL`, `_USER`, `_POOL` | `scaling-reads-pg-rw:5432/thistlewick`, `thistlewick`, 20 | RDS, `?sslmode=require`, 20 |
+| `REDIS_HOST`, `_PORT`, `REDIS_SSL` | `valkey`, 6379, false | the cache's primary endpoint, 6379, **true** |
+| `CACHE_TTL` | 60s (the journeys wait for it) | 5m |
+| `DEMO_DATA`, `DEMO_VISITORS_URL`, `DEMO_VISITORS_HEALTH_URL`; visitors' `APP_URL` | true, `http://visitors:8080`, `:8081`; `http://app:8080` | unset |
+| `READ_TURNS`, `WAITING_ROOM`, `API_MAX_CONCURRENT_REQUESTS`, `API_MAX_BODY_SIZE`; `PORT`, `MANAGEMENT_PORT`, `LOG_FORMAT` | 14, 400, 512, 64KB; 8080, 8081, ecs | the same |
+| `SHOWCASE_ENV`, `JAEGER_URL`, `OTLP_TRACES_ENDPOINT`, `TRACING_SAMPLING`; `API_DOCS_ENABLED`, `SWAGGER_UI_ENABLED` | k3d, the cluster's Jaeger, 1.0 (visitors 0.02); true | production, the team's collector, 0.1; false |
+| `JAVA_TOOL_OPTIONS`, `BPL_JVM_THREAD_COUNT` | compose's, letter by letter: 64 MB direct memory and G1 each closed a finding (`qa/QA.md`) | heap 384m, limit 768Mi |
+| `MANAGEMENT_METRICS_DISTRIBUTION_SLO_HTTP_SERVER_REQUESTS` | 50ms,100ms,250ms,500ms,1s,5s on the app, for the latency alert | the same |
+
+`POSTGRES_PASSWORD` falls away: the operator has its own access, and QA uses the socket in the pod. The chart refuses a `CACHE_TTL` under 30 s, as the app does, and a connection sum over `maxConnections` (contention's helper).
+
+### 4. Routes, and what Envoy can change
+
+One `HTTPRoute`, `scaling-reads.localhost` → `app:8080`. No route reaches 8081 or the visitors. The visitors call the Service `app` directly, as in compose, so **J3–J6's crowds don't pass Envoy**; browsers and API checks do.
+- **Retries: none** unless a policy asks for them **[source: EG v1.10.1 route.go]**, so the app's 503s arrive as they are, once. Don't add any: the default set would repeat 503 `busy`.
+- **More than 1,024 at once:** Envoy allows 1,024 connections, waiting requests and requests per backend **[docs: circuit_breaker.proto]**, Envoy Gateway changes none of these **[source: cluster.go]**. Beyond that Envoy answers a 503 of its own, without
+  `code`. One pod works on 512 and refuses the rest at once, so it stays below that; two full pods reach it, six go far beyond, and so does a script with 1,600. Decision B.
+- **The way to Envoy:** k3d's load balancer is an nginx with 1,024 connections per worker, two for each client; 10 workers here (read from the running container). Enough for 1,000 if spread evenly, which nobody promises: T3.
+- **Timeout of the route: 20 s.** The app's own answers must come first: a read 5 s, a change normally 4 s, but 9.6 s was measured with a starved Postgres, and its limits add up to about 15 s (estimate from the code).
+- **Body limit:** Envoy sets none; 413 stays the app's. Check both forms (declared, chunked) with `inputs.mjs`.
+- **Odd paths:** `%2F` and `//` pass unchanged (the platform's policy). Envoy resolves `.`, `..` and `%2e` itself **[source: listener.go]** and answers `%00` with its own 400 **[repo: contention k2]**. So some lines of `inputs.mjs` get a 404, a page or
+  a plain 400 instead of the app's ProblemDetail. Nothing private is reachable that way. Known difference, written down, not "fixed".
+
+### 5. Scaling
+
+- **HPA: the app only,** on CPU (70%), 2–6, scale-up after 180 s so that a JVM's start doesn't count. A cached read is JSON work, no query. Postgres and the cache grow in size, not in number. A rush is over before an HPA acts: raise `minReplicas` first. A cold pod is slow in its first second (README): roll out in a quiet hour.
+- **Connections:** (most pods + 1 surge) × 20 + 20 for others. k3d, for QA's two pods: (2 + 1) × 20 + 20 = **80**. Production: (6 + 1) × 20 + 20 = 160, `max_connections` **200**.
+- **Limits are per pod:** 14 reads at the database, 400 waiting, 512 requests. With the cache away two pods may have 28 reads at Postgres, six 84.
+- **Clocks:** no pod's clock decides anything. Lateness is judged by the cache's clock (asked before and after), a note's age by Postgres', and waits use the JVM's monotonic time. `Instant.now()` is only shown.
+- **What does depend on one instance: the cache.** "A cache that restarts is empty, never old" is the promise's ground. **A replica that takes over breaks it:** replication is asynchronous and acknowledged writes can be lost in a failover
+  **[docs: Valkey replication; ElastiCache AutoFailover]**. The mark is gone, its note is already deleted, and the promoted copy serves the old page for up to 5 min. So in production: no replicas, no snapshots, no append-only file.
+- The same the other way round: a Postgres that fails over to a replica without the last commits goes back in versions while the cache remembers higher ones. RDS Multi-AZ copies synchronously **[unchecked]**. Runbook: after a restore or a lossy failover, empty the cache.
+
+### 6. Network policies (both ends; everything else closed)
+
+| From | To | Port |
+|---|---|---|
+| namespace `envoy-gateway-system` | app | 8080 |
+| app | `scaling-reads-pg` (label `cnpg.io/cluster`); `valkey` | 5432; 6379 |
+| app; visitors (demo only) | visitors; app | 8080, and 8081 for the app's health view; 8080 |
+| app, visitors | CoreDNS; Jaeger | 53 UDP + TCP (the cache client has its own resolver); 4318 |
+| namespace `cnpg-system`; `networkPolicy.metrics` (production only) | `scaling-reads-pg`; app | 8000, 5432; 8081 |
+
+The store side is in the data chart. Visitors → stores and visitors → internet must fail. QA reads the actuators through the API server (`kubectl get --raw …:8081/proxy/…`), as contention does **[repo]**.
+
+### 7. Memory
+
+| Pod | Request = limit | Expected in use |
+|---|---|---|
+| app | 640Mi (100m CPU on k3d; production 500m, 768Mi) | 280–500 MiB (compose's peak: 505) |
+| visitors | 384Mi | 250–300 |
+| scaling-reads-pg | request 256Mi, limit 512Mi | 120–200 |
+| valkey | request 32Mi, limit 128Mi | 5–90 |
+| **Total** | **1.6 GiB of limits**, 2.3 with a second app pod | **about 0.8–1.1 GiB** (estimate) |
+
+Platform (k3s, Envoy, CloudNativePG, Strimzi, Jaeger): strava's node used 5.1 GiB with 2.2 GiB in its namespace **[repo]**, so about 2.9. **Together about 4 GiB, 4.5 with two pods,** of Docker's 13.5 GB. No squeeze. Strimzi isn't needed, but belongs to the platform.
+
+### 8. What differs from Compose, and the journeys
+
+Valkey for Redis; ports 8080/8081; no published store ports; Envoy in front; a killed pod is started again by Kubernetes unless it was scaled to 0; probes add seconds before a pod gets requests. ACCEPTANCE.md isn't touched, no limit changes.
+
+| Step | Compose | k3d |
+|---|---|---|
+| J1–J8 queries, notes | `docker exec … psql` | `kubectl exec <pg pod> -c postgres -- psql -U postgres` |
+| J4 MONITOR | `docker exec -i … redis-cli MONITOR`, ended through stdin | `kubectl exec -i` with the same shell line, `valkey-cli`, password from the container's `VALKEY_PROBE_PASSWORD` **[source: chart]** |
+| J6 kill and start the cache | `docker kill`, `start` | strava's `kill()`: freeze, scale to 0, SIGKILL; `start()`: scale to 1. "Healthy" = pod Ready |
+| J6, J7 freeze the cache; J7.3 freeze Postgres | `docker pause` | `ctr -n k8s.io task pause / resume` on the node. Postgres' instance manager freezes too: three missed probes (about 30 s) restart it **[docs]**, a lost lease doesn't matter with one instance **[docs]**. Each freeze stays under 20 s |
+| J6 "at most 14", connection timeouts; J8 `traffic`, `readiness` | `localhost:31150` | `kubectl get --raw` for each app pod, summed; a group is UP if it is on every pod |
+| J7 kill the app | `docker kill` | `kill()`, all its pods. Until the new pod is ready the Gateway answers a bare 503: the helper must count that as "no answer yet" (today it does, because the body isn't JSON) |
+| J8 stop and start Postgres | `docker stop`, `start` | `cnpg.io/fencedInstances`: a fast shutdown, the pod stays **[docs]**. Must take under 10 s, or A's page expires within the step |
+| J8 "no process restarted" | `StartedAt`, `RestartCount` | pod names, `startedAt` and `restartCount` of every app pod |
+
+**Files to change in `qa/`:** new `support/env.ts` (BASE_URL, K3D, names) and `support/cluster.ts` (strava's, without Kafka, plus freeze and thaw); `support/thistlewick.ts` (`containers`, `sql`, `redis`, `metric`, `probe`, a new `monitor()`);
+`journeys/j4` (its `spawn` moves into `monitor()`); `playwright.config.ts` (default address); `README.md`. `support/infra.ts` is imported by nobody and can't freeze: drop it. Keep the helpers **synchronous**, so the other journeys stay as they are.
+`exploratory/lib.mjs`, `race.mjs`, `inputs.mjs`, `stores.mjs`, `outages.mjs`, `staleness.mjs` take address, names and metrics from one place. Only on Compose: `outages.mjs slow`, `staleness.mjs freeze` above 15 s, `two-staleness.mjs`, `two-instances.*`.
+**New for k3d:** `k3d-network-policy.sh`; `k3d-two-pods.mjs` (`two-instances.mjs`' parts with 2 pods, and `race.mjs` with one port-forward per pod, as contention does); `k3d-rollout.mjs` (restart and rollback under reads and writes through the Gateway).
+**Names:** `scaling-reads.localhost` in Node's `fetch` goes through macOS' lookup, which can take 5 s and would break J7's "within 3 s". `env.ts` answers `*.localhost` with 127.0.0.1 itself, by replacing `dns.lookup` (tried today with Node 24: `fetch` uses it).
+
+### 9. values-production (documentation only)
+
+- **Postgres:** RDS for PostgreSQL 18, db.m7g.large, Multi-AZ, 50 GB gp3, `max_connections` 200. A normal day needs far less. It is sized for the minutes in which the cache is away and every page comes from it.
+- **Cache:** ElastiCache for Valkey, **one** cache.t4g.small, TLS and AUTH, cluster mode off, no replica, Multi-AZ off, no snapshots, `allkeys-lru`. 2,000 products × 8 copies × 1.5 KB are about 24 MB. If it dies, a new one starts empty **[docs]**; meanwhile the shop
+  is slower, not down. Cluster mode is out: the client is set up for one server, and failover can't be switched off there **[docs]**. ElastiCache's "durability" (Valkey 9) might allow a replica **[docs]**: not tried, a note in DEPLOYMENT.md.
+- **App:** 2–6 pods on 3 × m7g.large. No visitors, no demo data, no API docs.
+- **"Before production":** sign-in for shoppers and the shopkeeper (today anybody may change a price), rate limits at the edge, Envoy's 1,024.
+- **Needs a price and a date:** EKS cluster, m7g.large, RDS db.m7g.large Multi-AZ and its storage, one cache.t4g.small (Valkey), load balancer and its units, NAT gateway, public IPv4, 2 secrets. strava's table (2026-12-22) has all of these; look them up again.
+
+### 10. Risks, and decisions for the coordinator
+
+| # | Risk | Cheap check |
+|---|---|---|
+| 1 | Valkey behaves differently under this client's "one failure ends a connection" | T1, before any chart |
+| 2 | Two caches for a moment: a pod deleted by hand or evicted, its successor ready before the old one is gone. Recreate covers upgrades only | two app pods, `race.mjs`, `kubectl delete pod` on Valkey 10 times: 0 older pages. If not: a StatefulSet |
+| 3 | `pg_stat_statements` missing in `minimal`, or later than the database | T2; else the `standard` image |
+| 4 | J6 step 5 (5 s after the thaw) and J7 step 2 (50 s) lose time to probes | each five times as soon as the app runs; print the times |
+| 5 | Freezing or fencing takes longer than the journey's own clocks allow | T2 |
+| 6 | 1,000 at once break in k3d's nginx or Envoy, before the app | T3. nginx: `settings.workerConnections` in `k3d/cluster.yaml` **[docs]**, which means making the cluster anew |
+| 7 | Requests lost in a rollout (kept-alive connections to the old pod) | `k3d-rollout.mjs`: count answers without a `code` |
+| 8 | Background cache calls fill Jaeger: `Observations` looks for a blank parent, which probably comes as zeros (youtube's has the fix) | after a cache outage, look for traces of one client span |
+
+**Decisions**
+- **A. One app pod on k3d for the journeys?** *Recommended: yes,* as strava. J6 says "never more than 14 reads", which is one pod's limit, and steps 4 and 5 assume alice and bob on one instance: with two, the README allows others 3 s of old pages. Two pods get checks of their own.
+- **B. A `BackendTrafficPolicy` in the app chart** that raises Envoy's three limits to 4,096, so that the app is always the one who says `busy`? *Recommended: yes,* about 20 lines, behind `route.envoyLimits` (on for k3d, off where the Gateway isn't Envoy Gateway).
+- **C. Valkey, or the lesson's Redis?** *Recommended: Valkey,* if T1 passes.
+- **D. One cache node without a replica in production?** *Recommended: yes.* It looks less available and is the only tried setup that keeps the promise. DEPLOYMENT.md must say so plainly.
+- **E. Fix risk 8 in the app?** *Recommended: only if the check shows it.* One line, but product code, so its tests and the journeys on Compose run again.
+
+### Decided by the coordinator (2027-01-01)
+
+The user approved this pass in advance and asked for decisions to be made here, with their reasons. Checked against `compose.yaml` and the README's limits: every variable, store and port of Compose has its place above, and nothing is dropped.
+
+- **A: yes, one app pod for the journeys.** Their numbers are one instance's. Two pods get checks of their own.
+- **B: yes.** The app must be the one that says `busy`; an answer without `code` breaks its contract.
+- **C: Valkey, if T1 passes.** It is the showcase's standard, and the app uses nothing that is Redis' own. If T1 fails and can't be explained: one StatefulSet pod with Compose's Redis image.
+- **D: yes, one cache node in production.** The promise (no answer older than a confirmed change) weighs more than a cache that is never away; the app is built to work without it. `DEPLOYMENT.md` says so plainly.
+- **E: look first, during T1 on Compose.** If background cache calls do fill Jaeger, it is fixed in the build with a test that fails first, because an observer can't read such traces; then the journeys run on Compose again with the final code.
+- **Two caches for a moment (risk 2):** the check with ten deletions decides. An older page seen even once means a StatefulSet, which never runs two.
+- **If k3d's own nginx breaks at 1,000 (risk 6):** its limit goes up in `k3d/cluster.yaml`, and the cluster is made anew; nothing lives in it yet.
+- **Order:** T1 and T2 before any chart is finished, T3 as soon as the app runs.

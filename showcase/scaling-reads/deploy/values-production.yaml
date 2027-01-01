@@ -1,0 +1,63 @@
+# The scaling-reads chart in production. DOCUMENTATION ONLY: never installed from this repository (showcase/CLAUDE.md).
+#
+# NOT DEPLOYABLE AS IS. DEPLOYMENT.md, "Before production", says why: there is no sign-in, so anybody may change a price, and
+# nothing limits how much one caller may ask for.
+# Placeholders are <ANGLE_BRACKETED>, or example.com / example CIDRs where the field must be valid to render.
+#
+#   helm upgrade --install scaling-reads helm/scaling-reads -n thistlewick -f values-production.yaml --wait
+#
+# What differs from values-local.yaml:
+#   - managed Postgres (Amazon RDS for PostgreSQL 18, Multi-AZ, TLS) and a managed cache (ElastiCache for Valkey, TLS, AUTH,
+#     ONE node without a replica: DEPLOYMENT.md, "One cache, on purpose");
+#   - credentials from an external secrets manager (External Secrets Operator syncing AWS Secrets Manager into the Secrets
+#     thistlewick-db and thistlewick-cache), never from a chart;
+#   - no visitors, no demo data, no API docs;
+#   - 2 to 6 app pods with more memory, pages kept for 5 minutes, traces sampled at 10%.
+
+environment: production
+
+image:
+  registry: <ACCOUNT>.dkr.ecr.<REGION>.amazonaws.com
+  repository: thistlewick
+  tag: <GIT_SHA>                       # immutable tags in production; never latest
+  pullPolicy: IfNotPresent
+
+route:
+  hostname: thistlewick.example.com    # placeholder
+  parentRef: { name: public, namespace: gateway-system }   # the platform team's Gateway (TLS terminates there)
+  # True only if that Gateway is Envoy Gateway. Whatever it is, it must let more requests through at once than all pods
+  # take (6 x 512), or its bare 503 replaces the app's `busy`.
+  envoyLimits: false
+
+apiDocs: false
+jaegerUrl: https://tracing.example.com # placeholder: the team's trace viewer
+observability:
+  otlpTracesEndpoint: http://otel-collector.observability:4318/v1/traces
+  tracingSampling: "0.1"
+
+database:
+  host: <THISTLEWICK_DB>.<ID>.<REGION>.rds.amazonaws.com
+  jdbcParams: sslmode=require          # RDS enforces TLS (rds.force_ssl, on by default from PostgreSQL 15)
+  maxConnections: 200                  # the parameter group's max_connections. Needed: (6 pods + 1) x 20 + 20 = 160
+
+cache:
+  host: <THISTLEWICK_CACHE>.<ID>.<REGION>.cache.amazonaws.com   # the primary endpoint; cluster mode off
+  tls: true                            # AUTH needs it
+  ttl: 5m
+
+demoData: false
+visitors:
+  enabled: false
+
+services:
+  app:
+    autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 6, cpu: 70 }
+
+networkPolicy:
+  gatewayNamespace: gateway-system
+  postgres:
+    - ipBlock: { cidr: 10.20.32.0/23 }       # placeholder: the database's subnets
+  cache:
+    - ipBlock: { cidr: 10.20.44.0/23 }       # placeholder: the cache's subnets
+  metrics:
+    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }   # placeholder: Prometheus

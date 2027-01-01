@@ -1,0 +1,43 @@
+# The scaling-reads chart on the local k3d cluster (showcase/k3d), next to the scaling-reads-data chart and the Valkey chart.
+# ./k3d.sh up installs all three; DEPLOYMENT.md has the commands one by one.
+
+environment: k3d
+
+route:
+  hostname: scaling-reads.localhost    # http://scaling-reads.localhost:38080
+  envoyLimits: true
+
+apiDocs: true
+jaegerUrl: http://jaeger.localhost:38080
+observability:
+  otlpTracesEndpoint: http://jaeger.observability:4318/v1/traces   # showcase/k3d/manifests/jaeger.yaml
+  tracingSampling: "1.0"
+
+database:
+  host: scaling-reads-pg-rw            # the CloudNativePG cluster of the scaling-reads-data chart
+  maxConnections: 80                   # its max_connections: (2 pods + 1 during a rollout) x 20 + 20. QA runs two pods
+
+cache:
+  host: valkey                         # values-valkey.yaml
+  tls: false
+  ttl: 60s                             # as in compose: short enough to watch a page expire (ACCEPTANCE.md, J3)
+
+demoData: true
+visitors:
+  enabled: true
+
+# One pod, no HPA: the journeys' numbers ("never more than 14 reads") are one instance's. The limits are compose's.
+services:
+  app:
+    replicas: 1
+    autoscaling: { enabled: false }
+    resources:
+      requests: { cpu: 100m, memory: 640Mi }
+      limits: { memory: 640Mi }
+    javaToolOptions: -Xmx256m -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=48m -XX:MaxDirectMemorySize=64m -XX:+UseG1GC -Xss512k
+
+networkPolicy:
+  postgres:
+    - podSelector: { matchLabels: { cnpg.io/cluster: scaling-reads-pg } }
+  cache:
+    - podSelector: { matchLabels: { app.kubernetes.io/name: valkey, app.kubernetes.io/instance: valkey } }

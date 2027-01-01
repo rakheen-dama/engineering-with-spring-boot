@@ -1,0 +1,74 @@
+{{- /*
+Only the calls the architecture has (README "Architecture"):
+  the Gateway's proxy -> app;   app -> Postgres, the cache
+  demo only: app -> visitors (the demo route, and its readiness), visitors -> app (they read through the public API)
+  the metrics' scraper (networkPolicy.metrics) -> every actuator
+  both -> DNS, the trace collector
+Each pod is denied everything else, in and out.
+*/ -}}
+{{- if .Values.networkPolicy.enabled }}
+{{- $root := . }}
+{{- $v := .Values }}
+{{- $np := .Values.networkPolicy }}
+{{- range $name, $svc := .Values.services }}
+{{- if include "shop.enabled" (dict "root" $root "svc" $svc) }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "shop.labels" $root | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "shop.selector" (dict "root" $root "name" $name) | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    {{- if eq $name "app" }}
+    - from:                              # the cluster's Gateway
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: {{ $np.gatewayNamespace }} } }
+      ports: [{ port: http }]
+    {{- if $v.visitors.enabled }}
+    - from:                              # the demo's visitors, who read like everybody else
+        {{- include "shop.pods" (dict "root" $root "name" "visitors") | nindent 8 }}
+      ports: [{ port: http }]
+    {{- end }}
+    {{- else }}
+    - from:                              # the app's demo route, and its health view
+        {{- include "shop.pods" (dict "root" $root "name" "app") | nindent 8 }}
+      ports: [{ port: http }, { port: management }]
+    {{- end }}
+    {{- with $np.metrics }}
+    - from:                              # whoever scrapes /actuator/prometheus
+        {{- toYaml . | nindent 8 }}
+      ports: [{ port: management }]
+    {{- end }}
+  egress:
+    - to:                                # DNS; over TCP too: the cache client has a resolver of its own
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }
+          podSelector: { matchLabels: { k8s-app: kube-dns } }
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+    - to:                                # traces
+        {{- include "shop.peers" (dict "name" "otlp" "peers" $np.otlp) | nindent 8 }}
+      ports: [{ port: {{ $v.observability.otlpPort }} }]
+    {{- if eq $name "app" }}
+    - to:                                # the database
+        {{- include "shop.peers" (dict "name" "postgres" "peers" $np.postgres) | nindent 8 }}
+      ports: [{ port: {{ $v.database.port }} }]
+    - to:                                # the cache
+        {{- include "shop.peers" (dict "name" "cache" "peers" $np.cache) | nindent 8 }}
+      ports: [{ port: {{ $v.cache.port }} }]
+    {{- if $v.visitors.enabled }}
+    - to:
+        {{- include "shop.pods" (dict "root" $root "name" "visitors") | nindent 8 }}
+      ports: [{ port: http }, { port: management }]
+    {{- end }}
+    {{- else }}
+    - to:
+        {{- include "shop.pods" (dict "root" $root "name" "app") | nindent 8 }}
+      ports: [{ port: http }]
+    {{- end }}
+---
+{{- end }}
+{{- end }}
+{{- end }}

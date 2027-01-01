@@ -1,0 +1,56 @@
+{{- /*
+Each workload's configuration as environment variables (the services read nothing else), under the names of .env.example.
+Not here: the two passwords, which deployments.yaml takes from existing Secrets, and the instance's name, which is the pod's.
+*/ -}}
+{{- include "shop.checkConnections" . }}
+{{- include "shop.checkCacheTtl" . }}
+{{- $root := . }}
+{{- $v := .Values }}
+{{- range $name, $svc := .Values.services }}
+{{- if include "shop.enabled" (dict "root" $root "svc" $svc) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "shop.labels" $root | nindent 4 }}
+    {{- include "shop.selector" (dict "root" $root "name" $name) | nindent 4 }}
+data:
+  PORT: {{ $svc.port | quote }}
+  MANAGEMENT_PORT: {{ $svc.managementPort | quote }}
+  JAVA_TOOL_OPTIONS: {{ $svc.javaToolOptions | quote }}
+  BPL_JVM_THREAD_COUNT: "50"           # requests run on virtual threads
+  LOG_FORMAT: {{ $v.observability.logFormat | quote }}
+  OTLP_TRACES_ENDPOINT: {{ $v.observability.otlpTracesEndpoint | quote }}
+  API_DOCS_ENABLED: {{ $v.apiDocs | quote }}
+  API_MAX_BODY_SIZE: {{ $v.limits.bodySize | quote }}
+  {{- if eq $name "app" }}
+  TRACING_SAMPLING: {{ $v.observability.tracingSampling | quote }}
+  SWAGGER_UI_ENABLED: {{ $v.apiDocs | quote }}
+  # Buckets for the latency SLO (DEPLOYMENT.md): without them there are only counts and sums.
+  MANAGEMENT_METRICS_DISTRIBUTION_SLO_HTTP_SERVER_REQUESTS: 50ms,100ms,250ms,500ms,1s,5s
+  THISTLEWICK_DB_URL: {{ printf "jdbc:postgresql://%s:%v/%s%s" $v.database.host $v.database.port $v.database.name (ternary (printf "?%s" $v.database.jdbcParams) "" (ne $v.database.jdbcParams "")) | quote }}
+  THISTLEWICK_DB_USER: {{ $v.database.user | quote }}
+  THISTLEWICK_DB_POOL: {{ $v.database.poolPerPod | quote }}
+  REDIS_HOST: {{ $v.cache.host | quote }}
+  REDIS_PORT: {{ $v.cache.port | quote }}
+  REDIS_SSL: {{ $v.cache.tls | quote }}
+  CACHE_TTL: {{ $v.cache.ttl | quote }}
+  READ_TURNS: {{ $v.limits.readTurns | quote }}
+  WAITING_ROOM: {{ $v.limits.waitingRoom | quote }}
+  API_MAX_CONCURRENT_REQUESTS: {{ $v.limits.concurrentRequests | quote }}
+  DEMO_DATA: {{ $v.demoData | quote }}
+  SHOWCASE_ENV: {{ $v.environment | quote }}
+  JAEGER_URL: {{ $v.jaegerUrl | quote }}
+  LESSON_URL: {{ $v.lessonUrl | quote }}
+  {{- if $v.visitors.enabled }}
+  DEMO_VISITORS_URL: {{ include "shop.url" (dict "root" $root "name" "visitors") | quote }}
+  DEMO_VISITORS_HEALTH_URL: {{ include "shop.managementUrl" (dict "root" $root "name" "visitors") | quote }}
+  {{- end }}
+  {{- else }}
+  TRACING_SAMPLING: {{ $v.visitors.tracingSampling | quote }}
+  APP_URL: {{ include "shop.url" (dict "root" $root "name" "app") | quote }}
+  {{- end }}
+---
+{{- end }}
+{{- end }}

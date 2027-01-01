@@ -2,7 +2,7 @@ import { ask, container, newProduct, pause, play, queries, redis, report, sql, u
 
 // Two instances behind one address (PLAN.md section 6, "Two instances"). Start them with two-instances.sh up.
 
-const FRONT = "http://localhost:31140";
+const FRONT = "http://127.0.0.1:31140";
 const TROWEL = 1;
 const books = async (product) => (await ask("GET", `/api/products/${product}/check`, undefined, FRONT)).json;
 const both = (run) => Object.keys(run.instances).length === 2;
@@ -43,7 +43,7 @@ report([
   ["pages older than a confirmed review", survived.olderThanConfirmed === 0, survived.olderThanConfirmed],
   ["confirmed reviews are all counted, the books agree", left.reviews >= survived.reviewsConfirmed && left.agrees, `${survived.reviewsConfirmed} confirmed, ${left.reviews} counted`],
 ]);
-await until("app-2 is ready", async () => (await fetch("http://localhost:31152/actuator/health/readiness")).ok);
+await until("app-2 is ready", async () => (await fetch("http://127.0.0.1:31152/actuator/health/readiness")).ok);
 
 const orphan = await newProduct("two-orphan", FRONT);
 container("pause", "postgres");
