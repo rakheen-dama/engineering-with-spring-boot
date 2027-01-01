@@ -143,6 +143,9 @@ Java package: `com.engineeringwithspringboot.showcase.<id>.<service>` (no hyphen
 - The entry point **refuses paths that aren't plain** (dot segments, `;` path parameters, encoded dots) with a 400
   before routing: routes match the raw path and forward it, and the service behind would normalize it into a path
   the route never matched (webhooks' `PlainPaths`, security review of #63).
+- The entry point serves the UI **by content, never by date** (`UiFiles`): an `ETag` made from the file, no `Last-Modified`, `no-cache` for the page,
+  a year for `/assets`. In an image every file is dated 1980, so by date a browser keeps the old page after an upgrade, even after a reload. Spring Boot's
+  defaults do it by date.
 - Structured JSON logs (Spring Boot structured logging) carrying the trace id.
 - OpenTelemetry traces exported over OTLP (as the lessons do: `spring-boot-starter-opentelemetry`
   to Jaeger).

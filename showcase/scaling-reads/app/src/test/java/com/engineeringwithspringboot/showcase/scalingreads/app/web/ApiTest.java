@@ -4,7 +4,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.engineeringwithspringboot.showcase.scalingreads.app.Instance;
 import com.engineeringwithspringboot.showcase.scalingreads.app.Stores;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.util.List;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -27,6 +33,40 @@ class ApiTest {
     @AfterAll
     static void stop() {
         app.close();
+    }
+
+    /**
+     * In the image every file has the same date, whatever the build: a browser that is told "not modified" by it keeps the page of
+     * the build before, even after a reload. What is in the file decides.
+     */
+    @Test
+    void aFileFromAnotherBuildIsNotTakenForThisOne() throws Exception {
+        var page = file("/");
+        assertThat(page.headers().firstValue("Cache-Control")).hasValue("no-cache");
+        var script = Pattern.compile("/assets/[^\"]+\\.js").matcher(page.body()).results().findFirst().orElseThrow().group();
+        assertThat(file(script).headers().firstValue("Cache-Control")).hasValue("max-age=31536000, public, immutable");
+
+        for (var file : List.of("/", "/favicon.svg", script)) {
+            var now = file(file);
+            assertThat(now.headers().firstValue("Last-Modified")).as(file).isEmpty();
+            var byDate = file(file, "If-Modified-Since", "Fri, 01 Jan 2100 00:00:00 GMT");
+            assertThat(byDate.statusCode()).as(file + ", kept with a date").isEqualTo(200);
+            assertThat(byDate.body()).as(file).isEqualTo(now.body());
+        }
+        for (var file : List.of("/", "/favicon.svg")) {
+            var tag = file(file).headers().firstValue("ETag").orElse("none");
+            assertThat(file(file, "If-None-Match", tag).statusCode()).as(file + ", kept from this build").isEqualTo(304);
+            assertThat(file(file, "If-None-Match", "\"another-build\"").statusCode()).as(file + ", kept from another").isEqualTo(200);
+        }
+        assertThat(file("/assets/old-file.js").statusCode()).isEqualTo(404);
+    }
+
+    private HttpResponse<String> file(String path, String... headers) throws Exception {
+        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + http.port + path));
+        for (int i = 0; i < headers.length; i += 2) {
+            request.header(headers[i], headers[i + 1]);
+        }
+        return HttpClient.newHttpClient().send(request.build(), HttpResponse.BodyHandlers.ofString());
     }
 
     @Test

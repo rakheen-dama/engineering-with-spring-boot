@@ -1,11 +1,13 @@
 package com.engineeringwithspringboot.showcase.paymentsystem.gateway.web;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.util.Set;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.io.Resource;
 import org.springframework.http.CacheControl;
+import org.springframework.util.DigestUtils;
 import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 import org.springframework.web.servlet.resource.PathResourceResolver;
@@ -13,7 +15,8 @@ import org.springframework.web.servlet.resource.PathResourceResolver;
 /**
  * The dashboard, built into this jar. Its screens have addresses of their own ({@code /payments/pi_...}) that only its
  * script knows, so a path that isn't a file gets the page. Files under {@code /assets} have their content's hash in the
- * name and are kept for good; the page is asked for again each time.
+ * name and are kept for good; the page is asked for again each time. Whether
+ * it still has the right one is told by the content, never by the date: in the image every file has the same one, whatever the build.
  */
 @Configuration(proxyBeanMethods = false)
 class DashboardFiles implements WebMvcConfigurer {
@@ -27,11 +30,21 @@ class DashboardFiles implements WebMvcConfigurer {
     @Override
     public void addResourceHandlers(ResourceHandlerRegistry registry) {
         registry.addResourceHandler("/assets/**").addResourceLocations(FILES + "assets/")
-                .setCacheControl(CacheControl.maxAge(Duration.ofDays(365)).cachePublic().immutable());
+                .setCacheControl(CacheControl.maxAge(Duration.ofDays(365)).cachePublic().immutable())
+                .setUseLastModified(false);
         registry.addResourceHandler("/**").addResourceLocations(FILES)
                 .setCacheControl(CacheControl.noCache())
+                .setUseLastModified(false).setEtagGenerator(DashboardFiles::hash)
                 // Not cached: the cache has no bound, and every made-up address of a screen would stay in it.
                 .resourceChain(false).addResolver(new Screens());
+    }
+
+    private static String hash(Resource file) {
+        try {
+            return DigestUtils.md5DigestAsHex(file.getContentAsByteArray());
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     private static final class Screens extends PathResourceResolver {
