@@ -31,6 +31,8 @@ QA_ENV=k3d npx playwright test                   # on the k3d cluster (../deploy
 | `exploratory/k3d-network-policy.sh` | k3d only: who reaches whom, and who must not |
 | `QA_ENV=k3d node exploratory/k3d-two-pods.mjs [part …]` | k3d only: two pods of the app; one killed; the cache's pod deleted ten times |
 | `QA_ENV=k3d node exploratory/k3d-rollout.mjs [pods]` | k3d only: a restart, an upgrade and a rollback under reads and changes |
+| `QA_ENV=k3d node exploratory/k3d-trouble.mjs <part> [pods]` | k3d only: one trouble at a time (kills, deleted pods, rollouts, out of memory, the runbook) under reads and changes, judged by QA's own record, `k3d-truth.mjs` |
+| `QA_ENV=k3d node exploratory/k3d-crowds.mjs started 1000 3 gateway` | k3d only: what a crowd on an uncached product costs, and what the app was busy with |
 | `node exploratory/after-a-freeze.mjs`, `two-staleness.mjs`, `staleness.mjs`, … | QA's own, described in [QA.md](QA.md). Compose only: `two-staleness.mjs`, and the part `slow` of `outages.mjs` |
 | `node exploratory/killed-rebuild.mjs` | J7 step 3, taken apart: whose statement is each of the counted ones |
 | `npx playwright test -c exploratory/playwright.config.ts` | what people do to the UI; both themes, contrast, keyboard |

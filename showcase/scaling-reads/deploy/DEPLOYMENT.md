@@ -122,7 +122,7 @@ h upgrade --install scaling-reads helm/scaling-reads -f values-local.yaml --wait
   (`../qa/exploratory/k3d-network-policy.sh`): the 19 that should open do, the 33 others don't, and every closed address was opened by somebody who may.
   With its calls closed but for the Kubernetes API, Postgres could still be installed from nothing, switched off and on, killed, and its pod deleted (once each): serving again after 15 s at most.
 - **The database's certificate:** with `verify-full` the app connected to the local Postgres when the ConfigMap held its CA, and refused it when it held another one. With `require` it took both.
-- **Two pods** (`k3d-two-pods.mjs`): changes at one and reads at the other, both ways, 80,405 reads; one killed in a stream of 4,000 reads, without an error; a rebuild's holder
+- **Two pods** (`k3d-two-pods.mjs`): changes at one and reads at the other, both ways, 80,405 reads; one killed in a stream of 4,000 reads that don't pass the Gateway, without an error (people who come through it got Envoy's bare 503 for 0.5 and 1.1 s, two kills); a rebuild's holder
   killed, the other answered after 1.0 s. No page older than a confirmed change.
 - **The cache's pod deleted ten times** under changes at two pods: 65,855 reads, none older than a confirmed change.
 - **A restart, an upgrade and its rollback** with 42 readers and writers at once through the Gateway (`k3d-rollout.mjs`): 71,871 reads and 9,691 changes, none lost, none older.
@@ -138,16 +138,18 @@ the platform.
 | scaling-reads-pg | 128 MiB | 512 MiB |
 | Valkey | 17 MiB | 128 MiB |
 
-**To be measured in QA:** the highest memory of each pod over a whole run; how long the cache takes to be used again after a freeze (J6 step 5) and the app to be back
-(J7 step 2), five times each; a crowd of more than 1,024 on two pods; how often a crowd on a quiet app costs more than one query (next list).
+**Measured in QA** (2027-01-01, `../qa/QA.md`, run 3):
+- Highest memory over 2¾ hours of journeys, crowds and outages: app 506 MiB (with 3,000 people at once), visitors 299, Postgres 268, Valkey 24.
+- After a freeze of the cache the open note was applied after 0.2 to 1.0 s (J6 step 5, five times). After a kill of the only pod the first page came 12 to 14 s after the one before it (J7 step 2, five times).
+- 1,100 to 3,000 people at once on two pods, 16 crowds: every answer was the app's, a page or `busy`. Once, with 3,000, 434 connections timed out without an answer.
+- A crowd of 1,000 on one pod cost more than one query in 6 of 6 tries just after a start (17 to 85 queries), 3 of 3 on a pod that was minutes old and had never had a crowd (116 to 159), and 1 of 6 right after another crowd (69). With 300 people: 0 of 9.
 
 **Differences from compose:**
 - Valkey 9.2.2 takes the place of Redis 8.12.1. The journeys and the hardest exploratory checks passed with it on compose first.
 - The app listens on 8080, its actuator on 8081. No store has a port on the host.
 - **A killed app is away longer:** Kubernetes starts a new pod, and until it is ready the Gateway answers its own bare 503. In J7 the first page came 12 and 13 s after the one before the kill (compose: 6 s).
 - **Odd paths:** Envoy resolves `.` and `..` before the app sees a path, and answers `%00` with its own bare 400. The app refuses these itself on compose. Nothing private can be reached that way.
-- **A crowd on a quiet app** can wait more than 200 ms for the cache, which then counts as away for up to a second. Twice, on a pod that was minutes old, 1,000 people cost
-  34 and 43 queries instead of 1; the five crowds right after cost 1 each. With two pods 300 people cost 6 once and 1 twice. Nobody saw an error or an old page. The README has this only for the first second after a start.
+- **A crowd on a quiet app** can wait more than 200 ms for the cache, which then counts as away for up to a second: more queries, no old page (numbers above, and the README's known limits).
 - A Postgres that stands still for 30 s is restarted: frozen for 90 s, it was killed after 37 and served again after 40. Compose leaves it frozen. A frozen cache
   stays frozen on both (90 s, no restart): its probes run inside its container, and can't start there.
 
@@ -253,8 +255,9 @@ The steps marked † need the production services and were worked out from their
 | Before the first install † | On the database server: the role `thistlewick`, the database it owns, `REVOKE CONNECT … FROM PUBLIC`, and the extension `pg_stat_statements` if you want to count rebuilds (`../postgres/init.sh` has the statements). The cache with the settings above, and the two Secrets. The ConfigMap with Amazon's CAs: download [`global-bundle.pem`](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.SSL.html), then `kubectl create configmap thistlewick-db-ca -n thistlewick --from-file=ca.pem=global-bundle.pem`. |
 | Deploy | `helm upgrade --install scaling-reads helm/scaling-reads -n thistlewick -f values-production.yaml --set image.tag=<GIT_SHA> --wait`. Flyway migrates on start; keep migrations additive (expand, then contract in a later release). |
 | Roll back | `helm rollback scaling-reads <revision> -n thistlewick --wait`. Safe while the older release works with the newer schema and the older page format. |
+| Change the number of pods | In the values file, then `helm upgrade`. After `kubectl scale` to 2, Helm refused the next upgrade, rollback or `k3d.sh up` with a conflict over `.spec.replicas` (10 of 11 times; the app goes on as it was); `--force-conflicts` gets past it. With an HPA the chart sets no number, so this shouldn't happen (not tried). |
 | Empty the cache | `kubectl exec deployment/valkey -- sh -c 'REDISCLI_AUTH="$VALKEY_PROBE_PASSWORD" valkey-cli FLUSHALL'`. Under load it costs one query for each product somebody asks for. In production, where no pod has a shell: † `aws elasticache reboot-cache-cluster --cache-cluster-id <ID> --cache-node-ids-to-reboot 0001`, which [clears the node](https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/nodes.rebooting.html). |
-| Restore the database | The cache remembers higher versions than a restored database has, and goes on showing what was undone (tried: the undone price came from the cache). So, in this order: `kubectl scale deployment/app --replicas=0`; restore (RDS: † to a new server, then put its address into `database.host` and upgrade with `helm`); **empty the cache**; `kubectl scale deployment/app --replicas=2`. Emptied while old pods still run, it fills with the old pages again. |
+| Restore the database | The cache remembers higher versions than a restored database has, and goes on showing what was undone (tried: the undone price came from the cache). So, in this order: `kubectl scale deployment/app --replicas=0`; restore (RDS: † to a new server, then put its address into `database.host` and upgrade with `helm`); **empty the cache**; `kubectl scale deployment/app --replicas=2` (without an HPA the next `helm upgrade` needs `--force-conflicts`, see above). Emptied while old pods still run, it fills with the old pages again. |
 | Postgres failed over | † RDS Multi-AZ copies every commit [synchronously](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/Concepts.MultiAZSingleStandby.html), so nothing to do. After a failover that may have lost commits (a replica promoted by hand): as after a restore. |
 | Rotate the database password | Put the new one into the Secret, then `kubectl rollout restart deployment/app`. On k3d CloudNativePG gives it to the role by itself (after 1 s); in production † `ALTER ROLE thistlewick PASSWORD …` first. Open connections go on working meanwhile; new ones are refused, so do the steps together. |
 | Rotate the cache's password | On k3d: the new one into the Secret, then `kubectl rollout restart deployment/valkey deployment/app`. Pages come from Postgres until both are back. In production † without a gap: [`modify-replication-group --auth-token … --auth-token-update-strategy ROTATE`](https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/auth.html) (both work), sync the Secret, restart the app, then the same with `SET`. |
