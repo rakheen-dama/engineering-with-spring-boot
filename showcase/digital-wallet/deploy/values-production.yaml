@@ -1,0 +1,74 @@
+# The digital-wallet chart in production. DOCUMENTATION ONLY: never installed from this repository (showcase/CLAUDE.md).
+#
+# NOT DEPLOYABLE AS IS. DEPLOYMENT.md, "Before production", says why: there is no sign-in (with these values every call that needs
+# a person is 401), and the payment network is a stand-in's JSON protocol.
+# Placeholders are <ANGLE_BRACKETED>, or example.com / example CIDRs where the field must be valid to render.
+#
+#   helm upgrade --install digital-wallet helm/digital-wallet -n pennywell -f values-production.yaml --wait
+#
+# What differs from values-local.yaml:
+#   - managed Postgres (Amazon RDS for PostgreSQL 18, Multi-AZ with a SYNCHRONOUS standby, TLS) and managed Kafka (Amazon MSK,
+#     3 brokers, RF 3, min.insync.replicas 2, SASL/SCRAM over TLS);
+#   - credentials from an external secrets manager (External Secrets Operator syncing AWS Secrets Manager into the Secrets named in
+#     values.yaml), never from a chart;
+#   - no stand-in, no /api/demo, no account switcher, no API docs;
+#   - at least two pods of each service, HPAs for gateway and wallet-service, traces sampled at 10%.
+
+environment: production
+
+image:
+  registry: <ACCOUNT>.dkr.ecr.<REGION>.amazonaws.com
+  repository: pennywell
+  tag: <GIT_SHA>                       # immutable tags in production; never latest
+  pullPolicy: IfNotPresent
+
+route:
+  hostname: pennywell.example.com      # placeholder
+  # The platform team's Gateway (TLS terminates there). If it is Envoy Gateway: it lets 1,024 requests through to a backend at once,
+  # fewer than four gateway pods take (1,200), and answers the next one itself. Raise that there (a BackendTrafficPolicy).
+  parentRef: { name: public, namespace: gateway-system }
+
+accountSwitcher: false
+apiDocs: false
+jaegerUrl: https://tracing.example.com # placeholder: the team's trace viewer
+observability:
+  otlpTracesEndpoint: http://otel-collector.observability:4318/v1/traces
+  tracingSampling: "0.1"
+
+database:
+  host: <PENNYWELL_DB>.<ID>.<REGION>.rds.amazonaws.com
+  # RDS enforces TLS (rds.force_ssl, on by default from PostgreSQL 15); the certificate and its name are checked here. The
+  # ConfigMap holds Amazon's public bundle (DEPLOYMENT.md, "Before the first install").
+  jdbcParams: sslmode=verify-full&sslrootcert=/etc/pennywell/db-ca/ca.pem
+  caConfigMap: pennywell-db-ca
+  # The parameter group's max_connections. Needed: 9 x 20 (wallet) + 5 x 10 (funding) + 5 x 5 (notification) + 20 = 275
+  maxConnections: 300
+
+kafka:
+  # MSK's SASL/SCRAM listener (port 9096, TLS). Its certificates are from Amazon's public CA, which the JVM knows.
+  bootstrapServers: <b-1>.<cluster>.kafka.<REGION>.amazonaws.com:9096,<b-2>...:9096,<b-3>...:9096
+  port: 9096
+  replicationFactor: 3
+  manageTopics: true                   # by Terraform: wallet.movements 7 days, wallet.movements.dlt 30 days; 3 partitions, RF 3
+  security:
+    protocol: SASL_SSL
+    saslMechanism: SCRAM-SHA-512
+    jaasSecret: pennywell-kafka        # key sasl.jaas.config
+
+network:
+  url: https://network.example.com     # placeholder: the adapter to the real network
+  port: 443
+outsideWorld:
+  enabled: false
+settleCheckMax: 1h
+
+networkPolicy:
+  gatewayNamespace: gateway-system
+  postgres:
+    - ipBlock: { cidr: 10.20.32.0/23 }       # placeholder: the database's subnets
+  kafka:
+    - ipBlock: { cidr: 10.20.40.0/22 }       # placeholder: the MSK brokers' subnets
+  metrics:
+    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }   # placeholder: Prometheus
+  network:
+    - ipBlock: { cidr: 203.0.113.0/24 }      # placeholder: the payment network's published addresses

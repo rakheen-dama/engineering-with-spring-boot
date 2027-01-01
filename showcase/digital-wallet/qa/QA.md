@@ -1,5 +1,55 @@
 # QA summary: digital-wallet (Pennywell)
 
+## Run 3: k3d, independent review and run
+
+**Run:** 2027-01-01, 14:16 to 14:24 UTC, k3d cluster `showcase`, commit `745b9b47`, with the images of 13:49 to 13:51 UTC (no product code has changed since). By an agent that built none of it.
+Everything is in `qa/reports/2027-01-01-1616-k3d/` (local, not committed): the journeys' report and videos, `screens/`, `prom/` and `logs/`, with the output of every check below.
+
+**5 of 5 journeys pass in one run (2.9 min, no retries); J5, J6 and J7 are skipped on k3d by decision. No blocker, 1 major finding, 3 minor, all four in `deploy/DEPLOYMENT.md`.** They are about production, which was never installed.
+
+| | Result | Key numbers |
+|---|---|---|
+| J1 | ✅ 22.2 s | |
+| J2 | ✅ 41.6 s | 200 payments back and forth in 2.9 s, none sent again |
+| J3 | ✅ 12.1 s | |
+| J4 | ✅ 34.4 s | `unconfirmed` after 5.6 s, `paid` 4 s after the bank was back |
+| J8 | ✅ 1.1 min | credited by lookup after 32 s |
+
+The books after each: nothing out of balance, nothing unexplained.
+
+### Findings
+
+*After the review of #94 the runbook closes and stops services with `kubectl scale`: M1's file `closed.yaml` is gone. Opening again with it would have left the gateway at 0 pods even with the right image, because of its HPA (seen with a stand-in Deployment on k3d). All four are corrected in `DEPLOYMENT.md`, and the three that are true there too in `../../scaling-reads/deploy/DEPLOYMENT.md`.*
+
+- **M1 (major). The runbook's "Close Pennywell" puts every service on an image that doesn't exist, and "to open again" leaves the gateway unable to start.** `DEPLOYMENT.md:255`. *Deploy* gives the image's tag with `--set image.tag=<GIT_SHA>`; the
+  command to close doesn't, so the tag is the placeholder in `values-production.yaml:28`. Rendered with the values file and `closed.yaml`: `image: …/pennywell/wallet-service:<GIT_SHA>` for all four, which isn't a valid image name. Closing: the gateway goes to 0, the
+  others' old pods stay, and `--wait` ends with an error. Opening the same way: no old gateway pod is left, and the new ones can't start. *Restore Postgres* (258) builds on it, and *Change the number of pods* (252) has the same gap.
+  Found by rendering, not tried on a cluster. Fix: the running tag in each of these commands (`--set image.tag=<GIT_SHA>`).
+- **m1 (minor). On RDS the first step before an install stops with an error.** `DEPLOYMENT.md:249` says to run the statements of `postgres/init.sh`. They were written for a superuser, which RDS' master user isn't. Tried on this run's Postgres 18.7, with a role that may only create roles and databases:
+  `CREATE DATABASE … OWNER …` → `ERROR: must be able to SET ROLE`. After `GRANT <owner> TO <master>` it works. Fix: say so there.
+- **m2 (minor). Two things that EKS doesn't do by itself aren't mentioned.** Its network plugin enforces NetworkPolicies only once `enableNetworkPolicy` is set ([AWS](https://docs.aws.amazon.com/eks/latest/userguide/cni-network-policy-configure.html)): until then "closed otherwise" (line 50) isn't true, and nothing says so.
+  The Metrics Server [isn't installed](https://docs.aws.amazon.com/eks/latest/userguide/metrics-server.html), and without it the HPAs never add a pod. Fix: both in "Before the first install".
+- **m3 (minor). "Takes 256 a pod" (line 175) isn't true of notification-service,** which takes 128 (`api.max-concurrent-requests`). Four gateway pods may send it 480, and two of its pods take 256; the rest hear `busy`, so the bell fails. Payments don't pass it. `values.yaml` has it right. Fix: name the two services.
+
+### What held
+
+- **Fresh install:** `k3d.sh reset`, then `up --no-build` in 98 s. Every pod ready, no restart during the whole run.
+- **Charts:** `helm lint`; `kubeconform -strict` for Kubernetes 1.36: 22 resources with the local values, 24 with production's, 19 in the data chart, all valid.
+- **Network policies:** 98 connections tried, 0 wrong.
+- **`keys.mjs` through the Gateway:** all checks passed, and so did its audit of the tables: 342 movements, all in balance; 17 top-ups and 16 cash-outs agree with the network, and one top-up waits for a person, as J8 wants it.
+- **The page,** light and dark, five screens each: as it should be; no error in the console.
+- **`helm upgrade`** (every service's configuration) in 24 s, **rollback** in 18 s; the books were right after both.
+- **The alerts' metrics and labels** are on the running app, the counter of refused requests from the start.
+- **Logs:** none of the 34 secret values is in any log. The one ERROR of the app is J8's wrong charge. Twice wallet-service said `busy` while `keys.mjs` sent copies at once: all 20 connections were taken for a second. CloudNativePG logged one conflict while it created a database, and tried again.
+  Events: only probes of pods that were starting or stopping.
+- **Memory right after the journeys:** 2.1 GiB in the namespace (gateway 244 MiB, wallet 255, funding 238, notification 245, stand-in 232, Postgres 209, Kafka 571 and 145); the node 4.9 GiB.
+- **`k3d.sh down`** in 12 s: no pod, volume, Secret, topic or release left. The empty namespace was deleted afterwards.
+- **`qa/` against the commit before:** no journey and no limit changed; on compose nothing is skipped. The 8 support checks and the type check pass.
+
+### Not tried
+
+Kills, freezes, load, two pods of anything and a failover: outside k3d's scope, by the user's decision. The production values: rendered only. `k3d.sh up` over an install, `--replace`, and a failure in the middle: read, not run. Rotating secrets and the alert rules under `promtool`: the builder's results, not repeated.
+
 ## Run 2: local, after the fix round
 
 **Run:** 2026-12-18, local (Docker Compose), by the integrator, on commit `bf99bb1` plus the fixes below. Two parts, each after

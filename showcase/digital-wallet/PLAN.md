@@ -483,3 +483,45 @@ If it must shrink, take **B**. Hookline already shows an outbox and Kafka in mor
 Approved with the recommended answers: (1) a payout the bank sends back returns to the person's balance by itself, as a
 movement of its own with a notification; (2) the full version, scope option A; (3) nobody corrects the books by hand.
 An account switcher, not a sign-in, stated as a limit and a production blocker. First pass: code, Compose, QA on Compose.
+
+## Kubernetes (second pass)
+
+Planned, built and tried on 2027-01-01. `deploy/DEPLOYMENT.md` is the guide; this is what was decided and why. Copied from `scaling-reads/deploy` (order of checks, egress policies,
+CA mount, connection sum) and `payment-system/deploy` (Strimzi, caller tokens, the stand-in).
+
+**Scope.** The user, 2027-01-01: on k3d it is enough to show that the app can be deployed; intense resilience testing doesn't belong there, and the laptop hasn't the
+resources. So on k3d: a fresh install with one pod of each service, J1, J2, J3, J4 and J8 in one run, the network policies, one upgrade and rollback, a clean uninstall. J5, J6 and J7 kill something:
+on compose only, skipped on k3d with that reason (`qa/support/fixtures.ts`; no journey file changed). No helpers that kill or freeze on k3d.
+
+### Decisions
+| | Decided | Why |
+|---|---|---|
+| A. Postgres on k3d | One instance | As the other apps. Production must have a **synchronous** standby, or a failover forgets confirmed payments |
+| B. Pods | One each on k3d; two or more in the production values | Two of anything were never run: DEPLOYMENT.md says so |
+| C. Envoy's limits | No policy of our own | One gateway pod takes 300, Envoy lets 1,024 through. With four pods (1,200) it would matter: noted in `values-production.yaml` |
+| D. Kafka | 4.4.0 through Strimzi, as in compose | Its open bug with transaction markers (KAFKA-20734) can't touch an app without transactions |
+| E. Postgres' memory | 512 MiB, as in compose | No pairs of pods |
+| Tests of two instances, rollouts under load, a stricter `audit()` | Dropped | Resilience tests, outside the scope |
+
+### How it is built
+- **Two charts,** `digital-wallet` (the app) and `digital-wallet-data` (Postgres, Kafka, policies, Secrets). No Valkey: the app has no cache.
+- **Roles as in `postgres/init.sh`:** `wallet_owner` owns the database `wallet`; `wallet` gets `CONNECT` through `permissions.connect`, since CloudNativePG leaves it to the owner only, and its rights on tables from the
+  migrations. `TEMPORARY` is taken from everybody. One `pg_hba` line per database, then `reject`.
+- **Topics** are `KafkaTopic` resources, so `*_CREATE_TOPICS=false`. `k3d.sh down` deletes them before Kafka.
+- **Readiness without the database** (health group `traffic`), every 5 s; `/api/system/health` still shows it.
+- **Grace periods:** gateway 45 s, wallet- and notification-service 40 s, funding-service 60 s (worker 22 s, then requests 25 s, 5 s of `preStop`), stand-in 20 s.
+- **The stand-in is `Recreate`:** a starting copy ends every unfinished run of the crowd.
+- **The route's timeout is 30 s,** above the gateway's 25 s. No retries.
+- **Connections:** per service (pods + 1 + leaving) × pool, and 20: 130 on k3d, 275 of 300 in production. The chart refuses more.
+- **QA:** address, SQL and secrets go through kubectl with `QA_ENV=k3d` (`qa/support/cluster.ts`).
+
+### What came out differently, and what was found
+- **Kafka needs the Kubernetes API.** With its calls closed to itself and DNS, the broker didn't start: Strimzi 1.4's broker reads its certificates from Secrets. Its egress policy allows the API.
+- **`max_connections` in production is 300,** not the 200 first planned: pods that are leaving keep their connections.
+- **Kafka's memory limit is 1 GiB** (compose 768 MiB), as in the other apps on k3d.
+
+### The two risks that were checked
+| | Outcome |
+|---|---|
+| T3. Two roles under the operator: a grant before the role exists, or `wallet` can do more than in compose | The data chart alone, the migrations as `wallet_owner`: all refusals as in compose |
+| T4. Envoy joins two `Idempotency-Key` headers into one valid key | It doesn't: two keys are refused with 400, `a,b` as one key is accepted (`qa/exploratory/keys.mjs`) |

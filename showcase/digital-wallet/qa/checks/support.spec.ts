@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import { by } from "../support/api";
+import { clusterSecret, inPostgres, whereIs } from "../support/cluster";
 import { parseEnv } from "../support/env";
 import { service } from "../support/infra";
 import { freshHandle, Someone } from "../support/people";
@@ -100,6 +101,29 @@ esac
   const called = readFileSync(calls, "utf8");
   expect(called).toContain("exec showcase-digital-wallet-postgres-1 psql -U postgres -d wallet");
   for (const how of ["stop -t 30", "kill", "start"]) expect(called).toContain(`${how} showcase-digital-wallet-wallet-service-1`);
+});
+
+test("kubectl is called with its context and namespace, and each secret is looked up where the chart puts it", () => {
+  const bin = test.info().outputPath("bin");
+  const calls = path.join(bin, "calls.txt");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(path.join(bin, "kubectl"), `#!/bin/sh
+echo "$*" >> '${calls}'
+case "$*" in *pennywell-callers*) ;; *) printf czNjcmV0 ;; esac
+`);
+  chmodSync(path.join(bin, "kubectl"), 0o755);
+  const before = process.env.PATH;
+  process.env.PATH = `${bin}:${before}`;
+  try {
+    expect(clusterSecret("NETWORK_WEBHOOK_SECRET")).toBe("s3cret");
+    expect(clusterSecret("NOBODYS_TOKEN"), "not there").toBeUndefined();
+  } finally {
+    process.env.PATH = before;
+  }
+  const where = "--context k3d-showcase -n showcase-digital-wallet";
+  expect(readFileSync(calls, "utf8").trim().split("\n")).toEqual([`${where} get secret pennywell-network -o jsonpath={.data.NETWORK_WEBHOOK_SECRET}`, `${where} get secret pennywell-callers -o jsonpath={.data.NOBODYS_TOKEN}`]);
+  expect(whereIs("WALLET_OWNER_DB_PASSWORD")).toEqual({ secret: "pennywell-db-wallet-owner", key: "password" });
+  expect(inPostgres("psql").join(" ")).toBe(`${where} exec service/digital-wallet-pg-rw -c postgres -- psql`);
 });
 
 test.describe("the people and the outside world, against the canned answers", () => {

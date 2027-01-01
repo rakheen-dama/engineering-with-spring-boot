@@ -1,0 +1,64 @@
+{{- $root := . }}
+{{- $pg := .Values.postgres }}
+{{- $roles := include "data.roles" . }}
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: {{ $pg.cluster }}
+  labels:
+    {{- include "data.labels" . | nindent 4 }}
+spec:
+  # A laptop. Production needs a standby that has every commit before it is confirmed (DEPLOYMENT.md, "One Postgres").
+  instances: 1
+  # A stop first waits this long for clients to leave by themselves (the default is 3 minutes). Pooled connections
+  # never do, so go on to a fast shutdown, as `docker stop` does locally.
+  smartShutdownTimeout: 1
+  imageName: {{ $pg.image }}
+  storage:
+    size: {{ $pg.storage }}
+  resources:
+    {{- toYaml $pg.resources | nindent 4 }}
+  postgresql:
+    parameters:
+      {{- toYaml $pg.parameters | nindent 6 }}
+    # "No service reads another's database": a role may connect to its own and is rejected everywhere else. These rules come before
+    # CloudNativePG's closing catch-all rule.
+    pg_hba:
+      {{- range $pg.databases }}
+      - host {{ .name }} {{ concat (list .owner) (.users | default list) | join "," }} all scram-sha-256
+      {{- end }}
+      - host all {{ $roles }} all reject
+  managed:
+    roles:
+      {{- range splitList "," $roles }}
+      - name: {{ . }}
+        ensure: present
+        login: true
+        passwordSecret:
+          name: {{ include "data.roleSecret" . }}
+      {{- end }}
+---
+{{- range $pg.databases }}
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: {{ $pg.cluster }}-{{ .name }}
+  labels:
+    {{- include "data.labels" $root | nindent 4 }}
+spec:
+  cluster:
+    name: {{ $pg.cluster }}
+  name: {{ .name }}
+  owner: {{ .owner }}
+  ensure: present
+  permissions:
+    temporary:                           # as init.sh: nobody but the owner makes temporary tables
+      - { name: public, type: revoke }
+    {{- with .users }}
+    connect:                             # CloudNativePG leaves CONNECT to the owner only
+      {{- range . }}
+      - name: {{ . }}
+      {{- end }}
+    {{- end }}
+---
+{{- end }}

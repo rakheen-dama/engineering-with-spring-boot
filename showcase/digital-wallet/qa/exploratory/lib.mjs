@@ -2,18 +2,22 @@
 // Run them from qa/ with the app up: node exploratory/<name>.mjs
 import { execFile, execFileSync } from "node:child_process";
 import { promisify } from "node:util";
-import { BASE_URL } from "../support/env.ts";
+import { inPostgres } from "../support/cluster.ts";
+import { BASE_URL, K3D } from "../support/env.ts";
 
 export const PROJECT = "showcase-digital-wallet";
 const run = promisify(execFile);
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const container = (name) => `${PROJECT}-${name}-1`;
-export const docker = (...args) => run("docker", args, { maxBuffer: 1 << 29 }).then((r) => r.stdout);
+export const docker = async (...args) => {
+  if (K3D) throw new Error(`this script knows compose only: docker ${args.join(" ")}`);
+  return run("docker", args, { maxBuffer: 1 << 29 }).then((r) => r.stdout);
+};
 
 /** Rows as objects, as the database's administrator. */
 export function sql(database, query) {
-  const out = execFileSync("docker", ["exec", container("postgres"), "psql", "-U", "postgres", "-d", database, "-XqAt", "-v", "ON_ERROR_STOP=1",
-    "-c", `SELECT coalesce(json_agg(q), '[]') FROM (${query}) q`], { encoding: "utf8", maxBuffer: 1 << 29 });
+  const psql = ["psql", "-U", "postgres", "-d", database, "-XqAt", "-v", "ON_ERROR_STOP=1", "-c", `SELECT coalesce(json_agg(q), '[]') FROM (${query}) q`];
+  const out = execFileSync(...(K3D ? ["kubectl", inPostgres(...psql)] : ["docker", ["exec", container("postgres"), ...psql]]), { encoding: "utf8", maxBuffer: 1 << 29 });
   return JSON.parse(out);
 }
 
