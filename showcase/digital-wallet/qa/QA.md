@@ -19,7 +19,7 @@ The books after each: nothing out of balance, nothing unexplained.
 
 ### Findings
 
-*All four are corrected in `DEPLOYMENT.md`, and the three that are true there too in `../../scaling-reads/deploy/DEPLOYMENT.md`.*
+*After the review of #94 the runbook closes and stops services with `kubectl scale`: M1's file `closed.yaml` is gone. Opening again with it would have left the gateway at 0 pods even with the right image, because of its HPA (seen with a stand-in Deployment on k3d). All four are corrected in `DEPLOYMENT.md`, and the three that are true there too in `../../scaling-reads/deploy/DEPLOYMENT.md`.*
 
 - **M1 (major). The runbook's "Close Pennywell" puts every service on an image that doesn't exist, and "to open again" leaves the gateway unable to start.** `DEPLOYMENT.md:255`. *Deploy* gives the image's tag with `--set image.tag=<GIT_SHA>`; the
   command to close doesn't, so the tag is the placeholder in `values-production.yaml:28`. Rendered with the values file and `closed.yaml`: `image: …/pennywell/wallet-service:<GIT_SHA>` for all four, which isn't a valid image name. Closing: the gateway goes to 0, the
