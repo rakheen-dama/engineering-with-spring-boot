@@ -249,7 +249,8 @@ contracts (`contractsTest`) and runs the main flow once through everything. The 
 - A desk line that was cut for about three hours at 2,000 loans a second can't be sealed within a minute any more (an estimate; 8.6 s were measured after 30 minutes).
 - A press on *The desks* that is carried out after its 5 s could undo a newer one; the page shows it at its next question.
 - An answer through the gateway can take 8 s to its first byte, and more to its last.
-- loan-counter's line names what didn't answer when the outage began. What else goes away before it is over mostly isn't said, and if a shard takes connections but fails at its work, the line has the cause and not the shard. With two copies of loan-counter, one that isn't publishing can say late that an outage is over.
+- loan-counter's line names what didn't answer when the outage began. What else goes away before it is over mostly isn't said, and if a shard takes connections but fails at its work, the line has the cause and not the shard. If counting already waits for a reason of its own,
+  publishing that then fails for another one isn't said either. With two copies of loan-counter, one that isn't publishing can say late or not at all that an outage is over, and then leaves out the next one of the same shard. The board itself always says `stopped`.
 - A Kafka that is there but far too slow isn't one line: loan-counter logs an error for every record that ran out of time (37 in one run).
 - top-titles answers 503 for the first 1 or 2 s after a start, until it is connected to Redis, and logs nothing about it.
 - The desks log that their database isn't answering when only their five connections are all in use, as in the first second of a fresh start.
