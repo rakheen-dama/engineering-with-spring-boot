@@ -16,7 +16,7 @@ See [`catalog.yaml`](catalog.yaml) for status and ports.
 |---|---|---|
 | Webhooks: a delivery system (pilot) | `system-designs/webhooks` | 🟢 done ([app](webhooks/README.md)) |
 | Payment system | `system-designs/payment-system` | 🟢 done ([app](payment-system/README.md)) |
-| Digital wallet | `system-designs/digital-wallet` | 🟡 runs locally ([app](digital-wallet/README.md)); Kubernetes later |
+| Digital wallet | `system-designs/digital-wallet` | 🟢 done ([app](digital-wallet/README.md)) |
 | YouTube: upload, process, stream | `system-designs/youtube` | 🟡 runs locally ([app](youtube/README.md)); Kubernetes later |
 | Top K: what the libraries lend most | `system-designs/top-k` | 🟡 runs locally ([app](top-k/README.md)); Kubernetes later |
 | Strava: record, follow, compare | `system-designs/strava` | 🟢 done ([app](strava/README.md)) |
