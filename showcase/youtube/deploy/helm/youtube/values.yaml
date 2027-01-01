@@ -1,0 +1,200 @@
+# Defaults shared by every environment. ../../values-local.yaml (k3d) and ../../values-production.yaml (documented,
+# never installed) override what differs. The defaults are production's where the two disagree.
+
+environment: production            # SHOWCASE_ENV: the badge in the UI's top bar
+
+image:
+  registry: ""                     # empty: the images imported into k3d (showcase-youtube/<service>)
+  repository: showcase-youtube     # <registry>/<repository>/<service>:<tag>
+  tag: latest
+  pullPolicy: IfNotPresent
+
+# The route from the cluster's Gateway (Gateway API) to the gateway service: the page and /api.
+route:
+  hostname: benchreel.example.com
+  parentRef: { name: showcase, namespace: envoy-gateway-system }
+  requestTimeout: 30s              # longer than the gateway service's own 10 s for a call: its answer comes first
+  # Only with Envoy Gateway: how long it keeps an unused connection to a pod, of the edge too. Must be less than the pod's own (the gateway
+  # 60 s, nginx 65 s), or a request can meet a connection that is just being closed, and Envoy answers it with a bare 503.
+  envoyIdleTimeout: ""
+
+# The two other addresses that a browser uses. Both go into the page's content policy, and the upload's signatures cover the host and
+# port of uploadBaseUrl: it must be exactly what the browser sends.
+uploadBaseUrl: https://s3.us-east-1.amazonaws.com
+watchBaseUrl: https://watch.benchreel.example.com
+
+# The switcher between four people, a stand-in for a sign-in: with it whoever can open the page can act as anyone; without it every call
+# that needs a person is 401.
+demoPeople: false
+apiDocs: false                     # OpenAPI and Swagger UI
+jaegerUrl: ""                      # where the UI's trace links go
+temporalRunsUrl: ""                # and its links to a clip's run
+lessonUrl: https://github.com/rakheen-dama/engineering-with-spring-boot/tree/main/system-designs/youtube
+
+limits:
+  maxFileSize: 5GB
+  maxClipLength: 60m
+  retryPauseMax: 5m                # the longest pause between two tries while something is away
+
+observability:
+  otlpTracesEndpoint: http://otel-collector.observability:4318/v1/traces
+  otlpPort: 4318                   # the endpoint's port: what the NetworkPolicies allow
+  tracingSampling: "0.1"
+  logFormat: ecs                   # JSON lines with the trace id
+
+# Existing Secrets. Locally the youtube-data chart makes them; in production an external secrets manager does.
+#   <prefix>db-videos                 keys username, password
+#   <prefix>cache, storage, callers   keys named after the environment variables (secretEnv below says who reads which)
+secrets:
+  prefix: benchreel-
+
+# video-service's database. Temporal's are its own affair.
+database:
+  host: postgres.example.internal
+  port: 5432                       # also what the NetworkPolicies allow
+  # Appended to the JDBC URL. Over TLS name the CA too: sslmode=verify-full&sslrootcert=/etc/benchreel/db-ca/ca.pem.
+  # sslmode=require encrypts, but takes any server's certificate.
+  jdbcParams: ""
+  # An existing ConfigMap with the CA's certificates (PEM) under the key ca.pem, mounted read-only at /etc/benchreel/db-ca.
+  caConfigMap: ""
+  # The chart refuses to render unless
+  #   (most pods + rollout.maxSurge + as many that are leaving) x databasePool + reservedConnections <= maxConnections
+  # maxConnections states what the server allows; it doesn't set it (DEPLOYMENT.md, "Scaling").
+  maxConnections: 100
+  reservedConnections: 20          # the migrations' own, superuser slots, the operator or provider, monitoring, somebody's psql
+
+cache:
+  host: valkey.example.internal
+  port: 6379
+  tls: false                       # true: the server's certificate and its name are checked
+
+storage:
+  url: http://rustfs:9000          # S3's API, as the services reach it
+  port: 9000                       # what the NetworkPolicies allow
+  bucket: clips
+  region: us-east-1
+
+# The Temporal server with the clips' runs. processing-service can name an address and a namespace, but no certificate and no key.
+temporal:
+  address: temporal-frontend:7233
+  port: 7233
+  namespace: default
+
+# nginx in front of storage, with two public addresses: watching (8080) and the upload door (8081). Where there is a CDN and the storage
+# service takes the uploads itself, there is none. Its rules are ../../../edge's, the files compose runs, and are passed in:
+#   --set-file edge.rules=../edge/default.conf.template --set-file edge.emptyCacheScript=../edge/empty-cache.sh
+edge:
+  enabled: false
+  image: nginx:1.30.9-alpine
+  watchHostname: ""
+  uploadHostname: ""
+  # Only with Envoy Gateway: a viewer's download or a part's upload may take as long as it moves. One that stands still ends after this;
+  # longer than the page's 120 s for an answer.
+  streamIdleTimeout: 150s
+  rules: ""
+  emptyCacheScript: ""
+  # The cache begins empty at every start and is for this pod alone. nginx keeps 512 MB; a burst went to 1,050 MB (../../../qa/QA.md),
+  # and a pod that goes over this is evicted.
+  cacheSize: 2Gi
+  terminationGracePeriodSeconds: 30
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 256Mi }      # as compose: what is being written into the cache counts
+
+rollout:
+  maxSurge: 1                      # extra pods of a service while a new version rolls out
+# A pod that is stopped goes on serving this long before it begins to shut down: the time it takes until every node and the
+# Gateway have stopped sending it requests.
+preStopSeconds: 5
+
+podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile: { type: RuntimeDefault }
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true     # Tomcat's work files, and the native library of Netty, go to the /tmp emptyDir
+  capabilities: { drop: [ALL] }
+
+# One entry per JVM service. All listen on `port`; every actuator is on a port of its own, so no route reaches it.
+#   calls                   the services it calls: the NetworkPolicies of both ends are made from this
+#   database, cache, storage, temporal   what else it uses; databasePool: connections per pod
+#   storageEvents           is told by storage when a file is complete
+#   secretEnv               Secret suffix -> the variables read from it (the keys have the same names)
+#   workFolder              an emptyDir at /work for the files in between, this large at most; a pod that goes over it is evicted
+#   terminationGracePeriodSeconds   preStopSeconds, the service's own shutdown, and some to spare
+#   resources               a CPU request and no CPU limit: a limit of one CPU throttled payment-system's services in up to 26% of
+#                           the periods (its DEPLOYMENT.md)
+#   javaToolOptions         sizes every JVM region, so that Paketo's memory calculator fits the limit (as in compose)
+services:
+  gateway:
+    replicas: 2
+    port: 8080
+    managementPort: 8081
+    calls: [video-service, processing-service]
+    secretEnv:
+      callers: [GATEWAY_TO_VIDEO_TOKEN, GATEWAY_TO_PROCESSING_TOKEN]
+    autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 4, cpu: 70, calmSeconds: 300 }
+    terminationGracePeriodSeconds: 40   # 5 + 26
+    resources:
+      requests: { cpu: 250m, memory: 512Mi }
+      limits: { memory: 512Mi }
+    javaToolOptions: -Xmx192m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=48m -Xss512k
+  video-service:
+    replicas: 2
+    port: 8080
+    managementPort: 8081
+    calls: []
+    database: videos
+    databaseUser: videos
+    databasePool: 10
+    cache: true
+    storage: true
+    secretEnv:
+      cache: [REDIS_PASSWORD]
+      storage: [VIDEO_STORAGE_SECRET]
+      callers: [EDGE_SECRET, GATEWAY_TO_VIDEO_TOKEN, PROCESSING_TO_VIDEO_TOKEN]
+    autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 4, cpu: 70, calmSeconds: 300 }
+    terminationGracePeriodSeconds: 45   # 5 + its jobs 10 + requests 10 + the last positions 5 + a call to storage 5
+    resources:
+      requests: { cpu: 250m, memory: 512Mi }
+      limits: { memory: 512Mi }
+    javaToolOptions: -Xmx224m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=48m -Xss512k
+  processing-service:
+    replicas: 2
+    port: 8080
+    managementPort: 8081
+    runAsUser: 1001                # its image names its user, and Kubernetes wants the number
+    calls: [video-service]
+    storage: true
+    temporal: true
+    storageEvents: true
+    secretEnv:
+      storage: [PROCESSING_STORAGE_SECRET]
+      callers: [GATEWAY_TO_PROCESSING_TOKEN, PROCESSING_TO_VIDEO_TOKEN, STORAGE_EVENTS_TOKEN]
+    # A slot is one ffmpeg with one thread, so full slots are full CPUs. Calm for 10 min first: every pod that goes has up to three pieces
+    # done again, and a long cut from its beginning.
+    transcodeSlots: 3
+    autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 10, cpu: 70, calmSeconds: 600 }
+    terminationGracePeriodSeconds: 40   # 5 + requests 20 + its workers 10. ffmpeg isn't waited for: the piece goes to another pod
+    workFolder: 50Gi               # three files of 5 GB, each with what is cut from it (an estimate: 33)
+    # Three ffmpeg may have 477 MiB each, and the JVM takes about 450. Kubernetes ends the whole container when ANY process in it goes over
+    # the limit, where Compose ends ffmpeg alone: so the limit is where they can't get together. Compose: 1536m.
+    resources:
+      requests: { cpu: "3", memory: 2304Mi }
+      limits: { memory: 2304Mi }
+    javaToolOptions: -Xmx256m -XX:MaxMetaspaceSize=128m -XX:ReservedCodeCacheSize=48m -Xss512k
+
+networkPolicy:
+  enabled: true
+  # Where the Gateway's proxy runs: the only source allowed to call the gateway service and the edge from outside the namespace.
+  gatewayNamespace: envoy-gateway-system
+  # Peers of the data stores, Temporal and the trace collector (NetworkPolicyPeer lists). An empty list that is needed stops the
+  # rendering: Kubernetes would read it as "anywhere".
+  postgres: []
+  cache: []
+  storage: []
+  temporal: []
+  storageEvents: []                # who tells processing-service that a file is complete
+  metrics: []                      # who may scrape the actuators; empty: nobody
+  otlp:
+    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: observability } }

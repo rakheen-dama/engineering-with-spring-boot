@@ -1,0 +1,91 @@
+{{- /*
+Who may open a connection to a data store: the pods that need it, and the store's operator. The app chart's policies say the same
+from the caller's side; these also hold for pods that have no policy of their own. Who may call Temporal is in
+showcase/k3d/temporal-values.yaml. The stores themselves call nobody, with two exceptions: CloudNativePG's instance manager, in Postgres'
+pod, needs the Kubernetes API (which it finds by address, without DNS); and the event relay, in storage's pod, calls processing-service.
+*/ -}}
+{{- $root := . }}
+{{- range $cluster, $c := .Values.postgres.clusters }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $cluster }}
+  labels:
+    {{- include "data.labels" $root | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { cnpg.io/cluster: {{ $cluster }} }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        {{- if $c.temporal }}
+        - podSelector:                   # the Temporal server's four, and the Job that makes its tables
+            matchLabels: { app.kubernetes.io/name: temporal, app.kubernetes.io/instance: temporal }
+            matchExpressions: [{ key: app.kubernetes.io/component, operator: In, values: [frontend, history, matching, worker, database] }]
+        {{- else }}
+        {{- include "data.clients" $c.clients | nindent 8 }}
+        {{- end }}
+      ports: [{ port: 5432 }]
+    - from:                              # CloudNativePG: the instance manager's status, and SQL
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: cnpg-system } }
+      ports: [{ port: 8000 }, { port: 5432 }]
+  egress:
+    - to:
+        {{- range $root.Values.apiServer.cidrs }}
+        - ipBlock: { cidr: {{ . }} }
+        {{- else }}{{ fail "apiServer.cidrs is empty, which would allow every destination" }}
+        {{- end }}
+      ports: [{ port: {{ $root.Values.apiServer.port }} }]
+---
+{{- end }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Values.valkey.release }}
+  labels:
+    {{- include "data.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: valkey, app.kubernetes.io/instance: {{ .Values.valkey.release }} }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        {{- include "data.clients" .Values.valkey.clients | nindent 8 }}
+      ports: [{ port: 6379 }]
+  egress: []
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: rustfs
+  labels:
+    {{- include "data.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: rustfs }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        {{- include "data.clients" .Values.storage.clients | nindent 8 }}
+      ports: [{ port: 9000 }]
+  egress:
+    {{- include "data.dns" . | nindent 4 }}
+    - to:                                # the relay's
+        {{- include "data.clients" (list .Values.storage.relay.target) | nindent 8 }}
+      ports: [{ port: {{ .Values.storage.relay.targetPort }} }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: storage-setup
+  labels:
+    {{- include "data.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: storage-setup }
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    {{- include "data.dns" . | nindent 4 }}
+    - to: [{ podSelector: { matchLabels: { app.kubernetes.io/name: rustfs } } }]
+      ports: [{ port: 9000 }]

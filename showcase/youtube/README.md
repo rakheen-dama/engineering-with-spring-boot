@@ -43,7 +43,8 @@ the trail under it shows where. Stop somewhere, open a second browser as Ines, a
 a video of your own, and watch the piece map fill. Close the tab in the middle of an upload, come back and choose the same file: only the
 rest is sent. *Behind the scenes* at the bottom shows the API calls, their traces, and what the backend did.
 
-**Kubernetes** (Helm charts, `DEPLOYMENT.md`, the cost estimate) comes in a later pass.
+**On Kubernetes:** `deploy/k3d.sh up` installs it on the local k3d cluster, at http://youtube.localhost:38080, with one pod of each service and Temporal from its own chart
+(http://temporal.localhost:38080). [`deploy/DEPLOYMENT.md`](deploy/DEPLOYMENT.md) has the charts, what was and wasn't tried there, the production plan (never installed; S3 and a CDN in place of storage and the edge), a runbook and a cost estimate.
 
 ## Architecture
 
@@ -247,7 +248,7 @@ everything. The user journeys are Playwright specs in [`qa/`](qa/README.md), fro
 - When something on our side goes wrong, or storage is away, a clip is tried again for 24 hours before anybody is told. Until then My bench says
   what it's waiting for, and nobody is alerted.
 - ffmpeg runs in the service's own container. Somebody who broke out of ffmpeg could reach storage, Temporal and video-service. A sandbox
-  or a small virtual machine per file belongs to the second pass.
+  or a small virtual machine per file is still missing.
 - A maker with a very large file can make others wait: clips share three slots. Each clip has at most 12 pieces in the queue, so they take turns.
 - AVI, MPEG-TS, fragmented MP4 and browser recordings don't say how long they should be. One that was cut off is published as a shorter clip, without a word.
 - Three files at once that are made to need much memory bring processing-service close to its limit: 1,480 of 1,536 MiB, with nothing killed.

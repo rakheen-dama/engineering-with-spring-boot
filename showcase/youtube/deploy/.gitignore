@@ -1,0 +1,3 @@
+# the Valkey chart that k3d.sh, or you by hand, downloads
+.charts/
+*.tgz

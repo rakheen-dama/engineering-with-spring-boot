@@ -1,0 +1,97 @@
+# The edge: nginx in front of storage (edge-config.yaml), with two addresses: watching, and the upload door.
+{{- with .Values.edge }}
+{{- if .enabled }}
+{{- $labels := include "bench.selector" (dict "root" $ "name" "edge") }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: edge
+  labels:
+    {{- include "bench.labels" $ | nindent 4 }}
+spec:
+  selector:
+    {{- $labels | nindent 4 }}
+  ports:
+    - { name: watching, port: 8080, targetPort: watching }
+    - { name: upload-door, port: 8081, targetPort: upload-door }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: edge
+  labels:
+    {{- include "bench.labels" $ | nindent 4 }}
+    {{- $labels | nindent 4 }}
+spec:
+  replicas: 1                            # each has a cache of its own: a second one would ask storage for everything once more
+  revisionHistoryLimit: 3
+  strategy:
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+  selector:
+    matchLabels:
+      {{- $labels | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "bench.labels" $ | nindent 8 }}
+        {{- $labels | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/edge-config.yaml") $ | sha256sum }}
+    spec:
+      serviceAccountName: youtube
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: {{ .terminationGracePeriodSeconds }}
+      securityContext:
+        {{- toYaml $.Values.podSecurityContext | nindent 8 }}
+        runAsUser: 101                   # the image's user nginx
+        runAsGroup: 101
+        fsGroup: 101
+      containers:
+        - name: edge
+          image: {{ .image }}
+          ports:
+            - { name: watching, containerPort: 8080 }
+            - { name: upload-door, containerPort: 8081 }
+            - { name: probes, containerPort: 8082 }
+          env:
+            - { name: NGINX_ENVSUBST_FILTER, value: "^EDGE_" }
+            - name: EDGE_SECRET          # signs the watching addresses
+              valueFrom: { secretKeyRef: { name: {{ $.Values.secrets.prefix }}callers, key: EDGE_SECRET } }
+            - name: EDGE_STORAGE_SECRET  # shows storage that it is the edge asking
+              valueFrom: { secretKeyRef: { name: {{ $.Values.secrets.prefix }}storage, key: EDGE_STORAGE_SECRET } }
+          {{- if $.Values.preStopSeconds }}
+          lifecycle:
+            preStop: { sleep: { seconds: {{ $.Values.preStopSeconds }} } }     # then SIGQUIT: what is under way is finished
+          {{- end }}
+          startupProbe:
+            httpGet: { path: /, port: probes }
+            periodSeconds: 1
+            failureThreshold: 30
+          livenessProbe:
+            httpGet: { path: /, port: probes }
+            periodSeconds: 10
+            timeoutSeconds: 3
+          readinessProbe:                # not storage: what is in the cache plays without it
+            httpGet: { path: /, port: probes }
+            periodSeconds: 5
+            timeoutSeconds: 3
+          resources:
+            {{- toYaml .resources | nindent 12 }}
+          securityContext:
+            {{- toYaml $.Values.containerSecurityContext | nindent 12 }}
+          volumeMounts:
+            - { name: config, mountPath: /etc/nginx/nginx.conf, subPath: nginx.conf }
+            - { name: config, mountPath: /etc/nginx/templates/default.conf.template, subPath: default.conf.template }
+            - { name: config, mountPath: /docker-entrypoint.d/05-empty-cache.sh, subPath: 05-empty-cache.sh }
+            - { name: rendered, mountPath: /etc/nginx/conf.d }
+            - { name: cache, mountPath: /var/cache/nginx }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: config, configMap: { name: edge, defaultMode: 0555 } }     # the image runs only scripts that may be executed
+        - { name: rendered, emptyDir: { medium: Memory, sizeLimit: 1Mi } }   # the rules with both secrets filled in: never on a disk
+        - { name: cache, emptyDir: { sizeLimit: {{ .cacheSize }} } }
+        - { name: tmp, emptyDir: {} }
+---
+{{- end }}
+{{- end }}

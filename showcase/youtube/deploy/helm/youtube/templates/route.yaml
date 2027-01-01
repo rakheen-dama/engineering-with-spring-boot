@@ -1,0 +1,78 @@
+# The public entry points. The cluster's Gateway sends the page's host to the gateway service, and, where the edge is installed, the two
+# other hosts to it, whole: the edge's own rules decide what they answer. Nothing else is routed; every actuator stays on a management
+# port, which no route reaches. No retries: the page and the player repeat by themselves, and a `busy` is an answer.
+{{- $root := . }}
+{{- $v := .Values }}
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: youtube
+  labels:
+    {{- include "bench.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    - name: {{ $v.route.parentRef.name }}
+      namespace: {{ $v.route.parentRef.namespace }}
+  hostnames: [{{ $v.route.hostname | quote }}]
+  rules:
+    - backendRefs:
+        - name: gateway
+          port: {{ $v.services.gateway.port }}
+      timeouts:
+        request: {{ $v.route.requestTimeout }}
+{{- with $v.route.envoyIdleTimeout }}
+---
+# Envoy keeps an idle connection for an hour unless it is told otherwise; the gateway closes it after a minute.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: youtube
+  labels:
+    {{- include "bench.labels" $root | nindent 4 }}
+spec:
+  targetRefs:
+    - { group: gateway.networking.k8s.io, kind: HTTPRoute, name: youtube }
+  timeout:
+    http:
+      connectionIdleTimeout: {{ . }}
+{{- end }}
+{{- if $v.edge.enabled }}
+{{- range $name, $to := dict "youtube-watch" (dict "host" $v.edge.watchHostname "port" 8080) "youtube-upload" (dict "host" $v.edge.uploadHostname "port" 8081) }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "bench.labels" $root | nindent 4 }}
+spec:
+  parentRefs:
+    - name: {{ $v.route.parentRef.name }}
+      namespace: {{ $v.route.parentRef.namespace }}
+  hostnames: [{{ required "edge.watchHostname and edge.uploadHostname are required with the edge" $to.host | quote }}]
+  rules:
+    - backendRefs:
+        - name: edge
+          port: {{ $to.port }}
+{{- end }}
+{{- with $v.route.envoyIdleTimeout }}
+---
+# No limit on the whole request (Envoy's own is 15 s, which a large piece on a slow connection needs and more), only on standing still.
+# Not said in the routes: a `request: 0s` there would switch the limit on standing still off as well.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: youtube-edge
+  labels:
+    {{- include "bench.labels" $root | nindent 4 }}
+spec:
+  targetRefs:
+    - { group: gateway.networking.k8s.io, kind: HTTPRoute, name: youtube-watch }
+    - { group: gateway.networking.k8s.io, kind: HTTPRoute, name: youtube-upload }
+  timeout:
+    http:
+      requestTimeout: 0s
+      streamIdleTimeout: {{ $v.edge.streamIdleTimeout }}
+      connectionIdleTimeout: {{ . }}
+{{- end }}
+{{- end }}

@@ -1,0 +1,32 @@
+# The cache on k3d: the official Valkey chart (valkey-io/valkey-helm), installed by k3d.sh as the release `valkey` from a pinned
+# archive. Compose runs Redis 8.12.1 with the same settings; video-service uses nothing that only Redis has (hashes, one sorted set,
+# keys with a lifetime, Lua). Local only: in production this is a managed Valkey.
+image:
+  tag: 9.2.2-alpine3.25                # checked 2026-12-20
+
+fullnameOverride: valkey               # the Service's name
+
+# Clip details, refilled from Postgres, and positions, which Postgres gets every 5 s. volatile-lru: when memory runs short only keys with
+# a lifetime go, which is what Postgres has too. Nothing is kept on disk: a cache that is lost costs the positions of the last 5 s.
+extraConfig: |
+  maxmemory 48mb
+  maxmemory-policy volatile-lru
+  save ""
+  appendonly no
+
+deploymentStrategy: Recreate           # never two at once: each would have its own positions
+
+# One user, as in compose: the app sends a password and no name.
+auth:
+  enabled: true
+  usersExistingSecret: benchreel-cache # youtube-data makes it
+  aclUsers:
+    default: { permissions: "~* &* +@all", passwordKey: REDIS_PASSWORD }
+
+# The chart looks every 10 s: a cache that came back would be in its Service only after that.
+startupProbe: { periodSeconds: 1, failureThreshold: 30 }
+readinessProbe: { periodSeconds: 2 }
+
+resources:
+  requests: { cpu: 25m, memory: 32Mi }
+  limits: { memory: 128Mi }            # compose: 96m

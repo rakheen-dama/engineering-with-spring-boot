@@ -1,0 +1,98 @@
+# The youtube chart in production. DOCUMENTATION ONLY: never installed from this repository (showcase/CLAUDE.md).
+#
+# NOT DEPLOYABLE AS IS. DEPLOYMENT.md, "Before production", says why: there is no sign-in (with these values every call that needs
+# a person is 401), and the CDN's function and the event Lambda are sketches that nobody has run.
+# Placeholders are <ANGLE_BRACKETED>, or example.com / example CIDRs where the field must be valid to render.
+#
+#   helm upgrade --install youtube helm/youtube -n benchreel -f values-production.yaml --set image.tag=<GIT_SHA> --wait
+#
+# What differs from values-local.yaml:
+#   - Amazon S3 takes the uploads itself and keeps the files, CloudFront is what people watch from: no edge;
+#   - S3's events come through SQS and a small Lambda, which takes the relay's place;
+#   - managed Postgres (Amazon RDS for PostgreSQL 18, Multi-AZ, TLS) and a managed cache (ElastiCache for Valkey with a replica, TLS);
+#   - Temporal with its own chart and its own Postgres, in a namespace of its own (DEPLOYMENT.md, "Temporal");
+#   - credentials from an external secrets manager (External Secrets Operator syncing AWS Secrets Manager into the Secrets named in
+#     values.yaml), never from a chart;
+#   - no switcher, no API docs; at least two pods of each service and HPAs, transcoding on nodes of its own, traces sampled at 10%.
+
+environment: production
+
+image:
+  registry: <ACCOUNT>.dkr.ecr.<REGION>.amazonaws.com
+  repository: benchreel
+  tag: <GIT_SHA>                       # immutable tags in production; never latest
+  pullPolicy: IfNotPresent
+
+route:
+  hostname: benchreel.example.com      # placeholder
+  # The platform team's Gateway (TLS terminates there). If it is Envoy Gateway: set envoyIdleTimeout to 30s.
+  parentRef: { name: public, namespace: gateway-system }
+
+# The signatures cover this host: exactly as the browser sends it. The bucket is in the path.
+uploadBaseUrl: https://s3.<REGION>.amazonaws.com
+watchBaseUrl: https://watch.benchreel.example.com    # CloudFront (DEPLOYMENT.md, "The CDN")
+edge:
+  enabled: false
+
+demoPeople: false
+apiDocs: false
+jaegerUrl: https://tracing.example.com # placeholder: the team's trace viewer
+temporalRunsUrl: https://temporal.example.com/namespaces/benchreel/workflows    # placeholder: behind the team's sign-in
+
+limits:
+  maxFileSize: 5GB
+  maxClipLength: 60m
+  retryPauseMax: 5m
+
+observability:
+  otlpTracesEndpoint: http://otel-collector.observability:4318/v1/traces
+  tracingSampling: "0.1"
+
+database:
+  host: <BENCHREEL_DB>.<ID>.<REGION>.rds.amazonaws.com
+  # RDS enforces TLS (rds.force_ssl, on by default from PostgreSQL 15); the certificate and its name are checked here. The
+  # ConfigMap holds Amazon's public bundle (DEPLOYMENT.md, "Before the first install").
+  jdbcParams: sslmode=verify-full&sslrootcert=/etc/benchreel/db-ca/ca.pem
+  caConfigMap: benchreel-db-ca
+  # The parameter group's max_connections. Needed: (4 + 1 + 4) x 10 + 20 = 110
+  maxConnections: 200
+
+cache:
+  host: <PRIMARY_ENDPOINT>.<REGION>.cache.amazonaws.com
+  port: 6379
+  tls: true                            # Spring's own setting; not tried with this client
+
+storage:
+  # Through an interface endpoint in the VPC: processing-service has no other way out (networkPolicy.storage).
+  url: https://bucket.<VPC_ENDPOINT>.s3.<REGION>.vpce.amazonaws.com
+  port: 443
+  bucket: <BUCKET>
+  region: <REGION>
+
+temporal:
+  address: temporal-frontend.temporal:7233
+  port: 7233
+  namespace: benchreel
+
+services:
+  processing-service:
+    # Nodes of its own: ffmpeg opens strangers' files, and takes every CPU it is given.
+    nodeSelector: { benchreel.example.com/role: transcoding }
+    tolerations:
+      - { key: benchreel.example.com/role, value: transcoding, effect: NoSchedule }
+
+networkPolicy:
+  gatewayNamespace: gateway-system
+  postgres:
+    - ipBlock: { cidr: 10.20.32.0/23 }       # placeholder: the database's subnets
+  cache:
+    - ipBlock: { cidr: 10.20.48.0/23 }       # placeholder: the cache's subnets
+  storage:
+    - ipBlock: { cidr: 10.20.56.0/24 }       # placeholder: the subnets of S3's interface endpoint
+  storageEvents:
+    - ipBlock: { cidr: 10.20.57.0/24 }       # placeholder: the event Lambda's subnets
+  temporal:
+    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: temporal } }
+      podSelector: { matchLabels: { app.kubernetes.io/name: temporal, app.kubernetes.io/component: frontend } }
+  metrics:
+    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }   # placeholder: Prometheus

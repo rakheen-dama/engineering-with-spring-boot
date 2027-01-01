@@ -15,7 +15,8 @@ npx playwright test j4                           # one; J3 to J7 first upload cl
 - **One at a time, no retries.** They share the app, and J4 to J7 stop or kill Redis, processing-service and storage.
 - Reports, with a video and a last picture of every browser, are in `reports/<date>-<env>/` (`QA_RUN` names another one). Traces of failed runs hold
   signed addresses: don't pass them on.
-- Compose only (`QA_ENV=local`): `support/stack.ts` looks into the containers with `docker exec`.
+- **On the k3d cluster** (`../deploy/k3d.sh up`): `QA_ENV=k3d npx playwright test` runs J1, J2, J3 and J8. J4 to J7 stop or kill something and are skipped, with the reason in the report: that is tried on
+  compose only. `kubectl` is needed too. `exploratory/k3d-network-policy.sh` tries who reaches whom there. The other scripts below know compose only.
 
 ## What they leave behind
 
@@ -32,7 +33,7 @@ clip down: roughly 400 MB in storage for a full run (estimated from the files' s
 | `support/fixtures.ts` | `journey`: the four people, devices (each a Chrome of its own), breaking things, putting them back, clip A |
 | `support/watching.ts` | the video element: events written down from before the page's first script, stalls, buffer, sound, black bars |
 | `support/traffic.ts` | what a page asked the edge and the upload door, by Chrome's own clock, and the bandwidth limit |
-| `support/stack.ts` | from outside: the logs of the edge and the relay, storage, its events, Temporal, the database, the 401 counter |
+| `support/stack.ts`, `cluster.ts` | from outside: the logs of the edge and the relay, storage, its events, Temporal, the database, the 401 counter; with docker, and on k3d with kubectl |
 | `support/files.ts` | the test files, made by ffmpeg once, kept in `files/` (git-ignored, about 230 MB) and checked at every use |
 | `support/api.ts`, `infra.ts`, `wait.ts`, `ready.ts`, `env.ts` | the API as a person; stop, kill, start; deadlines; is the app there; addresses |
 | `support/capture.sh` | every container's log and memory, for the observer: `APP_ID=youtube support/capture.sh start\|stop <report-dir>` |

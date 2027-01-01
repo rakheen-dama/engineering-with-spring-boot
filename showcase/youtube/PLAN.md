@@ -571,3 +571,46 @@ Risk checks 1 to 4 passed (`docs-media.md`, `qa/exploratory/storage.mjs`), so sc
 | J1.3 | any character of the token | the first | nginx ignores 4 bits of the last one |
 | J5.3 | 10 s, start not stated | 10 s from the last event, sent once the run is gone | Temporal took 3 to 53 s to delete a run |
 | J8.1 | a "picture" of 4000×3000; a reason each | a video; the text and the playlist share a reason | a JPEG isn't a video at all, and to ffmpeg the playlist isn't one either |
+
+## Kubernetes (second pass)
+
+Planned, built and installed on 2027-01-01. [`deploy/DEPLOYMENT.md`](deploy/DEPLOYMENT.md) is the guide; this is what was decided, and why.
+
+**Scope.** The user, 2027-01-01: on k3d it is enough to show that the app can be deployed. So there: a fresh install with one pod of each, the journeys that break nothing (J1, J2, J3, J8), a check of the network policies and of the logs,
+one upgrade and rollback, each store's pod replaced once in the ordinary way, a clean uninstall. Kills and outages (J4 to J7), pairs, hungry files and a full cache stay on Compose. Dropped from the first plan with that: freeze and kill
+helpers, rollouts under load, and a judge made from makers' and viewers' own records.
+
+| Need | On k3d | Why |
+|---|---|---|
+| Postgres | CloudNativePG, **two** single instances: `youtube-pg` (`videos`) and `temporal-pg` | Compose promises that transcoding goes on while Postgres is away. With Temporal's tables in the same server it wouldn't. About 190 MiB |
+| Cache | The official Valkey chart, 48 MB, `volatile-lru`, nothing on disk | The scripts use nothing that only Redis has |
+| Storage | RustFS 1.0.7 as strava runs it, with its events and a Job that runs Compose's `setup.sh` | The same file for both |
+| Temporal | uber's recipe (`showcase/k3d/temporal.sh`), namespace `default` | The contracts and QA's commands call it `default`, as the development server does |
+| CDN, upload door | The edge, one pod, with Compose's rules | The chart has its own `nginx.conf` for what differs: no root, a read-only disk, a port for the probes |
+
+**Decisions**
+- **A. The event relay is a sidecar of storage,** not a Deployment. RustFS looks for its target once, at its start, and after a cluster's restart all pods start together. In one pod Kubernetes keeps the order at every start.
+- **B. Temporal has a Postgres of its own.** See the table.
+- **C. The shared proxy doesn't log the two hosts of the edge.** By default Envoy Gateway logs whole addresses, and here they are permissions. A CEL rule in `showcase/k3d/manifests/gateway.yaml` leaves them out; every other app's lines stay. `k3d.sh up`
+  applies that file each time, because a cluster from before doesn't have the rule.
+- **D. One pod of each on k3d.** Production values have two or more, and the edge is always one: each has a cache of its own.
+- **E. processing-service has 2,304 MiB,** not Compose's 1,536. With cgroup v2 Kubernetes ends the whole container when one process goes over the limit, so ffmpeg can't be the one that dies. Such a death isn't among the five after which a clip is refused,
+  so one hungry file could take the service down again and again. 3 × 477 MiB and the JVM stay below the new limit.
+- **F. No product code** for Temporal's pollers, which may pause up to a minute after an outage: nobody waits for that minute here.
+- **G. Two sample clips on k3d,** the short ones. The journeys need none, but an empty shelf shows nothing. `samples.py` takes the address and the way into Postgres from the environment.
+- **H. The CDN's function and the event Lambda are sketches** in the guide, marked "not tried".
+
+**Details worth keeping**
+- **Three names, not one with paths.** The page's policy, the door's rules and QA's traffic counts go by origin. An upload's signature covers the host **with its port**, and the Gateway passes it on unchanged.
+- **The edge's routes have no limit on a whole request,** only on standing still (150 s). Envoy's default of 15 s cuts a slow download. It is set in a `BackendTrafficPolicy`: a `0s` in the HTTPRoute would switch the idle limit off as well.
+- **The relay starts before processing-service's Service exists,** and nginx would end if it looked the name up at its start. So it asks the cluster's DNS at run time, as on Compose. The chart takes Compose's file and replaces the address of the DNS server in it.
+- **Checking a slow download needs a large file:** between Envoy and a client on this Mac about 25 MB disappear into buffers. With 30 MB the check passed without the setting, too.
+- **Storage's own pod may not call storage through its Service.** QA's "storage answers inside" is asked from the edge's pod.
+- **ffmpeg's pod** reaches storage, Temporal, video-service, Jaeger and DNS. DNS is the one way out that is left: production needs a DNS firewall.
+- **Readiness without the stores,** so an outage is the app's own answer. processing-service asks for as little CPU as the others on k3d, so that transcoding doesn't go before the page.
+
+**What came out:** `up` from nothing 3 min 11 s to 3 min 26 s (twice; two minutes of it copy images), `down` 14 to 16 s; J1, J2, J3 and J8 in one run of 6.2 min; 166 checks of the policies, none wrong; no secret, token or usable signature in any log; upgrade and rollback
+about half a minute each; after storage's and Postgres' pods were replaced an old clip played whole from storage and a new one was ready in 7 s; 1.9 GiB in use at most. No product code was changed.
+
+**Not tried:** production values, more than one pod on Kubernetes, failovers, kills and load there. Two copies of video-service have never run anywhere. Production's chart still lacks a way for the Lambda to reach processing-service, the two IAM key ids
+and a `runtimeClassName` for a sandbox.

@@ -1,0 +1,188 @@
+{{- $s := .Values.storage }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: rustfs
+  labels:
+    {{- include "data.labels" . | nindent 4 }}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: { requests: { storage: {{ $s.size }} } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rustfs
+  labels:
+    {{- include "data.labels" . | nindent 4 }}
+spec:
+  selector: { app.kubernetes.io/name: rustfs, app.kubernetes.io/instance: {{ .Release.Name }} }
+  ports:
+    - { name: s3, port: 9000, targetPort: s3 }
+---
+{{- /* compose's file as it is, except for the DNS server: Docker's there, the cluster's here (the image finds it in resolv.conf). */}}
+{{- $relay := required "pass the relay's config: --set-file storage.relayTemplate=../storage-events/nginx.conf.template" $s.relayTemplate }}
+{{- if not (contains "resolver 127.0.0.11 " $relay) }}{{ fail "the relay's config no longer names Docker's DNS server as this chart expects" }}{{ end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: storage-events
+  labels:
+    {{- include "data.labels" . | nindent 4 }}
+data:
+  default.conf.template: |
+    {{- $relay | replace "resolver 127.0.0.11 " "resolver ${NGINX_LOCAL_RESOLVERS} " | nindent 4 }}
+---
+# Object storage (S3's API): the uploaded files, the work files, the published clips. The console is off. Nothing outside the cluster
+# reaches it: files go in through the upload door and out through the edge.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rustfs
+  labels:
+    {{- include "data.labels" . | nindent 4 }}
+    app.kubernetes.io/name: rustfs
+spec:
+  replicas: 1
+  strategy: { type: Recreate }           # one server per volume
+  selector:
+    matchLabels: { app.kubernetes.io/name: rustfs, app.kubernetes.io/instance: {{ .Release.Name }} }
+  template:
+    metadata:
+      labels:
+        {{- include "data.labels" . | nindent 8 }}
+        app.kubernetes.io/name: rustfs
+        app.kubernetes.io/instance: {{ .Release.Name }}
+      annotations:
+        checksum/relay: {{ $relay | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false          # its settings are variables RUSTFS_*, and so are Kubernetes' for a Service of this name
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, seccompProfile: { type: RuntimeDefault } }
+      initContainers:
+        # A sidecar (an init container that stays). RustFS asks for its event target once, when it starts; if nobody answers then, it may
+        # send no events until its next start. So the relay is in storage's own pod: Kubernetes starts storage only when it answers.
+        - name: storage-events
+          image: {{ $s.relay.image }}
+          restartPolicy: Always
+          env:
+            # The whole name: nginx's resolver knows no search domains.
+            - { name: PROCESSING_ADDRESS, value: "{{ $s.relay.target }}.{{ .Release.Namespace }}.svc.cluster.local:{{ $s.relay.targetPort }}" }
+            - { name: NGINX_ENTRYPOINT_LOCAL_RESOLVERS, value: "1" }
+          ports:
+            - { name: relay, containerPort: 8080 }
+          startupProbe:
+            tcpSocket: { port: relay }
+            periodSeconds: 1
+            failureThreshold: 30
+          resources:
+            {{- toYaml $s.relay.resources | nindent 12 }}
+          securityContext:
+            {{- include "data.containerSecurity" . | nindent 12 }}
+          volumeMounts:
+            - { name: relay-config, mountPath: /etc/nginx/templates }
+            - { name: relay-tmp, mountPath: /etc/nginx/conf.d, subPath: conf.d }
+            - { name: relay-tmp, mountPath: /var/cache/nginx, subPath: cache }
+            - { name: relay-tmp, mountPath: /run, subPath: run }
+      containers:
+        - name: rustfs
+          image: {{ $s.image }}
+          env:
+            - { name: RUSTFS_ACCESS_KEY, value: storage-admin }
+            - name: RUSTFS_SECRET_KEY    # only storage-setup uses it
+              valueFrom: { secretKeyRef: { name: benchreel-storage, key: STORAGE_ADMIN_SECRET } }
+            - { name: RUSTFS_CONSOLE_ENABLE, value: "false" }
+            - { name: RUSTFS_OBS_LOG_DIRECTORY, value: "" }   # to the container's log, not a file
+            # Each event is kept on storage's volume until it is answered with a 2xx, and sent again every few seconds.
+            - { name: RUSTFS_NOTIFY_ENABLE, value: "true" }
+            - { name: RUSTFS_NOTIFY_WEBHOOK_ENABLE_PROCESSING, value: "on" }
+            - { name: RUSTFS_NOTIFY_WEBHOOK_ENDPOINT_PROCESSING, value: "http://127.0.0.1:8080/storage-events" }
+            - name: RUSTFS_NOTIFY_WEBHOOK_AUTH_TOKEN_PROCESSING
+              valueFrom: { secretKeyRef: { name: benchreel-callers, key: STORAGE_EVENTS_TOKEN } }
+            - { name: RUSTFS_NOTIFY_WEBHOOK_QUEUE_DIR_PROCESSING, value: /data/.events }
+            - { name: RUSTFS_OUTBOUND_ALLOW_ORIGINS, value: "http://127.0.0.1:8080" }   # webhooks to private addresses are refused otherwise
+          ports:
+            - { name: s3, containerPort: 9000 }
+          readinessProbe:
+            httpGet: { path: /health/ready, port: s3 }
+            periodSeconds: 2
+            timeoutSeconds: 2
+          livenessProbe:
+            tcpSocket: { port: s3 }
+            periodSeconds: 20
+          resources:
+            {{- toYaml $s.resources | nindent 12 }}
+          securityContext:
+            {{- include "data.containerSecurity" . | nindent 12 }}
+          volumeMounts:
+            - { name: data, mountPath: /data }     # exactly where the image declares its VOLUME
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: rustfs }
+        - { name: tmp, emptyDir: {} }
+        - { name: relay-config, configMap: { name: storage-events } }
+        - { name: relay-tmp, emptyDir: {} }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: storage-setup
+  labels:
+    {{- include "data.labels" . | nindent 4 }}
+data:
+  setup.sh: |
+    {{- required "pass the script: --set-file storage.setupScript=../storage-setup/setup.sh" $s.setupScript | nindent 4 }}
+---
+# The bucket, a key for each service, the event rule. Once per install and upgrade: a Job can't be changed, so each revision has its own
+# (and Helm removes the last one).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: storage-setup-{{ .Release.Revision }}
+  labels:
+    {{- include "data.labels" . | nindent 4 }}
+    app.kubernetes.io/name: storage-setup
+spec:
+  backoffLimit: 6
+  template:
+    metadata:
+      labels:
+        {{- include "data.labels" . | nindent 8 }}
+        app.kubernetes.io/name: storage-setup
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: storage-setup
+          image: {{ $s.image }}
+          command: [/bin/sh, -c]
+          args:                          # storage first; every step of the script may run again
+            - |
+              tries=0
+              until curl -fsS -m 2 -o /dev/null "$STORAGE_URL/health/ready"; do
+                tries=$((tries + 1)); [ $tries -lt 90 ] || exit 1; sleep 1
+              done
+              exec sh /setup/setup.sh
+          env:
+            - { name: STORAGE_URL, value: "http://rustfs:9000" }
+            - { name: BUCKET, value: {{ $s.bucket }} }
+            - { name: EVENTS_TARGET_ARN, value: "arn:rustfs:sqs:us-east-1:processing:webhook" }   # named after RUSTFS_NOTIFY_..._PROCESSING
+            {{- range .Values.secrets.storage }}
+            - name: {{ . }}
+              valueFrom: { secretKeyRef: { name: benchreel-storage, key: {{ . }} } }
+            {{- end }}
+          resources:
+            requests: { cpu: 25m, memory: 32Mi }
+            limits: { memory: 64Mi }
+          securityContext:
+            {{- include "data.containerSecurity" . | nindent 12 }}
+          volumeMounts:
+            - { name: setup, mountPath: /setup }
+            - { name: data, mountPath: /data }     # the image declares a volume there
+      volumes:
+        - name: setup
+          configMap: { name: storage-setup }
+        - { name: data, emptyDir: {} }

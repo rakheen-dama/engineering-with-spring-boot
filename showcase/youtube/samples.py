@@ -1,20 +1,23 @@
 #!/usr/bin/env python3
 """Four sample clips for an empty shelf (contracts/README.md, "Sample clips").
 
-run.sh starts this in the background once the app is up. Made with ffmpeg's own test sources, by processing-service's
-image, and uploaded the way the page does it: announced, sent to storage in parts, finished. Nothing is written to this disk.
+run.sh starts this in the background once the app is up; on k3d deploy/k3d.sh does, for the two short ones. Made with ffmpeg's own
+test sources, by processing-service's image, and uploaded the way the page does it: announced, sent to storage in parts, finished.
+Nothing is written to this disk.
 """
 import fcntl
 import hashlib
 import json
+import os
 import subprocess
 import sys
 import urllib.error
 import urllib.request
 
-APP = "http://localhost:31100"
+APP = os.environ.get("SAMPLES_APP", "http://localhost:31100")
 IMAGE = "showcase-youtube/processing-service"
-POSTGRES = "showcase-youtube-postgres-1"
+# What runs a command in Postgres' container. deploy/k3d.sh has kubectl's.
+IN_POSTGRES = os.environ.get("SAMPLES_IN_POSTGRES", "docker exec showcase-youtube-postgres-1").split()
 MIB = 1 << 20
 
 # Who uploads it, title, summary, seconds, ffmpeg's source for the picture, and for the sound. The short ones first.
@@ -41,15 +44,16 @@ def main():
     if rows() != 0:
         print("sample clips: there are clips already")
         return
-    for maker, title, summary, seconds, picture, sound in CLIPS:
+    some = CLIPS[:int(os.environ.get("SAMPLES_COUNT", len(CLIPS)))]
+    for maker, title, summary, seconds, picture, sound in some:
         clip = make(seconds, picture, sound)
         print(f"sample clips: uploading {title} ({len(clip) / 1e6:.1f} MB)", flush=True)
         upload(maker, title, summary, clip)
-    print("sample clips: all four are uploaded", flush=True)
+    print(f"sample clips: all {len(some)} are uploaded", flush=True)
 
 
 def rows():
-    return int(subprocess.run(["docker", "exec", POSTGRES, "psql", "-U", "postgres", "-d", "videos", "-XtAc", "SELECT count(*) FROM clips"],
+    return int(subprocess.run([*IN_POSTGRES, "psql", "-U", "postgres", "-d", "videos", "-XtAc", "SELECT count(*) FROM clips"],
                               check=True, capture_output=True, text=True).stdout)
 
 
