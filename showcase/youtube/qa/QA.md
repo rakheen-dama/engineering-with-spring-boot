@@ -1,5 +1,62 @@
 # QA summary: youtube (Benchreel)
 
+## Run 3: k3d, a review and one run
+
+**Run:** 2027-01-01 (19:05 to 19:33 UTC), the local k3d cluster, commit `c80728b3`, images built before (`up --no-build`). By an agent that built none of it. The scope is the small one for k3d: it deploys, it works, it goes
+away. The report folder `qa/reports/2027-01-01-2115-k3d/` is local and not committed. The laptop was short of memory throughout (about 17.7 of 18.4 GB of swap in use when the journeys began).
+
+**Everything meant for k3d passed. No blocker; 1 major finding, in the production guide; 3 minor ones.** No journey, limit or check was loosened: `journeys/` is unchanged, and `support/` only learned where things are on k3d.
+
+### What ran
+
+| | Result |
+|---|---|
+| `k3d.sh reset`; `down` with nothing there | 7 s; 0 s, exit 0 |
+| `k3d.sh up --no-build` from nothing | 3 min 20 s, every pod ready. temporal-matching restarted once at its start (exit 1), as the guide says |
+| J1, J2, J3, J8 in one run | 4 of 4, 11.0 min; J4 to J7 skipped by decision |
+| J1 | a clip of 12 s ready after 17.1 s; picture 3.3 s after the click (Compose: 0.9 s) |
+| J2 | ready 13.4 s after the last part |
+| J3 | 720p, 480p, 240p, 480p, 720p; never stood still |
+| J8 | refused after 4.2 to 11.2 s, the good one ready after 16.3 s |
+| `exploratory/k3d-network-policy.sh` | 166 checks, 0 failed, 27 s |
+| From ffmpeg's container, by hand | the node (its kubelet, API server and port 80), the Gateway's proxy, 169.254.169.254, 1.1.1.1, 8.8.8.8: all closed |
+| Upgrade that changes the configuration, with the gateway scaled to 0 before | 14 s; the gateway is back, as the guide says for k3d |
+| Rollback | 18 s. After each of the two an old clip of 48 MB played whole and a new one was ready (11.9 and 8.3 s) |
+| `helm lint`, `kubeconform -strict` (1.36) | 22 local, 20 production, 22 data resources, all valid |
+| The page, light and dark | shelf and a playing clip (720p), nothing in the browser's console |
+| `k3d.sh down`, `reset` | 11 s. No pod, volume claim, Secret or release left; the volumes' folders are gone from the node |
+
+- **Storage.** `/data` is the claim's folder (`/proc/self/mountinfo`), exactly where the image declares its volume. After `rollout restart` of storage and of the edge (so with an empty cache) the old clip came whole, 76 files, and the next upload's event was
+  answered 204.
+- **Time limits.** The proxy's own configuration: the edge's two routes have no limit on the request and 150 s on standing still; the page has 30 s; no retries anywhere. One part sent over 45.9 s went in whole. The slow download wasn't repeated.
+- **The proxy's log.** Left out: the two hosts as they are, with a port, in upper and mixed case, with a dot at the end, with spaces or a tab before the name, as an absolute address, over HTTP/2. Logged: every other host, and requests with a broken or missing host. Two odd
+  spellings are logged with their path (`x@watch.…`, `a.watch.…`): they lead nowhere (404), and no browser sends them.
+- **The edge.** User 101, no capabilities, read-only; the rules with both secrets are on a tmpfs of 1 MiB; nginx keeps 512 MB at most, the folder may have 2 GiB.
+- **Logs.** None of the 12 secrets, no watching token, no usable signature, in any pod's log or the proxy's. Storage logged the slow part's address with `X-Amz-Signature=redacted`. No warning from a service of Benchreel. **The services' logs of the journeys themselves are missing:**
+  storage, the edge and the three services were replaced before the logs were saved, so those cover what came after (uploads, a slow and a broken-off one, altered addresses, two browsers). The proxy's log covers the journeys too.
+- **Memory,** highest in the journeys (MiB): processing-service 641, video-service 306, gateway 218, temporal-pg 188, storage 96, youtube-pg 96; 1,788 together at one moment. No container was ended for memory.
+- **Alerts:** each metric, label and bucket they ask for is there in the running app. `promtool` wasn't repeated.
+
+### Findings
+
+*All four are corrected in `DEPLOYMENT.md`.*
+
+- **M1 (major, production guide). Every deploy of processing-service stops halfway, unless something adds nodes, and the guide doesn't say so.** A pod asks for 3 CPUs (`helm/youtube/values.yaml:183`), a rollout starts a third one before it ends an old one (`maxSurge: 1, maxUnavailable: 0`,
+  `templates/deployments.yaml:17`), and there are two transcoding nodes of 4 vCPU (`DEPLOYMENT.md:129`, `:355`), each full with one pod. The third stays `Pending`, and `h upgrade --wait` (`DEPLOYMENT.md:324`) gives up. The HPA's 2 to 10 pods need the same. No file in `deploy/` names a node
+  autoscaler, and EKS has none [unless it is set up](https://docs.aws.amazon.com/eks/latest/userguide/autoscaling.html). Worked out from the values, not run. Smallest fix: name one (Karpenter, Cluster Autoscaler or Auto Mode) in "Before the first install", and give the deploy a `--timeout` that leaves time for a new node.
+- **m1 (minor). "Rotate a password" isn't complete for storage on k3d** (`DEPLOYMENT.md:329`). A new `VIDEO_STORAGE_SECRET` in the Secret, and storage and video-service restarted: every new upload is answered 503 `storage-unavailable` (`SignatureDoesNotMatch` in storage's log). Storage learns its keys from the Job
+  storage-setup only. After `h upgrade youtube-data …` with its two `--set-file` options an upload went through. The same must hold for `PROCESSING_STORAGE_SECRET` and `EDGE_STORAGE_SECRET` (read in `storage-setup/setup.sh`, not tried). Fix: say so in that row.
+- **m2 (minor). "Deploy new workflow code" on k3d opens the gateway again in its step 3** (`DEPLOYMENT.md:325`), while the old processing-service still runs: a clip finished in that moment begins with the old code. "Close" and "Restore Postgres" say this, this row doesn't.
+- **m3 (minor, production guide). The cache's user must be called `default`,** because video-service sends a password and no name (`video-service.yaml:47`), and the chart can't set one. "Before the first install" (`DEPLOYMENT.md:323`) asks only for `volatile-lru`. On ElastiCache that is
+  [a new user with that name and an id of its own](https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Clusters.RBAC.html).
+
+The rest of the runbook was read against the code: the order in "Deploy new workflow code", "Close" and "Restore Postgres" is right, and each says what brings every service back.
+
+### Not tried
+
+Kills, freezes, cut links, pairs, load, a full cache and production values: not on k3d, by decision. `k3d.sh up` over an existing install (read only; the data chart's second run was tried by hand), a build from source, `--replace`, and the restore itself.
+One mistake of the run's own: the first rotated key ended in a newline, so storage-setup refused it; the result above is from the second try.
+
 ## Run 2: local, after the fixes
 
 **Run:** 2026-12-19 (03:42 to 04:23 UTC), local (Docker Compose), commit `91fe242`, three new images, after `run.sh reset`. By an agent that built none of the app and

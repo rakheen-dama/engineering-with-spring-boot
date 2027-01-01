@@ -93,7 +93,8 @@ pod() { kc get pods -l "app.kubernetes.io/name=$1" -o jsonpath='{.items[0].metad
 through() { [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 --resolve "$1:38080:127.0.0.1" "http://$1:38080$2")" = "$3" ]; }
 asked "the API server -> $G:8081" kc get --raw "/api/v1/namespaces/showcase-youtube/pods/$(pod gateway):8081/proxy/actuator/health/liveness"
 asked "the Gateway -> $G:8080" through youtube.localhost /api/meta 200
-asked "the Gateway -> $E:8080" through watch.youtube.localhost /nothing 404          # the edge's own "no" to such an address
+# A well-formed address with a wrong token: 403 is the edge's own "no". (A 404 would also be Envoy's, if the route weren't there.)
+asked "the Gateway -> $E:8080" through watch.youtube.localhost /v/AAAAAAAAAAAAAAAAAAAAAA/9999999999/00000000-0000-0000-0000-000000000000/master.m3u8 403
 asked "the Gateway -> $E:8081" through upload.youtube.localhost /nothing 403
 asked "the Gateway -> $UI" through temporal.localhost /healthz 200
 fail=0 n=0
