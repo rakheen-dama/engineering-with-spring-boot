@@ -3,6 +3,8 @@ package com.engineeringwithspringboot.showcase.paymentsystem.gateway;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.net.URI;
+import java.net.http.HttpRequest;
 import java.security.MessageDigest;
 import java.util.Base64;
 import java.util.List;
@@ -28,6 +30,31 @@ class DashboardFilesTest extends EdgeTest {
                     type -> assertThat(type).startsWith("text/html"));
             assertThat(page.headers().firstValue("Cache-Control")).as(screen).hasValue("no-cache");
         }
+    }
+
+    /**
+     * In the image every file has the same date, whatever the build: a browser that is told "not modified" by it keeps the page of
+     * the build before, even after a reload. What is in the file decides.
+     */
+    @Test
+    void aFileFromAnotherBuildIsNotTakenForThisOne() {
+        for (var file : List.of("/", "/payments", "/assets/test.js")) {
+            var now = get(file);
+            assertThat(now.headers().firstValue("Last-Modified")).as(file).isEmpty();
+            var byDate = send(kept(file).header("If-Modified-Since", "Fri, 01 Jan 2100 00:00:00 GMT"));
+            assertThat(byDate.statusCode()).as(file + ", kept with a date").isEqualTo(200);
+            assertThat(byDate.body()).as(file).isEqualTo(now.body());
+        }
+        for (var file : List.of("/", "/payments")) {
+            var tag = get(file).headers().firstValue("ETag").orElse("none");
+            assertThat(send(kept(file).header("If-None-Match", tag)).statusCode()).as(file + ", kept from this build").isEqualTo(304);
+            var other = send(kept(file).header("If-None-Match", "\"another-build\"").header("If-Modified-Since", "Fri, 01 Jan 2100 00:00:00 GMT"));
+            assertThat(other.statusCode()).as(file + ", kept from another").isEqualTo(200);
+        }
+    }
+
+    private HttpRequest.Builder kept(String file) {
+        return HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + file));
     }
 
     /** Anyone can make up addresses of screens: a cache of them would grow until the heap is full. */

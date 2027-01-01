@@ -31,6 +31,27 @@ class UiFilesTest extends EdgeTest {
         }
     }
 
+    /**
+     * In the image every file has the same date, whatever the build: a browser that is told "not modified" by it keeps the page of
+     * the build before, even after a reload. What is in the file decides.
+     */
+    @Test
+    void aFileFromAnotherBuildIsNotTakenForThisOne() {
+        for (var file : List.of("/", "/upload", "/assets/test.js")) {
+            var now = get(file, null);
+            assertThat(now.headers().firstValue("Last-Modified")).as(file).isEmpty();
+            var byDate = send(request("GET", file, null).header("If-Modified-Since", "Fri, 01 Jan 2100 00:00:00 GMT"));
+            assertThat(byDate.statusCode()).as(file + ", kept with a date").isEqualTo(200);
+            assertThat(byDate.body()).as(file).isEqualTo(now.body());
+        }
+        for (var file : List.of("/", "/upload")) {
+            var tag = get(file, null).headers().firstValue("ETag").orElse("none");
+            assertThat(send(request("GET", file, null).header("If-None-Match", tag)).statusCode()).as(file + ", kept from this build").isEqualTo(304);
+            var other = send(request("GET", file, null).header("If-None-Match", "\"another-build\"").header("If-Modified-Since", "Fri, 01 Jan 2100 00:00:00 GMT"));
+            assertThat(other.statusCode()).as(file + ", kept from another").isEqualTo(200);
+        }
+    }
+
     /** Anyone can make up addresses of screens: a cache of them would grow until the heap is full. */
     @Test
     void addressesOfScreensAreNotRemembered(@Autowired @Qualifier("resourceHandlerMapping") HandlerMapping files) {
