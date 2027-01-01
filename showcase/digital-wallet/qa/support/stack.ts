@@ -1,6 +1,8 @@
 import { spawnSync } from "node:child_process";
+import { inPostgres } from "./cluster.ts";
+import { K3D } from "./env.ts";
 
-// What only the outside can see: the databases, as their administrator. Local (compose) only so far.
+// What only the outside can see: the databases, as their administrator. Through docker on compose, through kubectl on k3d.
 
 export const APP = "digital-wallet";
 export type Database = "wallet" | "funding" | "notification" | "outside";
@@ -8,9 +10,9 @@ export const container = (service: string) => `showcase-${APP}-${service}-1`;
 
 /** In psql. Rows of columns, as text. */
 export function sql(database: Database, query: string): string[][] {
-  if ((process.env.QA_ENV ?? "local") !== "local") throw new Error("support/stack.ts knows compose only (QA_ENV=local)");
-  const args = ["exec", container("postgres"), "psql", "-U", "postgres", "-d", database, "-X", "-q", "-A", "-t", "-F", "\t", "-v", "ON_ERROR_STOP=1", "-c", query];
-  const result = spawnSync("docker", args, { encoding: "utf8", maxBuffer: 1 << 26, timeout: 60_000, stdio: ["ignore", "pipe", "pipe"] });
+  const psql = ["psql", "-U", "postgres", "-d", database, "-X", "-q", "-A", "-t", "-F", "\t", "-v", "ON_ERROR_STOP=1", "-c", query];
+  const [command, args] = K3D ? ["kubectl", inPostgres(...psql)] : ["docker", ["exec", container("postgres"), ...psql]];
+  const result = spawnSync(command, args, { encoding: "utf8", maxBuffer: 1 << 26, timeout: 60_000, stdio: ["ignore", "pipe", "pipe"] });
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error(`psql in ${database}: exit ${result.status}: ${result.stderr.slice(-500)}`);
   return result.stdout.split("\n").filter(Boolean).map((line) => line.split("\t"));

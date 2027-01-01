@@ -43,7 +43,8 @@ shop and start a *Lunch rush* on it: the panel puts what forty customers were to
 finance operator, press *Check now* on Books. *Behind the scenes* at the bottom shows the API calls, their traces, and what
 the backend did.
 
-**Kubernetes** (Helm charts, `DEPLOYMENT.md`, the cost estimate) comes in a later pass.
+**On Kubernetes:** `deploy/k3d.sh up` installs it on the local k3d cluster, at http://digital-wallet.localhost:38080, with one pod of each service.
+[`deploy/DEPLOYMENT.md`](deploy/DEPLOYMENT.md) has the charts, what was and wasn't tried there, the production plan (never installed), a runbook and a cost estimate.
 
 ## Architecture
 

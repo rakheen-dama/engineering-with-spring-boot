@@ -1,0 +1,59 @@
+# Local data stores for the digital-wallet showcase. Needs the operators from showcase/k3d/platform.sh (CloudNativePG, Strimzi).
+# Names here are what the app chart's values-local.yaml points at. clients: the pods that may open a connection (NetworkPolicy).
+
+# Where the Kubernetes API answers: on the node itself, which is what a policy sees behind the Service `kubernetes`. These are the
+# ranges Docker takes its networks from, not the node's one address: that can change when the cluster is started again.
+apiServer: { cidrs: [172.16.0.0/12, 192.168.0.0/16], port: 6443 }
+
+postgres:
+  cluster: digital-wallet-pg           # the Service digital-wallet-pg-rw is every service's address
+  image: ghcr.io/cloudnative-pg/postgresql:18.7-minimal-trixie   # compose: postgres:18.7-alpine
+  # What compose's postgres/init.sh makes. Every role may connect to its own database only; the Secret pennywell-db-<role>, with
+  # dashes, has its password. The wallet has two: wallet_owner owns the tables and runs the migrations; wallet, which the service
+  # works as, owns nothing and gets its rights from the migrations' GRANTs, which name it. So its name is the same everywhere.
+  databases:
+    - { name: wallet, owner: wallet_owner, users: [wallet] }
+    - { name: funding, owner: funding }
+    - { name: notification, owner: notification }
+    - { name: outside, owner: outside }   # the stand-in's
+  clients: [wallet-service, funding-service, notification-service, outside-world]
+  storage: 4Gi
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 512Mi }          # compose: mem_limit 512m
+  # fsync, synchronous_commit and full_page_writes keep Postgres' defaults (on): a confirmed payment stands on them.
+  parameters:
+    shared_buffers: 128MB              # Postgres' default, which compose runs with
+    max_connections: "130"             # compose: 60. What a rollout could need; values-local.yaml states the same number
+    log_lock_waits: "on"
+
+kafka:
+  cluster: digital-wallet              # bootstrap: digital-wallet-kafka-bootstrap:9092
+  version: 4.4.0                       # compose: apache/kafka:4.4.0
+  metadataVersion: 4.4-IV2
+  storage: 2Gi
+  clients: [wallet-service, notification-service]
+  resources:
+    requests: { cpu: 100m, memory: 768Mi }
+    limits: { memory: 1Gi }            # compose: 768m; on k3d the memory-mapped index files count (webhooks' QA, K4)
+  heap: 384m
+  topicOperator:
+    resources:
+      requests: { cpu: 50m, memory: 192Mi }
+      limits: { memory: 384Mi }
+  # What the services declare themselves on compose (off here: *_CREATE_TOPICS=false).
+  topicPartitions: 3
+  topics:
+    - { name: wallet.movements, retentionMs: 604800000 }         # 7 days
+    - { name: wallet.movements.dlt, retentionMs: 2592000000 }    # 30 days
+
+# Secrets pennywell-<name>: random, made once and kept on upgrades. The keys are the environment variables' names.
+secrets:
+  network: [NETWORK_WEBHOOK_SECRET]
+  callers:                             # one token per caller and callee, all different: the services insist on it
+    - GATEWAY_TO_WALLET_TOKEN
+    - GATEWAY_TO_FUNDING_TOKEN
+    - GATEWAY_TO_NOTIFICATION_TOKEN
+    - GATEWAY_TO_OUTSIDE_TOKEN
+    - FUNDING_TO_WALLET_TOKEN
+    - FUNDING_TO_NETWORK_TOKEN

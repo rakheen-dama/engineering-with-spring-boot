@@ -1,0 +1,123 @@
+{{- $root := . }}
+{{- $v := .Values }}
+{{- range $name, $svc := .Values.services }}
+{{- if include "penny.enabled" (dict "root" $root "name" $name) }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "penny.labels" $root | nindent 4 }}
+    {{- include "penny.selector" (dict "root" $root "name" $name) | nindent 4 }}
+spec:
+  {{- if not (and $svc.autoscaling $svc.autoscaling.enabled) }}
+  replicas: {{ $svc.replicas }}
+  {{- end }}
+  revisionHistoryLimit: 3
+  {{- if $svc.standIn }}
+  strategy: { type: Recreate }           # a starting copy ends every run of the crowd that it finds unfinished
+  {{- else }}
+  strategy:                              # one pod more at a time: stated, because the database's connections count on it
+    rollingUpdate: { maxSurge: {{ $v.rollout.maxSurge }}, maxUnavailable: 0 }
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "penny.selector" (dict "root" $root "name" $name) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "penny.labels" $root | nindent 8 }}
+        {{- include "penny.selector" (dict "root" $root "name" $name) | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $root.Template.BasePath "/configmaps.yaml") $root | sha256sum }}
+        prometheus.io/scrape: "true"
+        prometheus.io/path: /actuator/prometheus
+        prometheus.io/port: {{ $svc.managementPort | quote }}
+    spec:
+      serviceAccountName: digital-wallet
+      automountServiceAccountToken: false
+      enableServiceLinks: false          # no variables for every Service: the config is the ConfigMap, and nothing else
+      terminationGracePeriodSeconds: {{ $svc.terminationGracePeriodSeconds }}
+      {{- if gt (int (include "penny.minReplicas" (dict "svc" $svc))) 1 }}
+      # Pods of one service on different nodes and zones where there is room; never a reason not to start one.
+      topologySpreadConstraints:
+        {{- range $key := list "kubernetes.io/hostname" "topology.kubernetes.io/zone" }}
+        - maxSkew: 1
+          topologyKey: {{ $key }}
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "penny.selector" (dict "root" $root "name" $name) | nindent 14 }}
+        {{- end }}
+      {{- end }}
+      {{- if and $svc.callsNetwork (not $v.outsideWorld.enabled) }}
+      # Looks up a host outside the cluster: with Kubernetes' default ndots 5 it is first tried under every search domain.
+      # Names in the cluster (wallet-service, otel-collector.observability) still use the search list.
+      dnsConfig:
+        options:
+          - { name: ndots, value: "2" }
+      {{- end }}
+      securityContext:
+        {{- toYaml $v.podSecurityContext | nindent 8 }}
+      containers:
+        - name: {{ $name }}
+          image: {{ include "penny.image" (dict "root" $root "name" $name) }}
+          imagePullPolicy: {{ $v.image.pullPolicy }}
+          ports:
+            - { name: http, containerPort: {{ $svc.port }} }
+            - { name: management, containerPort: {{ $svc.managementPort }} }
+          envFrom:
+            - configMapRef: { name: {{ $name }} }
+          env:
+            {{- with $svc.database }}
+            - name: {{ upper . }}_DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ $v.secrets.prefix }}db-{{ . }}, key: password } }
+            {{- end }}
+            {{- with $svc.ownerRole }}
+            - name: {{ upper . }}_DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ $v.secrets.prefix }}db-{{ . | replace "_" "-" }}, key: password } }
+            {{- end }}
+            {{- include "penny.secretEnv" (dict "root" $root "from" $svc.secretEnv) | trim | nindent 12 }}
+            {{- if and $svc.standInSecretEnv $v.outsideWorld.enabled }}
+            {{- include "penny.secretEnv" (dict "root" $root "from" $svc.standInSecretEnv) | trim | nindent 12 }}
+            {{- end }}
+            {{- if and $svc.kafka $v.kafka.security.jaasSecret }}
+            - name: SPRING_KAFKA_PROPERTIES_SASL_JAAS_CONFIG
+              valueFrom: { secretKeyRef: { name: {{ $v.kafka.security.jaasSecret }}, key: sasl.jaas.config } }
+            {{- end }}
+          {{- if and $v.preStopSeconds (not $svc.standIn) }}
+          lifecycle:
+            preStop: { sleep: { seconds: {{ $v.preStopSeconds }} } }
+          {{- end }}
+          startupProbe:                  # a JVM start and Flyway take tens of seconds
+            httpGet: { path: /actuator/health/liveness, port: management }
+            periodSeconds: 2
+            timeoutSeconds: 3
+            failureThreshold: 90
+          livenessProbe:
+            httpGet: { path: /actuator/health/liveness, port: management }
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:                # not the database: see configmaps.yaml
+            httpGet: { path: /actuator/health/traffic, port: management }
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            {{- toYaml $svc.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml $v.containerSecurityContext | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            {{- if and $svc.database $v.database.caConfigMap }}
+            - { name: db-ca, mountPath: /etc/pennywell/db-ca, readOnly: true }
+            {{- end }}
+      volumes:
+        - { name: tmp, emptyDir: {} }
+        {{- if and $svc.database $v.database.caConfigMap }}
+        - { name: db-ca, configMap: { name: {{ $v.database.caConfigMap }} } }   # whose certificates the database may show
+        {{- end }}
+---
+{{- end }}
+{{- end }}

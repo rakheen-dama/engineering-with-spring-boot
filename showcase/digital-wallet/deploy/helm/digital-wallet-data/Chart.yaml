@@ -1,0 +1,9 @@
+apiVersion: v2
+name: digital-wallet-data
+description: >-
+  Local data stores for Pennywell (the digital-wallet showcase) on the k3d cluster: a CloudNativePG cluster with a database per
+  service, a single-node Strimzi Kafka (KRaft) with the two topics, the network policies in front of them, and every Secret the
+  app chart reads. Local only: in production these are managed services (the app chart's values-production.yaml).
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

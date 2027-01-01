@@ -1,5 +1,6 @@
 // node exploratory/keys.mjs: idempotency keys across people, kinds and bodies, after refusals and lost answers; and odd requests.
 import http1 from "node:http";
+import { BASE_URL } from "../support/env.ts";
 import { audit, check, finish, http, settled, sql, tally } from "./lib.mjs";
 import { insist, Person, uid } from "./who.mjs";
 
@@ -52,7 +53,7 @@ for (const [what, send] of [["transfer", (x) => ada.pay(ben, 10, x)], ["top-up",
 console.log("\n== requests that aren't as they should be");
 const had = [ada.row().amount, sql("wallet", "SELECT count(*) n FROM movements")[0].n, sql("funding", "SELECT (SELECT count(*) FROM top_ups) + (SELECT count(*) FROM cash_outs) n")[0].n];
 const raw = (path, { key: idem = [uid()], body, as = [ada.userId] }) => new Promise((resolve) => {
-  const r = http1.request("http://localhost:31100" + path, { method: "POST", headers: { "Content-Type": "application/json", "X-Acting-As": as, ...(idem && { "Idempotency-Key": idem }) } }, (a) => { let s = ""; a.on("data", (d) => s += d); a.on("end", () => { let j = null; try { j = JSON.parse(s); } catch { /* */ } resolve({ status: a.statusCode, code: j?.code ?? null, text: s }); }); });
+  const r = http1.request(BASE_URL + path, { method: "POST", headers: { "Content-Type": "application/json", "X-Acting-As": as, ...(idem && { "Idempotency-Key": idem }) } }, (a) => { let s = ""; a.on("data", (d) => s += d); a.on("end", () => { let j = null; try { j = JSON.parse(s); } catch { /* */ } resolve({ status: a.statusCode, code: j?.code ?? null, text: s }); }); });
   r.on("error", (e) => resolve({ status: 0, code: e.code, text: "" })); r.end(body);
 });
 const to = ben.handle, odd = {};

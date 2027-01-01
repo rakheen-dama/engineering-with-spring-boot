@@ -1,0 +1,9 @@
+apiVersion: v2
+name: digital-wallet
+description: >-
+  Pennywell, the digital-wallet showcase: gateway (UI + API), wallet-service, funding-service, notification-service and, for demos,
+  the stand-in for the outside world. Installs no data store: Postgres, Kafka and the trace collector come from values and existing
+  Secrets, so the same chart runs on the local k3d cluster and in production.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

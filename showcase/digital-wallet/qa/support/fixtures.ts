@@ -1,6 +1,6 @@
 import { expect, test as base, type APIRequestContext, type Page } from "@playwright/test";
 import { Api, by } from "./api";
-import { BASE_URL } from "./env";
+import { BASE_URL, K3D } from "./env";
 import { service } from "./infra";
 import { actAs, BooksPage, type Who } from "./page";
 import { Operator, Someone } from "./people";
@@ -80,7 +80,11 @@ export class Journey {
   readonly serverNow = async (): Promise<number> => Date.parse((await new Api(this.request).call("GET", "/api/meta")).headers()["date"]);
 }
 
+/** Journeys that stop or kill a service. They are for compose: on k3d the app only has to show that it deploys and works. */
+const BREAKS_SOMETHING = /^J[567] /;
+
 interface Fixtures {
+  composeOnly: void;
   api: APIRequestContext;
   operator: Operator;
   world: World;
@@ -90,6 +94,10 @@ interface Fixtures {
 }
 
 export const test = base.extend<Fixtures>({
+  composeOnly: [async ({}, use, info) => {
+    info.skip(K3D && BREAKS_SOMETHING.test(info.title), "it stops or kills a service, which is tried on compose only (deploy/DEPLOYMENT.md)");
+    await use();
+  }, { auto: true }],
   api: async ({ playwright }, use) => {
     const request = await playwright.request.newContext({ baseURL: BASE_URL });
     await use(request);

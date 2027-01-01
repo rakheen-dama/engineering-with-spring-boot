@@ -1,0 +1,199 @@
+# Defaults shared by every environment. ../../values-local.yaml (k3d) and ../../values-production.yaml (documented,
+# never installed) override what differs. The defaults are production's where the two disagree.
+
+environment: production            # SHOWCASE_ENV: the badge in the UI's top bar
+
+image:
+  registry: ""                     # empty: the images imported into k3d (showcase-digital-wallet/<service>)
+  repository: showcase-digital-wallet   # <registry>/<repository>/<service>:<tag>
+  tag: latest
+  pullPolicy: IfNotPresent
+
+# The route from the cluster's Gateway (Gateway API) to the gateway service.
+route:
+  hostname: pennywell.example.com
+  parentRef: { name: showcase, namespace: envoy-gateway-system }
+  requestTimeout: 30s              # longer than the gateway service's own 25 s, so that its answer comes first
+
+# A stand-in for a sign-in: with it whoever can open the page can act as anyone; without it every call that needs a person is 401.
+accountSwitcher: false
+apiDocs: false                     # OpenAPI and Swagger UI
+jaegerUrl: ""                      # where the UI's trace links go
+lessonUrl: https://github.com/rakheen-dama/engineering-with-spring-boot/tree/main/system-designs/digital-wallet
+
+observability:
+  otlpTracesEndpoint: http://otel-collector.observability:4318/v1/traces
+  otlpPort: 4318                   # the endpoint's port: what the NetworkPolicies allow
+  tracingSampling: "0.1"
+  logFormat: ecs                   # JSON lines with the trace id
+
+# Existing Secrets. Locally the digital-wallet-data chart makes them; in production an external secrets manager does.
+#   <prefix>db-<role>              key password (wallet, wallet-owner, funding, notification, outside)
+#   <prefix>callers, network       keys named after the environment variables (secretEnv under `services` says who reads which)
+secrets:
+  prefix: pennywell-
+
+# One server with a database per service. Names of databases and roles are fixed: wallet-service's migrations grant to a role that
+# is called `wallet`.
+database:
+  host: postgres.example.internal
+  port: 5432                       # also what the NetworkPolicies allow
+  # Appended to every JDBC URL. Over TLS name the CA too: sslmode=verify-full&sslrootcert=/etc/pennywell/db-ca/ca.pem.
+  # sslmode=require encrypts, but takes any server's certificate.
+  jdbcParams: ""
+  # An existing ConfigMap with the CA's certificates (PEM) under the key ca.pem, mounted read-only at /etc/pennywell/db-ca.
+  caConfigMap: ""
+  # The chart refuses to render unless, over all services with a database,
+  #   sum of (most pods + rollout.maxSurge + as many that are leaving) x databasePool + reservedConnections <= maxConnections
+  # maxConnections states the database's own max_connections; it doesn't set it (DEPLOYMENT.md, "Scaling").
+  maxConnections: 300
+  reservedConnections: 20          # the migrations' own, superuser slots, the operator or provider, monitoring, somebody's psql
+
+kafka:
+  bootstrapServers: kafka.example.internal:9092
+  port: 9092                       # the brokers' port in bootstrapServers: what the NetworkPolicies allow
+  # wallet.movements and wallet.movements.dlt are made outside the app (Strimzi KafkaTopic, Terraform)
+  manageTopics: true
+  replicationFactor: 3             # of the topics, if the services make them
+  # PLAINTEXT on k3d; SASL_SSL with SCRAM on a managed cluster, whose certificate and name the client checks by default.
+  # jaasSecret names an existing Secret whose key sasl.jaas.config holds the SCRAM login line.
+  security:
+    protocol: PLAINTEXT
+    saslMechanism: ""
+    jaasSecret: ""
+
+# The payment network as funding-service reaches it. With outsideWorld.enabled it is the stand-in; without, url is required.
+network:
+  url: ""
+  port: 443
+
+# The stand-in for the outside world (the network, the bank, a crowd): on for the local showcase, never in production. With it the
+# gateway gets its /api/demo routes.
+outsideWorld:
+  enabled: false
+
+# The longest wait between two questions to the network about one top-up or cash-out.
+settleCheckMax: 1h
+
+rollout:
+  maxSurge: 1                      # extra pods of a service while a new version rolls out
+# A pod that is stopped goes on serving this long before it begins to shut down: the time it takes until every node and the
+# Gateway have stopped sending it requests.
+preStopSeconds: 5
+
+podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile: { type: RuntimeDefault }
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true     # Tomcat's work files go to the /tmp emptyDir
+  capabilities: { drop: [ALL] }
+
+# One entry per workload.
+#   port, managementPort    every actuator is on a port of its own, so no route reaches it
+#   calls                   the services it calls: the NetworkPolicies of both ends are made from this. The stand-in drops out
+#                           when it isn't installed
+#   callsNetwork            reaches the payment network, whoever that is
+#   database, databasePool  its database, also the name of its role and, in capitals, of its variables; connections per pod
+#   ownerRole               a second role, which runs the migrations
+#   kafka                   uses Kafka
+#   secretEnv               Secret suffix -> the variables read from it (the keys have the same names)
+#   standInSecretEnv        the same, only with outsideWorld.enabled
+#   terminationGracePeriodSeconds   preStopSeconds, the service's own shutdown, and some to spare
+#   resources               a CPU request and no CPU limit: a limit of one CPU throttled payment-system's services in up to 26% of
+#                           the periods (its DEPLOYMENT.md). Memory is limited, as in compose
+#   javaToolOptions         sizes every JVM region, so that Paketo's memory calculator fits the limit (as in compose)
+services:
+  gateway:
+    replicas: 2
+    port: 8080
+    managementPort: 8081
+    calls: [wallet-service, funding-service, notification-service, outside-world]
+    secretEnv:
+      callers: [GATEWAY_TO_WALLET_TOKEN, GATEWAY_TO_FUNDING_TOKEN, GATEWAY_TO_NOTIFICATION_TOKEN]
+    standInSecretEnv:
+      callers: [GATEWAY_TO_OUTSIDE_TOKEN]
+    # Up to 120 requests of each pod may be at one service, which takes 256 per pod: 4 x 120 fit 2 pods of wallet- and funding-service.
+    autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 4, cpu: 70 }
+    terminationGracePeriodSeconds: 45   # 5 + 26
+    resources:
+      requests: { cpu: 250m, memory: 448Mi }
+      limits: { memory: 448Mi }
+    javaToolOptions: -Xmx192m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=48m -Xss512k
+  wallet-service:
+    replicas: 2
+    port: 8080
+    managementPort: 8081
+    calls: []
+    database: wallet
+    ownerRole: wallet_owner
+    databasePool: 20
+    kafka: true
+    secretEnv:
+      callers: [GATEWAY_TO_WALLET_TOKEN, FUNDING_TO_WALLET_TOKEN]
+    autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 4, cpu: 70 }
+    terminationGracePeriodSeconds: 40   # 5 + 20
+    resources:
+      requests: { cpu: 250m, memory: 512Mi }
+      limits: { memory: 512Mi }
+    javaToolOptions: -Xmx224m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=48m -Xss512k
+  funding-service:
+    replicas: 2                    # no HPA: it waits for the network, which CPU doesn't show
+    port: 8080
+    managementPort: 8081
+    calls: [wallet-service, outside-world]
+    callsNetwork: true
+    database: funding
+    databasePool: 10
+    secretEnv:
+      callers: [GATEWAY_TO_FUNDING_TOKEN, FUNDING_TO_WALLET_TOKEN, FUNDING_TO_NETWORK_TOKEN]
+      network: [NETWORK_WEBHOOK_SECRET]
+    terminationGracePeriodSeconds: 60   # 5 + its worker's 22, and only then 25 for what is being answered
+    resources:
+      requests: { cpu: 250m, memory: 448Mi }
+      limits: { memory: 448Mi }
+    javaToolOptions: -Xmx160m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=40m -Xss512k
+  notification-service:
+    replicas: 2                    # three partitions, three consumers a pod: a third pod would only answer reads
+    port: 8080
+    managementPort: 8081
+    calls: []
+    database: notification
+    databasePool: 5
+    kafka: true
+    secretEnv:
+      callers: [GATEWAY_TO_NOTIFICATION_TOKEN]
+    terminationGracePeriodSeconds: 40   # 5 + 20
+    resources:
+      requests: { cpu: 250m, memory: 384Mi }
+      limits: { memory: 384Mi }
+    javaToolOptions: -Xmx160m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=40m -Xss512k
+  outside-world:
+    standIn: true
+    replicas: 1                    # its crowd is in its memory: a second pod would end the first one's runs
+    port: 8080
+    managementPort: 8081
+    calls: [gateway]
+    database: outside
+    databasePool: 5
+    secretEnv:
+      callers: [FUNDING_TO_NETWORK_TOKEN, GATEWAY_TO_OUTSIDE_TOKEN]
+      network: [NETWORK_WEBHOOK_SECRET]
+    terminationGracePeriodSeconds: 20
+    resources:
+      requests: { cpu: 100m, memory: 384Mi }
+      limits: { memory: 384Mi }
+    javaToolOptions: -Xmx128m -XX:MaxMetaspaceSize=112m -XX:ReservedCodeCacheSize=40m -Xss512k
+
+networkPolicy:
+  enabled: true
+  # Where the Gateway's proxy runs: the only source allowed to call the gateway service from outside the namespace.
+  gatewayNamespace: envoy-gateway-system
+  # Peers of the data stores, the payment network and the trace collector (NetworkPolicyPeer lists). An empty list that is
+  # needed stops the rendering: Kubernetes would read it as "anywhere".
+  postgres: []
+  kafka: []
+  network: []                      # without the stand-in: the real network's addresses
+  metrics: []                      # who may scrape the actuators; empty: nobody
+  otlp:
+    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: observability } }

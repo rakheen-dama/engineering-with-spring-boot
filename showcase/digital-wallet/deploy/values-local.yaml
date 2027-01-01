@@ -1,0 +1,49 @@
+# The digital-wallet chart on the local k3d cluster (showcase/k3d), next to the digital-wallet-data chart. ./k3d.sh up installs
+# both; DEPLOYMENT.md has the commands one by one.
+
+environment: k3d
+
+route:
+  hostname: digital-wallet.localhost   # http://digital-wallet.localhost:38080
+
+accountSwitcher: true
+apiDocs: true
+jaegerUrl: http://jaeger.localhost:38080
+observability:
+  otlpTracesEndpoint: http://jaeger.observability:4318/v1/traces   # showcase/k3d/manifests/jaeger.yaml
+  tracingSampling: "1.0"
+
+database:
+  host: digital-wallet-pg-rw           # the CloudNativePG cluster of the digital-wallet-data chart
+  maxConnections: 130                  # its max_connections: 3 x (20 + 10 + 5) + the stand-in's 5 + 20
+
+kafka:
+  bootstrapServers: digital-wallet-kafka-bootstrap:9092
+  replicationFactor: 1                 # one broker
+
+outsideWorld:
+  enabled: true
+settleCheckMax: 1m                     # as in compose (ACCEPTANCE.md, J4)
+
+# One pod each, no HPA. The limits are compose's.
+services:
+  gateway:
+    replicas: 1
+    autoscaling: { enabled: false }
+    resources: { requests: { cpu: 100m } }
+  wallet-service:
+    replicas: 1
+    autoscaling: { enabled: false }
+    resources: { requests: { cpu: 100m } }
+  funding-service:
+    replicas: 1
+    resources: { requests: { cpu: 100m } }
+  notification-service:
+    replicas: 1
+    resources: { requests: { cpu: 100m } }
+
+networkPolicy:
+  postgres:
+    - podSelector: { matchLabels: { cnpg.io/cluster: digital-wallet-pg } }
+  kafka:
+    - podSelector: { matchLabels: { strimzi.io/cluster: digital-wallet, strimzi.io/component-type: kafka } }
