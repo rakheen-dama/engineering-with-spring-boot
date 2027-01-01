@@ -51,7 +51,7 @@ flowchart LR
 - **The visitors call the app's Service directly,** as in compose. Their crowds don't pass the Gateway; browsers and API calls do.
 - **NetworkPolicies,** for both ends of every call, and closed otherwise: the Gateway reaches the app; the app reaches
   Postgres, the cache and the visitors; the visitors reach the app and neither store; nobody reaches the internet. The data chart adds
-  the same from the stores' side. A list of allowed peers that is needed and empty stops the rendering: Kubernetes would read it as "anywhere".
+  the same from the stores' side: the cache calls nobody, and Postgres' pod only the Kubernetes API, which CloudNativePG's instance manager needs. A list of allowed peers that is needed and empty stops the rendering: Kubernetes would read it as "anywhere".
 - **Probes:** `startupProbe` and `livenessProbe` on `/actuator/health/liveness`, `readinessProbe` on `/actuator/health/traffic`: started,
   and not shutting down. Both stores are left out on purpose. All pods share them, so an outage would take every pod out of the
   Service, and the Gateway would answer 503 for cached pages too. `/actuator/health/readiness` has the database: watch that one.
@@ -79,7 +79,7 @@ hears of. ElastiCache's "durability" might allow a replica one day; nobody has t
 |---|---|---|
 | Cluster | k3d `showcase`, one node, k3s v1.36.8 | Amazon EKS, 3 nodes across 3 AZs |
 | Routing | Envoy Gateway v1.10.1, plain HTTP | The platform team's Gateway (TLS terminates there), `thistlewick.example.com` |
-| PostgreSQL | CloudNativePG 1.31, Postgres 18.7, one instance, `max_connections` 80 | Amazon RDS for PostgreSQL 18, Multi-AZ, TLS, `max_connections` 200 |
+| PostgreSQL | CloudNativePG 1.31, Postgres 18.7, one instance, `max_connections` 100 | Amazon RDS for PostgreSQL 18, Multi-AZ, TLS with its certificate checked, `max_connections` 200 |
 | Cache | Valkey 9.2.2, 64 MB, `allkeys-lru`, nothing on disk | ElastiCache for Valkey, **one node**, `allkeys-lru`, TLS and AUTH, cluster mode off, no snapshots |
 | A page is kept | 60 s | 5 minutes |
 | Secrets | Made once by the data chart, kept on upgrades | AWS Secrets Manager, synced by External Secrets Operator |
@@ -118,8 +118,10 @@ h upgrade --install scaling-reads helm/scaling-reads -f values-local.yaml --wait
 - Installed from an empty namespace in 64, 67 and 70 s (images already built), every pod ready without a restart. `k3d.sh down` takes 8 s and
   leaves no pod or volume, `reset` 15 s. `up` over what a cut-off test left (app and cache scaled to 0, Postgres switched off) brings all of it back.
 - **The acceptance journeys: 8 of 8 in one run** on a fresh install, no retries.
-- **Who reaches whom:** 31 connections tried from inside the pods, from a pod of nobody's and from the operator's namespace
-  (`../qa/exploratory/k3d-network-policy.sh`): the 13 that should open do, the 18 others don't, and every closed address was opened by somebody who may.
+- **Who reaches whom:** 52 connections tried from inside the pods (the stores' too), from a pod of nobody's and from the operator's namespace
+  (`../qa/exploratory/k3d-network-policy.sh`): the 19 that should open do, the 33 others don't, and every closed address was opened by somebody who may.
+  With its calls closed but for the Kubernetes API, Postgres could still be installed from nothing, switched off and on, killed, and its pod deleted (once each): serving again after 15 s at most.
+- **The database's certificate:** with `verify-full` the app connected to the local Postgres when the ConfigMap held its CA, and refused it when it held another one. With `require` it took both.
 - **Two pods** (`k3d-two-pods.mjs`): changes at one and reads at the other, both ways, 80,405 reads; one killed in a stream of 4,000 reads, without an error; a rebuild's holder
   killed, the other answered after 1.0 s. No page older than a confirmed change.
 - **The cache's pod deleted ten times** under changes at two pods: 65,855 reads, none older than a confirmed change.
@@ -146,7 +148,8 @@ the platform.
 - **Odd paths:** Envoy resolves `.` and `..` before the app sees a path, and answers `%00` with its own bare 400. The app refuses these itself on compose. Nothing private can be reached that way.
 - **A crowd on a quiet app** can wait more than 200 ms for the cache, which then counts as away for up to a second. Twice, on a pod that was minutes old, 1,000 people cost
   34 and 43 queries instead of 1; the five crowds right after cost 1 each. With two pods 300 people cost 6 once and 1 twice. Nobody saw an error or an old page. The README has this only for the first second after a start.
-- A store that stands still for 30 s is restarted. Compose leaves it frozen.
+- A Postgres that stands still for 30 s is restarted: frozen for 90 s, it was killed after 37 and served again after 40. Compose leaves it frozen. A frozen cache
+  stays frozen on both (90 s, no restart): its probes run inside its container, and can't start there.
 
 ## Configuration and secrets
 
@@ -162,6 +165,9 @@ says which instance built it.
 Locally the data chart makes them, at random, and keeps them on upgrades. In production External Secrets Operator syncs them from AWS
 Secrets Manager.
 
+In production the app also checks who the database is (`sslmode=verify-full`). The CA's certificates, which are public, are in the ConfigMap that
+`database.caConfigMap` names, under the key `ca.pem`. (`sslmode=require` would encrypt, but take any server's certificate.)
+
 **Don't change without reading:** `cache.ttl` (the chart refuses less than 30 s, as the app does: a mark must outlive every rebuild
 it has to refuse), and the app's `javaToolOptions` (64 MB of direct memory and G1 each closed a finding, `../qa/QA.md`).
 
@@ -174,8 +180,8 @@ it has to refuse), and the app's `javaToolOptions` (64 MB of direct memory and G
 | Cache | Vertical | One node, see above | `evicted_keys`, memory. Pages it drops are made again |
 
 - **The limits are per pod:** 14 reads at the database, 400 requests waiting for it, 512 in all. With the cache away, six pods may have 84 reads at Postgres.
-- **Connections:** (most pods + 1 during a rollout) × 20 + 20 for others: 160 of 200 in production, 80 of 80 here with the two pods QA runs. The chart
-  refuses to render values that could ask for more.
+- **Connections:** (most pods + 1 new + 1 that is leaving) × 20 + 20 for others: 180 of 200 in production, 100 of 100 here with the two pods QA runs. Kubernetes
+  doesn't count a leaving pod any more, but it keeps its connections until it has finished. The chart refuses to render values that could ask for more.
 - **A rush is over before an HPA acts:** scale-up waits for 180 s of sustained load, so that a JVM's start adds no pod. Before a day in the papers, raise `minReplicas`.
 - **Roll out in a quiet hour.** A crowd on a new pod can make it count the cache as away for up to a second ("Differences from compose"). Nobody sees anything wrong.
 - **Rollouts:** one pod more at a time. A stopped pod goes on serving for 5 s (`preStopSeconds`), until nobody sends it requests any more, then has 20 s to finish.
@@ -190,7 +196,7 @@ These are proposals. No target was tested over time.
 
 | SLO | Target (30 days) | Measured from | Alert |
 |---|---|---|---|
-| People are served | 99.9% of requests not 5xx and not refused | `http_server_requests_seconds_count`, `api_requests_refused_total` | 2% of the budget in an hour (14.4×), and still going on |
+| People are served | 99.9% of requests not 5xx and not refused | `http_server_requests_seconds_count`, `api_requests_refused_total` | 2% of the budget in an hour (14.4×), and still going on; or no pod reports anything for 2 min |
 | Product pages are quick | 99% under 250 ms | `http_server_requests_seconds_bucket{le="0.25"}` against the count | more than 1% slower for 10 min |
 | The cache is used | — | `thistlewick_cache_open` of every pod | 0 on any pod for 2 min |
 | Nobody queues for Postgres | — | `thistlewick_database_waiting` | above 200 of 400 places on any pod for 2 min |
@@ -214,6 +220,10 @@ groups:
             / (sum(rate(http_server_requests_seconds_count{namespace="thistlewick"}[1h])) + sum(rate(api_requests_refused_total{namespace="thistlewick"}[1h])))
       - alert: ThistlewickNotServing         # 2% of the month's budget in an hour
         expr: thistlewick:unserved:ratio1h > 14.4 * 0.001 and thistlewick:unserved:ratio5m > 14.4 * 0.001
+        labels: { severity: page }
+      - alert: ThistlewickGone               # no pod reports anything: every other rule here is silent then
+        expr: absent(thistlewick_cache_open{namespace="thistlewick"})
+        for: 2m
         labels: { severity: page }
       - alert: ThistlewickPagesSlow
         expr: |
@@ -240,7 +250,7 @@ The steps marked † need the production services and were worked out from their
 
 | Task | How |
 |---|---|
-| Before the first install † | On the database server: the role `thistlewick`, the database it owns, `REVOKE CONNECT … FROM PUBLIC`, and the extension `pg_stat_statements` if you want to count rebuilds (`../postgres/init.sh` has the statements). The cache with the settings above, and the two Secrets. |
+| Before the first install † | On the database server: the role `thistlewick`, the database it owns, `REVOKE CONNECT … FROM PUBLIC`, and the extension `pg_stat_statements` if you want to count rebuilds (`../postgres/init.sh` has the statements). The cache with the settings above, and the two Secrets. The ConfigMap with Amazon's CAs: download [`global-bundle.pem`](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/UsingWithRDS.SSL.html), then `kubectl create configmap thistlewick-db-ca -n thistlewick --from-file=ca.pem=global-bundle.pem`. |
 | Deploy | `helm upgrade --install scaling-reads helm/scaling-reads -n thistlewick -f values-production.yaml --set image.tag=<GIT_SHA> --wait`. Flyway migrates on start; keep migrations additive (expand, then contract in a later release). |
 | Roll back | `helm rollback scaling-reads <revision> -n thistlewick --wait`. Safe while the older release works with the newer schema and the older page format. |
 | Empty the cache | `kubectl exec deployment/valkey -- sh -c 'REDISCLI_AUTH="$VALKEY_PROBE_PASSWORD" valkey-cli FLUSHALL'`. Under load it costs one query for each product somebody asks for. In production, where no pod has a shell: † `aws elasticache reboot-cache-cluster --cache-cluster-id <ID> --cache-node-ids-to-reboot 0001`, which [clears the node](https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/nodes.rebooting.html). |

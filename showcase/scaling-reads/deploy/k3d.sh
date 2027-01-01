@@ -135,7 +135,7 @@ cmd_up() {
     local existed=false
     hm status $APP -n "$NS" >/dev/null 2>&1 && existed=true
     hm upgrade --install $APP "$HERE/helm/$APP" -n "$NS" -f "$HERE/values-local.yaml" --wait --timeout 8m >/dev/null
-    if $existed && $build; then          # same tag (latest), new image: restart to pick it up
+    if $existed; then                    # same tag (latest), maybe another image, built here or before: restart to pick it up
         for s in $SERVICES; do kc -n "$NS" rollout restart "deployment/$s" >/dev/null; done
         for s in $SERVICES; do kc -n "$NS" rollout status "deployment/$s" --timeout=300s >/dev/null; done
     fi

@@ -15,7 +15,7 @@ observability:
 
 database:
   host: scaling-reads-pg-rw            # the CloudNativePG cluster of the scaling-reads-data chart
-  maxConnections: 80                   # its max_connections: (2 pods + 1 during a rollout) x 20 + 20. QA runs two pods
+  maxConnections: 100                  # its max_connections: (2 pods + 1 new + 1 leaving) x 20 + 20. QA runs two pods
 
 cache:
   host: valkey                         # values-valkey.yaml

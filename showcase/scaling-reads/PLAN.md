@@ -587,3 +587,6 @@ The user approved this pass in advance and asked for decisions to be made here, 
 - **Two caches for a moment (risk 2):** the check with ten deletions decides. An older page seen even once means a StatefulSet, which never runs two.
 - **If k3d's own nginx breaks at 1,000 (risk 6):** its limit goes up in `k3d/cluster.yaml`, and the cluster is made anew; nothing lives in it yet.
 - **Order:** T1 and T2 before any chart is finished, T3 as soon as the app runs.
+- **Corrected after the review (2027-01-01).** Sections 2 and 8 say that a cache frozen for more than 20–30 s is restarted. It isn't: its probes are commands in the paused container, and a probe that can't start
+  doesn't count (frozen for 90 s: the same process, no restart). So the freezes of 25, 75 and 90 s run on k3d too. It is true of Postgres (frozen for 90 s: killed after 37 s). Section 5's sum forgot a pod that is
+  leaving: 100 connections here, 180 of 200 in production. Section 6: the stores' own calls are closed as well, but for Postgres' to the Kubernetes API. Section 3: `sslmode=verify-full`, not `require`.

@@ -8,15 +8,18 @@ postgres:
   database: thistlewick
   role: thistlewick
   clients: [app]
+  # Where the Kubernetes API answers: on the node itself, which is what a policy sees behind the Service `kubernetes`. These are
+  # the ranges Docker takes its networks from, not the node's one address: that can change when the cluster is started again.
+  apiServer: { cidrs: [172.16.0.0/12, 192.168.0.0/16], port: 6443 }
   storage: 1Gi
   resources:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { memory: 512Mi }          # compose: mem_limit 512m
   parameters:
     shared_buffers: 128MB              # Postgres' default, which compose runs with
-    # (2 app pods + 1 during a rollout) x a pool of 20 = 60, and 20 for the rest: superuser slots, CloudNativePG's own
-    # connections, psql. values-local.yaml states the same number.
-    max_connections: "80"
+    # (2 app pods + 1 new and 1 leaving in a rollout) x a pool of 20 = 80, and 20 for the rest: superuser slots,
+    # CloudNativePG's own connections, psql. values-local.yaml states the same number.
+    max_connections: "100"
     log_lock_waits: "on"
     # Counts every statement: how QA (and whoever runs this) knows how many page rebuilds there were. This parameter is
     # what makes CloudNativePG load the library and create the extension.

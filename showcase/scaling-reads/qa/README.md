@@ -35,6 +35,6 @@ QA_ENV=k3d npx playwright test                   # on the k3d cluster (../deploy
 | `node exploratory/killed-rebuild.mjs` | J7 step 3, taken apart: whose statement is each of the counted ones |
 | `npx playwright test -c exploratory/playwright.config.ts` | what people do to the UI; both themes, contrast, keyboard |
 
-On k3d a store is frozen for 20 s at most: Kubernetes restarts it after that. Leave 30 s between two runs of J8, or switching Postgres off takes
+On k3d Postgres is frozen for 20 s at most: Kubernetes restarts it after about 35. The cache can be frozen for as long as on compose. Leave 30 s between two runs of J8, or switching Postgres off takes
 up to 25 s instead of 0.4 (CloudNativePG). Killing and starting a pod holds up the script that does it for seconds, so its "slowest read" is not the app's:
 read `http_server_requests_seconds` for that.

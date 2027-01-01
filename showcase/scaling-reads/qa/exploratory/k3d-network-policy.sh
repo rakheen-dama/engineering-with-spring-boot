@@ -17,6 +17,9 @@ try() {
         case $t in
             open | blocked) want=$t; continue ;;
             internet) host=1.1.1.1:443 ;;
+            itself) host=127.0.0.1:6379 ;;         # for the cache, which may call nobody: its probe can connect at all
+            api-server) host="$(kubectl --context k3d-showcase -n default get service kubernetes -o jsonpath='{.spec.clusterIP}'):443" ;;
+            dns) host="$(kubectl --context k3d-showcase -n kube-system get service kube-dns -o jsonpath='{.spec.clusterIP}'):53" ;;
             postgres-status) host="$(kc get pod scaling-reads-pg-1 -o jsonpath='{.status.podIP}'):8000" ;;   # no Service has it
             jaeger) host="$(kubectl --context k3d-showcase -n observability get service jaeger -o jsonpath='{.spec.clusterIP}'):4318" ;;
             *) host="$(ip "${t%:*}"):${t#*:}" ;;
@@ -44,11 +47,16 @@ try() {
 }
 
 PG=scaling-reads-pg-rw:5432
-try app       open $PG valkey:6379 visitors:8080 visitors:8081 jaeger \
-              blocked postgres-status internet &
-try visitors  open app:8080 jaeger \
-              blocked app:8081 $PG postgres-status valkey:6379 internet &
-try nobody    open internet jaeger \
+try app       open $PG valkey:6379 visitors:8080 visitors:8081 jaeger dns \
+              blocked postgres-status api-server internet &
+try visitors  open app:8080 jaeger dns \
+              blocked app:8081 $PG postgres-status valkey:6379 api-server internet &
+# The stores call nobody, but for Postgres' instance manager, which needs the Kubernetes API. (postgresql: its pod's name label)
+try postgresql  open api-server \
+              blocked app:8080 valkey:6379 visitors:8080 jaeger dns internet &
+try valkey    open itself \
+              blocked app:8080 $PG visitors:8080 jaeger dns api-server internet &
+try nobody    open internet jaeger dns api-server \
               blocked app:8080 app:8081 visitors:8080 visitors:8081 $PG postgres-status valkey:6379 &
 # From the operator's namespace: Postgres and its status only.
 try nobody-in-cnpg-system   open $PG postgres-status \

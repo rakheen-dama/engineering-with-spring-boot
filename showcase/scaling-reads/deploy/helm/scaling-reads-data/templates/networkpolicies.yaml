@@ -1,6 +1,7 @@
 {{- /*
 Who may open a connection to a data store: the app, and the store's operator. The app chart's policies say the same from
-the caller's side; these also hold for pods that have no policy of their own.
+the caller's side; these also hold for pods that have no policy of their own. The stores themselves call nobody, except that
+CloudNativePG's instance manager, in Postgres' pod, needs the Kubernetes API. It finds it by address, so without DNS.
 */ -}}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -11,7 +12,7 @@ metadata:
 spec:
   podSelector:
     matchLabels: { cnpg.io/cluster: {{ .Values.postgres.cluster }} }
-  policyTypes: [Ingress]
+  policyTypes: [Ingress, Egress]
   ingress:
     - from:
         {{- include "data.clients" .Values.postgres.clients | nindent 8 }}
@@ -19,6 +20,13 @@ spec:
     - from:                              # CloudNativePG: the instance manager's status, and SQL
         - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: cnpg-system } }
       ports: [{ port: 8000 }, { port: 5432 }]
+  egress:
+    - to:
+        {{- range .Values.postgres.apiServer.cidrs }}
+        - ipBlock: { cidr: {{ . }} }
+        {{- else }}{{ fail "postgres.apiServer.cidrs is empty, which would allow every destination" }}
+        {{- end }}
+      ports: [{ port: {{ .Values.postgres.apiServer.port }} }]
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -29,8 +37,9 @@ metadata:
 spec:
   podSelector:
     matchLabels: { app.kubernetes.io/name: valkey, app.kubernetes.io/instance: {{ .Values.valkey.release }} }
-  policyTypes: [Ingress]
+  policyTypes: [Ingress, Egress]
   ingress:
     - from:
         {{- include "data.clients" .Values.valkey.clients | nindent 8 }}
       ports: [{ port: 6379 }]
+  egress: []

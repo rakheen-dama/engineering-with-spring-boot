@@ -37,8 +37,11 @@ observability:
 
 database:
   host: <THISTLEWICK_DB>.<ID>.<REGION>.rds.amazonaws.com
-  jdbcParams: sslmode=require          # RDS enforces TLS (rds.force_ssl, on by default from PostgreSQL 15)
-  maxConnections: 200                  # the parameter group's max_connections. Needed: (6 pods + 1) x 20 + 20 = 160
+  # RDS enforces TLS (rds.force_ssl, on by default from PostgreSQL 15); the certificate and its name are checked here. The
+  # ConfigMap holds Amazon's public bundle (DEPLOYMENT.md, "Before the first install").
+  jdbcParams: sslmode=verify-full&sslrootcert=/etc/thistlewick/db-ca/ca.pem
+  caConfigMap: thistlewick-db-ca
+  maxConnections: 200                  # the parameter group's max_connections. Needed: (6 pods + 1 new + 1 leaving) x 20 + 20 = 180
 
 cache:
   host: <THISTLEWICK_CACHE>.<ID>.<REGION>.cache.amazonaws.com   # the primary endpoint; cluster mode off

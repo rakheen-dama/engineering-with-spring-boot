@@ -36,9 +36,13 @@ database:
   # An existing Secret whose key `password` is the user's. Locally the scaling-reads-data chart makes it; in production an
   # external secrets manager does.
   secret: thistlewick-db
-  jdbcParams: ""                   # appended to the JDBC URL, e.g. sslmode=require
+  # Appended to the JDBC URL. Over TLS name the CA too: sslmode=verify-full&sslrootcert=/etc/thistlewick/db-ca/ca.pem.
+  # sslmode=require encrypts, but takes any server's certificate.
+  jdbcParams: ""
+  # An existing ConfigMap with the CA's certificates (PEM) under the key ca.pem, mounted read-only at /etc/thistlewick/db-ca.
+  caConfigMap: ""
   # The chart refuses to render unless
-  #   (most app pods + rollout.maxSurge) x poolPerPod + reservedConnections <= maxConnections
+  #   (most app pods + rollout.maxSurge + 1 that is leaving) x poolPerPod + reservedConnections <= maxConnections
   # maxConnections states the database's own max_connections; it doesn't set it (DEPLOYMENT.md, "Scaling").
   poolPerPod: 20
   maxConnections: 200

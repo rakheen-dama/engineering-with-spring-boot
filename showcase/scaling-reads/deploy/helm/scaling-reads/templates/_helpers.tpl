@@ -26,12 +26,15 @@ app.kubernetes.io/instance: {{ .root.Release.Name }}
 {{- if and .svc.autoscaling .svc.autoscaling.enabled -}}{{ .svc.autoscaling.minReplicas }}{{- else -}}{{ .svc.replicas }}{{- end -}}
 {{- end -}}
 
-{{- /* The most pods of the app at any moment: the HPA's maximum (or the replicas), and a rollout's extra pod. */ -}}
+{{- /*
+The most pods of the app that hold connections at any moment: the HPA's maximum (or the replicas), a rollout's extra pod, and
+one that is leaving. Kubernetes doesn't count that one any more, but it keeps its connections until it has finished.
+*/ -}}
 {{- define "shop.mostAppPods" -}}
 {{- $app := .Values.services.app -}}
 {{- $steady := $app.replicas -}}
 {{- if and $app.autoscaling $app.autoscaling.enabled }}{{ $steady = $app.autoscaling.maxReplicas }}{{ end -}}
-{{- add $steady .Values.rollout.maxSurge -}}
+{{- add $steady .Values.rollout.maxSurge 1 -}}
 {{- end -}}
 
 {{- /*

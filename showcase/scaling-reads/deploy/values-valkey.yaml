@@ -27,7 +27,8 @@ auth:
 
 # The chart looks every 10 s. A cache that came back is in its Service within a second this way, and a short freeze (QA's)
 # doesn't take it out: the app has its own gate, which notices within 200 ms and looks again every second. Liveness is the
-# chart's: after three missed looks, 20 to 30 s, a frozen cache is restarted, and then it is empty.
+# chart's: after three looks without an answer, 20 to 30 s, the cache is restarted, and then it is empty. Not while its container is
+# paused (QA's freeze): a look that can't even start there doesn't count.
 startupProbe: { periodSeconds: 1, failureThreshold: 30 }
 readinessProbe: { periodSeconds: 1, failureThreshold: 20 }
 

@@ -99,8 +99,14 @@ spec:
             {{- toYaml $root.Values.containerSecurityContext | nindent 12 }}
           volumeMounts:
             - { name: tmp, mountPath: /tmp }
+            {{- if and (eq $name "app") $root.Values.database.caConfigMap }}
+            - { name: db-ca, mountPath: /etc/thistlewick/db-ca, readOnly: true }
+            {{- end }}
       volumes:
         - { name: tmp, emptyDir: {} }
+        {{- if and (eq $name "app") $root.Values.database.caConfigMap }}
+        - { name: db-ca, configMap: { name: {{ $root.Values.database.caConfigMap }} } }   # whose certificates the database may show
+        {{- end }}
 ---
 {{- end }}
 {{- end }}

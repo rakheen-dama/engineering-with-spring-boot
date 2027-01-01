@@ -59,6 +59,22 @@ test("older reviews follow the newest five without a gap or a repeat", async ({ 
   expect(new Set(shoppers).size).toBe(15);
 });
 
+test("behind the scenes open: the end of every screen can still be reached", async ({ page }) => {
+  await page.goto("/#/catalogue");
+  await page.getByTestId("behind-the-scenes-toggle").click();
+  const hidden = () => page.evaluate(() => {
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    const panel = document.querySelector("[data-testid=behind-the-scenes]")!.getBoundingClientRect();
+    return Math.max(0, Math.round(document.querySelector("main")!.getBoundingClientRect().bottom - panel.top));
+  });
+  for (const [screen, there] of [["catalogue", "show-more"], [`product?id=${TROWEL}`, "older-reviews"], ["stockroom", "change"], ["visitors", "visitors-run"]]) {
+    await page.goto(`/#/${screen}`);
+    await expect(page.getByTestId(there)).toBeVisible();
+    await expect(page.getByTestId("request-log-row").first()).toBeVisible();
+    expect.soft(await hidden(), `${screen}: pixels of it that stay under the panel`).toBe(0);
+  }
+});
+
 test("a product that doesn't exist says so", async ({ page }) => {
   await page.goto("/#/product?id=999999999");
   await expect(page.getByTestId("error-banner")).toContainText("404");

@@ -34,8 +34,10 @@ const onNode = (node: string, id: string, what: string, ...signal: string[]) =>
   command("docker", "exec", node, "ctr", "-n", "k8s.io", "task", what, ...signal, id.replace("containerd://", ""));
 
 /**
- * What `docker pause` does, for every pod of a service. Not for longer than about 20 s: after three missed probes (Postgres,
- * the cache: 20 to 30 s) Kubernetes restarts the container, and that is another trouble than the one that was asked for.
+ * What `docker pause` does, for every pod of a service. The cache stays frozen for as long as one likes: its probes are commands
+ * in its container, which can't start while it is paused, and the kubelet doesn't count that as a failure. Postgres, for 20 s at
+ * most: its probes are requests to the instance manager, which is frozen with it, and after three misses Kubernetes kills it
+ * (tried with 90 s: killed after 37, serving again after 40).
  */
 const frozen = new Map<string, { node: string; id: string }[]>();
 export function freeze(service: string) {
@@ -78,6 +80,7 @@ const scale = (service: string, copies: number) => kubectl("scale", `deployment/
  */
 export function kill(service: string) {
   const now = podsOf(service).filter(running);
+  if (!now.length) throw new Error(`k3d: no pod of ${service} runs`);
   for (const pod of now) task(pod, "pause");
   if (service === "postgres") fence(true);
   else {

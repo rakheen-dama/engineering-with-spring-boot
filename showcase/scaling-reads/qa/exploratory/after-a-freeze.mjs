@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { cacheInUse, container, containers, K3D, pause, sql, until } from "./lib.mjs";
+import { cacheInUse, container, containers, pause, sql, until } from "./lib.mjs";
 import { call, ONE } from "./race.mjs";
 
 // A fresh app, one trouble with Redis, and when all is well again: do people still get the page they asked for?
@@ -20,7 +20,7 @@ const troubles = {
   "Redis frozen 5 s, 20 readers": () => under(20, 0, frozen(5)),
   "Redis frozen 5 s, 20 readers, 5 writers": () => under(20, 5, frozen(5)),
   "Redis frozen 10 s, 60 writers": () => under(0, 60, frozen(10)),
-  ...(K3D ? {} : { "Redis frozen 25 s, 60 writers": () => under(0, 60, frozen(25)) }),      // Kubernetes restarts what is frozen for so long
+  "Redis frozen 25 s, 60 writers": () => under(0, 60, frozen(25)),
   "Redis killed for 5 s, 20 readers, 20 writers": () => under(20, 20, async () => { container("kill", "redis"); await pause(5_000); container("start", "redis"); }),
 };
 const asked = process.argv.slice(2);
