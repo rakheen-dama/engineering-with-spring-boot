@@ -12,6 +12,7 @@ import static org.springframework.web.servlet.function.RequestPredicates.method;
 
 import com.engineeringwithspringboot.showcase.topk.gateway.support.Route;
 import com.engineeringwithspringboot.showcase.topk.gateway.web.Outages;
+import com.engineeringwithspringboot.showcase.topk.gateway.web.UpstreamErrors;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -97,7 +98,7 @@ class Routes {
                 .before(uri(properties.services().get(service).url()))
                 .after((request, response) -> {
                     OurToken.check(request, response);
-                    outages.answered(service);
+                    outages.answered(service, UpstreamErrors.asked(request.servletRequest()));
                     return response;
                 });
     }

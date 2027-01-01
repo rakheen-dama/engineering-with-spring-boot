@@ -5,7 +5,7 @@ One spec per journey of [`../ACCEPTANCE.md`](../ACCEPTANCE.md), with its limits 
 ```bash
 npm ci && PLAYWRIGHT_SKIP_BROWSER_GC=1 npx playwright install --only-shell chromium ffmpeg      # once; without the variable it deletes other projects' browsers
 ../run.sh reset && ../run.sh up
-npx playwright test                              # J1 to J8, one after the other, about 15 minutes (an estimate)
+npx playwright test                              # J1 to J8, one after the other, about 10 minutes
 npx playwright test j4                           # one
 ```
 

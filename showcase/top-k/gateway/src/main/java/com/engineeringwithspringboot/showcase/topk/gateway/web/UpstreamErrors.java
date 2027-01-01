@@ -38,7 +38,12 @@ public class UpstreamErrors implements HandlerExceptionResolver, Ordered {
 
     /** The request is about to go out: whatever goes wrong from here on is the service's doing. */
     public static void asking(HttpServletRequest request) {
-        request.setAttribute(ASKED, true);
+        request.setAttribute(ASKED, System.nanoTime());
+    }
+
+    /** When it went out, as System.nanoTime(). */
+    public static long asked(HttpServletRequest request) {
+        return (Long) request.getAttribute(ASKED);
     }
 
     @Override
@@ -60,7 +65,7 @@ public class UpstreamErrors implements HandlerExceptionResolver, Ordered {
             throw new IllegalStateException(service + " broke off its answer", ex);   // Tomcat closes the connection
         }
         var code = timedOut(ex) ? Code.UPSTREAM_TIMEOUT : Code.UPSTREAM_UNAVAILABLE;
-        outages.failed(service, "%s -> %d (%s)".formatted(routeId, code.status().value(), rootCause(ex)));
+        outages.failed(service, asked(request), "%s -> %d (%s)".formatted(routeId, code.status().value(), rootCause(ex)));
         try {
             Problems.write(response, code, service);
         } catch (IOException e) {

@@ -202,6 +202,36 @@ class UpstreamErrorsTest extends EdgeTest {
                 .containsExactly("gone", "back", "gone", "back");
     }
 
+    /** Requests that the service left hanging while it was away end long after it is back. That isn't another outage. */
+    @Test
+    void whatTimesOutAfterTheServiceIsBackIsTheOldOutage(CapturedOutput log) throws Exception {
+        assertThat(get(BOARD).statusCode()).isEqualTo(200);
+        int before = log.getAll().length();
+        var hanging = new CountDownLatch(3);
+        SERVICES.answer(Services.TITLES, exchange -> {
+            if (exchange.getRequestURI().toString().contains("limit=3")) {
+                hanging.countDown();
+                hold();
+            }
+            exchange.close();
+        });
+        try (var callers = Executors.newVirtualThreadPerTaskExecutor()) {
+            var left = IntStream.range(0, 3).mapToObj(i -> callers.submit(() -> get(BOARD + "?limit=3").statusCode())).toList();
+            assertThat(hanging.await(1, TimeUnit.SECONDS)).isTrue();
+            assertRefused(get(BOARD), 502, "upstream-unavailable");
+            SERVICES.reset();
+            assertThat(get(BOARD).statusCode()).as("back").isEqualTo(200);
+            for (var one : left) {
+                assertThat(one.get(10, TimeUnit.SECONDS)).isEqualTo(504);
+                assertThat(get(BOARD).statusCode()).isEqualTo(200);
+            }
+        }
+
+        assertThat(log.getAll().substring(before).lines().filter(line -> line.contains("top-titles"))
+                .map(line -> line.contains("WARN") ? "gone" : line.contains("top-titles is back") ? "back" : line))
+                .containsExactly("gone", "back");
+    }
+
     private static List<String> about(CapturedOutput log, String level) {
         return log.getAll().lines().filter(line -> line.contains(level) && line.contains("top-titles")).toList();
     }

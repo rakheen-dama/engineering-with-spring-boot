@@ -112,7 +112,59 @@ Each is the lesson's tested answer; [ORIGIN.md](ORIGIN.md) has the assumptions, 
 
 ## Measured
 
-<!-- DRAFT: to be filled by the integration. -->
+Apple M1 Pro, Docker Desktop (13 GB, 10 CPUs), everything on this one machine, other projects' work stopped meanwhile (`quiet.sh`), 2027-01-01. Single runs unless it says otherwise;
+the scripts are in `qa/`. "Counted" is the time until the board has every loan, after the last answer or, where something was away, after its return.
+
+| | |
+|---|---|
+| `up` on an empty system with the images there | ready after 25 to 33 s, the stand-in's first loans included (8 times); twice, when the laptop was slower, after 43 and 53 s |
+| `down` / `up` with kept data | 10 s / 17 s |
+| The journeys J1 to J8 | each passed alone; then all eight in one run on a fresh system three times, 8 of 8 each time: 10.4, 9.7 and 10.7 min |
+
+**What the journeys measured on the way** (alone, then the three full runs):
+
+| | Limit | |
+|---|---:|---|
+| 20,000 loans of 2,000 titles in 1,000 requests over 50 connections (J1) | – | handed in within 8.5, 5.9, 6.0 and 10.6 s, none told `busy` |
+| loan-ingest killed under 2,000 loans a second, and started at once (J5.3) | – | the last answer other than 202 came 14.6, 13.4, 15.5 and 20.0 s after the kill; then exact |
+| One shard closed for 30 s under 500 loans a second (J6.1) | 60 s | counted 13.0, 13.1, 12.9 and 13.1 s after it was open again |
+| Postgres killed for 40 s (J6.2) | 60 s | counted 13.3, 12.6, 12.8 and 12.7 s after its start |
+
+**Beyond the journeys** (`qa/exploratory/`, `qa/load/`), starting from a fresh system. Every time the board was exact, the shards' tables agreed with each other (`audit.ts`), nothing was
+`incomplete`, and no container was killed for memory:
+
+| Under 500 loans a second | Meanwhile | Counted |
+|---|---|---:|
+| Postgres frozen for 30 s | every request gets its 202; the board says `stopped` after 9.5 s | 3.9 s |
+| Kafka frozen for 30 s | 503 `not-recorded` within 5 s; `stopped` after 8.7 s | 3.0 s |
+| Redis frozen for 30 s | every request gets its 202; the board is a 503 | 3.1 s |
+| loan-counter frozen for 30 s | every request gets its 202; `stopped` after 8.7 s | 2.5 s |
+| loan-counter killed ten times, 2 to 11 s apart | every request gets its 202 | 17.4 s |
+| loan-ingest killed ten times, 2 to 12 s apart | 502 and 503, sent again until they got a 202 | 3.3 s |
+| Kafka killed ten times, 5 and 20 s apart | 503, sent again | 2.2 s |
+| Two copies of every service but the desks, the second ones killed under 1,000 loans a second | one 502, sent again | 1.6 s |
+| `down` and `up` in the middle of 2,000 loans a second | away for 30.5 and 37.4 s (twice) | 2.0 and 3.1 s |
+
+- **100,000 loans at once** (1,000 requests over 50 connections): handed in within 6.8 s, 14,700 a second, none told `busy`; a 202 took 311 ms in the median and 594 ms for the slowest
+  hundredth; counted 3.9 s after the last one. The board was never more than 4.4 s behind.
+- **A gap** of an hour three days ago makes that day, its month and *ever* `incomplete`, and nothing else. A record that nobody can read makes everything `incomplete` that the last 7 days are in, and
+  counting goes on behind it.
+- **Midnight** with 200 loans a second coming in: the new day was on the board 1.7 s after it, every loan was on the day it was lent, and 30 more from yesterday's last second came in later on yesterday's sheet. (In a zone
+  where it was midnight at a full hour, `exploratory/compose.other-zone.yaml`.)
+- No password, token or pass was in any log or trace: 51 secrets looked for in all of them after every run.
+
+**Do the indexes on changing counts grow?** Every loan moves its title in the order of five tables, so old index entries pile up. 35 minutes at 1,000 loans a second over 20,000 titles, popular
+ones far more often: 200 rounds of autovacuum per table and shard, enough for the curve to go flat. 2,100,000 handed in, 2,100,000 counted.
+
+| Minute | A publication takes | The day's index by count, all shards | Ever's | Dead rows, each table |
+|---:|---:|---:|---:|---:|
+| 5 | 47 ms | 2.2 MB, 22,000 rows | 1.6 MB | 1,700 |
+| 15 | 52 ms | 2.9 MB, 23,500 rows | 2.2 MB | 2,300 |
+| 25 | 46 ms | 3.0 MB | 2.3 MB | 4,600 |
+| 34 | 45 ms | 3.1 MB | 2.3 MB | 3,900 |
+
+It levels off, so nothing was tuned: TimescaleDB's image already has autovacuum look every 10 s. Minutes 5 and 34 had the laptop to themselves; the slowest publications around them took 105 and 113 ms.
+While other builds ran beside it, one took 2.9 s, and the board was 4 s behind.
 
 ## Ports and memory
 
@@ -127,7 +179,22 @@ Each is the lesson's tested answer; [ORIGIN.md](ORIGIN.md) has the assumptions, 
 
 All on 127.0.0.1.
 
-<!-- DRAFT: memory table to be filled by the integration. -->
+| Container | `mem_limit` | JVM heap | Right after `up` | After the journeys | Highest seen |
+|---|---|---|---|---|---|
+| gateway | 448m | 192m | 218 MiB | 351 MiB | 382 MiB |
+| loan-ingest | 448m | 192m | 260 MiB | 297 MiB | 362 MiB |
+| loan-counter | 640m | 320m | 271 MiB | 245 MiB | 298 MiB |
+| top-titles | 384m | 160m | 230 MiB | 267 MiB | 282 MiB |
+| desks | 384m | 128m | 222 MiB | 244 MiB | 247 MiB |
+| postgres | 512m | – | 132 MiB | 131 MiB | 285 MiB |
+| kafka | 768m | 384m | 399 MiB | 431 MiB | 748 MiB |
+| redis | 128m | – | 13 MiB | 14 MiB | 15 MiB |
+| jaeger | 384m | – | 15 MiB | 74 MiB | 238 MiB |
+| **Total** | **4 GiB of limits** | | **1.7 GiB** | **2.0 GiB** | |
+
+Measured with `docker stats`: averages of the fresh starts and of the first two full runs; the highest of what was seen every 10 s in everything under "Measured". The gateway's grows in the first burst of 2,000
+loans a second, while its heap does, and then stays: over the 35 minutes above it reached 381 MiB after 15 and didn't move again. Kafka's highest is mostly the system's file cache, which it gives back
+(Kafka itself had 515 MiB). A second copy of a service needs as much again.
 
 ## Development
 
@@ -159,13 +226,15 @@ contracts (`contractsTest`) and runs the main flow once through everything. The 
 - A very popular title has one partition and one shard. Reading that partition is the limit.
 - One shard down stops the whole board, and counting on the other three.
 - The shards are read one after the other: titles on different ones may be a second apart. `countedUpTo` holds for all.
-- `countedUpTo` holds while the servers' clocks agree to 250 ms. A clock of loan-counter's that jumps ahead and back leaves it in the future until real time catches up.
+- `countedUpTo` holds while the servers' clocks agree to 250 ms. A clock of loan-counter's that jumps ahead and back leaves it in the future until real time catches up; by more than 8 days, it also clears keys that are still needed.
 - A first start on a topic that has already lost records marks everything `incomplete`.
 - If Kafka loses the end of its log, and new loans have passed the old position before loan-counter looks, nothing notices.
 - Readiness stays up if counting stands still for another reason than Kafka or a shard; the board says so all the same.
 
 **When parts fail**
 - After a crash of loan-counter nobody counts for up to 10 s, until Kafka gives its partitions away.
+- A loan-ingest that starts under 2,000 loans a second on one CPU needs 13 to 20 s until it takes them: 7 to 12 s to start, and its first questions to Kafka take longer than the second they
+  have. It then logs once that Kafka isn't answering, which isn't Kafka's fault.
 - After a crash of loan-ingest without a restart, counting waits 10 to 12 s for Kafka to end what was left open.
 - Two loan-ingests need numbers of their own (`INGEST_INSTANCE`). With the same one they end each other's transactions, and desks get 503.
 - If the shards are wiped, wipe Redis too: revisions begin at 1 again, and Redis takes only higher ones. `./run.sh reset` does both, and an open page has to be loaded again.
