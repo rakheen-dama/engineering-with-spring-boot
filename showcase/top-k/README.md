@@ -46,6 +46,9 @@ Only one showcase app runs at a time: `up` refuses while another is running and 
 again, and the counting room shows the repeats. Then press *Compare the books*. `docker kill showcase-top-k-loan-counter-1` stops counting: the board says so, and goes on where it was after
 `docker start showcase-top-k-loan-counter-1`.
 
+**On Kubernetes:** `deploy/k3d.sh up` installs it on the local k3d cluster, at http://top-k.localhost:38080, with one pod of each service and Valkey in Redis' place.
+[`deploy/DEPLOYMENT.md`](deploy/DEPLOYMENT.md) has the charts, what was and wasn't tried there, the production plan (never installed), a runbook and a cost estimate.
+
 ## Architecture
 
 ```mermaid

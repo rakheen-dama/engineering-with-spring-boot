@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import type { FullConfig } from "@playwright/test";
 import { desks, health, send } from "./api.ts";
-import { BASE_URL, deskPassKey, PROJECT } from "./env.ts";
+import { BASE_URL, deskPassKey, K3D, PROJECT } from "./env.ts";
 import { containers, unwell } from "./infra.ts";
 import { within } from "./wait.ts";
 
@@ -11,7 +11,7 @@ export default async function isThere(config?: FullConfig) {
   if (config?.metadata.reports) mkdirSync(config.metadata.reports, { recursive: true });
   deskPassKey();
   const meta = await send({ path: "/api/meta" });
-  if (!meta.status) throw new Error(`setup: Nothing answers at ${BASE_URL}. Start Dueslip first: ../run.sh up`);
+  if (!meta.status) throw new Error(`setup: Nothing answers at ${BASE_URL}. Start Dueslip first: ${K3D ? "../deploy/k3d.sh" : "../run.sh"} up`);
   if (meta.body?.app !== "top-k" || !meta.body.demo || !meta.body.countingRoom) throw new Error(`setup: ${BASE_URL} is ${meta.body?.name}, demo ${meta.body?.demo ? "on" : "off"}, counting room ${meta.body?.countingRoom ? "on" : "off"}; the journeys need Dueslip with both`);
   const wrong = unwell(await containers());
   if (wrong.length) throw new Error(`setup: Project ${PROJECT} isn't whole: ${wrong.join("; ")}`);

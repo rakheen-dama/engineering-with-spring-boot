@@ -1,16 +1,18 @@
 import { createHmac, randomUUID } from "node:crypto";
 import { spawn, type ChildProcess } from "node:child_process";
-import { readFileSync } from "node:fs";
 import { Agent, request } from "node:http";
 import { setTimeout as sleep } from "node:timers/promises";
+import { deskPassKey, K3D } from "../support/env.ts";
 
 // The independent QA's own books. Nothing of support/truth.ts or board-watch.ts is used: what was handed in, when it was answered, and for EVERY
 // answer of the board, a title, a sheet and for every look into the shards whether it is true:
 //   at least  every loan whose 202 says an acceptedAt before the answer's countedUpTo,
 //   at most   every loan that had been sent by then.
 
-const HOST = { host: "127.0.0.1", port: 31100 };
-const KEY = process.env.DESK_PASS_KEY ?? /^DESK_PASS_KEY=(\S+)$/m.exec(readFileSync(new URL("../../.env", import.meta.url), "utf8"))![1];
+export const HOST = { host: "127.0.0.1", port: K3D ? 38080 : 31100 };
+/** What the Host header says: on k3d the Gateway goes by it. */
+export const NAMED = `${K3D ? "top-k.localhost" : HOST.host}:${HOST.port}`;
+const KEY = deskPassKey();
 export const pass = (desk: string) => `${desk}.${createHmac("sha256", KEY).update(`desk-pass:v1:${desk}`).digest("base64url")}`;
 export const MIN = 60_000, H = 60 * MIN, D = 24 * H;
 export const say = (text: string) => console.log(`${new Date().toISOString().slice(11, 23)} ${text}`);
@@ -21,7 +23,7 @@ export function ask(method: string, path: string, { body, headers = {}, ms = 10_
   const sent = Date.now();
   return new Promise((ok) => {
     const none = (e: Error) => ok({ status: 0, body: null, text: e.message, headers: {}, sent, got: Date.now() });
-    const r = request({ ...HOST, method, path, agent: agent ?? false, signal: AbortSignal.timeout(ms), headers: { ...(body !== undefined ? { "Content-Type": "application/json", "Content-Length": String(Buffer.byteLength(body)) } : {}), ...headers } }, (a) => {
+    const r = request({ ...HOST, method, path, agent: agent ?? false, signal: AbortSignal.timeout(ms), headers: { Host: NAMED, ...(body !== undefined ? { "Content-Type": "application/json", "Content-Length": String(Buffer.byteLength(body)) } : {}), ...headers } }, (a) => {
       const parts: Buffer[] = [];
       a.on("data", (d) => parts.push(d)).on("error", none).on("end", () => {
         const text = Buffer.concat(parts).toString();

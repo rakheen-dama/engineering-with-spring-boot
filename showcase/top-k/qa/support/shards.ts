@@ -1,7 +1,9 @@
+import { inPostgres } from "./cluster.ts";
+import { K3D } from "./env.ts";
 import { container, docker } from "./infra.ts";
 import { within } from "./wait.ts";
 
-// Looking into the four shards (contracts/counting.md, "The shards"), and closing one. As postgres, through psql in its container.
+// Looking into the four shards (contracts/counting.md, "The shards"), and closing one. As postgres, through psql in its container (on k3d: in its pod).
 
 export const SHARDS = [0, 1, 2, 3];
 export const database = (shard: number) => `loans_${shard}`;
@@ -9,7 +11,8 @@ export const database = (shard: number) => `loans_${shard}`;
 /** Rows of columns, as text; null is empty. Values go in as :'name'. */
 export async function sql(db: string, query: string, values: Record<string, string> = {}): Promise<string[][]> {
   const given = Object.entries(values).flatMap(([k, v]) => ["-v", `${k}=${v}`]);
-  const out = await docker(["exec", "-i", container("postgres"), "psql", "-U", "postgres", "-d", db, "-X", "-q", "-A", "-t", "-F", "\t", "-v", "ON_ERROR_STOP=1", ...given], { input: `${query.trim()};\n` });
+  const [psql, input] = [["psql", "-U", "postgres", "-d", db, "-X", "-q", "-A", "-t", "-F", "\t", "-v", "ON_ERROR_STOP=1", ...given], `${query.trim()};\n`];
+  const out = await (K3D ? inPostgres(psql, input) : docker(["exec", "-i", container("postgres"), ...psql], { input }));
   return out.split("\n").filter(Boolean).map((line) => line.split("\t"));
 }
 

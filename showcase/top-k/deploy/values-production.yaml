@@ -1,0 +1,75 @@
+# The top-k chart in production. DOCUMENTATION ONLY: never installed from this repository (showcase/CLAUDE.md).
+#
+# NOT DEPLOYABLE AS IS. DEPLOYMENT.md, "Before production", says why: there is no sign-in for the counting room (off here), a desk's pass
+# never expires, and nothing limits one desk.
+# Placeholders are <ANGLE_BRACKETED>, or example.com / example CIDRs where the field must be valid to render.
+#
+#   helm upgrade --install top-k helm/top-k -n dueslip -f values-production.yaml --set image.tag=<GIT_SHA> --wait --timeout 15m
+#
+# What differs from values-local.yaml:
+#   - Postgres with TimescaleDB stays in the cluster (CloudNativePG, two instances, backups to S3): no managed Postgres on AWS has
+#     TimescaleDB. Managed Kafka (Amazon MSK 4.2.x, 3 brokers, RF 3, min.insync.replicas 2, SASL/SCRAM over TLS) and a managed
+#     Valkey (Amazon ElastiCache, TLS);
+#   - credentials from an external secrets manager (External Secrets Operator syncing AWS Secrets Manager into the Secrets named in
+#     values.yaml), never from a chart;
+#   - no stand-in, no /api/demo, no counting room, no API docs, no opening figures unless the network has some;
+#   - at least two pods of each service, HPAs for all but loan-counter, traces sampled at 10%.
+
+environment: production
+
+image:
+  registry: <ACCOUNT>.dkr.ecr.<REGION>.amazonaws.com
+  repository: dueslip
+  tag: <GIT_SHA>                       # immutable tags in production; never latest
+  pullPolicy: IfNotPresent
+
+route:
+  hostname: dueslip.example.com        # placeholder
+  # The platform team's Gateway (TLS terminates there). If it is Envoy Gateway: set envoyIdleTimeout: 30s, and note that it lets 1,024
+  # requests through to a backend at once, fewer than four gateway pods take (1,600). Raise that there.
+  parentRef: { name: public, namespace: gateway-system }
+
+countingRoom: false
+apiDocs: false
+jaegerUrl: https://tracing.example.com # placeholder: the team's trace viewer
+timeZone: Europe/London                # the network's own, for ever
+observability:
+  otlpTracesEndpoint: http://otel-collector.observability:4318/v1/traces
+  tracingSampling: "0.1"
+
+database:
+  # CloudNativePG's cluster in this namespace. It makes its own certificates: the name is checked, against its own CA.
+  host: dueslip-pg-rw
+  jdbcParams: sslmode=verify-full&sslrootcert=/etc/dueslip/db-ca/ca.crt
+  caSecret: dueslip-pg-ca
+  # The cluster's max_connections. Needed: (2 + 1 + 2) x 20 + 15 = 115. Three pods of loan-counter need 155: raise it first
+  maxConnections: 150
+
+kafka:
+  # MSK's SASL/SCRAM listener (port 9096, TLS). Its certificates are from Amazon's public CA, which the JVM knows.
+  bootstrapServers: <b-1>.<cluster>.kafka.<REGION>.amazonaws.com:9096,<b-2>...:9096,<b-3>...:9096
+  port: 9096
+  manageTopics: true                   # by Terraform: contracts/events.md, "The two topics"; RF 3
+  security:
+    protocol: SASL_SSL
+    saslMechanism: SCRAM-SHA-512
+    jaasSecret: dueslip-kafka          # key sasl.jaas.config
+
+cache:
+  host: <DUESLIP_CACHE>.<ID>.<REGION>.cache.amazonaws.com
+  port: 6379
+  tls: true
+
+desks:
+  enabled: false
+
+networkPolicy:
+  gatewayNamespace: gateway-system
+  postgres:
+    - podSelector: { matchLabels: { cnpg.io/cluster: dueslip-pg } }
+  kafka:
+    - ipBlock: { cidr: 10.20.40.0/22 }       # placeholder: the MSK brokers' subnets
+  cache:
+    - ipBlock: { cidr: 10.20.44.0/23 }       # placeholder: the cache's subnets
+  metrics:
+    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }   # placeholder: Prometheus

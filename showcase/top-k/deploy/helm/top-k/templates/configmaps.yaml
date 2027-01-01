@@ -1,0 +1,100 @@
+{{- /*
+Each workload's configuration as environment variables (the services read nothing else), under the names of .env.example. What
+isn't here keeps the service's own default, as in compose. Secrets: workloads.yaml takes them from existing Secrets.
+*/ -}}
+{{- include "dueslip.checkConnections" . }}
+{{- $root := . }}
+{{- $v := .Values }}
+{{- $standIn := .Values.desks.enabled }}
+{{- if and $standIn (not $v.openingFigures) }}{{ fail "the desks' titles are in the opening figures: --set-file openingFigures=../contracts/data/opening.csv" }}{{ end }}
+{{- range $name, $svc := .Values.services }}
+{{- if include "dueslip.enabled" (dict "root" $root "name" $name) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "dueslip.labels" $root | nindent 4 }}
+    {{- include "dueslip.selector" (dict "root" $root "name" $name) | nindent 4 }}
+data:
+  PORT: {{ $svc.port | quote }}
+  MANAGEMENT_PORT: {{ $svc.managementPort | quote }}
+  JAVA_TOOL_OPTIONS: {{ $svc.javaToolOptions | quote }}
+  BPL_JVM_THREAD_COUNT: "50"           # requests run on virtual threads
+  LOG_FORMAT: {{ $v.observability.logFormat | quote }}
+  TRACING_SAMPLING: {{ ternary $v.desks.tracingSampling $v.observability.tracingSampling (eq true $svc.standIn) | quote }}
+  OTLP_TRACES_ENDPOINT: {{ $v.observability.otlpTracesEndpoint | quote }}
+  API_DOCS_ENABLED: {{ $v.apiDocs | quote }}
+  MANAGEMENT_ENDPOINT_HEALTH_GROUP_TRAFFIC_INCLUDE: readinessState   # what this group is for: values.yaml, `readiness`
+  {{- if $svc.kafka }}
+  KAFKA_BOOTSTRAP_SERVERS: {{ $v.kafka.bootstrapServers | quote }}
+  {{- with $svc.createsTopics }}
+  KAFKA_REPLICATION_FACTOR: {{ $v.kafka.replicationFactor | quote }}
+  {{ . }}: {{ not $v.kafka.manageTopics | quote }}
+  {{- end }}
+  {{- if ne $v.kafka.security.protocol "PLAINTEXT" }}
+  SPRING_KAFKA_SECURITY_PROTOCOL: {{ $v.kafka.security.protocol | quote }}
+  {{- with $v.kafka.security.saslMechanism }}
+  SPRING_KAFKA_PROPERTIES_SASL_MECHANISM: {{ . | quote }}
+  {{- end }}
+  {{- end }}
+  {{- end }}
+  {{- if $svc.database }}
+  OPENING_FIGURES: {{ ternary "/etc/dueslip/figures/opening.csv" "" (eq "true" (include "dueslip.opening" (dict "root" $root "svc" $svc))) | quote }}
+  {{ upper $svc.database }}_DB_USER: {{ $svc.database | quote }}
+  {{ upper $svc.database }}_DB_POOL: {{ $svc.dbPool | quote }}
+  {{- end }}
+  {{- if eq $name "gateway" }}
+  # Buckets for the latency SLO (DEPLOYMENT.md): without them there are only counts and sums.
+  MANAGEMENT_METRICS_DISTRIBUTION_SLO_HTTP_SERVER_REQUESTS: 100ms,250ms,500ms,1s,5s
+  SHOWCASE_ENV: {{ $v.environment | quote }}
+  JAEGER_URL: {{ $v.jaegerUrl | quote }}
+  LESSON_URL: {{ $v.lessonUrl | quote }}
+  SWAGGER_UI_ENABLED: {{ $v.apiDocs | quote }}
+  DEMO: {{ $standIn | quote }}
+  COUNTING_ROOM: {{ $v.countingRoom | quote }}
+  INGEST_URL: {{ include "dueslip.url" (dict "root" $root "name" "loan-ingest") | quote }}
+  INGEST_HEALTH_URL: {{ include "dueslip.managementUrl" (dict "root" $root "name" "loan-ingest") | quote }}
+  TITLES_URL: {{ include "dueslip.url" (dict "root" $root "name" "top-titles") | quote }}
+  TITLES_HEALTH_URL: {{ include "dueslip.managementUrl" (dict "root" $root "name" "top-titles") | quote }}
+  COUNTER_HEALTH_URL: {{ include "dueslip.managementUrl" (dict "root" $root "name" "loan-counter") | quote }}
+  {{- if $standIn }}
+  DESKS_URL: {{ include "dueslip.url" (dict "root" $root "name" "desks") | quote }}
+  DESKS_HEALTH_URL: {{ include "dueslip.managementUrl" (dict "root" $root "name" "desks") | quote }}
+  {{- end }}
+  {{- end }}
+  {{- if eq $name "loan-ingest" }}
+  BLOCKED_DESKS: {{ $v.blockedDesks | quote }}
+  {{- end }}
+  {{- if eq $name "loan-counter" }}
+  {{- $urls := list }}
+  {{- range $v.database.shards }}{{ $urls = append $urls (include "dueslip.jdbcUrl" (dict "root" $root "name" .)) }}{{ end }}
+  COUNTER_DB_URLS: {{ join "," $urls | quote }}
+  NETWORK_TIME_ZONE: {{ $v.timeZone | quote }}
+  {{- end }}
+  {{- if eq $name "top-titles" }}
+  REDIS_HOST: {{ $v.cache.host | quote }}
+  REDIS_PORT: {{ $v.cache.port | quote }}
+  REDIS_TLS: {{ $v.cache.tls | quote }}
+  {{- end }}
+  {{- if eq $name "desks" }}
+  DEMO: "true"
+  DUESLIP_URL: {{ include "dueslip.url" (dict "root" $root "name" "gateway") | quote }}
+  DESKS_DB_URL: {{ include "dueslip.jdbcUrl" (dict "root" $root "name" "desks") | quote }}
+  DESKS_RETRY_FIRST: {{ $v.desks.retryFirst | quote }}
+  DESKS_RETRY_MOST: {{ $v.desks.retryMost | quote }}
+  {{- end }}
+---
+{{- end }}
+{{- end }}
+{{- with $v.openingFigures }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: opening-figures
+  labels:
+    {{- include "dueslip.labels" $root | nindent 4 }}
+data:
+  opening.csv: |
+    {{- . | nindent 4 }}
+{{- end }}

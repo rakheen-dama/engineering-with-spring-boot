@@ -2,7 +2,7 @@ import { expect, test as base, type Browser, type BrowserContext } from "@playwr
 import { board, desks, desksRest, everyServiceIsReady, heard, sheets, type SheetsAnswer } from "./api.ts";
 import { BoardWatch, type Seen } from "./board-watch.ts";
 import { Desk, last202, lastAcceptedAt, type Receipt } from "./desk.ts";
-import { BASE_URL } from "./env.ts";
+import { BASE_URL, K3D } from "./env.ts";
 import { cameBack, container, containers, isRunning, kill, look, start, stop, unwell, type Container } from "./infra.ts";
 import { Dueslip } from "./screen.ts";
 import { closeShard, openShard } from "./shards.ts";
@@ -193,7 +193,14 @@ export class Journey {
   }
 }
 
-export const test = base.extend<{ journey: Journey }>({
+/** Journeys that stop or kill a part, or close a shard. They are for compose: on k3d the app only has to show that it deploys and works. */
+const BREAKS_SOMETHING = /^J[35678] /;
+
+export const test = base.extend<{ composeOnly: void; journey: Journey }>({
+  composeOnly: [async ({}, use, info) => {
+    info.skip(K3D && BREAKS_SOMETHING.test(info.title), "it stops or kills a part, or closes a shard, which is tried on compose only (deploy/DEPLOYMENT.md)");
+    await use();
+  }, { auto: true }],
   journey: async ({ browser }, use, info) => {
     const notes = new Set<string>();
     heard.by = (method, path, status, trace) => {

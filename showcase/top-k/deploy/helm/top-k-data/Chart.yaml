@@ -1,0 +1,9 @@
+apiVersion: v2
+name: top-k-data
+description: >-
+  Local data stores for Dueslip (the top-k showcase) on the k3d cluster: a CloudNativePG cluster with TimescaleDB (the four shards and the
+  stand-in's database), a one-node Kafka 4.2.2 (KRaft), the network policies in front of them and of Valkey, and every Secret the app
+  chart reads. Local only: production has stores of its own (the app chart's values-production.yaml).
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
