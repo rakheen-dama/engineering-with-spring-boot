@@ -1,0 +1,52 @@
+{
+  "media": {
+    "width": 1280,
+    "height": 720,
+    "preview": "data:image/webp;base64,UklGRloAAABXRUJQVlA4IE4AAAAwBACdASoYABIAPxF2sFI/s6QisBgIA/AiCUAVgAGfAYhB6JhMxopgxQAA/ow5S/i4Y4AguEuOY8Q+EzFUCHU/fAr1rC63Bkq5+NS5AAA=",
+    "pictures": [
+      {
+        "width": 320,
+        "height": 180,
+        "webp": "320.webp",
+        "jpeg": "320.jpg"
+      },
+      {
+        "width": 640,
+        "height": 360,
+        "webp": "640.webp",
+        "jpeg": "640.jpg"
+      },
+      {
+        "width": 1080,
+        "height": 608,
+        "webp": "1080.webp",
+        "jpeg": "1080.jpg"
+      }
+    ],
+    "video": {
+      "playlist": "master.m3u8",
+      "seconds": 60.0,
+      "sound": true,
+      "qualities": [
+        {
+          "name": "720p",
+          "width": 1280,
+          "height": 720,
+          "bitsPerSecond": 2969027
+        },
+        {
+          "name": "480p",
+          "width": 854,
+          "height": 480,
+          "bitsPerSecond": 1348563
+        },
+        {
+          "name": "240p",
+          "width": 426,
+          "height": 240,
+          "bitsPerSecond": 543963
+        }
+      ]
+    }
+  }
+}

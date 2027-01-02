@@ -1,0 +1,19 @@
+{
+  "draftId": "68b01820-e322-8411-a35b-786c75cc72bc",
+  "sizeBytes": 40000000,
+  "fingerprint": "fcaabb897382c02fba741cad1d4ecc4f821568086d23c1f9914ee8e12c1fd58b",
+  "partBytes": 5242880,
+  "parts": 8,
+  "stored": [
+    1,
+    2,
+    3,
+    4
+  ],
+  "missing": [
+    5,
+    6,
+    7,
+    8
+  ]
+}

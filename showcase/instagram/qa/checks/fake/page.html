@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Halfstop (fake)</title>
+<style>
+  body { font: 16px system-ui; margin: 0 } [hidden] { display: none !important } button, input, textarea { font: inherit; margin: 2px }
+  header { position: sticky; top: 0; z-index: 1; background: #fff } article { margin: 0 0 24px } main { max-width: 680px; margin: 0 auto } img, video { display: block; width: 100%; height: auto } .bar { position: sticky; top: 32px; z-index: 1 }
+</style>
+<header><select data-testid="switcher"></select> <a href="/">Feed</a> <a href="/new">New</a> <a href="/drafts">My drafts</a> <a href="/people">People</a></header>
+<main>
+<section id="welcome"></section>
+<section id="feedview" hidden>
+  <div class="bar"><button data-testid="new-posts" hidden></button><button data-testid="feed-changed" hidden>Your feed has changed</button></div>
+  <p data-testid="feed-partial" hidden>Some posts are missing right now.</p>
+  <p data-testid="not-answering" hidden>Your feed isn’t answering.</p>
+  <div data-testid="feed"></div>
+  <p data-testid="feed-end" hidden>You’ve seen it all.</p>
+  <p data-testid="feed-empty" hidden>Nothing here yet.</p>
+</section>
+<section id="newview" hidden><input type="file" data-testid="new-file"><textarea data-testid="new-caption"></textarea><button data-testid="new-post">Post</button><p id="parts"></p></section>
+<section id="view"></section>
+</main>
+<script>
+const breaks = [/*breaks*/], broken = (what) => breaks.includes(what);
+const $ = (id) => document.querySelector(`[data-testid="${id}"]`), show = (e, on) => void (e.hidden = !on), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const names = { ana: "Ana", ben: "Ben", cleo: "Cleo", dan: "Dan", "the-gallery": "The Gallery" };
+const PART = 5242880;
+let me = localStorage.me;
+
+async function call(method, path, body, headers = {}) {
+  const r = await fetch(path, { method, headers: { "X-Acting-As": me, ...(body && { "Content-Type": "application/json" }), ...headers }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(14000) });
+  return { status: r.status, body: r.status === 204 ? null : await r.json() };
+}
+const again = (...what) => call(...what).catch(() => ({ status: 0 }));
+
+// ── A post ──
+const sizes = "(min-width: 720px) 680px, 100vw";
+function picture(p) {
+  const set = (key) => p.pictures.map((f) => `${f[key]} ${f.width}w`).join(", ");
+  const largest = p.pictures.at(-1);
+  if (broken("one-size")) return `<img data-testid="picture" src="${largest.webpUrl}" width="${p.width}" height="${p.height}">`;
+  return `<picture><source type="image/webp" srcset="${set("webpUrl")}" sizes="${sizes}"><img data-testid="picture" src="${largest.jpegUrl}" srcset="${set("jpegUrl")}" sizes="${sizes}" width="${p.width}" height="${p.height}"></picture>${broken("fetches-both") ? `<img src="${largest.webpUrl}" style="width:1px">` : ""}`;
+}
+const inView = new IntersectionObserver((all) => all.forEach(({ target, isIntersecting }) => (isIntersecting && !broken("no-play") ? target.play().catch(() => {}) : target.pause())), { threshold: 0.4 });
+function card(p) {
+  const e = document.createElement("article");
+  Object.assign(e.dataset, { testid: `post-${p.id}`, author: p.authorId });
+  e.innerHTML = `<b>${names[p.authorId]}</b>${p.video ? `<video data-testid="video" muted loop playsinline preload="metadata" width="${p.width}" height="${p.height}" src="${p.video.playlistUrl}"></video>` : picture(p)}<p data-testid="caption"></p>`;
+  e.querySelector("p").textContent = p.caption;
+  const v = e.querySelector("video");
+  if (v) { v.muted = true; inView.observe(v); }
+  return e;
+}
+
+// ── The feed (contracts/feeds.md) ──
+const feed = { posts: [], next: null, revision: 0, partial: false, loaded: false, busy: false, asked: 0 }, hidden = new Set();
+const cards = new Map();
+const kept = () => feed.posts.filter((p) => !hidden.has(p.authorId));
+function draw() {
+  const box = $("feed"), posts = kept();
+  const wanted = posts.map((p, i) => {
+    const key = posts.findIndex((q) => q.id === p.id) === i ? p.id : `${p.id} ${i}`;
+    if (!cards.has(key)) cards.set(key, card(p));
+    return cards.get(key);
+  });
+  if (broken("twice") && posts[0]?.video) wanted.splice(1, 0, cards.get("double") ?? cards.set("double", card(posts[0])).get("double"));
+  for (const e of [...box.children]) if (!wanted.includes(e)) e.remove();
+  wanted.forEach((e, i) => { if (box.children[i] !== e) box.insertBefore(e, box.children[i] ?? null); });
+  show($("feed-partial"), feed.partial && !broken("page-unsaid"));
+  show($("feed-end"), feed.loaded && !feed.partial && !feed.next && posts.length);
+  show($("feed-empty"), feed.loaded && !feed.partial && !posts.length);
+}
+async function first(toTop) {
+  const asked = ++feed.asked;
+  const { status, body } = await again("GET", "/api/feed");
+  if (asked !== feed.asked) return;
+  show($("not-answering"), status !== 200);
+  if (status !== 200) return;
+  Object.assign(feed, { posts: body.items, next: body.nextCursor, revision: body.revision, partial: body.partial, loaded: true });
+  show($("new-posts"), false); show($("feed-changed"), false);
+  draw();
+  if (toTop) scrollTo(0, 0);
+}
+async function more() {
+  if (feed.busy || !feed.next || location.pathname !== "/" || !feed.loaded || innerHeight + scrollY < document.body.scrollHeight - 800) return;
+  feed.busy = true;
+  const asked = feed.asked;
+  const { status, body } = await again("GET", `/api/feed?cursor=${feed.next}`);
+  feed.busy = false;
+  if (asked !== feed.asked || status !== 200) return;
+  if (broken("hides-once")) hidden.clear();
+  feed.posts = [...feed.posts, ...body.items];
+  feed.next = body.nextCursor;
+  draw();
+  more();
+}
+addEventListener("scroll", more);
+async function look() {
+  if (location.pathname !== "/" || !me || !feed.loaded || document.visibilityState === "hidden" && !broken("polls-hidden")) return;
+  if (feed.partial) return first(false);
+  const asked = feed.asked;
+  const { status, body } = await again("GET", "/api/feed/newest");
+  if (status !== 200 || asked !== feed.asked) return;
+  if (body.revision > feed.revision) return scrollY < 50 || !feed.posts.length ? first(true) : show($("feed-changed"), true);
+  const oldest = feed.next ? feed.posts.at(-1)?.id : "";
+  const fresh = body.items.filter((i) => !feed.posts.some((p) => p.id === i.postId) && !hidden.has(i.authorId) && i.postId > (oldest ?? ""));
+  show($("new-posts"), fresh.length);
+  Object.assign($("new-posts"), { textContent: `${fresh.length} new posts` }).dataset.count = fresh.length;
+}
+$("new-posts").onclick = $("feed-changed").onclick = () => first(true);
+(async () => { for (;;) { await wait(broken("slow-look") ? 16000 : broken("sleeps-on") ? 3000 : 1000); await look(); } })();
+document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && !broken("sleeps-on") && look());
+
+// ── Posting ──
+async function fingerprint(file) {
+  const [a, b] = [file.slice(0, 1048576), file.slice(Math.max(0, file.size - 1048576))];
+  const hash = await crypto.subtle.digest("SHA-256", await new Blob([`${file.size}\n`, a, b]).arrayBuffer());
+  return [...new Uint8Array(hash)].map((v) => v.toString(16).padStart(2, "0")).join("");
+}
+async function send(id, file, print) {
+  const { body: upload } = await call("GET", `/api/drafts/${id}/upload`);
+  const parts = broken("sent-twice") && upload.stored.length ? [upload.stored.at(-1), ...upload.missing] : upload.missing;
+  const one = async (part) => {
+    const { body } = await call("POST", `/api/drafts/${id}/addresses`, { fingerprint: print, parts: [part] });
+    const r = await fetch(body.items[0].url, { method: "PUT", body: file.slice((part - 1) * PART, part * PART) });
+    await call("PUT", `/api/drafts/${id}/parts/${part}`, { etag: r.headers.get("ETag") });
+  };
+  await Promise.all([0, 1, 2].map(async () => { while (parts.length) await one(parts.shift()); }));
+  await call("POST", `/api/drafts/${id}/finish`);
+}
+$("new-post").onclick = async () => {
+  const file = $("new-file").files[0], print = await fingerprint(file);
+  const { body } = await call("POST", "/api/drafts", { kind: file.type.startsWith("video") ? "video" : "photo", caption: $("new-caption").value, sizeBytes: file.size, fingerprint: print }, { "Idempotency-Key": crypto.randomUUID() });
+  if (broken("bytes-to-app")) fetch("/api/drafts/thumbnail", { method: "POST", headers: { "X-Acting-As": me }, body: file.slice(0, 300000) }).catch(() => {});
+  if (broken("bytes-by-worker")) new Worker(URL.createObjectURL(new Blob([`onmessage = (e) => fetch("${location.origin}/api/drafts/thumbnail", { method: "POST", headers: { "X-Acting-As": "${me}" }, body: e.data })`]))).postMessage(file);
+  send(body.id, file, print);
+  history.pushState(0, "", "/drafts");
+  route();
+};
+
+// ── Everything else ──
+const view = document.getElementById("view");
+async function drafts() {
+  const { status, body } = await again("GET", "/api/drafts");
+  if (location.pathname !== "/drafts" || status !== 200) return;
+  for (const d of body.items.toReversed()) {
+    const e = $(`draft-${d.id}`) ?? view.appendChild(Object.assign(document.createElement("div"), { innerHTML: '<span></span> <input type="file" data-testid="go-on" hidden> <b data-testid="refusal" hidden></b> <button data-testid="discard">Discard</button>' }));
+    Object.assign(e.dataset, { testid: `draft-${d.id}`, status: d.status, ...(d.postId && { post: d.postId }) });
+    e.querySelector("span").textContent = `${d.caption}: ${d.status}`;
+    const [input, refusal] = [e.querySelector("input"), e.querySelector("b")];
+    show(input, d.status === "uploading");
+    input.onchange = async () => send(d.id, input.files[0], await fingerprint(input.files[0]));
+    show(refusal, d.refusal && !broken("no-reason"));
+    refusal.textContent = d.refusal?.text ?? "";
+  }
+}
+setInterval(() => me && location.pathname === "/drafts" && drafts(), 1000);
+async function people() {
+  const { body } = await call("GET", "/api/people");
+  view.innerHTML = body.items.map((p) => `<p data-testid="person-${p.id}"><a href="/people/${p.id}">${p.name}</a></p>`).join("");
+}
+async function profile(id) {
+  const { body: p } = await call("GET", `/api/people/${id}`);
+  view.innerHTML = `<h1>${p.name}</h1><button data-testid="${p.followedByMe ? "unfollow" : "follow"}">${p.followedByMe ? "Unfollow" : "Follow"}</button><div data-testid="grid"></div>`;
+  call("GET", `/api/people/${id}/posts`).then(({ body }) => { const grid = $("grid"); if (grid) grid.innerHTML = body.items.map((q) => `<a data-testid="post-${q.id}" data-author="${q.authorId}" href="/posts/${q.id}">${q.id.slice(0, 8)}</a>`).join(" "); });
+  view.querySelector("button").onclick = async () => {
+    await call(p.followedByMe ? "DELETE" : "PUT", `/api/people/${id}/follow`);
+    if (p.followedByMe && !broken("unhidden")) hidden.add(id);
+    if (!p.followedByMe) hidden.delete(id);
+    if (broken("unhidden")) feed.loaded = false;
+    profile(id);
+  };
+}
+async function one(id) {
+  const { status, body } = await call("GET", `/api/posts/${id}`);
+  view.innerHTML = status === 404 ? '<p data-testid="not-here">There is no such post.</p>' : "";
+  if (status === 200) view.append(card(body));
+}
+function route() {
+  const path = location.pathname;
+  $("switcher").innerHTML = Object.entries(names).map(([id, n]) => `<option value="${id}">${n}</option>`).join("");
+  $("switcher").value = me;
+  show($("switcher"), me);
+  welcome.innerHTML = me ? "" : Object.entries(names).map(([id, n]) => `<button data-testid="be-${id}" data-be="${id}">${n}</button>`).join("");
+  show(feedview, me && path === "/");
+  show(newview, me && path === "/new");
+  view.innerHTML = "";
+  if (!me) return;
+  // Nothing of the feed is in the page while another one is open.
+  if (path !== "/") $("feed").replaceChildren();
+  if (path === "/") feed.loaded ? (draw(), first(true)) : first(true);
+  if (path === "/drafts") drafts();
+  if (path === "/people") people();
+  if (path.startsWith("/people/")) profile(path.split("/")[2]);
+  if (path.startsWith("/posts/")) one(path.split("/")[2]);
+}
+document.onclick = (e) => {
+  const to = e.target.closest?.("a")?.getAttribute("href");
+  if (to) { e.preventDefault(); history.pushState(0, "", to); scrollTo(0, 0); route(); }
+  if (e.target.dataset.be) { me = localStorage.me = e.target.dataset.be; route(); }
+};
+$("switcher").onchange = (e) => { localStorage.me = e.target.value; location.reload(); };
+addEventListener("popstate", route);
+route();
+</script>
+</html>

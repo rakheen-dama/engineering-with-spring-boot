@@ -1,0 +1,13 @@
+{
+  "about": "How long a message is hidden after a failed try, by its ApproximateReceiveCount (events.md). SQS moves it to the dead letters when it would be received for the 1,001st time.",
+  "maxReceiveCount": 1000,
+  "cases": [
+    {"received": 1, "hiddenSeconds": 2},
+    {"received": 2, "hiddenSeconds": 4},
+    {"received": 3, "hiddenSeconds": 8},
+    {"received": 4, "hiddenSeconds": 10},
+    {"received": 5, "hiddenSeconds": 10},
+    {"received": 40, "hiddenSeconds": 10},
+    {"received": 1000, "hiddenSeconds": 10}
+  ]
+}

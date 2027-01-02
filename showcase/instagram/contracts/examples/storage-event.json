@@ -1,0 +1,33 @@
+{
+  "EventName": "s3:ObjectCreated:CompleteMultipartUpload",
+  "Key": "halfstop/uploads/68b01820-e322-8411-a35b-786c75cc72bc",
+  "Records": [
+    {
+      "eventVersion": "2.1",
+      "eventSource": "rustfs:s3",
+      "awsRegion": "",
+      "eventTime": "2027-01-02T09:14:31.427Z",
+      "eventName": "s3:ObjectCreated:CompleteMultipartUpload",
+      "userIdentity": {
+        "principalId": "post-service"
+      },
+      "s3": {
+        "s3SchemaVersion": "1.0",
+        "configurationId": "Config",
+        "bucket": {
+          "name": "halfstop",
+          "ownerIdentity": {
+            "principalId": "post-service"
+          },
+          "arn": "arn:aws:s3:::halfstop"
+        },
+        "object": {
+          "key": "uploads%2F68b01820-e322-8411-a35b-786c75cc72bc",
+          "size": 40000000,
+          "eTag": "e72666cd34c673df38ef713f45ba92f0-8",
+          "sequencer": "18F26E882C42D53E"
+        }
+      }
+    }
+  ]
+}

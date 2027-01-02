@@ -1,0 +1,93 @@
+@import "tailwindcss";
+@import "./tokens.css"; /* the showcase UI kit (showcase/ui-kit/tokens.css), copied */
+
+/* The theme toggle sets data-theme on <html>; it starts from the system setting. */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+@theme inline {
+  --color-background: var(--bg);
+  --color-foreground: var(--text);
+  --color-card: var(--surface);
+  --color-muted: var(--surface-muted);
+  --color-muted-foreground: var(--text-muted);
+  --color-primary: var(--accent);
+  --color-primary-foreground: var(--accent-contrast);
+  --color-border: var(--border);
+  --color-field: var(--field);
+  --color-ring: var(--accent);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-error: var(--error);
+  --color-info: var(--info);
+  --radius-sm: 0.125rem;
+  --radius-md: 0.25rem;
+  /* The lettering engraved on lenses, where the system has it. Nothing is downloaded. */
+  --font-display: Futura, "Century Gothic", "URW Gothic", "Avenir Next", ui-sans-serif, system-ui, sans-serif;
+}
+
+/* Halfstop's colours over the kit's: the grey card a photographer meters from. Every grey is neutral, so that nothing beside a
+   picture changes how its colours look; the one colour is the blue of cyanotypes. */
+:root {
+  --bg: #e2e2e2;
+  --surface: #f2f2f2;
+  --surface-muted: #d3d3d3;
+  --border: #bcbcbc;
+  --field: #6a6a6a;
+  --text: #191919;
+  --text-muted: #484848;
+  --accent: #0c4a73;
+  --accent-contrast: #ffffff;
+  --ok: #17603a;
+  --warn: #7a4200;
+  --error: #a51d17;
+  --info: #0c4a73;
+  --pending: #484848;
+  --top: 3.25rem;
+  --tabs: 3.25rem;
+  --bar: 2rem;
+  /* What "Behind the scenes" covers while it is open. */
+  --drawer: 0px;
+}
+:root[data-theme="dark"] {
+  --bg: #1a1a1a;
+  --surface: #272727;
+  --surface-muted: #383838;
+  --border: #484848;
+  --field: #8e8e8e;
+  --text: #eeeeee;
+  --text-muted: #b6b6b6;
+  --accent: #8fc8ef;
+  --accent-contrast: #10202c;
+  --ok: #80d9a4;
+  --warn: #ffc27a;
+  --error: #ffa79e;
+  --info: #8fc8ef;
+  --pending: #b6b6b6;
+}
+@media (min-width: 720px) {
+  :root {
+    --top: 3.75rem;
+    --tabs: 0px;
+    --bar: 2.5rem;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  html {
+    /* What the keyboard moves to isn't under a bar. */
+    scroll-padding: calc(var(--top) + 1rem) 0 calc(var(--bar) + var(--tabs) + var(--drawer) + 1rem);
+  }
+  body {
+    @apply bg-background font-sans text-foreground antialiased;
+  }
+  code, .font-mono {
+    font-family: var(--font-mono);
+  }
+}
+
+/* Only if it takes long enough to wonder. */
+.late { animation: late 0s 0.6s both; }
+@keyframes late { from { visibility: hidden; } }

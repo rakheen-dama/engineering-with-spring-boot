@@ -1,0 +1,13 @@
+{
+  "type": "about:blank",
+  "title": "Conflict",
+  "status": 409,
+  "detail": "Some parts haven't arrived yet.",
+  "code": "parts-missing",
+  "missing": [
+    5,
+    6,
+    7,
+    8
+  ]
+}

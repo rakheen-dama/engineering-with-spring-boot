@@ -1,0 +1,22 @@
+{
+  "id": "68b01820-e322-8411-a35b-786c75cc72bc",
+  "kind": "video",
+  "status": "posted",
+  "caption": "Ferry coming in",
+  "sizeBytes": 40000000,
+  "createdAt": "2027-01-02T09:14:02.118Z",
+  "upload": null,
+  "refusal": null,
+  "postId": "01a2d5ae-a798-7c55-8a6e-20f3b9d4c6a7",
+  "version": 6,
+  "facts": [
+    {
+      "key": "straight-to-storage",
+      "text": "38.1 MB went straight to storage, in 8 parts"
+    },
+    {
+      "key": "one-transaction",
+      "text": "Draft closed and post written in one transaction"
+    }
+  ]
+}

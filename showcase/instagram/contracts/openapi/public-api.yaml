@@ -1,0 +1,490 @@
+openapi: 3.1.0
+info:
+  title: Halfstop public API
+  version: "1"
+  description: >
+    What the UI and QA call, at the gateway. The gateway looks at X-Acting-As, then forwards the path unchanged to the service named by x-service, with X-Caller-Token and X-User-Id. x-role says who may call it: anyone; a person (one of the five);
+    the owner of the draft (the service checks: anybody else gets 404 `not-found`). Without X-Acting-As a call that needs one is 401 `not-signed-in`, with an id nobody has 401 `person-unknown`. Times are ISO 8601, UTC, with milliseconds at most.
+    Request fields that aren't listed are refused; readers ignore answer fields they don't know. Every answer that came through the gateway has X-Trace-Id. Any operation may also answer 400 `invalid-request`, 503 (`busy`, `database-unavailable`),
+    502 `upstream-unavailable` and 504 `upstream-timeout`. README.md lists every code. Every call may be repeated.
+servers: [{ url: "http://localhost:31100" }]
+security: [{ actingAs: [] }]
+paths:
+  /api/meta:
+    get:
+      x-service: gateway
+      x-role: anyone
+      security: []
+      operationId: meta
+      summary: What this is, whom one can act as, and where its traces and runs are
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [app, name, environment, jaegerUrl, temporalUrl, lessonUrl, apiDocs, demo, people]
+                properties:
+                  app: { const: instagram }
+                  name: { const: Halfstop }
+                  environment: { type: string }
+                  jaegerUrl: { type: string, description: "a trace is at <jaegerUrl>/trace/<X-Trace-Id>" }
+                  temporalUrl: { type: string, description: "a run is at <temporalUrl>/media-<draft id>" }
+                  lessonUrl: { type: string }
+                  apiDocs: { type: string }
+                  demo: { type: boolean, description: "the switcher. false: X-Acting-As is not believed, and every call that needs somebody is 401" }
+                  people: { type: array, description: "whom one can act as, in README.md's order; empty without the demo", items: { type: object, required: [id, name], properties: { id: { $ref: "#/components/schemas/PersonId" }, name: { type: string } } } }
+  /api/system/health:
+    get:
+      x-service: gateway
+      x-role: anyone
+      security: []
+      operationId: health
+      summary: Whether every service is ready; always 200
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, services]
+                properties:
+                  status: { type: string, enum: [UP, DEGRADED] }
+                  services: { type: object, additionalProperties: { type: string, enum: [UP, DOWN] }, description: "gateway, post-service, follow-service, feed-api, feed-worker, processing-service" }
+
+  # ── People ──
+  /api/people:
+    get:
+      x-service: follow-service
+      x-role: person
+      operationId: people
+      summary: Whom to follow
+      description: "Everybody who is listed, by id, the caller too. No pages: it is the demo's list."
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/Person" } } } } } } }
+  /api/people/{personId}:
+    parameters: [{ $ref: "#/components/parameters/PersonId" }]
+    get:
+      x-service: follow-service
+      x-role: person
+      operationId: person
+      summary: One person, with their counts
+      responses:
+        "200": { $ref: "#/components/responses/Person" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /api/people/{personId}/follow:
+    parameters: [{ $ref: "#/components/parameters/PersonId" }]
+    put:
+      x-service: follow-service
+      x-role: person
+      operationId: follow
+      summary: Follow them
+      description: "No body. Following somebody twice is following them once: 200. Oneself: 400. Nobody has this id: 404. Their posts are in the feed within seconds (feeds.md)."
+      responses:
+        "200": { $ref: "#/components/responses/Person" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+    delete:
+      x-service: follow-service
+      x-role: person
+      operationId: unfollow
+      summary: Stop following them
+      description: "Somebody the caller doesn't follow: 200, nothing changes. From this answer on the page hides their posts by itself (feeds.md)."
+      responses:
+        "200": { $ref: "#/components/responses/Person" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+  /api/people/{personId}/posts:
+    parameters: [{ $ref: "#/components/parameters/PersonId" }]
+    get:
+      x-service: post-service
+      x-role: person
+      operationId: postsOf
+      summary: A person's posts, newest first
+      description: "post-service doesn't know people: an id nobody has gets an empty list."
+      parameters: [{ $ref: "#/components/parameters/Limit" }, { $ref: "#/components/parameters/Cursor" }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor, total, facts]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/Post" } }
+                  nextCursor: { type: [string, "null"], description: null on the last page }
+                  total: { type: [integer, "null"], minimum: 0, maximum: 1000, description: "on the first page, else null. 1000 means 1,000 or more" }
+                  facts: { $ref: "#/components/schemas/Facts" }
+
+  # ── Posts ──
+  /api/posts/{postId}:
+    parameters: [{ $ref: "#/components/parameters/PostId" }]
+    get:
+      x-service: post-service
+      x-role: person
+      operationId: post
+      summary: One post
+      description: "404 for what isn't a post, a draft's id included, whoever asks."
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { allOf: [{ $ref: "#/components/schemas/Post" }, { type: object, required: [facts], properties: { facts: { $ref: "#/components/schemas/Facts" } } }] } } } }
+        "404": { $ref: "#/components/responses/Problem" }
+  /api/posts/{postId}/copies:
+    parameters: [{ $ref: "#/components/parameters/PostId" }]
+    get:
+      x-service: feed-service
+      x-role: person
+      operationId: copies
+      summary: How many feeds it was copied to
+      description: "So far. feed-service doesn't know posts: for an id nobody has, and until a worker got to it, `parts` is 0. Kept 7 days."
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [copies, parts, popular, facts]
+                properties:
+                  copies: { type: integer, minimum: 0, description: "feeds it is in, of readers who were here lately" }
+                  parts: { type: integer, minimum: 0, description: "parts of the fan-out that are done: one for every 500 followers" }
+                  popular: { type: boolean, description: "the author is popular: nobody gets a copy" }
+                  facts: { $ref: "#/components/schemas/Facts" }
+
+  # ── The feed ──
+  /api/feed:
+    get:
+      x-service: feed-service
+      x-role: person
+      operationId: feed
+      summary: What those the caller follows have posted, newest first (feeds.md, "A page")
+      description: "503 `posts-unavailable` when post-service doesn't answer. Without follow-service: 200 with `partial`, within a second."
+      parameters: [{ $ref: "#/components/parameters/Limit" }, { $ref: "#/components/parameters/Cursor" }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Feed" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+  /api/feed/newest:
+    get:
+      x-service: feed-service
+      x-role: person
+      operationId: newest
+      summary: The ids at the top of the feed (feeds.md, "Finding out that there is something new")
+      description: "Asked every 3 s. Reads only what is stored, and the popular accounts' newest. Never an error because of a neighbour: then `partial`."
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Newest" } } } }
+
+  # ── Posting ──
+  /api/drafts:
+    get:
+      x-service: post-service
+      x-role: person
+      operationId: drafts
+      summary: The caller's drafts, and the limits
+      description: "The newest 50 and every unfinished upload, newest first, from an index that may be a moment behind: if two answers differ, the higher `version` is right. Without `opening` and `discarded`, and without those `posted` more than 10 minutes ago."
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [limits, items]
+                properties:
+                  limits:
+                    type: object
+                    required: [photoBytes, videoBytes, videoSeconds, captionCharacters, uploads]
+                    properties:
+                      photoBytes: { type: integer, format: int64 }
+                      videoBytes: { type: integer, format: int64 }
+                      videoSeconds: { type: integer }
+                      captionCharacters: { const: 2000 }
+                      uploads: { const: 10 }
+                  items: { type: array, items: { $ref: "#/components/schemas/Draft" } }
+    post:
+      x-service: post-service
+      x-role: person
+      operationId: announce
+      summary: Announce a file to post (drafts.md, "Announcing")
+      description: >
+        201 the first time, 200 when the same person sends the same key again, with the draft as it is now, whatever has become of it. 400 naming the field: too large (`sizeBytes`), or another file, kind or caption under the same key (`Idempotency-Key`).
+        404: that draft was discarded. 409 `too-many-drafts`. 503 `storage-unavailable`: the same key goes on with it.
+      parameters:
+        - { name: Idempotency-Key, in: header, required: true, description: "one for each press of Post, e.g. a random UUID", schema: { type: string, pattern: "^[A-Za-z0-9_-]{16,64}$" } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/NewDraft" } } }
+      responses:
+        "200": { $ref: "#/components/responses/Draft" }
+        "201": { $ref: "#/components/responses/Draft" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+  /api/drafts/{draftId}:
+    parameters: [{ $ref: "#/components/parameters/DraftId" }]
+    get:
+      x-service: post-service
+      x-role: owner
+      operationId: draft
+      summary: One draft, as it is this moment
+      responses:
+        "200": { $ref: "#/components/responses/Draft" }
+        "404": { $ref: "#/components/responses/Problem" }
+    delete:
+      x-service: post-service
+      x-role: owner
+      operationId: discard
+      summary: Discard it
+      description: "While it uploads, or after a refusal. 204 also the second time. Otherwise 409 `draft-finished`. Needs no storage."
+      responses:
+        "204": { description: Gone }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /api/drafts/{draftId}/upload:
+    parameters: [{ $ref: "#/components/parameters/DraftId" }]
+    get:
+      x-service: post-service
+      x-role: owner
+      operationId: upload
+      summary: What storage has of it
+      description: "Asks storage itself. 409 `draft-finished` once it was finished. 503 `storage-unavailable`."
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Upload" } } } }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+  /api/drafts/{draftId}/addresses:
+    parameters: [{ $ref: "#/components/parameters/DraftId" }]
+    post:
+      x-service: post-service
+      x-role: owner
+      operationId: addresses
+      summary: Where to send parts, one signed address each, valid 1 hour
+      description: "409 `different-file` when the fingerprint isn't the announced one, `draft-finished` once it was finished. Needs no storage. A part may be sent again: that replaces it."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [fingerprint, parts]
+              properties:
+                fingerprint: { $ref: "#/components/schemas/Fingerprint" }
+                parts: { type: array, minItems: 1, maxItems: 20, uniqueItems: true, items: { type: integer, minimum: 1 }, description: "each at most the upload's number of parts" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, expiresAt]
+                properties:
+                  items: { type: array, description: in the order asked for, items: { type: object, required: [part, url], properties: { part: { type: integer }, url: { type: string, format: uri, description: "PUT the part's bytes here, nothing else (media.md). A permission: never logged or shown" } } } }
+                  expiresAt: { type: string, format: date-time }
+        "400": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /api/drafts/{draftId}/parts/{part}:
+    parameters: [{ $ref: "#/components/parameters/DraftId" }, { name: part, in: path, required: true, schema: { type: integer, minimum: 1 } }]
+    put:
+      x-service: post-service
+      x-role: owner
+      operationId: reportPart
+      summary: This part has arrived
+      description: "Checked against storage: 409 `part-not-stored`, send it again. A report that fails for another reason needs no retry: finishing looks at storage. 409 `draft-finished`."
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [etag], properties: { etag: { type: string, minLength: 1, maxLength: 100, description: "as storage answered it, with or without the quotes" } } } } }
+      responses:
+        "200": { description: Noted, content: { application/json: { schema: { type: object, required: [part, stored, parts], properties: { part: { type: integer }, stored: { type: integer, description: parts reported so far }, parts: { type: integer } } } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+  /api/drafts/{draftId}/finish:
+    parameters: [{ $ref: "#/components/parameters/DraftId" }]
+    post:
+      x-service: post-service
+      x-role: owner
+      operationId: finish
+      summary: That was all of it (drafts.md, "Finishing")
+      description: "No body. 202 the first time and every time after it, with the draft as it is now. 409 `parts-missing` with `missing`: nothing changed. 503 `storage-unavailable`: nothing changed. At most 8 s."
+      responses:
+        "202": { $ref: "#/components/responses/Draft" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+  /api/drafts/{draftId}/steps:
+    parameters: [{ $ref: "#/components/parameters/DraftId" }]
+    get:
+      x-service: processing-service
+      x-role: owner
+      operationId: steps
+      summary: How far processing is
+      description: "404: no run (yet), or not the caller's; then the draft's status is all there is to say. 503 `temporal-unavailable`."
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Steps" } } } }
+        "404": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+
+components:
+  securitySchemes:
+    actingAs: { type: apiKey, in: header, name: X-Acting-As, description: "a person's id, e.g. ana. The switcher, a stand-in for a sign-in" }
+  parameters:
+    PersonId: { name: personId, in: path, required: true, schema: { $ref: "#/components/schemas/PersonId" } }
+    PostId: { name: postId, in: path, required: true, schema: { type: string, format: uuid, description: lower case } }
+    DraftId: { name: draftId, in: path, required: true, schema: { type: string, format: uuid, description: lower case } }
+    Limit: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
+    Cursor: { name: cursor, in: query, description: "nextCursor of the page before", schema: { type: string, format: uuid } }
+  responses:
+    Person: { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Person" } } } }
+    Draft: { description: The draft as it is now, content: { application/json: { schema: { $ref: "#/components/schemas/Draft" } } } }
+    Problem:
+      description: "An error (RFC 9457): README.md, \"Error codes\""
+      content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } }
+  schemas:
+    Problem:
+      type: object
+      required: [title, status, detail, code]
+      properties:
+        type: { type: string, description: "about:blank, or not there" }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string, description: "README.md's text for the code" }
+        code: { type: string }
+        errors: { type: array, items: { type: object, required: [field, message], properties: { field: { type: string }, message: { type: string } } }, description: invalid-request }
+        service: { type: string, description: "502, 504 and the gateway's 503: who it was" }
+        missing: { type: array, items: { type: integer }, description: "parts-missing: their numbers" }
+    PersonId: { type: string, pattern: "^[a-z][a-z0-9-]{1,31}$" }
+    Person:
+      type: object
+      required: [id, name, followers, following, popular, followedByMe]
+      properties:
+        id: { $ref: "#/components/schemas/PersonId" }
+        name: { type: string }
+        followers: { type: integer, minimum: 0 }
+        following: { type: integer, minimum: 0 }
+        popular: { type: boolean, description: "their posts are fetched on reading, not copied" }
+        followedByMe: { type: boolean, description: "by the caller, this moment" }
+    Post:
+      type: object
+      description: "The media are ready, always. Addresses are the edge's, and good for ever."
+      required: [id, authorId, caption, kind, createdAt, width, height, preview, pictures, video]
+      properties:
+        id: { type: string, format: uuid, description: "a UUIDv7: it begins with createdAt, and sorts by it" }
+        authorId: { $ref: "#/components/schemas/PersonId" }
+        caption: { type: string, maxLength: 2000, description: may be empty }
+        kind: { $ref: "#/components/schemas/Kind" }
+        createdAt: { type: string, format: date-time }
+        width: { type: integer, minimum: 2, description: "of the largest picture or quality. Reserve the space by width and height" }
+        height: { type: integer, minimum: 2 }
+        preview: { type: string, pattern: "^data:image/webp;base64,", maxLength: 1024, description: "tiny: show it blurred until the file is there" }
+        pictures:
+          type: array
+          minItems: 1
+          maxItems: 3
+          description: "the smallest first: the photo, or a still of the video"
+          items:
+            type: object
+            required: [width, height, webpUrl, jpegUrl]
+            properties:
+              width: { type: integer, minimum: 2, maximum: 1080 }
+              height: { type: integer, minimum: 2 }
+              webpUrl: { type: string, format: uri }
+              jpegUrl: { type: string, format: uri }
+        video:
+          type: [object, "null"]
+          description: null for a photo
+          required: [playlistUrl, seconds, sound, qualities]
+          properties:
+            playlistUrl: { type: string, format: uri, description: "HLS, all qualities" }
+            seconds: { type: number }
+            sound: { type: boolean, description: "false: the source had none" }
+            qualities: { type: array, minItems: 1, maxItems: 3, description: the largest first, items: { type: object, required: [name, width, height, bitsPerSecond], properties: { name: { type: string, enum: [720p, 480p, 240p] }, width: { type: integer }, height: { type: integer }, bitsPerSecond: { type: integer } } } }
+    Feed:
+      type: object
+      required: [items, nextCursor, partial, missing, source, revision, facts]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Post" } }
+        nextCursor: { type: [string, "null"], format: uuid, description: "null is the end only when partial is false" }
+        partial: { type: boolean, description: "something may be missing that can't be had right now" }
+        missing: { type: [string, "null"], enum: [popular-accounts, older-posts, null], description: "when partial: what" }
+        source: { type: string, enum: [stored, built], description: "built: from all accounts followed, on the spot" }
+        revision: { type: integer, minimum: 0, description: "one more whenever a follow or an unfollow has changed the stored feed" }
+        facts: { $ref: "#/components/schemas/Facts" }
+    Newest:
+      type: object
+      required: [items, revision, partial]
+      properties:
+        items: { type: array, maxItems: 20, description: newest first, items: { type: object, required: [postId, authorId], properties: { postId: { type: string, format: uuid }, authorId: { $ref: "#/components/schemas/PersonId" } } } }
+        revision: { type: integer, minimum: 0 }
+        partial: { type: boolean }
+    Kind: { type: string, enum: [photo, video] }
+    NewDraft:
+      type: object
+      additionalProperties: false
+      required: [kind, caption, sizeBytes, fingerprint]
+      properties:
+        kind: { $ref: "#/components/schemas/Kind", description: "what the sender takes it for, by the file's type. It decides which limits hold; what the file really is, processing looks at" }
+        caption: { type: string, maxLength: 2000, description: "may be empty; blanks at its ends are cut off" }
+        sizeBytes: { type: integer, format: int64, minimum: 1 }
+        fingerprint: { $ref: "#/components/schemas/Fingerprint" }
+    DraftStatus: { type: string, enum: [uploading, finishing, uploaded, processing, posted, refused], description: "drafts.md, \"Statuses\"" }
+    Draft:
+      type: object
+      required: [id, kind, status, caption, sizeBytes, createdAt, upload, refusal, postId, version, facts]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: "#/components/schemas/Kind" }
+        status: { $ref: "#/components/schemas/DraftStatus" }
+        caption: { type: string }
+        sizeBytes: { type: integer, format: int64 }
+        createdAt: { type: string, format: date-time }
+        upload:
+          type: [object, "null"]
+          description: "while `uploading`; as reported, storage isn't asked"
+          required: [parts, stored]
+          properties: { parts: { type: integer, minimum: 1 }, stored: { type: integer, minimum: 0 } }
+        refusal:
+          type: [object, "null"]
+          description: "when `refused`"
+          required: [reason, text]
+          properties: { reason: { $ref: "#/components/schemas/RefusalReason" }, text: { type: string, description: ready to show } }
+        postId: { type: [string, "null"], format: uuid, description: "when `posted`" }
+        version: { type: integer, minimum: 1, description: one more with every change }
+        facts: { $ref: "#/components/schemas/Facts" }
+    RefusalReason: { type: string, enum: [not-a-photo, heic, not-a-video, no-picture, too-long, picture-too-large, too-demanding, damaged, gave-up], description: "media.md, \"Why a file is refused\"" }
+    Upload:
+      type: object
+      required: [draftId, sizeBytes, fingerprint, partBytes, parts, stored, missing]
+      properties:
+        draftId: { type: string, format: uuid }
+        sizeBytes: { type: integer, format: int64 }
+        fingerprint: { $ref: "#/components/schemas/Fingerprint" }
+        partBytes: { const: 5242880, description: every part but the last }
+        parts: { type: integer, minimum: 1 }
+        stored: { type: array, items: { type: integer }, description: "part numbers storage has in full, ascending" }
+        missing: { type: array, items: { type: integer }, description: the others }
+    Steps:
+      type: object
+      required: [step, pieces, trouble, facts]
+      properties:
+        step: { type: string, enum: [waiting, checking, cutting, making, publishing, finished], description: "waiting: for a free slot. A photo goes from waiting to making" }
+        pieces:
+          type: [object, "null"]
+          description: "a video's, once it is cut. 60 s in three qualities: 45"
+          required: [total, done, tries]
+          properties: { total: { type: integer }, done: { type: integer }, tries: { type: integer, description: "equal to done at the end, if nothing was done twice" } }
+        trouble:
+          type: [object, "null"]
+          description: what it is waiting for, if something is away
+          required: [what, nextTryAt]
+          properties: { what: { type: string, enum: [storage, post-service] }, nextTryAt: { type: [string, "null"], format: date-time } }
+        facts: { $ref: "#/components/schemas/Facts" }
+    Fingerprint: { type: string, pattern: "^[0-9a-f]{64}$", description: "media.md, \"The fingerprint\"" }
+    Facts: { type: array, items: { type: object, required: [key, text], properties: { key: { type: string }, text: { type: string } } }, description: "README.md, \"Facts\"" }

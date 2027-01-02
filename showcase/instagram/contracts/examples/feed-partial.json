@@ -1,0 +1,46 @@
+{
+  "items": [
+    {
+      "id": "01a2d5ac-3c16-7b1e-9f02-5d8c1a7e4f31",
+      "authorId": "ben",
+      "caption": "First light on the harbour",
+      "kind": "photo",
+      "createdAt": "2027-01-02T09:12:44.310Z",
+      "width": 1080,
+      "height": 810,
+      "preview": "data:image/webp;base64,UklGRloAAABXRUJQVlA4IE4AAAAwBACdASoYABIAPxF2sFI/s6QisBgIA/AiCUAVgAGfAYhB6JhMxopgxQAA/ow5S/i4Y4AguEuOY8Q+EzFUCHU/fAr1rC63Bkq5+NS5AAA=",
+      "pictures": [
+        {
+          "width": 320,
+          "height": 240,
+          "webpUrl": "http://localhost:31140/media/74784566-a7e2-847d-a22d-52f383469a75/320.webp",
+          "jpegUrl": "http://localhost:31140/media/74784566-a7e2-847d-a22d-52f383469a75/320.jpg"
+        },
+        {
+          "width": 640,
+          "height": 480,
+          "webpUrl": "http://localhost:31140/media/74784566-a7e2-847d-a22d-52f383469a75/640.webp",
+          "jpegUrl": "http://localhost:31140/media/74784566-a7e2-847d-a22d-52f383469a75/640.jpg"
+        },
+        {
+          "width": 1080,
+          "height": 810,
+          "webpUrl": "http://localhost:31140/media/74784566-a7e2-847d-a22d-52f383469a75/1080.webp",
+          "jpegUrl": "http://localhost:31140/media/74784566-a7e2-847d-a22d-52f383469a75/1080.jpg"
+        }
+      ],
+      "video": null
+    }
+  ],
+  "nextCursor": "01a2d5ac-3c16-7b1e-9f02-5d8c1a7e4f31",
+  "partial": true,
+  "missing": "popular-accounts",
+  "source": "stored",
+  "revision": 3,
+  "facts": [
+    {
+      "key": "feed-partial",
+      "text": "follow-service didn't answer: popular accounts may be missing"
+    }
+  ]
+}

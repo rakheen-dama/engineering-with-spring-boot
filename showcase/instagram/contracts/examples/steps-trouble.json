@@ -1,0 +1,18 @@
+{
+  "step": "publishing",
+  "pieces": {
+    "total": 45,
+    "done": 45,
+    "tries": 45
+  },
+  "trouble": {
+    "what": "post-service",
+    "nextTryAt": "2027-01-02T09:16:40.000Z"
+  },
+  "facts": [
+    {
+      "key": "waiting-for",
+      "text": "post-service isn't answering; next try at 09:16:40"
+    }
+  ]
+}

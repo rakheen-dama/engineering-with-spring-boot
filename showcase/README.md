@@ -21,6 +21,7 @@ See [`catalog.yaml`](catalog.yaml) for status and ports.
 | Top K: what the libraries lend most | `system-designs/top-k` | 🟢 done ([app](top-k/README.md)) |
 | Strava: record, follow, compare | `system-designs/strava` | 🟢 done ([app](strava/README.md)) |
 | Uber: a driver for every rider | `system-designs/uber` | 🟢 done ([app](uber/README.md)) |
+| Instagram: photos and videos in everybody's feed | `system-designs/news-feed`, with the media of `youtube` and others | 🟡 runs on Compose; Kubernetes later ([app](instagram/README.md)) |
 | News aggregator | `system-designs/news-aggregator` | ⚪ planned |
 | Ticket booking | `engineering-patterns/contention` | 🟢 done ([app](contention/README.md)) |
 | Report exports | `engineering-patterns/long-running-tasks` | ⚪ planned |
