@@ -1,7 +1,7 @@
 [versions]
 # Single place to bump versions. Dependabot opens PRs against this file.
 spring-boot = "4.2.0"
-aws-sdk = "2.60.4"
+aws-sdk = "2.61.7"
 temporal = "1.42.0"
 # Uber's hexagonal grid (system-designs/uber episode 10). Ships native code for macOS and Linux, arm64 and x64.
 h3 = "4.6.0"
