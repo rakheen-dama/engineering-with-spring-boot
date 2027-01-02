@@ -1,0 +1,15 @@
+{
+  "step": "making",
+  "pieces": {
+    "total": 45,
+    "done": 12,
+    "tries": 14
+  },
+  "trouble": null,
+  "facts": [
+    {
+      "key": "announced",
+      "text": "Storage announced the file 5.1 s after it was complete"
+    }
+  ]
+}

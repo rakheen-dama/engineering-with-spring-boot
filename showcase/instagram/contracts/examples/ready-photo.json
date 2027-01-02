@@ -1,0 +1,28 @@
+{
+  "media": {
+    "width": 1080,
+    "height": 810,
+    "preview": "data:image/webp;base64,UklGRloAAABXRUJQVlA4IE4AAAAwBACdASoYABIAPxF2sFI/s6QisBgIA/AiCUAVgAGfAYhB6JhMxopgxQAA/ow5S/i4Y4AguEuOY8Q+EzFUCHU/fAr1rC63Bkq5+NS5AAA=",
+    "pictures": [
+      {
+        "width": 320,
+        "height": 240,
+        "webp": "320.webp",
+        "jpeg": "320.jpg"
+      },
+      {
+        "width": 640,
+        "height": 480,
+        "webp": "640.webp",
+        "jpeg": "640.jpg"
+      },
+      {
+        "width": 1080,
+        "height": 810,
+        "webp": "1080.webp",
+        "jpeg": "1080.jpg"
+      }
+    ],
+    "video": null
+  }
+}

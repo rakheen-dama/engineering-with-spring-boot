@@ -1,0 +1,16 @@
+{
+  "id": "68b01820-e322-8411-a35b-786c75cc72bc",
+  "kind": "video",
+  "status": "uploading",
+  "caption": "Ferry coming in",
+  "sizeBytes": 40000000,
+  "createdAt": "2027-01-02T09:14:02.118Z",
+  "upload": {
+    "parts": 8,
+    "stored": 4
+  },
+  "refusal": null,
+  "postId": null,
+  "version": 2,
+  "facts": []
+}

@@ -110,6 +110,18 @@ apps:
     status: planned
     source_commit: null
 
+  - id: instagram
+    title: "Instagram: photos and videos in everybody's feed"
+    type: system-design
+    source: system-designs/news-feed         # the feed; media from system-designs/youtube, news-aggregator and engineering-patterns/blob-storage (no lesson of its own)
+    lesson_services: [gateway, post-service, follow-service, feed-service, processing-service]
+    lesson_infra: [dynamodb, sqs, redis, rustfs, temporal, nginx, jaeger]
+    ui_idea: "Endless feed of photos and adaptive video; drafts that become posts when their media is ready; profiles with follow and unfollow"
+    status: deploy-plan                      # 2027-01-02: 8/8 on Compose, independent QA, one fix round (instagram/qa/QA.md); Kubernetes later
+    approved_at: 2027-01-02
+    may_commit: true
+    source_commit: 8a5add70
+
   # ── Engineering patterns ──────────────────────────────────────────
   - id: contention
     title: "Ticket booking: selling the last seat"

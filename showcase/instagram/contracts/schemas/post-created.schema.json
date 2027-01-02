@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "post-created",
+  "description": "feed-fanout: a post was written (events.md). Readers ignore fields they do not know: more may come.",
+  "type": "object",
+  "required": [
+    "postId",
+    "authorId"
+  ],
+  "properties": {
+    "postId": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+      "description": "a UUIDv7"
+    },
+    "authorId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{1,31}$"
+    }
+  }
+}

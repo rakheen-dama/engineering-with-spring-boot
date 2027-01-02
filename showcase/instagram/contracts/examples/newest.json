@@ -1,0 +1,18 @@
+{
+  "items": [
+    {
+      "postId": "01a2d5af-3cb5-7a02-b1c3-77e0d5a9f812",
+      "authorId": "the-gallery"
+    },
+    {
+      "postId": "01a2d5ae-a798-7c55-8a6e-20f3b9d4c6a7",
+      "authorId": "ben"
+    },
+    {
+      "postId": "01a2d5ac-3c16-7b1e-9f02-5d8c1a7e4f31",
+      "authorId": "ben"
+    }
+  ],
+  "revision": 3,
+  "partial": false
+}

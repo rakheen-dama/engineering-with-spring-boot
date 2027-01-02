@@ -1,0 +1,10 @@
+{
+  "about": "The draft's id from the person and the Idempotency-Key (drafts.md).",
+  "cases": [
+    {"person": "ben", "key": "3f0c2a52-7d2e-4f0b-9a61-1f6f2f8f4b10", "draftId": "74784566-a7e2-847d-a22d-52f383469a75"},
+    {"person": "ana", "key": "3f0c2a52-7d2e-4f0b-9a61-1f6f2f8f4b10", "draftId": "1d136d5e-9be7-8908-bf80-70eb0d8a4757"},
+    {"person": "ben", "key": "b8a1d7c4-0e53-4a7e-8c55-64f0a3f0d921", "draftId": "68b01820-e322-8411-a35b-786c75cc72bc"},
+    {"person": "the-gallery", "key": "0123456789abcdef", "draftId": "24ce11a5-890c-878b-894c-e3332be66792"},
+    {"person": "cleo", "key": "A_very-long_key-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "draftId": "6bbf4e62-dc13-8076-a25a-7d2eb9f019e1"}
+  ]
+}

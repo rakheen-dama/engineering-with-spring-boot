@@ -1,0 +1,237 @@
+openapi: 3.1.0
+info:
+  title: Halfstop internal API
+  version: "1"
+  description: >
+    What services ask each other. None of it is routed by the gateway, and none of it is in the public docs. x-service answers, x-caller asks, with its X-Caller-Token; storage shows Authorization: Bearer (README.md, "Caller tokens"). Every call may be repeated.
+    Errors as in README.md; any operation may also answer 401 `caller-unknown`, 403 `caller-not-allowed`, 400 `invalid-request` and 503. 5xx and no answer mean "again later"; any other error is an answer.
+paths:
+  # ── post-service, for processing-service ──
+  /internal/drafts/{draftId}/start:
+    parameters: [{ $ref: "#/components/parameters/DraftId" }]
+    post:
+      x-service: post-service
+      x-caller: processing-service
+      operationId: start
+      summary: May I process this draft? Yes also sets it to `processing` (drafts.md, "Starting a run")
+      description: "No is 200 too, with a reason. 409 `draft-not-uploaded`: the run must end as failed."
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [run], properties: { run: { type: string, minLength: 1, maxLength: 100, description: "Temporal's run id: counted once" } } } } }
+      responses:
+        "200": { description: The answer, content: { application/json: { schema: { $ref: "#/components/schemas/Start" } } } }
+        "409": { $ref: "#/components/responses/Problem" }
+  /internal/drafts/{draftId}/ready:
+    parameters: [{ $ref: "#/components/parameters/DraftId" }]
+    put:
+      x-service: post-service
+      x-caller: processing-service
+      operationId: ready
+      summary: Every file is in place. Closes the draft and makes the post (drafts.md, "Ready")
+      description: "Said again: 200 with the same postId. 409 `draft-closed` (refused, discarded), `draft-not-uploaded`; 404 `not-found`."
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "../schemas/ready.schema.json" } } } }
+      responses:
+        "200":
+          description: There is a post
+          content: { application/json: { schema: { type: object, required: [postId, created], properties: { postId: { type: string, format: uuid }, created: { type: boolean, description: "false: it was there already" } } } } }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /internal/drafts/{draftId}/refused:
+    parameters: [{ $ref: "#/components/parameters/DraftId" }]
+    put:
+      x-service: post-service
+      x-caller: processing-service
+      operationId: refused
+      summary: This file won't become a post. Nothing of it is published any more
+      description: "Said again: 200, the first reason stays. 409 `draft-closed` when it is posted or discarded, `draft-not-uploaded`; 404 `not-found`."
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Refused" } } } }
+      responses:
+        "200": { description: Refused }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+  /internal/drafts/waiting:
+    get:
+      x-service: post-service
+      x-caller: processing-service
+      operationId: waiting
+      summary: Drafts nobody seems to be working on (drafts.md, "When storage's event gets lost")
+      description: "Asked every 30 s: `uploaded` or `processing`, unchanged for over a minute, the longest first, 100 at a time. Ask again with `after=<next>` until it is null."
+      parameters: [{ name: after, in: query, description: "`next` of the page before; its form is post-service's own", schema: { type: string, maxLength: 400 } }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next]
+                properties:
+                  next: { type: [string, "null"] }
+                  items: { type: array, items: { type: object, required: [draftId, uploadedAt], properties: { draftId: { type: string, format: uuid }, uploadedAt: { type: [string, "null"], format: date-time } } } }
+
+  # ── post-service, for feed-service ──
+  /internal/posts/batch:
+    post:
+      x-service: post-service
+      x-caller: feed-service
+      operationId: postsByIds
+      summary: These posts, as the public API shows them
+      description: "In no particular order. One that isn't there is left out. From the cache, else from DynamoDB (redis.md)."
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [postIds], properties: { postIds: { type: array, maxItems: 100, items: { type: string, format: uuid } } } } } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, cache]
+                properties:
+                  items: { type: array, items: { $ref: "public-api.yaml#/components/schemas/Post" } }
+                  cache: { type: object, required: [node, hits, loaded], properties: { node: { type: [integer, "null"], minimum: 1, maximum: 3 }, hits: { type: integer, minimum: 0 }, loaded: { type: integer, minimum: 0, description: from DynamoDB } } }
+  /internal/authors/{authorId}/posts:
+    parameters: [{ name: authorId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }]
+    get:
+      x-service: post-service
+      x-caller: feed-service
+      operationId: postsByAuthor
+      summary: One author's posts, newest first
+      parameters: [{ $ref: "#/components/parameters/Before" }, { $ref: "#/components/parameters/AtMost200" }]
+      responses:
+        "200": { $ref: "#/components/responses/Refs" }
+  /internal/authors/posts:
+    post:
+      x-service: post-service
+      x-caller: feed-service
+      operationId: postsByAuthors
+      summary: The newest posts of all these authors together
+      description: "A query for each of them, 32 at once. Four such requests at a time; one more waits 500 ms and is then 503 `busy`, so that building feeds never takes the memory everybody's posts are read with."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [authorIds, limit]
+              properties:
+                authorIds: { type: array, maxItems: 1000, items: { $ref: "#/components/schemas/Id" } }
+                before: { type: [string, "null"], format: uuid }
+                limit: { type: integer, minimum: 1, maximum: 200 }
+      responses:
+        "200": { $ref: "#/components/responses/Refs" }
+        "503": { $ref: "#/components/responses/Problem" }
+
+  # ── follow-service, for feed-service ──
+  /internal/people/{personId}:
+    parameters: [{ $ref: "#/components/parameters/PersonId" }]
+    get:
+      x-service: follow-service
+      x-caller: feed-service
+      operationId: account
+      summary: An account, read consistently
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [personId, followers, popular], properties: { personId: { $ref: "#/components/schemas/Id" }, followers: { type: integer, minimum: 0 }, popular: { type: boolean } } } } } }
+        "404": { $ref: "#/components/responses/Problem" }
+  /internal/people/{personId}/followers:
+    parameters: [{ $ref: "#/components/parameters/PersonId" }]
+    get:
+      x-service: follow-service
+      x-caller: feed-service
+      operationId: followers
+      summary: Who follows them, in pages; from the index
+      parameters: [{ $ref: "#/components/parameters/After" }, { $ref: "#/components/parameters/AtMost1000" }]
+      responses:
+        "200": { $ref: "#/components/responses/People" }
+  /internal/people/{personId}/following:
+    parameters: [{ $ref: "#/components/parameters/PersonId" }]
+    get:
+      x-service: follow-service
+      x-caller: feed-service
+      operationId: following
+      summary: Whom they follow, in pages; read consistently
+      parameters: [{ $ref: "#/components/parameters/After" }, { $ref: "#/components/parameters/AtMost1000" }]
+      responses:
+        "200": { $ref: "#/components/responses/People" }
+  /internal/people/{personId}/popular-following:
+    parameters: [{ $ref: "#/components/parameters/PersonId" }]
+    get:
+      x-service: follow-service
+      x-caller: feed-service
+      operationId: popularFollowing
+      summary: The popular accounts among those they follow
+      description: "The follows are read consistently; the list of popular accounts may be 5 s old."
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [personIds], properties: { personIds: { type: array, items: { $ref: "#/components/schemas/Id" } } } } } } }
+  /internal/people/{personId}/following/{authorId}:
+    parameters: [{ $ref: "#/components/parameters/PersonId" }, { name: authorId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }]
+    get:
+      x-service: follow-service
+      x-caller: feed-service
+      operationId: standing
+      summary: Do they follow this author now? (feeds.md, "Following and unfollowing")
+      description: "Both read consistently. People nobody knows: 200, false."
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [follows, popular], properties: { follows: { type: boolean }, popular: { type: boolean, description: the author } } } } } }
+
+  # ── processing-service, for storage ──
+  /storage-events:
+    post:
+      x-service: processing-service
+      x-caller: storage
+      operationId: storageEvent
+      summary: Storage has a new file (events.md, "Storage's event")
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "../schemas/storage-event.schema.json" } } } }
+      responses:
+        "204": { description: "Started, or nothing to start: it runs already, has run, isn't an upload, or can't be read" }
+        "401": { description: "`caller-unknown`: not storage's token" }
+        "503": { description: "`temporal-unavailable`, after 3 s at most; `busy`" }
+
+components:
+  parameters:
+    DraftId: { name: draftId, in: path, required: true, schema: { type: string, format: uuid } }
+    PersonId: { name: personId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
+    Before: { name: before, in: query, description: "older than this post", schema: { type: string, format: uuid } }
+    After: { name: after, in: query, description: "`next` of the page before", schema: { $ref: "#/components/schemas/Id" } }
+    AtMost200: { name: limit, in: query, required: true, schema: { type: integer, minimum: 1, maximum: 200 } }
+    AtMost1000: { name: limit, in: query, required: true, schema: { type: integer, minimum: 1, maximum: 1000 } }
+  responses:
+    Refs: { description: "Newest first", content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/Ref" } } } } } } }
+    People: { description: "By id", content: { application/json: { schema: { type: object, required: [personIds, next], properties: { personIds: { type: array, items: { $ref: "#/components/schemas/Id" } }, next: { type: [string, "null"], description: null after the last page } } } } } }
+    Problem: { description: "An error (RFC 9457), as in public-api.yaml", content: { application/problem+json: { schema: { $ref: "#/components/schemas/Problem" } } } }
+  schemas:
+    Id: { type: string, pattern: "^[a-z][a-z0-9-]{1,31}$" }
+    Ref: { type: object, required: [postId, authorId], properties: { postId: { type: string, format: uuid }, authorId: { $ref: "#/components/schemas/Id" } } }
+    Problem:
+      type: object
+      required: [status, code]
+      properties:
+        status: { type: integer }
+        code: { type: string }
+        detail: { type: string }
+        draftStatus: { type: string, enum: [opening, uploading, finishing, uploaded, processing, posted, refused, discarded], description: "draft-closed, draft-not-uploaded: how it stands" }
+    Start:
+      oneOf:
+        - type: object
+          required: [start, ownerId, kind, sizeBytes, uploadedAt, runs]
+          properties:
+            start: { const: true }
+            ownerId: { $ref: "#/components/schemas/Id", description: "whom the steps may be shown to" }
+            kind: { type: string, enum: [photo, video] }
+            sizeBytes: { type: integer, format: int64, minimum: 1 }
+            uploadedAt: { type: string, format: date-time }
+            runs: { type: integer, minimum: 1, description: "this one included. Over 5: report `refused`, `gave-up`" }
+        - type: object
+          required: [start, reason]
+          properties:
+            start: { const: false }
+            reason: { type: string, enum: [already-posted, already-refused, unknown-draft] }
+    Refused:
+      type: object
+      additionalProperties: false
+      required: [reason, text]
+      properties:
+        reason: { type: string, enum: [not-a-photo, heic, not-a-video, no-picture, too-long, picture-too-large, too-demanding, damaged, gave-up] }
+        text: { type: string, minLength: 1, maxLength: 200, description: "media.md, \"Why a file is refused\"" }

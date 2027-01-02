@@ -1,0 +1,148 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "What processing-service reports when everything is in place",
+  "description": "PUT /internal/drafts/{draftId}/ready. Names are relative to media/<draft id>/ and plain: the edge lets nothing else through. post-service keeps `media` as it is.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "media"
+  ],
+  "properties": {
+    "media": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "width",
+        "height",
+        "preview",
+        "pictures",
+        "video"
+      ],
+      "properties": {
+        "width": {
+          "type": "integer",
+          "minimum": 2,
+          "description": "of the largest picture, or of the largest quality"
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 2
+        },
+        "preview": {
+          "type": "string",
+          "maxLength": 1024,
+          "pattern": "^data:image/webp;base64,[A-Za-z0-9+/]+={0,2}$"
+        },
+        "pictures": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "description": "the smallest first",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "width",
+              "height",
+              "webp",
+              "jpeg"
+            ],
+            "properties": {
+              "width": {
+                "type": "integer",
+                "minimum": 2,
+                "maximum": 1080
+              },
+              "height": {
+                "type": "integer",
+                "minimum": 2
+              },
+              "webp": {
+                "type": "string",
+                "maxLength": 200,
+                "pattern": "^[A-Za-z0-9_-]+([./][A-Za-z0-9_-]+)*$"
+              },
+              "jpeg": {
+                "type": "string",
+                "maxLength": 200,
+                "pattern": "^[A-Za-z0-9_-]+([./][A-Za-z0-9_-]+)*$"
+              }
+            }
+          }
+        },
+        "video": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "playlist",
+                "seconds",
+                "sound",
+                "qualities"
+              ],
+              "properties": {
+                "playlist": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "pattern": "^[A-Za-z0-9_-]+([./][A-Za-z0-9_-]+)*$"
+                },
+                "seconds": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                "sound": {
+                  "type": "boolean"
+                },
+                "qualities": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 3,
+                  "description": "the largest first",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "name",
+                      "width",
+                      "height",
+                      "bitsPerSecond"
+                    ],
+                    "properties": {
+                      "name": {
+                        "enum": [
+                          "720p",
+                          "480p",
+                          "240p"
+                        ]
+                      },
+                      "width": {
+                        "type": "integer",
+                        "minimum": 2,
+                        "maximum": 1280
+                      },
+                      "height": {
+                        "type": "integer",
+                        "minimum": 2,
+                        "maximum": 1280
+                      },
+                      "bitsPerSecond": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "description": "the playlist's BANDWIDTH"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ],
+          "description": "null for a photo"
+        }
+      }
+    }
+  }
+}

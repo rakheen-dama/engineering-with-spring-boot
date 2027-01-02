@@ -1,0 +1,61 @@
+{
+  "id": "01a2d5ae-a798-7c55-8a6e-20f3b9d4c6a7",
+  "authorId": "ben",
+  "caption": "Ferry coming in",
+  "kind": "video",
+  "createdAt": "2027-01-02T09:15:22.904Z",
+  "width": 1280,
+  "height": 720,
+  "preview": "data:image/webp;base64,UklGRloAAABXRUJQVlA4IE4AAAAwBACdASoYABIAPxF2sFI/s6QisBgIA/AiCUAVgAGfAYhB6JhMxopgxQAA/ow5S/i4Y4AguEuOY8Q+EzFUCHU/fAr1rC63Bkq5+NS5AAA=",
+  "pictures": [
+    {
+      "width": 320,
+      "height": 180,
+      "webpUrl": "http://localhost:31140/media/68b01820-e322-8411-a35b-786c75cc72bc/320.webp",
+      "jpegUrl": "http://localhost:31140/media/68b01820-e322-8411-a35b-786c75cc72bc/320.jpg"
+    },
+    {
+      "width": 640,
+      "height": 360,
+      "webpUrl": "http://localhost:31140/media/68b01820-e322-8411-a35b-786c75cc72bc/640.webp",
+      "jpegUrl": "http://localhost:31140/media/68b01820-e322-8411-a35b-786c75cc72bc/640.jpg"
+    },
+    {
+      "width": 1080,
+      "height": 608,
+      "webpUrl": "http://localhost:31140/media/68b01820-e322-8411-a35b-786c75cc72bc/1080.webp",
+      "jpegUrl": "http://localhost:31140/media/68b01820-e322-8411-a35b-786c75cc72bc/1080.jpg"
+    }
+  ],
+  "video": {
+    "playlistUrl": "http://localhost:31140/media/68b01820-e322-8411-a35b-786c75cc72bc/master.m3u8",
+    "seconds": 60.0,
+    "sound": true,
+    "qualities": [
+      {
+        "name": "720p",
+        "width": 1280,
+        "height": 720,
+        "bitsPerSecond": 2969027
+      },
+      {
+        "name": "480p",
+        "width": 854,
+        "height": 480,
+        "bitsPerSecond": 1348563
+      },
+      {
+        "name": "240p",
+        "width": 426,
+        "height": 240,
+        "bitsPerSecond": 543963
+      }
+    ]
+  },
+  "facts": [
+    {
+      "key": "cache",
+      "text": "No cache: 1 post from DynamoDB"
+    }
+  ]
+}

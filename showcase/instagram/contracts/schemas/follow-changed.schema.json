@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "follow-changed",
+  "description": "feed-follows: something happened between two people. A hint only: how things stand now is asked (feeds.md). Readers ignore fields they do not know: more may come.",
+  "type": "object",
+  "required": [
+    "type",
+    "followerId",
+    "authorId"
+  ],
+  "properties": {
+    "type": {
+      "enum": [
+        "followed",
+        "unfollowed"
+      ]
+    },
+    "followerId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{1,31}$"
+    },
+    "authorId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{1,31}$",
+      "description": "whom they follow, or did"
+    },
+    "secondLook": {
+      "type": "boolean",
+      "description": "true on the message feed-worker sends itself, two minutes after an unfollow; else not there"
+    }
+  },
+  "if": {
+    "properties": {
+      "secondLook": {
+        "const": true
+      }
+    },
+    "required": [
+      "secondLook"
+    ]
+  },
+  "then": {
+    "properties": {
+      "type": {
+        "const": "unfollowed"
+      }
+    }
+  }
+}

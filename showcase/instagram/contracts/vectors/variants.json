@@ -1,0 +1,19 @@
+{
+  "about": "The published widths and heights of a photo (media.md): as stored, and its EXIF orientation (1 to 8; 5 to 8 turn it by a quarter). Halves are rounded up.",
+  "cases": [
+    {"width": 4000, "height": 3000, "orientation": 1, "published": [[320, 240], [640, 480], [1080, 810]]},
+    {"width": 4000, "height": 3000, "orientation": 6, "published": [[320, 426], [640, 854], [1080, 1440]]},
+    {"width": 4000, "height": 3000, "orientation": 3, "published": [[320, 240], [640, 480], [1080, 810]]},
+    {"width": 3000, "height": 4000, "orientation": 8, "published": [[320, 240], [640, 480], [1080, 810]]},
+    {"width": 1920, "height": 1080, "orientation": 1, "published": [[320, 180], [640, 360], [1080, 608]]},
+    {"width": 1080, "height": 1350, "orientation": 1, "published": [[320, 400], [640, 800], [1080, 1350]]},
+    {"width": 800, "height": 600, "orientation": 1, "published": [[320, 240], [640, 480], [800, 600]]},
+    {"width": 801, "height": 600, "orientation": 1, "published": [[320, 240], [640, 480], [800, 600]]},
+    {"width": 320, "height": 320, "orientation": 1, "published": [[320, 320]]},
+    {"width": 200, "height": 100, "orientation": 5, "published": [[100, 200]]},
+    {"width": 1, "height": 1, "orientation": 1, "published": [[2, 2]]},
+    {"width": 1000, "height": 16000, "orientation": 1, "published": [[320, 5120], [640, 10240], [1000, 16000]]},
+    {"width": 16000, "height": 100, "orientation": 1, "published": [[320, 2], [640, 4], [1080, 6]]},
+    {"width": 639, "height": 480, "orientation": 2, "published": [[320, 240], [638, 480]]}
+  ]
+}

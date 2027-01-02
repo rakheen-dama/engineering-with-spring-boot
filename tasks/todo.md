@@ -1,3 +1,21 @@
+# showcase/instagram (showcase-app skill)
+
+Status: **plan approved 2027-01-02** (built without a lesson of its own; unfollow in, delete out; one photo or video per post). Plan and decisions: `showcase/instagram/PLAN.md`.
+Worktree `.claude/worktrees/showcase-instagram`. The user, 2027-01-02: "commit and open a PR once QA passes".
+
+- [x] Risk checks: DynamoDB Local and ElasticMQ survive a kill; ffmpeg writes upright photos without metadata
+- [x] Foundation: contracts and ACCEPTANCE.md (checked, frozen 2027-01-02); skeleton, compose, run.sh
+- [x] post-service (drafts, uploads, posts, caches) (reviewed, fixed)
+- [x] follow-service (with unfollow) and feed-service (api, worker) (reviewed, fixed)
+- [x] processing-service (photos, videos) (reviewed, fixed)
+- [x] gateway, samples, e2e test (reviewed, fixed; MainFlowTest passes)
+- [x] UI (reviewed, fixed)
+- [x] Journeys in qa/ (reviewed, fixed)
+- [x] Each part reviewed by somebody who didn't build it
+- [x] Integration on Compose (J1 to J8 three full runs, kills, outages); README, ORIGIN, the whole build
+- [x] Independent QA (qa-run, env=local), observer, one fix round; final build verified, release round 9 of 9
+- [ ] Report to the user
+
 # system-designs/job-scheduler (design-module skill)
 
 Status: **approved 2026-12-30** (all 16 episodes; DynamoDB and SQS as in the source; Uber #88 merged first).

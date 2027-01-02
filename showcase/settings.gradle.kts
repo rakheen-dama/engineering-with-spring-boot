@@ -116,5 +116,15 @@ include(
     ":top-k:e2e-tests",
 )
 
+// instagram: Halfstop, photos and short videos from the people somebody follows.
+include(
+    ":instagram:gateway",
+    ":instagram:post-service",
+    ":instagram:follow-service",
+    ":instagram:feed-service",
+    ":instagram:processing-service",
+    ":instagram:e2e-tests",
+)
+
 // The dashboard: starts, stops and watches the apps above (127.0.0.1:31000, never deployed).
 include(":dashboard:app")
