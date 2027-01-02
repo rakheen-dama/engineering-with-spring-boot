@@ -47,12 +47,13 @@ await main(Object.fromEntries(READERS.map((r) => [r, r === "dan" ? ["ben"] : ["b
           const page = answer.body as Feed;
           if (page.partial) { sources.partial++; break; } // allowed when a neighbour was too slow (contracts/feeds.md); then this feed isn't compared
           sources[page.source]++;
+          if (page.nextCursor && page.nextCursor === cursor) { wrong("the same cursor again"); break; }
           ids.push(...page.items.map((p) => p.id));
+          if (!same(ids, truth.get(who)!.slice(0, ids.length))) { wrong("a page isn't what follows"); break; }
           cursor = page.nextCursor;
           if (!cursor) {
             feeds++;
-            const all = truth.get(who)!;
-            if (!same(ids, all)) wrong(`the feed isn't what one alone reads: ${all.filter((id) => !ids.includes(id)).length} missing, ${ids.filter((id) => !all.includes(id)).length} more, ${ids.length - new Set(ids).size} twice`);
+            if (!same(ids, truth.get(who)!)) wrong(`the feed ends too early: ${truth.get(who)!.length - ids.length} missing`);
           }
         } while (cursor && Date.now() < until);
       }

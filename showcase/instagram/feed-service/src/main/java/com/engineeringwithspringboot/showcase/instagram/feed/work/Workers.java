@@ -2,7 +2,9 @@ package com.engineeringwithspringboot.showcase.instagram.feed.work;
 
 import com.engineeringwithspringboot.showcase.instagram.feed.FeedProperties;
 import com.engineeringwithspringboot.showcase.instagram.feed.FeedProperties.Role;
+import com.engineeringwithspringboot.showcase.instagram.feed.stores.StoreWatch;
 import com.engineeringwithspringboot.showcase.instagram.feed.stores.Stores;
+import com.engineeringwithspringboot.showcase.instagram.feed.support.OutageLog;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -51,25 +53,30 @@ class Workers implements SmartLifecycle {
         running = true;
         if (working) {
             for (var queue : List.of(settings.fanout(), settings.chunks(), settings.follows())) {
+                var refusals = new OutageLog(log, "the queue " + queue);
                 for (int i = 0; i < FOR_EACH_QUEUE; i++) {
-                    threads.add(Thread.ofVirtual().name(queue + "-" + i).start(() -> work(queue)));
+                    threads.add(Thread.ofVirtual().name(queue + "-" + i).start(() -> work(queue, refusals)));
                 }
             }
         }
     }
 
-    private void work(String queue) {
+    private void work(String queue, OutageLog refusals) {
         while (running) {
             try {
                 if (queues.there()) {
                     receive(queue).forEach(message -> deliveries.handle(queue, message));
+                    refusals.answered();
                 } else {
                     Thread.sleep(200);
                 }
             } catch (QueueDoesNotExistException e) {
                 queues.gone();
             } catch (SdkException e) {
-                pause();                                            // StoreWatch has said it
+                if (!StoreWatch.away(e)) {                          // StoreWatch has said the other
+                    refusals.failed(e);
+                }
+                pause();
             } catch (RuntimeException | Error e) {                  // nobody would notice that a worker has ended
                 log.error("{}: no messages", queue, e);
                 pause();

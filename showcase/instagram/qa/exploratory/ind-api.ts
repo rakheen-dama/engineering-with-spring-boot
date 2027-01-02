@@ -97,7 +97,7 @@ await main({ ana: ["ben"] }, async (scene) => {
   await put("for 7 MiB", [413], u1, Buffer.alloc(7 * 1048576));
   await put("copying from elsewhere", [403], u1, "", { headers: { "x-amz-copy-source": `/halfstop/uploads/${big}` } });
   for (const method of ["GET", "DELETE", "POST", "HEAD"]) { const { status } = await raw(u1, { method }); check(status === 403 || status === 405, `${method} with an address: refused`, status); }
-  await put("part 1 with too few bytes", [200], u1, bytes.subarray(0, 1000));
+  await put("part 1 with too few bytes", [403], u1, bytes.subarray(0, 1000));
   const small = await ben.call("PUT", `/api/drafts/${big}/parts/1`, { etag: '"x"' });
   check(small.status === 409 || small.status === 400, "reporting it with a made-up etag is refused", `${small.status} ${small.body?.code}`);
   await sendParts(ben, big, film, Array.from({ length: parts - 1 }, (_, i) => i + 2));

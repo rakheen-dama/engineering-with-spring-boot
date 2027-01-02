@@ -1,13 +1,14 @@
 // Independent QA: every screen on a phone and a desktop, light and dark, at 200 %, with less motion, and by keyboard only. Pictures to look at, and what can be measured. Not a journey.
 //   node exploratory/ind-look.ts <folder with the files of make-files.sh>
 import { join } from "node:path";
-import { photo, textAsPhoto } from "../support/files.ts";
+import { photo, textAsPhoto, video } from "../support/files.ts";
 import { within } from "../support/wait.ts";
 import { check, main } from "./lib.ts";
 import { chrome, context, DESK, PHONE, sleep, tab, type Window } from "./ind-page.ts";
 
 const folder = process.argv[2];
 const small = await photo("ind-look", { seed: 178 });
+const film = await video("ind-look", 12, 192);
 /** Wider than the window, unnamed controls, duplicate ids, contrast below 4.5 (3 for large text), targets under 24 px. */
 const faults = (w: Window) => w.page.evaluate(() => {
   const out: string[] = []; const vis = (e: Element) => (e as HTMLElement).checkVisibility({ visibilityProperty: true, opacityProperty: true });
@@ -48,6 +49,6 @@ await main({ ana: ["ben", "cleo", "the-gallery"], ben: ["ana"] }, async (scene) 
   await k.open("/people/dan"); await k.by("follow").focus(); await k.page.keyboard.press("Enter"); await k.by("unfollow").waitFor(); check(/unfollow/i.test(await at()), "the focus stays on the button after Follow", await at()); await k.page.keyboard.press("Enter"); await k.by("follow").waitFor(); await k.page.context().close();
 
   // ── Less motion: no video by itself ──
-  const ids = (await ben.json("GET", "/api/people/cleo/posts?limit=50")).items.find((p: any) => p.kind === "video").id;
+  const ids = await scene.posted("cleo", (await scene.sends("cleo", film, "less motion")).draft, 120);
   for (const reducedMotion of ["reduce", "no-preference"] as const) { const m = await tab(await context(browser, { reducedMotion }), "ana", `/posts/${ids}`); await sleep(5000); const p = await m.by("video").first().getAttribute("data-playing"); check((p === "true") === (reducedMotion !== "reduce"), `motion ${reducedMotion}: a video ${reducedMotion === "reduce" ? "waits" : "plays"}`, p); await m.shot(`l-video-${reducedMotion}`); await m.page.context().close(); }
 }));

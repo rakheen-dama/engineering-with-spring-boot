@@ -34,6 +34,8 @@ class FakeTasks implements StepTasks, PhotoTasks, VideoTasks {
     volatile Script before = (task, time) -> { };
     volatile Script during = (task, time) -> { };
     volatile int pieces = 15;
+    /** Of the disk. */
+    volatile boolean full;
     volatile Start answer;
     volatile Told told = new Told("the-post", null, false);
     volatile Told toldRefused = new Told(null, null, true);
@@ -58,7 +60,7 @@ class FakeTasks implements StepTasks, PhotoTasks, VideoTasks {
 
     private <T> T task(String name, T result) {
         return Attempt.of(name, attempt -> {
-            begin(name);
+            begin(name, attempt);
             try {
                 return result;
             } finally {
@@ -67,7 +69,10 @@ class FakeTasks implements StepTasks, PhotoTasks, VideoTasks {
         });
     }
 
-    private void begin(String name) {
+    private void begin(String name, Attempt attempt) {
+        if (full) {
+            attempt.noRoom();
+        }
         log.add("+ " + name);
         run(before, name, times.computeIfAbsent(name, n -> new AtomicInteger()).incrementAndGet());
     }
@@ -116,7 +121,7 @@ class FakeTasks implements StepTasks, PhotoTasks, VideoTasks {
     public PieceDone transcode(PieceOrder order) {
         var name = PrepareMediaRun.pieceTask(order.quality().name(), order.piece().index());
         return Attempt.of(name, attempt -> {
-            begin(name);
+            begin(name, attempt);
             try {
                 attempt.begin();
                 transcoded.incrementAndGet();

@@ -9,6 +9,7 @@ import com.engineeringwithspringboot.showcase.instagram.processing.draft.Queues;
 import com.engineeringwithspringboot.showcase.instagram.processing.support.Gate;
 import com.engineeringwithspringboot.showcase.instagram.processing.support.Infra;
 import com.engineeringwithspringboot.showcase.instagram.processing.support.Refused;
+import io.grpc.StatusRuntimeException;
 import io.temporal.activity.DynamicActivity;
 import io.temporal.api.common.v1.WorkflowExecution;
 import io.temporal.api.enums.v1.WorkflowExecutionStatus;
@@ -85,10 +86,13 @@ class RunsTest {
                 workers.shutdownNow();
                 workers.awaitTermination(10, TimeUnit.SECONDS);
             }
-            assertThatThrownBy(() -> runs.look(id)).isInstanceOf(Refused.class);
-            assertThat(runs.start(id, Instant.now(), Instant.now())).as("it has a run: a no is an answer").isFalse();
-            assertThat(lines(log, "Temporal isn't answering")).isZero();
-            terminate(temporal, id);
+            try {
+                assertThatThrownBy(() -> runs.look(id)).isInstanceOf(Refused.class);
+                assertThat(runs.start(id, Instant.now(), Instant.now())).as("it has a run: a no is an answer").isFalse();
+                assertThat(lines(log, "Temporal isn't answering")).isZero();
+            } finally {
+                terminate(temporal, id);
+            }
         }
     }
 
@@ -124,8 +128,8 @@ class RunsTest {
                         : ApplicationFailure.newFailure("later", "away");
             });
             workers.start();
+            var id = UUID.randomUUID();
             try {
-                var id = UUID.randomUUID();
                 var first = Instant.parse("2027-01-02T10:00:00Z");
                 runs.start(id, first, first);
                 var run = Awaitility.await().ignoreExceptions().until(() -> runs.look(id).orElseThrow().tasks().getWorkflowExecutionInfo(),
@@ -136,16 +140,21 @@ class RunsTest {
                 assertThat(runs.view(id, run).order().completedAt()).isEqualTo(first);
                 assertThat(Awaitility.await().until(() -> runs.look(id), Optional::isPresent).orElseThrow().view().order()
                         .completedAt()).isEqualTo(second);
-                terminate(temporal, id);
             } finally {
                 workers.shutdownNow();
+                workers.awaitTermination(10, TimeUnit.SECONDS);
+                terminate(temporal, id);
             }
         }
     }
 
     private static void terminate(TemporalLink temporal, UUID id) {
-        temporal.service().blockingStub().terminateWorkflowExecution(
-                TerminateWorkflowExecutionRequest.newBuilder().setNamespace(Infra.FAKES)
-                        .setWorkflowExecution(WorkflowExecution.newBuilder().setWorkflowId(Runs.id(id))).build());
+        try {
+            temporal.service().blockingStub().terminateWorkflowExecution(
+                    TerminateWorkflowExecutionRequest.newBuilder().setNamespace(Infra.FAKES)
+                            .setWorkflowExecution(WorkflowExecution.newBuilder().setWorkflowId(Runs.id(id))).build());
+        } catch (StatusRuntimeException e) {
+            // none is running: the test has failed before it had one, and says so itself
+        }
     }
 }

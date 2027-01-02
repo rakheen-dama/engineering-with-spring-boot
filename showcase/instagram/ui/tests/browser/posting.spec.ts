@@ -292,6 +292,21 @@ test("the page is closed in the middle: said at once when it is opened anew, and
   await expect(told).toHaveCount(0, { timeout: 15_000 });
 });
 
+test("a tab that had never heard of the draft says at once that its upload has stopped", async ({ meet, mock }) => {
+  const ben = await meet("/people", "ben");
+  await expect.poll(() => ben.asked((c) => c.path === "/api/drafts").length).toBe(1);
+  mock.standstill = ({ part }) => (part > 1 ? new Promise(() => {}) : undefined);
+  const sender = await ben.page.context().newPage();
+  await sender.goto(`${mock.origins.app}/new`);
+  await sender.getByTestId("new-file").setInputFiles(mp4(12 * MIB));
+  await sender.getByTestId("new-post").click();
+  await expect(sender.getByTestId("part-1")).toHaveAttribute("data-state", "sent");
+  await ben.page.waitForTimeout(1000);
+  await expect(ben.by("unfinished-uploads"), "it is being sent").toHaveCount(0);
+  await sender.close();
+  await expect(ben.by("unfinished-uploads")).toBeVisible({ timeout: 3000 });
+});
+
 test("an upload that was discarded isn't spoken of any more; nor is one that another device is sending", async ({ meet, mock }) => {
   const half = mock.draft("ben", { caption: "From the phone", kind: "video" });
   const ben = await meet("/", "ben");

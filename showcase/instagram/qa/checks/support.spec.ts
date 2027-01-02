@@ -15,7 +15,7 @@ import { Halfstop, says, TEXT } from "../support/screen";
 import { samplesAreOver } from "../support/samples";
 import { Traffic } from "../support/traffic";
 import { by, left } from "../support/wait";
-import { History } from "../support/watching";
+import { History, playing } from "../support/watching";
 
 // What the checks of the journeys are made of: that each says yes to what is right and no to what isn't.
 
@@ -278,6 +278,13 @@ test("errors in the console: the page's own against its policy are heard, the tr
     server.close();
     server.closeAllConnections();
   }
+});
+
+test("pictures are the ones that were shown: without those Chrome dropped", async ({ page }) => {
+  await page.setContent("<video></video>");
+  const video = page.locator("video");
+  await video.evaluate((v: HTMLVideoElement) => (v.getVideoPlaybackQuality = () => ({ totalVideoFrames: 50, droppedVideoFrames: 45 }) as VideoPlaybackQuality));
+  expect((await playing(video)).pictures).toBe(5);
 });
 
 test("the texts of contracts/media.md, and no other reason's", () => {

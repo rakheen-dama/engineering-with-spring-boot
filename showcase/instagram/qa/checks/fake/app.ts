@@ -141,7 +141,7 @@ async function run(d: Draft) {
     d.total = made.seconds > 30 ? 45 : 6;
     while (d.done < d.total) {
       await when("processing-service");
-      await wait(300);
+      await wait(broken("no-hurry") ? 5 : 300);
       if (!up("processing-service") && broken("video-lost")) return;
       if (up("processing-service")) d.done++;
     }
@@ -200,6 +200,7 @@ function popularOf(who: string): string[] | null {
 }
 let wasPartial = false;
 let wholeFeeds = 0;
+let scrolls = 0;
 let asked = 0;
 function feedIds(who: string, limit: number, cursor: string | null) {
   const r = reader(who);
@@ -226,7 +227,9 @@ async function feed(who: string, limit: number, cursor: string | null) {
     for (const id of postsBy([...follows.get(who)!].filter((a) => !isPopular(a)))) r.entries.set(id, posts.get(id)!.author);
   }
   const page = feedIds(who, limit, cursor);
-  const { items, revision, next } = page;
+  const { items, revision } = page;
+  // A scroll that goes on for ever, once the first ones have gone well.
+  const next = broken("stuck-cursor") && limit === 20 && cursor && page.next && ++scrolls > 5 ? cursor : page.next;
   // Only the looks at all pages ask for 50 at a time.
   if (limit === 50) wholeFeeds++;
   const partial = page.partial || (limit === 50 && ((broken("one-partial") && wholeFeeds === 30) || (broken("partial-lasts") && wholeFeeds >= 30)));
@@ -324,7 +327,11 @@ async function api(method: string, url: URL, headers: IncomingMessage["headers"]
     move(d, "discarded");
     return [204, undefined];
   }
-  if (what === "finish") return finish(d);
+  if (what === "finish") {
+    const answer = finish(d);
+    while (broken("no-hurry") && !d.post && !d.refusal) await wait(20); // everything is done before anybody could break it off
+    return answer;
+  }
   if (d.status !== "uploading") throw new Problem(409, "draft-finished");
   if (what === "addresses") {
     if (body.fingerprint !== d.fingerprint) throw new Problem(409, "different-file");
@@ -422,7 +429,7 @@ function docker(args: string[]): string {
 // ── DynamoDB ──
 function rows(key: string, table: string): Record<string, string>[] {
   const all: Record<string, () => Record<string, string>[]> = {
-    "feedservice feed-entries": () => [...readers].flatMap(([user_id, r]) => desc(r.entries.keys()).map((post_id) => ({ user_id, post_id, author_id: r.entries.get(post_id)! }))),
+    "feedservice feed-entries": () => [...readers].flatMap(([user_id, r]) => desc(r.entries.keys()).filter((id) => !broken("rows-late") || posts.get(id)!.at < Date.now() - 6000).map((post_id) => ({ user_id, post_id, author_id: r.entries.get(post_id)! }))),
     "postservice posts": () => [...posts.values()].map((p) => ({ post_id: p.id, author_id: p.author, caption: p.caption, draft_id: p.draft })),
     "postservice drafts": () => [...drafts.values()].map((d) => ({ draft_id: d.id, owner_id: d.owner, draft_status: d.status, caption: d.caption })),
   };
@@ -502,6 +509,7 @@ serve(port, async (request, response, url, bytes) => {
       return json(response, 200, { error: String(e) });
     }
   }
+  if (broken("dots-lead-nowhere") && /\.\.|;|%2e/i.test(request.url!)) return json(response, 404, { status: 404, code: "not-found" }, "application/problem+json");
   if (/\.\.|;|\/\/|%2e/i.test(request.url!.split("?")[0])) return json(response, 400, { status: 400, code: "path-not-plain" }, "application/problem+json");
   if (!url.pathname.startsWith("/api")) {
     const [type, file] = process.env.QA_UI ? built(process.env.QA_UI, url.pathname) : ["text/html", own];

@@ -76,6 +76,8 @@ test("new post: what is checked before anything is sent", () => {
   assert.match(whatsWrong(null, "", limits).file!, /Choose/);
   assert.match(whatsWrong(f("a.pdf", "application/pdf"), "", limits).file!, /photo or a video/);
   assert.match(whatsWrong(f("a.jpg", "image/jpeg"), "x".repeat(2003), limits).caption!, /2,003/);
+  assert.deepEqual(whatsWrong(f("a.jpg", "image/jpeg"), "😀".repeat(2000), limits), {}, "an emoji is one character, as for post-service");
+  assert.match(whatsWrong(f("a.jpg", "image/jpeg"), "😀".repeat(2001), limits).caption!, /2,001/);
   assert.deepEqual(whatsWrong(f("a.jpg", "image/jpeg", 9e9), "x".repeat(2000) + "  ", null), {}, "without the limits the service decides");
 });
 

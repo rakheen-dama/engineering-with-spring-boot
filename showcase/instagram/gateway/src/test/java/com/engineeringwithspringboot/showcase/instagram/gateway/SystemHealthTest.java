@@ -3,6 +3,7 @@ package com.engineeringwithspringboot.showcase.instagram.gateway;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
+import java.util.Locale;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
@@ -20,7 +21,7 @@ class SystemHealthTest extends EdgeTest {
         assertThat(SERVICES.received).extracting(Services.Received::target)
                 .containsOnly("/actuator/health/readiness").hasSize(5);
         assertThat(SERVICES.received).allSatisfy(asked -> assertThat(asked.headers().headerNames())
-                .doesNotContain("X-Caller-Token", "traceparent"));
+                .map(name -> name.toLowerCase(Locale.ROOT)).doesNotContain("x-caller-token", "traceparent"));
     }
 
     @Test

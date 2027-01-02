@@ -9,8 +9,8 @@ import org.springframework.web.servlet.function.ServerResponse;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * A service's OpenAPI document as it is true at the edge: without paths the gateway doesn't
- * route, and with this address in place of the service's own.
+ * A service's OpenAPI document as it is true at the edge: only what is under {@code /api}, all of which the gateway routes,
+ * and with this address in place of the service's own.
  */
 final class ServiceDocs {
 

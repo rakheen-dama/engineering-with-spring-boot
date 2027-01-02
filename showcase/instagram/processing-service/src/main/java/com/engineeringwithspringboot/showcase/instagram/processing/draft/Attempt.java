@@ -13,7 +13,10 @@ import io.temporal.client.ActivityCanceledException;
 import io.temporal.client.ActivityCompletionException;
 import io.temporal.common.converter.DefaultDataConverter;
 import io.temporal.failure.ApplicationFailure;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
 import org.slf4j.Logger;
@@ -35,6 +38,15 @@ public final class Attempt {
     private static final int KILLS = 5;
 
     /**
+     * How often our own trouble may come back in a task while others of its kind get through: then it is this file's, whatever it looks
+     * like, and it would take the slot from everybody's for a day. What everybody meets, and a full disk, is waited for.
+     */
+    private static final int FAULTS = 5;
+    private static final Set<String> IN_A_SLOT = Set.of("photo", "check", "cut", "piece", "sound", "stills");
+    /** When the last task of each kind got through here. */
+    private static final Map<String, Long> GOT_THROUGH = new ConcurrentHashMap<>();
+
+    /**
      * What is worth knowing about the tries so far.
      *
      * @param task     which task this is: Temporal itself knows it only by a number
@@ -43,10 +55,12 @@ public final class Attempt {
      * @param unstored how often it was transcoded, or nearly, and something on our side went wrong
      * @param killed   how often it was killed, whether it had begun or not; those that had are in {@code unstored} as well
      * @param away     what didn't answer; null when nothing is away
+     * @param faults   how often our own trouble came back though others had got through since {@code faultAt}
+     * @param faultAt  when we last had trouble of our own with it; 0: never
      */
-    public record Notes(String task, int begun, int refused, int unstored, int killed, String away) {
+    public record Notes(String task, int begun, int refused, int unstored, int killed, String away, int faults, long faultAt) {
 
-        public static final Notes NONE = new Notes(null, 0, 0, 0, 0, null);
+        public static final Notes NONE = new Notes(null, 0, 0, 0, 0, null, 0, 0);
 
         /** Those of a task that isn't finished, as Temporal has them. */
         public static Notes of(PendingActivityInfo info) {
@@ -55,27 +69,27 @@ public final class Attempt {
         }
 
         Notes begin() {
-            return new Notes(task, begun + 1, refused, unstored, killed, null);
+            return new Notes(task, begun + 1, refused, unstored, killed, null, faults, faultAt);
         }
 
         Notes answered() {
-            return new Notes(task, begun, refused, unstored, killed, null);
+            return new Notes(task, begun, refused, unstored, killed, null, faults, faultAt);
         }
 
         Notes refusedAgain() {
-            return new Notes(task, begun, refused + 1, unstored, killed, null);
+            return new Notes(task, begun, refused + 1, unstored, killed, null, faults, faultAt);
         }
 
-        Notes failed(boolean transcoded) {
-            return new Notes(task, begun, refused, unstored + (transcoded ? 1 : 0), killed, null);
+        Notes failed(boolean transcoded, boolean alone) {
+            return new Notes(task, begun, refused, unstored + (transcoded ? 1 : 0), killed, null, faults + (alone ? 1 : 0), System.currentTimeMillis());
         }
 
         Notes killedAgain(boolean transcoded) {
-            return new Notes(task, begun, refused, unstored + (transcoded ? 1 : 0), killed + 1, null);
+            return new Notes(task, begun, refused, unstored + (transcoded ? 1 : 0), killed + 1, null, faults, faultAt);
         }
 
         Notes without(String what, boolean transcoded) {
-            return new Notes(task, begun, refused, unstored + (transcoded ? 1 : 0), killed, what);
+            return new Notes(task, begun, refused, unstored + (transcoded ? 1 : 0), killed, what, faults, faultAt);
         }
     }
 
@@ -84,13 +98,14 @@ public final class Attempt {
     private final int lost;
     private Notes notes;
     private boolean begun;
+    private boolean full;
     private boolean over;
     private ActivityCompletionException stopped;
 
     private Attempt(String task, ActivityExecutionContext context) {
         this.context = context;
         var last = context.getLastHeartbeatDetails(Notes.class).orElse(Notes.NONE);
-        this.notes = new Notes(task, last.begun(), last.refused(), last.unstored(), last.killed(), last.away());
+        this.notes = new Notes(task, last.begun(), last.refused(), last.unstored(), last.killed(), last.away(), last.faults(), last.faultAt());
         this.lost = notes.begun() - notes.refused() - notes.unstored();
     }
 
@@ -98,7 +113,9 @@ public final class Attempt {
         var attempt = new Attempt(task, Activity.getExecutionContext());
         var beat = Thread.ofVirtual().start(attempt::beat);
         try {
-            return work.apply(attempt);
+            var done = work.apply(attempt);
+            GOT_THROUGH.put(attempt.kind(), System.currentTimeMillis());
+            return done;
         } catch (Interrupted e) {
             throw attempt.why();
         } catch (Unusable e) {
@@ -116,13 +133,11 @@ public final class Attempt {
             log.warn("{} of {} is tried again: {}", attempt.notes.task(), attempt.draft(), e.getMessage());
             throw Failures.tryAgain("it was killed; the log has it");
         } catch (OurFault e) {
-            attempt.note(n -> n.failed(attempt.begun));
-            log.warn("{} of {} is tried again: {}", attempt.notes.task(), attempt.draft(), e.getMessage());
-            throw Failures.tryAgain("something on our side didn't work; the log has it");
+            log.warn("{} of {} failed: {}", attempt.notes.task(), attempt.draft(), e.getMessage());
+            throw attempt.ours("something on our side didn't work; the log has it");
         } catch (RuntimeException e) {
-            attempt.note(n -> n.failed(attempt.begun));
             log.error("{} of {} failed", attempt.notes.task(), attempt.draft(), e);
-            throw Failures.tryAgain("something unexpected on our side; the log has it");
+            throw attempt.ours("something unexpected on our side; the log has it");
         } finally {
             attempt.end();
             beat.interrupt();
@@ -133,6 +148,11 @@ public final class Attempt {
     void begin() {
         begun = true;
         note(Notes::begin);
+    }
+
+    /** The disk was full when this try ended. */
+    void noRoom() {
+        full = true;
     }
 
     /** Storage or post-service has answered. */
@@ -191,6 +211,17 @@ public final class Attempt {
 
     private synchronized RuntimeException why() {
         return calledOff() ? stopped : Failures.tryAgain("the worker is stopping");
+    }
+
+    private ApplicationFailure ours(String message) {
+        boolean alone = !full && IN_A_SLOT.contains(kind()) && notes.faultAt() > 0 && GOT_THROUGH.getOrDefault(kind(), 0L) > notes.faultAt();
+        note(n -> n.failed(begun, alone));
+        return notes.faults() >= FAULTS ? refuseForGood(Reason.GAVE_UP) : Failures.tryAgain(message);
+    }
+
+    /** {@code piece} for each of a video's pieces. */
+    private String kind() {
+        return notes.task().replaceFirst("-.*", "");
     }
 
     private ApplicationFailure refuse(Reason reason) {

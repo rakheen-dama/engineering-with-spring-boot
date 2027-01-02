@@ -130,7 +130,7 @@ class Uploads {
             check("parts[" + i + "]", parts.get(i), draft);
         }
         drafts.touch(id).orElseThrow(() -> whyNotUploading(owner, id));
-        return parts.stream().map(part -> storage.address(id, draft.uploadId(), part)).toList();
+        return parts.stream().map(part -> storage.address(draft, part)).toList();
     }
 
     /** Notes that a part has arrived, after a look into storage. */
@@ -198,6 +198,10 @@ class Uploads {
         var draft = find(owner, id);
         if (draft.status() != Status.UPLOADING) {
             throw new Refused(Code.DRAFT_FINISHED);
+        }
+        if (drafts.isTooOld(draft)) {                        // without this, signs of life would keep it for ever, where nobody sees it
+            drafts.discard(id);
+            throw whyNotUploading(owner, id);
         }
         return draft;
     }

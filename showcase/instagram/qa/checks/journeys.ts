@@ -66,6 +66,7 @@ const cases: Case[] = [
   { journey: "j4", broken: "no-backfill-built", says: /all 30 are stored in Ana's feed/ },
   { journey: "j4", broken: "comes-back", says: /Dan's posts stay out of the feed through the API/ },
   { journey: "j4", broken: "back-without-new", says: /within 10 s his posts are back, all 31; \d+ of 31/ },
+  { journey: "j5", broken: "rows-late", fine: true, says: /1 passed/ },
   { journey: "j5", broken: "copies-popular", says: /no row in feed-entries has The Gallery's post/ },
   { journey: "j5", broken: "gallery-last", says: /above Dan's older one/ },
   { journey: "j5", broken: "slow-gallery", says: /has it within 20 s/ },
@@ -99,12 +100,15 @@ const cases: Case[] = [
   { journey: "kills", script: ["exploratory/kills.ts", "edge"], broken: "finish-doubles", says: /WRONG half a minute later each of the 4 is still one post[^\n]*: 2 posts/ },
   { journey: "down-up", script: ["exploratory/down-up.ts"] },
   { journey: "down-up", script: ["exploratory/down-up.ts"], broken: "video-lost", says: /WRONG the video is posted within 3 minutes/ },
+  { journey: "down-up", script: ["exploratory/down-up.ts"], broken: "no-hurry", says: /WRONG setup: pieces are still being made when it goes down: 45 of 45/ },
   { journey: "copies", script: ["exploratory/copies.ts", "5"] },
+  { journey: "copies", script: ["exploratory/copies.ts", "2"], broken: "no-hurry", says: /WRONG setup: copy 2 of each dies while posts are on their way: 0 of 2/ },
   { journey: "copies", script: ["exploratory/copies.ts", "2"], broken: "message-lost", says: /WRONG copy 1 of each dies: one post, and a copy for ana and cleo each/ },
   { journey: "again", script: ["exploratory/again.ts", "2"] },
   { journey: "again", script: ["exploratory/again.ts", "1"], broken: "by-message", says: /WRONG time 1: unfollowed and followed again at once, all of Dan's are there/ },
   { journey: "access", script: ["exploratory/access.ts"] },
   { journey: "access", script: ["exploratory/access.ts"], broken: "forged-header", says: /WRONG Ana with a forged X-User-Id sees her own drafts/ },
+  { journey: "access", script: ["exploratory/access.ts"], broken: "dots-lead-nowhere", says: /WRONG \/api\/drafts\/\.\.\/\.\.\/internal\/drafts\/waiting: 400 before any routing: 404/ },
   { journey: "access", script: ["exploratory/access.ts"], broken: "anybodys-draft", says: /WRONG Ana: GET Ben's draft: 404 not-found: 200/ },
   { journey: "photos", script: ["exploratory/photos.ts"] },
   { journey: "photos", script: ["exploratory/photos.ts"], broken: "lying", says: /WRONG orientation 2: every file is upright[^\n]*topLeft is/ },
@@ -116,6 +120,7 @@ const cases: Case[] = [
   { journey: "hidden-tab", script: ["exploratory/hidden-tab.ts", "5"], broken: "sleeps-on", says: /WRONG and asks at once, each of four times/ },
   { journey: "feed-pages", script: ["load/feed-pages.ts", "1,5", "3"] },
   { journey: "feed-pages", script: ["load/feed-pages.ts", "5", "3"], broken: "sometimes-busy", says: /WRONG 5 at once: every page is answered, and right: \d+ x 503 busy/ },
+  { journey: "feed-pages", script: ["load/feed-pages.ts", "5", "3"], broken: "stuck-cursor", says: /WRONG 5 at once: every page is answered, and right: [^\n]*\d+ x the same cursor again/ },
 ];
 const nameOf = (c: Case) => `${c.journey} ${c.broken ?? "whole"}`;
 const here = import.meta.dirname;

@@ -255,7 +255,7 @@ What a user notices:
 - Videos larger than 1920 × 1080 are refused (so 4K from a phone is), photos over 50 megapixels too. Small pictures are never enlarged.
 - At most 10 unfinished uploads at a time; one without a sign of life for a day is discarded. A draft can be discarded while it uploads and after a refusal, not while it is processed.
 - A caption has 0 to 2,000 characters, is written before the upload starts, and can't be changed afterwards.
-- A profile counts up to 1,000 posts exactly, and says "1000+" beyond.
+- A profile counts up to 999 posts exactly, and says "1000+" from 1,000 on.
 - Transparent pictures get a white ground, animated PNGs show their first picture, animated WebP is refused. Wide-gamut photos may look slightly paler (`media.md`).
 - Posts older than 30 days are still there when scrolling; they take a little longer.
 

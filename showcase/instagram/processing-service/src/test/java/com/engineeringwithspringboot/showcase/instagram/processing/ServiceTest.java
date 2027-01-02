@@ -113,6 +113,7 @@ class ServiceTest {
 
     @AfterEach
     void everythingIsBack() {
+        ImageTools.letGo();
         POST.away = false;
         POST.waiting.clear();
         STORAGE_GATE.open();
@@ -330,9 +331,15 @@ class ServiceTest {
         until().until(() -> result(notUploaded).equals("failed"));
         assertThat(files("uploads/" + notUploaded)).as("the next run needs it").hasSize(1);
 
-        var refusedButPosted = settledAt("refused", "posted", "a text".getBytes(StandardCharsets.UTF_8));
+        var refusedButPosted = UUID.randomUUID();
+        for (var made : List.of("media/", "work/")) {
+            admin.putObject(b -> b.bucket(BUCKET).key(made + refusedButPosted + "/320.jpg"), RequestBody.fromString("a run that was quicker made it"));
+        }
+        settledAt(refusedButPosted, "refused", "posted", "a text".getBytes(StandardCharsets.UTF_8));
         until().until(() -> result(refusedButPosted).equals("{\"outcome\":\"nothing-to-do\",\"reason\":\"draft-closed\"}"));
         assertThat(files("uploads/" + refusedButPosted)).as("a post's original stays").hasSize(1);
+        assertThat(files("media/" + refusedButPosted + "/")).as("and its files").hasSize(1);
+        assertThat(files("work/" + refusedButPosted + "/")).isEmpty();
 
         var refusedButNotUploaded = settledAt("refused", "uploading", "a text".getBytes(StandardCharsets.UTF_8));
         until().until(() -> result(refusedButNotUploaded).equals("failed"));
@@ -340,8 +347,12 @@ class ServiceTest {
     }
 
     private UUID settledAt(String call, String status, byte[] file) {
-        var id = upload("photo", file);
-        POST.drafts.get(id.toString()).becomes.put(call, status);
+        return settledAt(UUID.randomUUID(), call, status, file);
+    }
+
+    private UUID settledAt(UUID id, String call, String status, byte[] file) {
+        POST.upload(id, "photo").becomes.put(call, status);
+        uploads.putObject(b -> b.bucket(BUCKET).key("uploads/" + id), RequestBody.fromBytes(file));
         announce(id, Instant.now());
         return id;
     }
@@ -360,10 +371,12 @@ class ServiceTest {
 
     @Test
     void storageMayBeAwayForAsLongAsItLikes(CapturedOutput log) {
+        ImageTools.holdPiece(1);
         var video = upload("video", film("1280x720", 20));
         announce(video, Instant.now());
-        until().until(() -> steps(video, "ben").getBody().matches("(?s).*\"pieces\":\\{\"total\":15,\"done\":[1-9].*"));
+        until().until(() -> ImageTools.holds() && steps(video, "ben").getBody().matches("(?s).*\"pieces\":\\{\"total\":15,\"done\":[1-9],.*"));
         STORAGE_GATE.shut();
+        ImageTools.letGo();
         var photo = upload("photo", photo());
         announce(photo, Instant.now());
         until().until(() -> tries(video) > 12 && tries(photo) > 12);
@@ -399,10 +412,12 @@ class ServiceTest {
         POST.away = false;
         posted(late);
 
+        ImageTools.holdPiece(1);
         var id = upload("video", film("640x360", 9));
         announce(id, Instant.now());
-        until().until(() -> steps(id, "ben").getStatusCode().value() == 200);
+        until().until(() -> ImageTools.holds() && steps(id, "ben").getStatusCode().value() == 200);
         POST.away = true;
+        ImageTools.letGo();
         until().until(() -> steps(id, "ben").getBody().contains("\"what\":\"post-service\""));
         until().until(() -> tries(id) > 12);
         assertThat(JSON.readTree(steps(id, "ben").getBody()).path("step").asString()).isEqualTo("publishing");
@@ -442,9 +457,9 @@ class ServiceTest {
         until().until(() -> POST.drafts.get(id.toString()).status.equals("refused"));
         var report = POST.drafts.get(id.toString()).report;
         assertThat(report.toString()).isEqualTo(JSON.createObjectNode().put("reason", reason).put("text", text).toString());
+        until().until(() -> !result(id).isEmpty());                    // it is said first, and removed then
         assertThat(files("media/" + id + "/")).isEmpty();
         assertThat(files("work/" + id + "/")).isEmpty();
-        until().until(() -> !result(id).isEmpty());
         assertThat(result(id)).isEqualTo("{\"outcome\":\"refused\",\"reason\":\"" + reason + "\"}");
         assertThat(files("uploads/" + id)).as("the original goes, once it was said").isEmpty();
         assertThat(client().fetchHistory("media-" + id).toJson(false)).doesNotContain("Invalid data", "task-", WORK.toString());
@@ -492,11 +507,13 @@ class ServiceTest {
 
     @Test
     void temporalMayGoInTheMiddleOfAVideo(CapturedOutput log) {
+        ImageTools.holdPiece(1);
         var id = upload("video", film("1280x720", 20));
         announce(id, Instant.now());
-        until().until(() -> steps(id, "ben").getBody().matches("(?s).*\"pieces\":\\{\"total\":15,\"done\":[1-9].*"));
+        until().until(() -> ImageTools.holds() && steps(id, "ben").getBody().matches("(?s).*\"pieces\":\\{\"total\":15,\"done\":[1-9],.*"));
         TEMPORAL_GATE.shut();
         assertThat(steps(id, "ben").getStatusCode().value()).isEqualTo(503);
+        ImageTools.letGo();
         Awaitility.await().pollDelay(Duration.ofSeconds(3)).until(() -> readiness() == 503);      // pieces end meanwhile
         TEMPORAL_GATE.open();
         posted(id);

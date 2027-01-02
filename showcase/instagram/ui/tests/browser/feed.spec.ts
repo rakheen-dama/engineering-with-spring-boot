@@ -140,7 +140,9 @@ test("partial: says so, shows what there is, and is whole again by itself", asyn
   await expect(ana.by("feed-partial")).toHaveCount(0);
   await expect.poll(ana.posts).toEqual([gallery.id, ...bens]);
   const asked = ana.asked((c) => c.path === "/api/feed").length;
-  await expect.poll(() => ana.asked((c) => c.path === "/api/feed/newest").length).toBeGreaterThan(1);
+  const looks = () => ana.asked((c) => c.path === "/api/feed/newest").length;
+  const before = looks();
+  await expect.poll(looks, { timeout: 15_000 }).toBeGreaterThan(before + 1); // a whole turn after that
   expect(ana.asked((c) => c.path === "/api/feed").length).toBe(asked);
 });
 

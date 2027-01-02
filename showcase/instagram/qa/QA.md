@@ -1,6 +1,14 @@
 # QA summary: instagram (Halfstop)
 
-## Release round: the final images, local
+## After the pull request's review: the images as they are now, local
+
+2027-01-02, 13:53 to 14:30 UTC, by the orchestrator, after the fixes that the review of pull request #98 led to. Fresh system, the shared queue held, load 17 to 43. **J0 to J8, 9 of 9, in one go, without a retry (7.3 min):** J1.1 2.0 s, J2.2 4.1 s, J4 4.4, 2.3 and 4.2 s, J5.1 6.1 s, J6.2 17.5 s, J7 37.9 and 31.7 s, J8 5.7 and 4.5 s.
+
+- **The photos that hung for a day** (7616 x 5728, 5776 and 5808, and one with noise): refused as too demanding after 1.1 to 6.7 s. A good photo sent right behind them was posted after 6.8 s.
+- `kills.ts`, all nine: 36 photos, each one post with one copy for each follower. `accounts.ts`: 147 posts for 147 posted drafts, every feed right, nothing left in the queues; its one complaint is the upload that `ind-finish.ts` leaves open.
+- `access`, `ind-api`, `ind-discard`, `ind-drawer`, `ind-finish`: nothing wrong. `ind-files` (86 checks right) and `ind-look` (62 right) say what they said in run 1: `random.jpg` is "not a photo" and not "damaged", small targets in the drawer, and no outline on the body. They were known to run 1 and aren't counted as findings.
+
+## Release round: the images before that review, local
 
 2027-01-02, 12:03 to 12:10 UTC, by the orchestrator, because J2 had failed once in run 2. Fresh system (`reset`, `up --no-build`), the shared queue held so that no other project's build ran beside it, load 24 to 43. **J0 to J8, 9 of 9, in one go, without a retry (7.8 min).** J1.1 2.6 s, J2.2 2.7 s, J4 4.6, 2.6 and 4.2 s, J5.1 6.2 s, J6.2 14.4 s, J7 38.2 and 31.6 s, J8 5.8 and 5.0 s.
 In J2, five feed answers were `partial` and whole when asked again, which the contracts allow; the integration runs had none. Chrome itself had to be started a second time once, before J3.

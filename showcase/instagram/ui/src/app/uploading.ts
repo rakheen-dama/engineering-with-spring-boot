@@ -112,7 +112,8 @@ export class Uploads {
       // Said to the other tabs first, then kept: whoever finds it kept finds it held too, for as long as it is sent.
       if (active && !held) (held = hold(id)).then(() => keepSending(id));
       if (!active && held) {
-        void held.then((letGo) => (letGo(), (view.phase === "gone" || view.phase === "done") && forgetSending(id)));
+        // Forgotten first: another tab looks as soon as it is let go.
+        void held.then((letGo) => ((view.phase === "gone" || view.phase === "done") && forgetSending(id), letGo()));
         held = null;
       }
       if (this.jobs.get(id) !== job) return;

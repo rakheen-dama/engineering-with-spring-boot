@@ -12,6 +12,7 @@ condition broken and is told how things stand. Attributes and expressions: `dyna
 | finishing waits for storage | 8 s, then it answers 202 all the same |
 | the sweep | every 10 s, in every instance |
 | abandoned | 24 h without a sign of life |
+| an upload takes at most | 30 days |
 | runs of one draft | 5, then it is refused, `gave-up` |
 | a refused or discarded draft is kept | 30 days (`expires_at`) |
 | a posted draft is kept | for good: with its row gone, the same person and key would make the same id again, and write over the old post's original and pictures |
@@ -54,7 +55,7 @@ So the same person and key always mean the same draft (gap 1), without a lookup,
 | refuse | a run | `processing` | `refused` | 200, the reason stays the first one | below |
 | give up | the sweep | `finishing`, for over a minute, with no file in storage, and its parts gone or aborted by the sweep just before | `refused`, `gave-up` | – | nothing |
 | discard | its owner | `uploading`, `refused` | `discarded` | 204 | 409 `draft-finished` |
-| abandon | the sweep | `uploading`, without a sign of life for 24 h | `discarded` | – | nothing |
+| abandon | the sweep; post-service at the next call | `uploading`, without a sign of life for 24 h; or announced over 30 days ago, at its next call | `discarded` | – | nothing |
 
 Nothing leads out of `posted`, `refused` (but to `discarded`) or `discarded`.
 
@@ -134,7 +135,7 @@ The post's record in the table's stream is what starts the fan-out (`events.md`)
 
 ## Refusing
 
-`PUT /internal/drafts/{draftId}/refused {reason, text}`, **after** the run has removed what it published. 200. `posted`: 409 `draft-closed`, and nothing changes: the run ends *completed* and removes nothing any more. Other answers as above.
+`PUT /internal/drafts/{draftId}/refused {reason, text}`, **before** the run removes anything it published: the answer decides. 200: now it removes `media/<draft id>/`, tried for a day. `posted`: 409 `draft-closed`, and nothing changes: the run ends *completed* and removes nothing any more. Other answers as above.
 
 If `refused` and `ready` are ever on their way at the same time (a worker everybody thought dead), one of them wins and the other is 409.
 

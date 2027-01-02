@@ -10,6 +10,7 @@ const file = await photo("ind-api", { seed: 171 });
 await main({}, async (scene) => {
   const { ben } = scene.people;
   const wins = { finish: 0, discard: 0 };
+  let wrong = 0;
   await Promise.all([0, 1, 2].map(async (lane) => {
     for (let i = lane; i < 42; i += 3) {
       const wait = (i % 14) * 2;
@@ -20,8 +21,8 @@ await main({}, async (scene) => {
       const end = await within(60, "it ends", async () => { const r = await ben.call("GET", `/api/drafts/${d}`); return r.status === 404 ? "404" : r.body.status === "posted" ? "posted" : null; }, 300);
       const n = (await postsOfDraft(d)).length;
       const right = won === "finish" ? del.status === 409 && end === "posted" && n === 1 : del.status === 204 && fin.status === 404 && end === "404" && n === 0;
-      if (!right) check(false, `after ${wait} ms`, `finish ${fin.status} ${fin.body?.code ?? ""}, discard ${del.status} ${del.body?.code ?? ""}, then ${end}, ${n} posts`);
+      if (!right) wrong++, check(false, `after ${wait} ms`, `finish ${fin.status} ${fin.body?.code ?? ""}, discard ${del.status} ${del.body?.code ?? ""}, then ${end}, ${n} posts`);
     }
   }));
-  check(wins.finish > 3 && wins.discard > 3, "both won now and then, and never both", JSON.stringify(wins));
+  check(!wrong, "exactly one won, each time", JSON.stringify(wins)); // how often which one is chance
 });

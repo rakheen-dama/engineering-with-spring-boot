@@ -19,12 +19,14 @@ final class Whole {
     private static final int MOOF = 0x6d6f6f66;
     private static final int TRAF = 0x74726166;
     private static final int TRUN = 0x7472756e;
+    private static final int MDAT = 0x6d646174;
 
     private Whole() {
     }
 
     /**
-     * An MP4 file is a row of boxes that begin with their length: the last one has to end where the file ends.
+     * An MP4 file is a row of boxes that begin with their length: the last one has to end where the file ends. And after a list
+     * of pictures there have to be the pictures: the file may stop right between the two.
      *
      * @return how many pictures, or packets of sound, are in it
      */
@@ -32,13 +34,16 @@ final class Whole {
         try (var in = FileChannel.open(file)) {
             long at = 0;
             long samples = 0;
+            boolean announced = false;
             var head = ByteBuffer.allocate(8);
             while (at + 8 <= in.size() && in.read(head.clear(), at) == 8) {
                 long length = Integer.toUnsignedLong(head.getInt(0));
                 if (length < 8) {
                     break;
                 }
-                if (head.getInt(4) == MOOF && at + length <= in.size() && length <= Limits.MB) {
+                int type = head.getInt(4);
+                announced = type == MOOF || announced && (type != MDAT || length == 8);
+                if (type == MOOF && at + length <= in.size() && length <= Limits.MB) {
                     var box = ByteBuffer.allocate((int) length);
                     while (box.hasRemaining() && in.read(box, at + box.position()) > 0) {
                         // all of it
@@ -47,7 +52,7 @@ final class Whole {
                 }
                 at += length;
             }
-            if (at == 0 || at != in.size()) {
+            if (at == 0 || at != in.size() || announced) {
                 throw cutShort();
             }
             return samples;

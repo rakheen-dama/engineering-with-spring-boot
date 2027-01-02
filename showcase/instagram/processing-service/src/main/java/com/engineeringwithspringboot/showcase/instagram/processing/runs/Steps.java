@@ -16,7 +16,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
-import java.util.Objects;
 
 /**
  * The answer of {@code GET /api/drafts/{draftId}/steps} (contracts/openapi/public-api.yaml): what the run knows about itself, with
@@ -72,8 +71,11 @@ record Steps(Step step, Pieces pieces, Trouble trouble, List<Fact> facts) {
 
     private static Trouble trouble(List<Task> tasks) {
         var away = tasks.stream().filter(t -> t.notes().away() != null).toList();
-        return away.isEmpty() ? null : new Trouble(away.getFirst().notes().away(), away.stream().map(Task::nextTryAt)
-                .filter(Objects::nonNull).min(Comparator.naturalOrder()).orElse(null));
+        if (away.isEmpty()) {
+            return null;
+        }
+        boolean now = away.stream().anyMatch(t -> t.nextTryAt() == null);
+        return new Trouble(away.getFirst().notes().away(), now ? null : away.stream().map(Task::nextTryAt).min(Comparator.naturalOrder()).orElseThrow());
     }
 
     private static List<Fact> facts(Order order, Pieces pieces, int lost, Trouble trouble) {

@@ -23,5 +23,11 @@ export const keep = (name: string, value: unknown) => void attempt(() => localSt
 /** Uploads that were sent from this browser, until they are over. */
 export const keepSending = (draft: string) => keep(`sending.${draft}`, true);
 export const keptSending = (draft: string) => kept<boolean>(`sending.${draft}`) === true;
+/** Another tab of this browser has begun one. Returns "don't tell any more". */
+export function onSending(tell: () => void): () => void {
+  const heard = (e: StorageEvent) => void (e.key?.startsWith("halfstop.sending.") && e.newValue && tell());
+  window.addEventListener("storage", heard);
+  return () => window.removeEventListener("storage", heard);
+}
 export const forgetSending = (draft: string) => void attempt(() => localStorage.removeItem(`halfstop.sending.${draft}`));
 export const keepTheme = (theme: string) => void attempt(() => localStorage.setItem("theme", theme));

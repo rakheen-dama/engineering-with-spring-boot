@@ -30,7 +30,7 @@ ffmpeg runs as in `youtube/docs-media.md`: empty environment, no network, `--dat
 
 `UPLOAD_BASE_URL`, locally `http://localhost:31123`, in the edge's nginx. In production, the storage service itself.
 
-- An address is an S3 presigned `UploadPart`, signed by post-service for that host, valid 1 hour: `<UPLOAD_BASE_URL>/halfstop/uploads/<draft id>?partNumber=<n>&uploadId=…&X-Amz-…`. Only `host` is signed.
+- An address is an S3 presigned `UploadPart`, signed by post-service for that host, valid 1 hour: `<UPLOAD_BASE_URL>/halfstop/uploads/<draft id>?partNumber=<n>&uploadId=…&X-Amz-…`. Only `host` and `content-length` are signed: a body of another length than that part's is 403.
 - The page `PUT`s `file.slice((n - 1) * 5242880, n * 5242880)` and reads `ETag`. Parts are numbered from 1. Three at a time.
 
 | Answer | When |
@@ -62,7 +62,7 @@ Below `media/<draft id>/`, written once, never changed, all with `Cache-Control:
 | `master.m3u8`, `<quality>/…`, `sound/…` | as in `youtube/contracts/storage.md`, "The published files" | a video only: HLS in `720p`, `480p`, `240p`, pieces of 4 s, sound once. No `still.jpg` |
 
 **Widths.** The picture upright, that is with its rotation applied (all eight orientations, the mirrored ones too), is `w` × `h`. `own` = `w` rounded down to an even number, at least 2. The widths are `own` or 1080, whichever is less, and before it 320 and 640 if they are smaller. Height = `width × h / w`, rounded to the nearest even
-number, at least 2. So never larger than the source, and always at least one. `vectors/variants.json`.
+number, at least 2. So never larger than the source, but for the one row that rounding to an even number can add, and always at least one. `vectors/variants.json`.
 
 **Made anew from the pixels** (new thing 2): no EXIF, no GPS, no XMP, no comment, no colour profile, in no file, pieces of a video included. What is transparent becomes white. An animated PNG gives its first picture. Colours are written as sRGB; Display P3 (many iPhones') is recognised by us and converted first. Other wide profiles, Adobe RGB for one, aren't, and look slightly paler: a known limit. Near 50 megapixels, a 16-bit photo with transparency and a progressive JPEG without colour subsampling (4:4:4) are `too-demanding`. So is a JPEG of more than 200 scans, whatever its size (honest ones have about ten): it is refused before it is decoded, or one file could hold up everybody's for a minute. For the same reason ffmpeg gets only those parts of a file that make the picture (no EXIF, no texts), a JPEG with a second frame header is `damaged`, and a PNG with more than 16 MB of data beyond its picture is `too-demanding`. A PNG or WebP crafted to be valid with rows missing is published as it decodes, with a black part: a known limit.
 
@@ -108,7 +108,7 @@ A file can be fetched by whoever knows its address from when it is stored, a mom
 
 **The steps:** 1 ask (`start`), which also says the kind; 2 make; 3 report `ready`; 4 remove `work/<draft id>/`. The original stays. What becomes of 4 doesn't change the result; it is tried for a day.
 
-**Refused:** remove `media/<draft id>/` and `work/<draft id>/`, **then** report `refused`, then remove the upload.
+**Refused:** report `refused` **first**; once post-service has said 200, remove `media/<draft id>/`, `work/<draft id>/` and the upload. If the draft turns out to be posted, remove nothing but `work/`: deleting first could take a post's files away from it.
 
 | Result | When |
 |---|---|
@@ -124,7 +124,8 @@ A file can be fetched by whoever knows its address from when it is stored, a mom
 | storage or post-service is away, answers 5xx, or is `busy` | again after 1, 2, 4 … `RETRY_PAUSE_MAX` s (30 s locally, 5 min in production), for 24 h; then `gave-up` |
 | a file ffmpeg can't read or refuses | a photo and a video's check: once, refused. A piece: three tries, then `damaged` |
 | ffmpeg is killed or runs out of its limits | again; after five kills, or at its limit: `too-demanding` |
-| our own trouble: disk full, a file of ours is gone | as "away" |
+| our own trouble: disk full, a file of ours is gone | as "away". But if others of its kind got through since its last try and the disk had room (16 MB), it counts against the file; the fifth time: `gave-up`. If nobody else gets through, it waits the whole day |
+| ffmpeg can't start a thread | its memory limit, so `too-demanding`; unless the container itself had refused threads meanwhile, which is our own trouble |
 | the uploaded file isn't there (404, or 403: real S3 says that to whoever may not list `uploads/`) | three tries, then `gave-up`. If our key may not even list `work/`, it is an outage, as "away" |
 | a worker dies | no sign of life for 10 s: its task is given to another |
 | Temporal is away | events are answered 503 and come again; runs go on where they were |

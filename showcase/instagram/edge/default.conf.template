@@ -99,7 +99,7 @@ server {
         proxy_pass http://storage;
         proxy_http_version 1.1;
         proxy_request_buffering off;                # straight through: nothing is kept here
-        # The signature in the address is the only way in, and covers the host alone. None of the sender's headers goes on:
+        # The signature in the address is the only way in, and covers the host and the part's length. None of the sender's headers goes on:
         # storage refuses x-amz-* ones that aren't signed, and this doesn't leave it to storage.
         proxy_pass_request_headers off;
         proxy_set_header Host $http_host;

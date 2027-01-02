@@ -90,12 +90,42 @@ class ToolsTest {
             "226 | Error opening output files: Read-only file system",
             "127 | prlimit: failed to execute /usr/bin/ffmpeg: No such file or directory",
             "1   | prlimit: failed to set the CPU resource limit: Operation not permitted",
-            "1   | choom: failed to set score adjust value: Permission denied",
-            "245 | [vf#0:0 @ 0xa] pthread_create() failed: Resource temporarily unavailable"})
+            "1   | choom: failed to set score adjust value: Permission denied"})
     void whatIsWrongOnOurSideSaysNothingAboutTheFile(int exit, String words) throws IOException {
         var tools = tools("echo '" + words + "' >&2; exit " + exit);
         assertThatThrownBy(() -> tools.ffmpeg("test", SHORT, List.of())).isInstanceOf(OurFault.class);
         assertThatThrownBy(() -> tools.ffprobe("test", SHORT, List.of(), Tools::text)).isInstanceOf(OurFault.class);
+    }
+
+    /**
+     * A thread's stack counts towards the memory that ffmpeg may have, and to the system that is the same word as "no more threads for this
+     * container". Which of the two it was, the container's own count of refused threads says.
+     */
+    @Test
+    void aThreadThatCantBeStartedIsTheMemoryLimitUnlessTheContainerHasNoneLeft() throws IOException {
+        var refused = Files.writeString(folder.resolve("pids.events"), "max 3\n");
+        var says = "echo '[vf#0:0 @ 0xa] pthread_create() failed: Resource temporarily unavailable' >&2; exit 245";
+        for (var counter : List.of(refused, folder.resolve("not-there"))) {
+            var tools = limited(says, counter);
+            assertThatThrownBy(() -> tools.ffmpeg("test", SHORT, List.of()))
+                    .isInstanceOfSatisfying(Tools.Failed.class, e -> assertThat(e.limit()).isTrue());
+            assertThatThrownBy(() -> tools.ffprobe("test", SHORT, List.of(), Tools::text))
+                    .isInstanceOfSatisfying(Tools.Failed.class, e -> assertThat(e.limit()).isTrue());
+        }
+        var crowded = limited("echo 'max 4' > '" + refused + "'; " + says, refused);
+        assertThatThrownBy(() -> crowded.ffmpeg("test", SHORT, List.of())).isInstanceOf(OurFault.class);
+        var unlimited = tools(says);
+        assertThatThrownBy(() -> unlimited.ffmpeg("test", SHORT, List.of())).as("it has no limit of its own").isInstanceOf(OurFault.class);
+    }
+
+    /** With a prlimit that only starts what it is given. */
+    private Tools limited(String script, Path refusedThreads) throws IOException {
+        tools(script);
+        var prlimit = Files.writeString(folder.resolve("prlimit"), "#!/bin/sh\nwhile [ \"$1\" != -- ]; do shift; done\nshift\nexec \"$@\"\n");
+        Files.setPosixFilePermissions(prlimit, PosixFilePermissions.fromString("rwx------"));
+        var tool = folder.resolve("tool").toString();
+        return new Tools(Settings.with(new ProcessingProperties.Media(folder, tool, tool, prlimit.toString(), "")), new SimpleMeterRegistry(),
+                refusedThreads);
     }
 
     /** The same words about what is in the file: decoders use the system's numbers for their own troubles, -1 above all. */

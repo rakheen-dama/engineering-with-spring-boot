@@ -145,7 +145,7 @@ Apple M1 Pro, Docker Desktop (13 GB, 10 CPUs), everything on this one machine, o
 |---|---|
 | `up` on an empty system with the images there | 19 to 27 s (6 times) |
 | `down`, and `up` with kept data | 14 s and 20 s; posts, feeds and follows as before |
-| The journeys J1 to J8 | each passed alone; then all of them on a fresh system three times, in three parts each time; after QA's fixes once more in one go. Independent QA ran them three times as well: in the last, under a load of 75 to 295 from other programs, J2 failed on one 503 and passed when repeated ([qa/QA.md](qa/QA.md)) |
+| The journeys J1 to J8 | each passed alone; then all of them on a fresh system three times, in three parts each time; after QA's fixes, and again after the pull request's review, once more in one go. Independent QA ran them three times as well: in the last, under a load of 75 to 295 from other programs, J2 failed on one 503 and passed when repeated ([qa/QA.md](qa/QA.md)) |
 
 **From pressing *Post* to the photo in an open feed:** 1.8 to 7.0 s, half of them within 5.5 s (15 times). A popular account's photo, until the last of three readers has it: 3.0 to 6.7 s (15 times). Most of the difference is
 storage's event, 0.0 to 3.7 s after the upload, and the page's look, every 3 s. Making the photo's six files took 0.4 to 0.7 s. Measured before the last changes to processing-service, and up to 1 s too long, which is the measuring page's own.
@@ -251,7 +251,7 @@ On a Mac, processing-service needs an ffmpeg that can write WebP; Homebrew's cou
 
 Tests: `./gradlew -p showcase :instagram:<module>:build`, with Docker running and `ffmpeg` on the PATH. The services are tested against real DynamoDB Local, ElasticMQ, Redis, RustFS and
 Temporal, with the others played by stubs; `e2e-tests` checks the contracts (`contractsTest`) and runs the main flow once through
-everything. The user journeys are Playwright specs in [`qa/`](qa/README.md), from [ACCEPTANCE.md](ACCEPTANCE.md).
+everything. Its `test` needs Docker Desktop: on Linux the containers can't reach services that listen on 127.0.0.1. The user journeys are Playwright specs in [`qa/`](qa/README.md), from [ACCEPTANCE.md](ACCEPTANCE.md).
 
 ## Known limits
 
@@ -271,7 +271,7 @@ everything. The user journeys are Playwright specs in [`qa/`](qa/README.md), fro
 - The limit of ten unfinished uploads doesn't hold for announcements at the same moment: through the API, 14 at once were all accepted.
 - Going on with an upload compares the size and the first and last MiB. A file that differs only in between passes for the same one.
 - On a line below about 100 kB/s [estimate; seen at 60], another browser of the same person says "An upload has stopped" after two and a half minutes, although it goes on. Nothing is lost, unless they believe it and discard the upload.
-- An upload that storage opened while post-service died stays there, empty. In production a lifecycle rule removes such ones.
+- An upload that storage opened while post-service died stays there, empty, and on real S3 a part that was on its way when its upload was aborted may stay, too. In production a lifecycle rule removes both.
 - A file's address works a moment before its post exists. It holds the draft's id, which only its owner knows.
 
 **Feeds**

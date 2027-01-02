@@ -17,7 +17,9 @@ import java.util.zip.Deflater;
 import java.util.zip.DeflaterOutputStream;
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageTypeSpecifier;
 import javax.imageio.ImageWriteParam;
+import javax.imageio.metadata.IIOMetadataNode;
 
 /** Photos as cameras and programs write them, put together byte by byte: with what they say about themselves besides the picture. */
 public final class Photos {
@@ -75,6 +77,28 @@ public final class Photos {
         all[all.length - 2] = (byte) 0xff;
         all[all.length - 1] = (byte) 0xd9;
         return all;
+    }
+
+    /** A progressive JPEG, black, whose colours are as fine as its brightness: a decoder keeps all of it in memory, 6 bytes a point. */
+    public static byte[] fineProgressive(int width, int height) {
+        var bytes = new ByteArrayOutputStream();
+        var writer = ImageIO.getImageWritersByFormatName("jpeg").next();
+        var how = writer.getDefaultWriteParam();
+        how.setProgressiveMode(ImageWriteParam.MODE_DEFAULT);
+        var image = new BufferedImage(width, height, BufferedImage.TYPE_3BYTE_BGR);
+        var about = writer.getDefaultImageMetadata(ImageTypeSpecifier.createFromRenderedImage(image), how);
+        var tree = (IIOMetadataNode) about.getAsTree("javax_imageio_jpeg_image_1.0");
+        var brightness = (IIOMetadataNode) tree.getElementsByTagName("componentSpec").item(0);
+        brightness.setAttribute("HsamplingFactor", "1");
+        brightness.setAttribute("VsamplingFactor", "1");
+        try (var out = ImageIO.createImageOutputStream(bytes)) {
+            about.setFromTree("javax_imageio_jpeg_image_1.0", tree);
+            writer.setOutput(out);
+            writer.write(null, new IIOImage(image, null, about), how);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return bytes.toByteArray();
     }
 
     /** So many entries with names of their own, up to 65,535. */

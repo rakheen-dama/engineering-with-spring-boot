@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -27,7 +28,7 @@ class WorkFolderTest {
     static final class Another {
 
         public static void main(String[] arguments) throws Exception {
-            var file = instance(Path.of(arguments[0])).open().file("source");
+            var file = instance(Path.of(arguments[0])).open(() -> { }).file("source");
             Files.writeString(file, "half a film");
             System.out.println(file);
             Thread.sleep(Duration.ofMinutes(2));
@@ -36,8 +37,8 @@ class WorkFolderTest {
 
     @Test
     void twoInstancesInOneProcessLeaveEachOtherAlone() throws IOException {
-        var first = Files.writeString(instance(volume).open().file("source"), "half a film");
-        var second = Files.writeString(instance(volume).open().file("source"), "half a film");
+        var first = Files.writeString(instance(volume).open(() -> { }).file("source"), "half a film");
+        var second = Files.writeString(instance(volume).open(() -> { }).file("source"), "half a film");
         instance(volume);
         assertThat(first).exists();
         assertThat(second).exists();
@@ -66,5 +67,16 @@ class WorkFolderTest {
         } finally {
             another.destroyForcibly();
         }
+    }
+
+    /** Asked while the task's own files are still there: a moment later they aren't, and the disk looks as if nothing had been. */
+    @Test
+    void whoeverHadNoRoomIsTold() throws IOException {
+        var settings = Settings.with(new ProcessingProperties.Media(volume, "", "", "", ""));
+        var full = new AtomicInteger();
+        new WorkFolder(settings, 0).open(full::incrementAndGet).close();
+        assertThat(full).hasValue(0);
+        new WorkFolder(settings, Long.MAX_VALUE).open(full::incrementAndGet).close();
+        assertThat(full).hasValue(1);
     }
 }

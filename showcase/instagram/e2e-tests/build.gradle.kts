@@ -43,7 +43,8 @@ val contractsTestTask = tasks.register<Test>("contractsTest") {
     useJUnitPlatform()
     inputs.dir("../contracts").withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("contracts")
     // It compares the tables of error codes, caller tokens, ports and routes with the services' sources and config, and with compose.yaml.
-    inputs.files(fileTree("..") { include("*/src/main/java/**/*.java", "*/src/main/resources/*.yaml", ".env.example", "run.sh", "compose.yaml") })
+    inputs.files(fileTree("..") { include("*/src/main/java/**/*.java", "*/src/main/resources/*.yaml", ".env.example", "run.sh", "compose.yaml",
+        "PLAN.md", "ACCEPTANCE.md", "edge/default.conf.template") })
         .withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("serviceSources")
 }
 tasks.named("check") { dependsOn(contractsTestTask) }

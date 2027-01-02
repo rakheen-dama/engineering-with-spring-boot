@@ -1,6 +1,8 @@
 package com.engineeringwithspringboot.showcase.instagram.post.stores;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.health.contributor.Health;
@@ -32,6 +34,8 @@ public class Tables implements HealthIndicator {
     private final List<CreateTableRequest> tables;
     private final List<Expiring> expiring;
     private volatile boolean there;
+    private boolean allExpire;                                          // only create() looks at these two
+    private final Set<String> refused = new HashSet<>();
 
     Tables(DynamoDbClient dynamoDb, List<CreateTableRequest> tables, List<Expiring> expiring) {
         this.dynamoDb = dynamoDb;
@@ -46,25 +50,33 @@ public class Tables implements HealthIndicator {
 
     @Scheduled(fixedDelay = 2_000)
     void create() {
-        if (there) {
+        if (there && allExpire) {
             return;
         }
         try {
-            var existing = dynamoDb.listTablesPaginator(b -> { }).tableNames().stream().toList();
-            for (var table : tables) {
-                if (!existing.contains(table.tableName())) {
-                    create(table);
-                }
+            if (!there) {
+                allExpire = false;
+                there = createAll();
             }
-            if (tables.stream().allMatch(this::active)) {
-                expiring.forEach(this::letExpire);
-                there = true;
+            if (there) {
+                allExpire = letExpire();
             }
         } catch (SdkException e) {
             if (!StoreWatch.away(e)) {                                  // StoreWatch has said the other
                 log.error("the tables can't be created", e);
             }
         }
+    }
+
+    /** Whether all can be used now. */
+    private boolean createAll() {
+        var existing = dynamoDb.listTablesPaginator(b -> { }).tableNames().stream().toList();
+        for (var table : tables) {
+            if (!existing.contains(table.tableName())) {
+                create(table);
+            }
+        }
+        return tables.stream().allMatch(this::active);
     }
 
     private void create(CreateTableRequest table) {
@@ -76,17 +88,31 @@ public class Tables implements HealthIndicator {
         }
     }
 
-    private void letExpire(Expiring rows) {
-        var now = dynamoDb.describeTimeToLive(b -> b.tableName(rows.table())).timeToLiveDescription().timeToLiveStatus();
-        if (now == TimeToLiveStatus.DISABLED) {
-            try {
+    /** Whether all do that should. If not, the next look is soon: nobody waits for it, and without it they would stay for ever. */
+    private boolean letExpire() {
+        boolean all = true;
+        for (var rows : expiring) {
+            all &= letExpire(rows);
+        }
+        return all;
+    }
+
+    /** DynamoDB may refuse for an hour after the last change, and says no to the second of two instances that ask at once. */
+    private boolean letExpire(Expiring rows) {
+        try {
+            var now = dynamoDb.describeTimeToLive(b -> b.tableName(rows.table())).timeToLiveDescription().timeToLiveStatus();
+            if (now == TimeToLiveStatus.DISABLED) {
                 dynamoDb.updateTimeToLive(b -> b.tableName(rows.table()).timeToLiveSpecification(t -> t.enabled(true).attributeName(rows.attribute())));
-            } catch (DynamoDbException e) {
-                if (StoreWatch.away(e)) {
-                    throw e;
-                }
-                log.info("rows of {} can't be set to expire now ({}); another instance may have done it", rows.table(), e.getClass().getSimpleName());
             }
+            return now == TimeToLiveStatus.ENABLED || now == TimeToLiveStatus.ENABLING;
+        } catch (DynamoDbException e) {
+            if (StoreWatch.away(e)) {
+                throw e;
+            }
+            if (refused.add(rows.table())) {
+                log.info("rows of {} can't be set to expire now ({}); trying on quietly", rows.table(), e.getClass().getSimpleName());
+            }
+            return false;
         }
     }
 

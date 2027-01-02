@@ -63,11 +63,10 @@ public final class Contract {
             });
             fits(where, api, all, value);
         } else if (schema.has("oneOf")) {                                   // a run's yes and no, which "start" tells apart
-            schema.required("oneOf").forEach(part -> {
-                if (part.at("/properties/start/const").equals(value.required("start"))) {
-                    fits(where, api, part, value);
-                }
-            });
+            var matching = schema.required("oneOf").valueStream().filter(part -> part.at("/properties/start/const").equals(value.required("start")))
+                    .toList();
+            assertThat(matching).as("%s is one of two: %s", where, value).hasSize(1);
+            fits(where, api, matching.getFirst(), value);
         } else if (value.isNull()) {
             assertThat(schema.path("type").toString()).as("%s may be null", where).contains("null");
         } else if (schema.has("properties")) {

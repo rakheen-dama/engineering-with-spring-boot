@@ -36,6 +36,7 @@ import software.amazon.awssdk.services.dynamodb.model.KeySchemaElement;
 import software.amazon.awssdk.services.dynamodb.model.KeyType;
 import software.amazon.awssdk.services.dynamodb.model.Record;
 import software.amazon.awssdk.services.dynamodb.model.ScalarAttributeType;
+import software.amazon.awssdk.services.dynamodb.model.ShardIteratorType;
 import software.amazon.awssdk.services.dynamodb.model.StreamViewType;
 import software.amazon.awssdk.services.dynamodb.streams.DynamoDbStreamsClient;
 import software.amazon.awssdk.services.sqs.SqsClient;
@@ -162,7 +163,8 @@ class StreamRelayTest {
             relay(Queues.sqs(), InstantSource.offset(InstantSource.system(), Duration.ofSeconds(11)));      // for it, that lease has run out
             var sent = awaitSent(35);
             assertThat(ids(sent)).containsExactlyInAnyOrderElementsOf(names(0, 35));
-            var position = position();
+            var position = lastRecord();
+            await("its last save comes after the queue has everything").atMost(Duration.ofSeconds(10)).until(() -> position.equals(position()));
 
             goOn.countDown();
             await().atMost(Duration.ofSeconds(10)).until(() -> !Queues.take(queue).isEmpty());
@@ -357,6 +359,14 @@ class StreamRelayTest {
     private String position() {
         return Dynamo.rows(dynamoDb, "stream-positions").stream().filter(row -> row.containsKey("position")).map(row -> row.get("position").s())
                 .findFirst().orElse(null);
+    }
+
+    /** Its place in the stream. */
+    private String lastRecord() {
+        var stream = dynamoDb.describeTable(b -> b.tableName("things")).table().latestStreamArn();
+        var shard = streams.describeStream(b -> b.streamArn(stream)).streamDescription().shards().getLast().shardId();
+        var start = streams.getShardIterator(b -> b.streamArn(stream).shardId(shard).shardIteratorType(ShardIteratorType.TRIM_HORIZON)).shardIterator();
+        return streams.getRecords(b -> b.shardIterator(start)).records().getLast().dynamodb().sequenceNumber();
     }
 
     private static final class SettableClock implements InstantSource {

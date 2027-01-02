@@ -14,19 +14,19 @@ import org.junit.jupiter.params.provider.CsvSource;
 class ServiceDocsTest extends EdgeTest {
 
     @Test
-    void areTheServicesOwnWithoutWhatTheGatewayDoesNotRoute() {
+    void areTheServicesOwnWithoutWhatIsNotUnderApi() {
         for (var service : Services.ROUTED) {
             SERVICES.reset();
             SERVICES.answer(service, exchange -> Services.json(exchange, 200, """
                     {"openapi":"3.1.0","servers":[{"url":"http://inside:31101"}],
-                     "paths":{"/api/posts":{"get":{}},"/v3/other":{"get":{}}},
+                     "paths":{"/api/posts/{postId}":{"get":{}},"/v3/other":{"get":{}}},
                      "components":{"schemas":{"Café":{}}}}"""));
 
             var docs = send(request("GET", "/api/docs/" + service, ANA).header("X-User-Id", BEN));
 
             assertThat(docs.statusCode()).isEqualTo(200);
             assertThat(docs.headers().allValues("Content-Type")).singleElement().asString().startsWith("application/json");
-            assertThat(docs.body()).contains("/api/posts", "\"openapi\":\"3.1.0\"", "Café", "\"servers\":[{\"url\":\"/\"}]")
+            assertThat(docs.body()).contains("/api/posts/{postId}", "\"openapi\":\"3.1.0\"", "Café", "\"servers\":[{\"url\":\"/\"}]")
                     .doesNotContain("/v3/other", "inside");
             var forwarded = SERVICES.onlyOne();
             assertThat(forwarded.service()).isEqualTo(service);

@@ -1,13 +1,13 @@
-import { useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { TriangleAlert } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { several } from "../logic/format";
 import { standingStill, stopped } from "../logic/unfinished";
 import { focusRing, Link } from "./components";
 import { useApp } from "./context";
-import { keptSending } from "./keep";
+import { keptSending, onSending } from "./keep";
 import { useAsked } from "./live";
-import { sendingNow } from "./tabs";
+import { sendingNow, whenLetGo } from "./tabs";
 import type { Drafts } from "./types";
 
 /** While there is an upload that this page doesn't send itself, and otherwise. */
@@ -19,15 +19,24 @@ export function useStopped(ask: boolean): number {
   const { client, drafts: book, uploads } = useApp().session;
   const drafts = useSyncExternalStore(book.subscribe, book.all);
   const jobs = useSyncExternalStore(uploads.subscribe, uploads.snapshot);
-  const { data: still } = useAsked<ReadonlySet<string>>(async () => {
+  const awaited = useRef(new Set<string>());
+  const { data: still, reload } = useAsked<ReadonlySet<string>>(async () => {
     const ticket = book.asking();
     const { items } = await client.get<Drafts>("/api/drafts", true);
     book.listed(items, ticket);
     // First what this browser has begun, then what its tabs are sending: a tab says the second before the first.
     const begun = new Set(items.map((d) => d.id).filter(keptSending));
     const sending = await sendingNow();
+    sending?.forEach((id) => {
+      if (jobs.has(id) || awaited.current.has(id)) return;
+      awaited.current.add(id);
+      whenLetGo(id, () => (awaited.current.delete(id), now()));
+    });
     return standingStill(items, { begunHere: (id) => begun.has(id), sending, quietMs: (id) => performance.now() - book.since(id) });
   }, (_, error) => (error || book.all().some((d) => d.status === "uploading" && !jobs.has(d.id)) ? WATCHED_MS : SELDOM_MS), ask ? "stopped" : null);
+  // A tab that is hidden asks when it is shown.
+  const now = useCallback(() => void (document.hidden || reload()), [reload]);
+  useEffect(() => onSending(now), [now]);
   return stopped(drafts, (id) => jobs.get(id)?.phase, still ?? new Set()).length;
 }
 

@@ -23,7 +23,7 @@ public interface StepTasks {
      *
      * @param postId   there is a post
      * @param no       else: its code, when the draft was closed already or isn't there
-     * @param unwanted nobody will ever ask for its file again
+     * @param unwanted nobody will ever ask for its files again: it is refused or discarded, or nobody knows it
      */
     record Told(String postId, String no, boolean unwanted) {
     }

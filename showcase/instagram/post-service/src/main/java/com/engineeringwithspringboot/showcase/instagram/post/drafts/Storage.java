@@ -175,10 +175,11 @@ class Storage implements AutoCloseable {
         });
     }
 
-    /** Where this part's bytes go: the upload door, signed for this part and nothing else. Storage isn't asked. */
-    Address address(String draft, String uploadId, int part) {
+    /** Where this part's bytes go: the upload door, signed for this part and its exact length. Storage isn't asked. */
+    Address address(Draft draft, int part) {
         return new Address(part, signer.presignUploadPart(s -> s.signatureDuration(ADDRESS_VALID)
-                .uploadPartRequest(r -> r.bucket(bucket).key(key(draft)).uploadId(uploadId).partNumber(part)))
+                .uploadPartRequest(r -> r.bucket(bucket).key(key(draft.id())).uploadId(draft.uploadId()).partNumber(part)
+                        .contentLength(Parts.size(draft.sizeBytes(), part))))
                 .url().toExternalForm());
     }
 

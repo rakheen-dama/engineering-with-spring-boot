@@ -49,7 +49,7 @@ public class VideoWork implements VideoTasks {
     @Override
     public Source check(String draftId) {
         return Attempt.of("check", attempt -> {
-            try (var space = folder.open()) {
+            try (var space = folder.open(attempt::noRoom)) {
                 return check.look(transport.fetchUpload(draftId, space, most, attempt));
             }
         });
@@ -58,7 +58,7 @@ public class VideoWork implements VideoTasks {
     @Override
     public Cut cut(String draftId, Source source) {
         return Attempt.of("cut", attempt -> {
-            try (var space = folder.open()) {
+            try (var space = folder.open(attempt::noRoom)) {
                 return cutter.cut(transport.fetchUpload(draftId, space, most, attempt), source, new Cutter.Taker() {
 
                     @Override
@@ -80,7 +80,7 @@ public class VideoWork implements VideoTasks {
         var name = order.quality().name();
         var piece = order.piece();
         return Attempt.of(PrepareMediaRun.pieceTask(name, piece.index()), attempt -> {
-            try (var space = folder.open()) {
+            try (var space = folder.open(attempt::noRoom)) {
                 var id = order.draftId();
                 var chunk = transport.fetch(Keys.chunk(id, piece.chunk().index()), space, "chunk.mkv", attempt);
                 attempt.begin();
@@ -98,7 +98,7 @@ public class VideoWork implements VideoTasks {
     @Override
     public Bits sound(String draftId, Cut cut) {
         return Attempt.of("sound", attempt -> {
-            try (var space = folder.open()) {
+            try (var space = folder.open(attempt::noRoom)) {
                 transcoder.sound(transport.fetch(Keys.work(draftId, SOUND), space, SOUND, attempt), cut);
                 var playlist = Files.readString(space.file("index.m3u8"));
                 var seconds = Playlists.lengths(playlist);
@@ -119,7 +119,7 @@ public class VideoWork implements VideoTasks {
     @Override
     public PictureFiles stills(String draftId, Source source, Cut cut) {
         return Attempt.of("stills", attempt -> {
-            try (var space = folder.open()) {
+            try (var space = folder.open(attempt::noRoom)) {
                 var picture = cut.picture(cut.frames() / 3);
                 var chunk = transport.fetch(Keys.chunk(draftId, picture.chunk().index()), space, "chunk.mkv", attempt);
                 return transport.publish(transcoder.stills(chunk, picture, source, cut.zero()), space, draftId);

@@ -24,7 +24,7 @@ public class PhotoWork implements PhotoTasks {
     @Override
     public PictureFiles photo(String draftId) {
         return Attempt.of("photo", attempt -> {
-            try (var space = folder.open()) {
+            try (var space = folder.open(attempt::noRoom)) {
                 return transport.publish(maker.make(transport.fetchUpload(draftId, space, most, attempt)), space, draftId);
             }
         });

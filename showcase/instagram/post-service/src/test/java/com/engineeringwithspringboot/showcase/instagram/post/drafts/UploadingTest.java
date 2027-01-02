@@ -5,6 +5,7 @@ import static com.engineeringwithspringboot.showcase.instagram.post.support.Pers
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.engineeringwithspringboot.showcase.instagram.post.support.Contract;
+import com.engineeringwithspringboot.showcase.instagram.post.support.Person;
 import com.engineeringwithspringboot.showcase.instagram.post.support.PostTest;
 import com.engineeringwithspringboot.showcase.instagram.post.support.StorageServer;
 import java.util.List;
@@ -68,11 +69,31 @@ class UploadingTest extends PostTest {
     void aPartThatIsNotThereOrNotWholeIsNotNoted() {
         var draft = ben.draft("video", 2L * PART);
         isProblem(ben.report(draft, 1, "\"abc\""), 409, "part-not-stored");
-        var cut = ben.send(draft, 1, 1000);
+        var cut = StorageServer.cutPart(draft, row(draft).get("upload_id").s(), 1, 1000);
         isProblem(ben.report(draft, 1, cut), 409, "part-not-stored");
         assertThat(numbers(ben.upload(draft).body().required("missing"))).containsExactly(1, 2);
         isInvalid(ben.report(draft, 3, "\"abc\""), "part");
         assertThat(ben.report(draft, 1, ben.send(draft, 1, PART)).status()).as("sent again").isEqualTo(200);
+    }
+
+    /** An address is signed for its part's length, so nobody stores more with it than they announced. */
+    @Test
+    void anAddressTakesItsPartAndNothingLongerOrShorter() {
+        var draft = ben.draft("video", 2L * PART + 1000);
+        var addresses = ben.addresses(draft, FINGERPRINT, 1, 3).body().required("items");
+        var first = addresses.get(0).required("url").asString();
+        var last = addresses.get(1).required("url").asString();
+        for (int bytes : new int[] {0, 1000, PART - 1, PART + 1}) {
+            assertThat(Person.http("PUT", first, bytes).statusCode()).as("part 1 with %d bytes", bytes).isEqualTo(403);
+        }
+        for (int bytes : new int[] {0, 999, 1001, PART}) {
+            assertThat(Person.http("PUT", last, bytes).statusCode()).as("part 3 with %d bytes", bytes).isEqualTo(403);
+        }
+        assertThat(numbers(ben.upload(draft).body().required("missing"))).containsExactly(1, 2, 3);
+        assertThat(Person.http("PUT", first, PART).statusCode()).isEqualTo(200);
+        assertThat(Person.http("PUT", last, 1000).statusCode()).isEqualTo(200);
+        assertThat(Person.http("PUT", last, 1000).statusCode()).as("sent again").isEqualTo(200);
+        assertThat(numbers(ben.upload(draft).body().required("stored"))).containsExactly(1, 3);
     }
 
     @Test

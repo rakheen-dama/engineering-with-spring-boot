@@ -40,6 +40,7 @@ import software.amazon.awssdk.services.sqs.model.Message;
 import software.amazon.awssdk.services.sqs.model.MessageSystemAttributeName;
 import software.amazon.awssdk.services.sqs.model.ReceiveMessageRequest;
 import software.amazon.awssdk.services.sqs.model.ReceiveMessageResponse;
+import software.amazon.awssdk.services.sqs.model.SqsException;
 
 /** Starting, stopping and giving up. A deploy stops the workers: no message may be dropped, and none left hidden for nothing. */
 @Timeout(30)
@@ -134,6 +135,30 @@ class WorkersTest {
             workers.stop();
         }
         verify(sqs, never()).deleteMessage(any(Consumer.class));
+    }
+
+    /** A no is no outage, so nobody else says it: without a line, messages would pile up in silence. */
+    @Test
+    void aRefusalIsSaidOnce(CapturedOutput output) {
+        var settings = settings(Role.WORKER, Duration.ofSeconds(20));
+        var polls = new AtomicInteger();
+        when(sqs.receiveMessage(any(Consumer.class))).thenAnswer(call -> {
+            var queue = built(ReceiveMessageRequest.builder(), call.getArgument(0), ReceiveMessageRequest.Builder::build).queueUrl();
+            Thread.sleep(20);
+            if (queue.equals("chunks")) {
+                polls.incrementAndGet();
+                throw SqsException.builder().statusCode(403).message("not yours to read (test)").build();
+            }
+            return ReceiveMessageResponse.builder().build();
+        });
+        var workers = new Workers(sqs, queues, deliveries(settings), settings);
+        workers.start();
+        try {
+            await().atMost(Duration.ofSeconds(10)).until(() -> polls.get() >= 12);
+        } finally {
+            workers.stop();
+        }
+        assertThat(output.getAll().lines().filter(line -> line.contains("not yours to read (test)"))).singleElement().asString().contains("chunks");
     }
 
     @Test

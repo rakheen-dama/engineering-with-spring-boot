@@ -38,13 +38,13 @@ class ExchangeDeadlineTest {
 
     /** The alarm went off while the answer was coming in: its connection is being closed, so it can't be used. */
     @Test
-    void anAnswerAfterTheDeadlineIsATimeout() {
+    void anAnswerAfterTheDeadlineIsATimeout() throws Exception {
         try (var deadline = new ExchangeDeadline(properties(50))) {
             assertThatThrownBy(() -> deadline.execute(request, scope, (r, s) -> {
                 verify(request, timeout(5_000)).cancel();             // it has gone off
                 return answer;
             })).isInstanceOf(SocketTimeoutException.class);
-            assertThat(org.mockito.Mockito.mockingDetails(answer).getInvocations()).as("the answer is closed").hasSize(1);
+            verify(answer).close();
         }
     }
 

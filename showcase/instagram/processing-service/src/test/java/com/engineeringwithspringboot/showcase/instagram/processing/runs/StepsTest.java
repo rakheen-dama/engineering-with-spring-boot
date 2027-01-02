@@ -42,7 +42,7 @@ class StepsTest {
         var at = Instant.parse("2027-01-02T09:16:40Z");
         return PendingActivityInfo.newBuilder().setState(PendingActivityState.PENDING_ACTIVITY_STATE_SCHEDULED).setAttempt(4)
                 .setNextAttemptScheduleTime(Timestamp.newBuilder().setSeconds(at.getEpochSecond()))
-                .setHeartbeatDetails(DefaultDataConverter.STANDARD_INSTANCE.toPayloads(new Notes(task, 1, 0, 0, 0, away)).orElseThrow()).build();
+                .setHeartbeatDetails(DefaultDataConverter.STANDARD_INSTANCE.toPayloads(new Notes(task, 1, 0, 0, 0, away, 0, 0)).orElseThrow()).build();
     }
 
     private static final PendingActivityInfo NOT_BEGUN = PendingActivityInfo.newBuilder().setAttempt(1)
@@ -59,12 +59,12 @@ class StepsTest {
     /** contracts/examples/steps.json and steps-trouble.json */
     @Test
     void asTheContractsExamplesSayIt() throws IOException {
-        var making = steps(view(Stage.MAKING, 45, 12, 13, 0, "check", "cut"), running(new Notes("piece-720p-4", 1, 0, 0, 0, null)), NOT_BEGUN);
+        var making = steps(view(Stage.MAKING, 45, 12, 13, 0, "check", "cut"), running(new Notes("piece-720p-4", 1, 0, 0, 0, null, 0, 0)), NOT_BEGUN);
         assertThat(JSON.writeValueAsString(making)).isEqualTo(JSON.readTree(Files.readString(Path.of("../contracts/examples/steps.json"))).toString());
 
         var trouble = steps(new View(new Order("x", null, COMPLETE, Duration.ZERO, Duration.ZERO), "ben", Stage.PUBLISHING, 45, 45, 45, 0, Set.of()),
                 waiting("ready", "post-service").toBuilder().setHeartbeatDetails(DefaultDataConverter.STANDARD_INSTANCE
-                        .toPayloads(new Notes("ready", 0, 0, 0, 0, "post-service")).orElseThrow()).build());
+                        .toPayloads(new Notes("ready", 0, 0, 0, 0, "post-service", 0, 0)).orElseThrow()).build());
         var expected = JSON.readTree(Files.readString(Path.of("../contracts/examples/steps-trouble.json")));
         assertThat(JSON.writeValueAsString(trouble).replace("40Z", "40.000Z")).isEqualTo(expected.toString());
     }
@@ -94,9 +94,12 @@ class StepsTest {
         var steps = steps(view(Stage.MAKING, 45, 1, 1, 0), waiting("piece-720p-1", "storage"));
         assertThat(steps.trouble()).isEqualTo(new Steps.Trouble("storage", Instant.parse("2027-01-02T09:16:40Z")));
         assertThat(steps.facts()).contains(new Fact("waiting-for", "Storage isn't answering; next try at 09:16:40"));
-        var now = steps(view(Stage.MAKING, 0, 0, 0, 0), running(new Notes("photo", 0, 0, 0, 0, "storage")));
+        var now = steps(view(Stage.MAKING, 0, 0, 0, 0), running(new Notes("photo", 0, 0, 0, 0, "storage", 0, 0)));
         assertThat(now.trouble().nextTryAt()).isNull();
         assertThat(now.facts()).contains(new Fact("waiting-for", "Storage isn't answering; trying again now"));
+        var oneOfTwo = steps(view(Stage.MAKING, 45, 1, 1, 0), waiting("piece-720p-1", "storage"),
+                running(new Notes("piece-480p-1", 1, 0, 1, 0, "storage", 0, 0)));
+        assertThat(oneOfTwo.trouble()).as("one is being tried, another waits").isEqualTo(new Steps.Trouble("storage", null));
     }
 
     @Test

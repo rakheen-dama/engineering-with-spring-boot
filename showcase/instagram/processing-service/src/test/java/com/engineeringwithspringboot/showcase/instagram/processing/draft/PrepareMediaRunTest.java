@@ -13,6 +13,7 @@ import com.engineeringwithspringboot.showcase.instagram.processing.support.Away;
 import com.engineeringwithspringboot.showcase.instagram.processing.support.Infra;
 import com.engineeringwithspringboot.showcase.instagram.processing.support.Killed;
 import com.engineeringwithspringboot.showcase.instagram.processing.support.OurFault;
+import io.temporal.activity.Activity;
 import io.temporal.api.enums.v1.WorkflowIdReusePolicy;
 import io.temporal.api.history.v1.HistoryEvent;
 import io.temporal.api.workflowservice.v1.DescribeWorkflowExecutionRequest;
@@ -36,12 +37,16 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /** The order of things, and what happens when one goes wrong: on a real Temporal, with tasks that do what the test says. */
@@ -90,7 +95,10 @@ class PrepareMediaRunTest {
     }
 
     private WorkflowStub start(Duration giveUpAfter) {
-        var id = UUID.randomUUID().toString();
+        return start(UUID.randomUUID().toString(), giveUpAfter);
+    }
+
+    private WorkflowStub start(String id, Duration giveUpAfter) {
         var run = client.newWorkflowStub(PrepareMedia.class,
                 WorkflowOptions.newBuilder().setWorkflowId("media-" + id).setTaskQueue(Queues.STEPS).build());
         WorkflowClient.start(run::prepare, new Order(id, Instant.now(), Instant.now(), SOON, giveUpAfter));
@@ -244,7 +252,7 @@ class PrepareMediaRunTest {
             if (task.equals("photo")) {
                 throw new Unusable(Reason.NOT_A_PHOTO);
             }
-            if (task.equals("removeUpload")) {
+            if (task.startsWith("remove")) {
                 throw new Away("storage");
             }
         };
@@ -269,7 +277,7 @@ class PrepareMediaRunTest {
         }
     }
 
-    /** contracts/media.md, "The workflow": taken back, then said, and only then is the original removed. */
+    /** contracts/drafts.md, "Refusing": said first, and removed only when post-service has agreed. */
     @Test
     void aRefusedPhoto() throws Exception {
         var tasks = new FakeTasks("photo");
@@ -284,7 +292,7 @@ class PrepareMediaRunTest {
         assertThat(result(run)).isEqualTo(Outcome.refused(Reason.HEIC));
         assertThat(tasks.times.get("photo")).as("its word is final").hasValue(1);
         assertThat(tasks.refused).containsExactly(Reason.HEIC);
-        assertThat(tasks.log).containsExactly("+ ask", "- ask", "+ photo", "+ removeMade", "- removeMade", "+ refused", "- refused",
+        assertThat(tasks.log).containsExactly("+ ask", "- ask", "+ photo", "+ refused", "- refused", "+ removeMade", "- removeMade",
                 "+ removeUpload", "- removeUpload");
         replays(run);
     }
@@ -303,7 +311,13 @@ class PrepareMediaRunTest {
         tasks.answer = FakeTasks.yes("photo", 6);
         tasks.toldRefused = new Told(null, "draft-closed", false);              // it is posted after all
         assertThat(result(start())).isEqualTo(Outcome.nothingToDo("draft-closed"));
-        assertThat(tasks.log.getLast()).as("and removes nothing any more").isEqualTo("- refused");
+        assertThat(tasks.log).as("what was published is a post's").containsExactly("+ ask", "- ask", "+ refused", "- refused", "+ removeWork", "- removeWork");
+
+        tasks.log.clear();
+        tasks.toldRefused = new Told(null, "draft-closed", true);
+        assertThat(result(start())).isEqualTo(Outcome.nothingToDo("draft-closed"));
+        assertThat(tasks.log).as("nobody wants it").containsExactly("+ ask", "- ask", "+ refused", "- refused", "+ removeMade", "- removeMade",
+                "+ removeUpload", "- removeUpload");
     }
 
     @Test
@@ -327,9 +341,9 @@ class PrepareMediaRunTest {
             never.countDown();
         }
         assertThat(tasks.times.get("piece-480p-0")).as("tries of the refused piece").hasValue(3);
-        int removed = at(tasks, "+ removeMade");
-        assertThat(tasks.log.subList(removed, tasks.log.size())).as("nothing else begins, or ends late")
-                .containsExactly("+ removeMade", "- removeMade", "+ refused", "- refused", "+ removeUpload", "- removeUpload");
+        int refused = at(tasks, "+ refused");
+        assertThat(tasks.log.subList(refused, tasks.log.size())).as("nothing else begins, or ends late")
+                .containsExactly("+ refused", "- refused", "+ removeMade", "- removeMade", "+ removeUpload", "- removeUpload");
         replays(run);
     }
 
@@ -351,8 +365,8 @@ class PrepareMediaRunTest {
         worker(tasks);
 
         assertThat(result(start())).isEqualTo(Outcome.refused(Reason.TOO_DEMANDING));
-        int removed = at(tasks, "+ removeMade");
-        assertThat(tasks.log.subList(removed, tasks.log.size())).noneMatch(l -> l.contains("piece"));
+        int refused = at(tasks, "+ refused");
+        assertThat(tasks.log.subList(refused, tasks.log.size())).noneMatch(l -> l.contains("piece"));
     }
 
     /** One kill may be anybody's doing. Five of the same task are its file's, and each takes others with it. */
@@ -383,6 +397,7 @@ class PrepareMediaRunTest {
                 }
             };
             tasks.before = trouble;
+            tasks.full = true;
             var worker = worker(tasks);
             var run = start();
             assertThat(result(run)).isEqualTo(Outcome.posted("the-post"));
@@ -391,6 +406,59 @@ class PrepareMediaRunTest {
             worker.shutdownNow();
             worker.awaitTermination(10, TimeUnit.SECONDS);
         }
+    }
+
+    /** Whatever it is: if it happens to this file alone, then it is this file's, and it takes a slot from the others each time. */
+    @ParameterizedTest
+    @CsvSource({"photo, true", "photo, false", "check, true", "piece-480p-0, true"})
+    void ourTroubleWithOneFileWhileOthersGetThroughComesToAnEnd(String failing, boolean known) throws Exception {
+        var tasks = new FakeTasks(failing.equals("photo") ? "photo" : "video");
+        var bad = new AtomicReference<String>();
+        var tries = new AtomicInteger();
+        tasks.before = (task, time) -> {
+            if (task.equals(failing) && Activity.getExecutionContext().getInfo().getWorkflowId().equals(bad.get())) {
+                tries.incrementAndGet();
+                throw known ? new OurFault("something") : new IllegalStateException("a bug");
+            }
+        };
+        worker(tasks);
+        bad.set("media-" + UUID.randomUUID());
+        var run = start(bad.get().substring(6), Duration.ofMinutes(2));
+        var done = run.getResultAsync(Outcome.class);
+        int others = 0;
+        while (!done.isDone()) {
+            assertThat(others++).as("others that got through meanwhile").isLessThan(60);
+            assertThat(result(start())).isEqualTo(Outcome.posted("the-post"));
+        }
+        assertThat(done.get()).isEqualTo(Outcome.refused(Reason.GAVE_UP));
+        assertThat(tries.get()).as("five that count, and the first").isGreaterThanOrEqualTo(6);
+    }
+
+    /** Nobody gets through, or the disk is full when it fails and only smaller files do: that is waited for. */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void ourTroubleWithEverybodysFilesIsWaitedFor(boolean smallerOnesGetThrough) throws Exception {
+        var tasks = new FakeTasks("photo");
+        var large = "media-" + UUID.randomUUID();
+        var tries = new AtomicInteger();
+        var over = new AtomicBoolean();
+        tasks.full = smallerOnesGetThrough;
+        tasks.before = (task, time) -> {
+            if (task.equals("photo") && !over.get() && Activity.getExecutionContext().getInfo().getWorkflowId().equals(large)) {
+                tries.incrementAndGet();
+                throw new OurFault("no space left");
+            }
+        };
+        worker(tasks);
+        var run = start(large.substring(6), Duration.ofMinutes(2));
+        for (int i = 0; smallerOnesGetThrough && i < 15; i++) {
+            int before = tries.get();
+            assertThat(result(start())).isEqualTo(Outcome.posted("the-post"));
+            Awaitility.await().atMost(Duration.ofMinutes(1)).until(() -> tries.get() > before);
+        }
+        Awaitility.await().atMost(Duration.ofMinutes(1)).until(() -> tries.get() >= 15);
+        over.set(true);
+        assertThat(result(run)).isEqualTo(Outcome.posted("the-post"));
     }
 
     /** In the one slot for photos, a second try would let one file hold up everybody's for twice as long. */
@@ -513,7 +581,7 @@ class PrepareMediaRunTest {
         var run = start();
 
         assertThat(result(run)).isEqualTo(Outcome.refused(Reason.GAVE_UP));
-        assertThat(tasks.log).containsExactly("+ ask", "- ask", "+ removeMade", "- removeMade", "+ refused", "- refused",
+        assertThat(tasks.log).containsExactly("+ ask", "- ask", "+ refused", "- refused", "+ removeMade", "- removeMade",
                 "+ removeUpload", "- removeUpload");
         replays(run);
 

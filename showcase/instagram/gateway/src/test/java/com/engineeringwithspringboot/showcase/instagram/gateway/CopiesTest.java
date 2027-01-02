@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.NetworkInterface;
 import java.net.ServerSocket;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -16,11 +17,12 @@ import java.net.http.HttpResponse.BodyHandlers;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -41,7 +43,7 @@ class CopiesTest {
     private static final int PORT = freePort();
     private static final AtomicInteger FIRST = new AtomicInteger();
     private static final AtomicInteger SECOND = new AtomicInteger();
-    private static final HttpServer[] COPIES = {copy("127.0.0.1", FIRST), copy("::1", SECOND)};
+    private static final List<HttpServer> COPIES = new ArrayList<>();
 
     @LocalServerPort
     int port;
@@ -56,15 +58,21 @@ class CopiesTest {
         registry.add("FEED_HEALTH_URL", () -> "http://localhost:" + PORT);
     }
 
+    @BeforeAll
+    static void start() throws IOException {
+        assumeTrue(InetAddress.getAllByName("localhost").length >= 2 && NetworkInterface.getByInetAddress(InetAddress.getByName("::1")) != null,
+                "localhost has one address here");
+        COPIES.add(copy("127.0.0.1", FIRST));
+        COPIES.add(copy("::1", SECOND));
+    }
+
     @AfterAll
     static void stop() {
-        Arrays.stream(COPIES).forEach(copy -> copy.stop(0));
+        COPIES.forEach(copy -> copy.stop(0));
     }
 
     @Test
     void twoCopiesShareTheWork() throws Exception {
-        var addresses = InetAddress.getAllByName("localhost");
-        assumeTrue(addresses.length >= 2, "localhost has one address here");
         var http = HttpClient.newHttpClient();
         try (var phones = Executors.newVirtualThreadPerTaskExecutor()) {
             for (int round = 0; round < 5; round++) {

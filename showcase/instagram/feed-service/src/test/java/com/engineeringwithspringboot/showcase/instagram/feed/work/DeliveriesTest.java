@@ -162,7 +162,7 @@ class DeliveriesTest extends FeedTest {
         var ana = reader("ana", ben);
         var post = post(ben, 1);
         var once = new AtomicBoolean();
-        try (var _ = Calls.before(call -> call.toString().contains(ana), call -> {
+        try (var _ = Calls.before(call -> call instanceof BatchWriteItemRequest && call.toString().contains(ana), call -> {       // the worker's alone
             if (once.compareAndSet(false, true)) {
                 throw new IllegalStateException("a bug (test)");
             }

@@ -103,14 +103,15 @@ test("parts: three at a time whatever the number of files, and a small one isn't
   const [a, b] = [await world(lanes), await world(lanes)];
   let most = 0;
   const count = () => void (most = Math.max(most, a.w.atOnce + b.w.atOnce));
-  let aHad = 0;
+  let aHad = 8;
+  for (const p of [1, 2, 3, 4, 5, 6]) b.w.stored.set(p, 10); // two parts left
+  const small = new UploadJob(b.door, lanes, file, "b.mp4", b.state(), () => {});
   a.w.sendWith = b.w.sendWith = () => (count(), undefined);
   const first = a.job.go();
   await tick();
-  await Promise.all([first, b.job.go().then(() => (aHad = a.w.stored.size))]);
-  assert.deepEqual([a.job.view.phase, b.job.view.phase, most], ["done", "done", 3]);
-  assert.ok(aHad >= 5, "they took turns");
-  assert.ok(b.sentParts().length === 8 && a.w.log.indexOf("finish") > 0);
+  await Promise.all([first, small.go().then(() => (aHad = a.w.stored.size))]);
+  assert.deepEqual([a.job.view.phase, small.view.phase, most], ["done", "done", 3]);
+  assert.ok(aHad <= 4, `the small one was done while the large one still had half of its parts to send, not after ${aHad}`);
 });
 
 test("parts: going on sends what storage hasn't got, and nothing else", async () => {
@@ -150,19 +151,20 @@ test("parts: a file that can't be read any more is no outage: no more tries, and
   assert.deepEqual([w.waited, sentParts().length <= 3], [[], true]);
 });
 
-test("parts: a pause between tries keeps no lane from the others", async () => {
-  const { w, job, door } = await world();
+test("parts: a pause between tries keeps no lane from another file", async () => {
+  const { w, job, door, lanes } = await world();
+  const other = await world(lanes);
   w.sendWith = (part, times) => ([1, 2, 3].includes(part) && times === 1 ? { status: 0, etag: null } : undefined);
-  let others = -1;
-  door.pause = async () => {
-    await tick();
-    await tick();
-    await tick();
-    others = w.stored.size;
-  };
-  await job.go();
-  assert.equal(job.view.phase, "done");
-  assert.ok(others >= 0);
+  const pauses: (() => void)[] = [];
+  door.pause = () => new Promise((r) => pauses.push(r));
+  const going = job.go();
+  for (let i = 0; i < 50 && pauses.length < 3; i++) await tick();
+  void other.job.go();
+  for (let i = 0; i < 50 && other.job.view.phase !== "done"; i++) await tick();
+  const [paused, meanwhile] = [pauses.length, other.job.view.phase];
+  pauses.forEach((go) => go());
+  await going;
+  assert.deepEqual([paused, meanwhile, job.view.phase], [3, "done", "done"]);
 });
 
 test("parts: an address that has run out is asked for again, which isn't a try", async () => {

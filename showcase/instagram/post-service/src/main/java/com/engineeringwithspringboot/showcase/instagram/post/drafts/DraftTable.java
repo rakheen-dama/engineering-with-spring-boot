@@ -22,12 +22,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.springframework.stereotype.Component;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
 import software.amazon.awssdk.services.dynamodb.model.ConditionalCheckFailedException;
-import software.amazon.awssdk.services.dynamodb.model.QueryRequest;
 import software.amazon.awssdk.services.dynamodb.model.ReturnValue;
 import software.amazon.awssdk.services.dynamodb.model.Update;
 
@@ -40,7 +40,6 @@ import software.amazon.awssdk.services.dynamodb.model.Update;
 class DraftTable {
 
     static final Duration KEPT = Duration.ofDays(30);
-    static final int LIST = 100;
 
     /** Where a list of one status goes on: after this row of the index. */
     record Position(long changedAt, String draftId) {
@@ -101,10 +100,10 @@ class DraftTable {
         return write(id, moved(UPLOADED).set("uploaded_at", number(clock.millis())).from(FINISHING));
     }
 
-    /** Empty also if this very run was told yes before. */
+    /** Empty also if this run was told yes before, whichever was since. */
     Optional<Draft> start(String id, String run) {
-        return write(id, moved(PROCESSING).set("last_run", text(run)).setIfNone("uploaded_at", number(clock.millis())).add("runs", number(1))
-                .from(FINISHING, UPLOADED, PROCESSING).and("(attribute_not_exists(last_run) OR last_run <> :last_run)"));
+        return write(id, moved(PROCESSING).setIfNone("uploaded_at", number(clock.millis())).add("runs", number(1))
+                .add("run_ids", AttributeValue.fromSs(List.of(run))).from(FINISHING, UPLOADED, PROCESSING).without("run_ids", text(run)));
     }
 
     Optional<Draft> refuse(String id, String reason, String text) {
@@ -147,36 +146,35 @@ class DraftTable {
     }
 
     /**
-     * Newest first, from the index, which may be a moment behind: the newest {@value #LIST}, and of the older ones those that count as
-     * {@link #unfinished}. So whoever has too many of them finds them all, however much came later.
+     * What this person is shown, newest first, from the index, which may be a moment behind. DynamoDB leaves out the rest while it reads, so
+     * nothing is hidden behind it, however much it is.
      */
-    List<Draft> newestOf(String owner) {
-        var newest = dynamoDb.query(b -> b.tableName(DRAFTS).indexName(BY_OWNER).keyConditionExpression("owner_id = :owner")
-                .expressionAttributeValues(Map.of(":owner", text(owner))).scanIndexForward(false).limit(LIST));
-        var rows = newest.items().stream();
-        // Nothing to look for beyond a month, and DynamoDB refuses to go on from a row that the next question leaves out.
-        if (newest.hasLastEvaluatedKey() && Long.parseLong(newest.lastEvaluatedKey().get("created_at").n()) > monthAgo()) {
-            rows = Stream.concat(rows, dynamoDb.queryPaginator(begun(owner).scanIndexForward(false)
-                    .exclusiveStartKey(newest.lastEvaluatedKey()).build()).items().stream());
-        }
-        return rows.map(DraftTable::draft).toList();
+    List<Draft> shown(String owner, Instant postedSince) {
+        return lately(owner, "draft_status <> :opening AND draft_status <> :discarded AND (draft_status <> :posted OR closed_at > :posted_since)",
+                Map.of(":opening", text(OPENING.key()), ":discarded", text(DISCARDED.key()), ":posted", text(POSTED.key()),
+                        ":posted_since", number(postedSince.toEpochMilli()))).toList();
     }
 
-    /** How many uploads this person has begun and not finished in the last 30 days, {@code except} left out. From the index, too. */
+    /** How many uploads this person has begun and not finished, {@code except} left out. From the index, too. */
     int unfinished(String owner, String except) {
-        return (int) dynamoDb.queryPaginator(begun(owner).build()).items().stream()
-                .filter(row -> !row.get("draft_id").s().equals(except)).count();
+        return (int) lately(owner, "draft_status IN (:opening, :uploading)",
+                Map.of(":opening", text(OPENING.key()), ":uploading", text(UPLOADING.key())))
+                .filter(draft -> !draft.id().equals(except)).count();
     }
 
-    private QueryRequest.Builder begun(String owner) {
-        return QueryRequest.builder().tableName(DRAFTS).indexName(BY_OWNER)
-                .keyConditionExpression("owner_id = :owner AND created_at > :since").filterExpression("draft_status IN (:opening, :uploading)")
-                .expressionAttributeValues(Map.of(":owner", text(owner), ":since", number(monthAgo()),
-                        ":opening", text(OPENING.key()), ":uploading", text(UPLOADING.key())));
+    /** Announced too long ago to go on: {@link #lately} would soon not find it any more. */
+    boolean isTooOld(Draft draft) {
+        return draft.createdAt().isBefore(clock.instant().minus(KEPT));
     }
 
-    private long monthAgo() {
-        return clock.millis() - KEPT.toMillis();
+    /** Of two months: an upload takes one at most, and what was refused after it is kept for another. */
+    private Stream<Draft> lately(String owner, String which, Map<String, AttributeValue> values) {
+        var all = new HashMap<>(values);
+        all.put(":owner", text(owner));
+        all.put(":since", number(clock.instant().minus(KEPT.multipliedBy(2)).toEpochMilli()));
+        return dynamoDb.queryPaginator(b -> b.tableName(DRAFTS).indexName(BY_OWNER).scanIndexForward(false)
+                .keyConditionExpression("owner_id = :owner AND created_at > :since").filterExpression(which).expressionAttributeValues(all))
+                .items().stream().map(DraftTable::draft);
     }
 
     /** Drafts of this status that have been as they are since before {@code before}, the longest first. From an index, too. */
@@ -267,6 +265,11 @@ class DraftTable {
             return and("changed_at = :as_read");
         }
 
+        Change without(String set, AttributeValue member) {
+            values.put(":member", member);
+            return and("NOT contains(" + set + ", :member)");
+        }
+
         Change and(String condition) {
             conditions.add(condition);
             return this;
@@ -295,8 +298,8 @@ class DraftTable {
                 string(row, "caption"), Long.parseLong(row.get("size_bytes").n()), string(row, "fingerprint"), string(row, "upload_id"),
                 row.containsKey("parts_reported") ? row.get("parts_reported").ns().size() : 0,
                 time(row, "created_at"), time(row, "changed_at"), time(row, "uploaded_at"), time(row, "closed_at"),
-                Integer.parseInt(row.get("version").n()), Integer.parseInt(row.get("runs").n()), string(row, "last_run"),
-                string(row, "reason"), string(row, "refusal_text"), string(row, "post_id"));
+                Integer.parseInt(row.get("version").n()), Integer.parseInt(row.get("runs").n()),
+                row.containsKey("run_ids") ? Set.copyOf(row.get("run_ids").ss()) : Set.of(), string(row, "reason"), string(row, "refusal_text"), string(row, "post_id"));
     }
 
     private static String string(Map<String, AttributeValue> row, String name) {

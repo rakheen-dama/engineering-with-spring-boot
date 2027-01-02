@@ -21,7 +21,9 @@ export function kindOf({ name, type }: Pick<Chosen, "name" | "type">): Kind | nu
   return PHOTOS.test(name) ? "photo" : VIDEOS.test(name) ? "video" : null;
 }
 
-/** A caption's length as post-service counts it, in Java's characters, without the blanks at its ends. */
+/** A caption's length as post-service counts it: in code points, without the blanks at its ends. */
+export const lengthOf = (caption: string) => [...caption.trim()].length;
+
 export function whatsWrong(file: Chosen | null, caption: string, limits: Limits | null): Wrong {
   const wrong: Wrong = {};
   const kind = file && kindOf(file);
@@ -30,7 +32,7 @@ export function whatsWrong(file: Chosen | null, caption: string, limits: Limits 
   else if (!kind) wrong.file = "This is neither a photo nor a video. Choose a photo or a video.";
   else if (file.size === 0) wrong.file = "This file is empty.";
   else if (most && file.size > most) wrong.file = `This ${kind} is ${bytes(file.size)}, larger than ${bytes(most)}.`;
-  const length = caption.trim().length;
+  const length = lengthOf(caption);
   const room = limits?.captionCharacters ?? 2000;
   if (length > room) wrong.caption = `At most ${whole(room)} characters; this has ${whole(length)}.`;
   return wrong;

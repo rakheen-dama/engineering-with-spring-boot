@@ -69,10 +69,13 @@ export interface Playing {
 }
 /** What the video element itself says. */
 export const playing = (video: Locator): Promise<Playing> =>
-  video.evaluate((v: HTMLVideoElement) => ({
-    time: v.currentTime, length: v.duration, paused: v.paused, pictures: v.getVideoPlaybackQuality().totalVideoFrames, width: v.videoWidth, height: v.videoHeight,
-    played: Array.from({ length: v.played.length }, (_, i) => [v.played.start(i), v.played.end(i)] as [number, number]),
-  }));
+  video.evaluate((v: HTMLVideoElement) => {
+    const { totalVideoFrames, droppedVideoFrames } = v.getVideoPlaybackQuality(); // the first counts the dropped ones, too
+    return {
+      time: v.currentTime, length: v.duration, paused: v.paused, pictures: totalVideoFrames - droppedVideoFrames, width: v.videoWidth, height: v.videoHeight,
+      played: Array.from({ length: v.played.length }, (_, i) => [v.played.start(i), v.played.end(i)] as [number, number]),
+    };
+  });
 
 /** It plays: by then its clock and the number of pictures it has shown have both gone on, by a second's worth. */
 export async function plays(video: Locator, deadline: number, what: string): Promise<Playing> {

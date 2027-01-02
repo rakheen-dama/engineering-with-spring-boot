@@ -13,6 +13,9 @@ export function hold(draft: string): Promise<() => void> {
   });
 }
 
+/** Once no tab is sending it any more: it is over, or has stopped. */
+export const whenLetGo = (draft: string, tell: () => void) => void locks?.request(PREFIX + draft, tell).catch(() => {});
+
 /** The uploads under way in any tab; null: nobody can tell. */
 export async function sendingNow(): Promise<ReadonlySet<string> | null> {
   try {

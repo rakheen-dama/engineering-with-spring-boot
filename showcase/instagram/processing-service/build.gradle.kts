@@ -32,6 +32,7 @@ tasks.withType<Test>().configureEach {
         inputs.dir("../$dir").withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName(dir)
     }
     inputs.file("../compose.yaml").withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("compose")
+    inputs.file("Dockerfile").withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("dockerfile")       // its ffmpeg is the tests', too
     systemProperty("test.ffmpeg", onPath("ffmpeg").get())
     systemProperty("test.ffprobe", onPath("ffprobe").get())
     systemProperty("test.docker", onPath("docker").get())
@@ -50,7 +51,6 @@ val imageTest = tasks.register<Test>("imageTest") {
     classpath = sourceSets.test.get().runtimeClasspath
     useJUnitPlatform { includeTags("image") }
     dependsOn(tasks.bootJar)
-    inputs.file("Dockerfile").withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("dockerfile")
     inputs.files(tasks.bootJar).withPathSensitivity(PathSensitivity.NONE).withPropertyName("bootJar")
     shouldRunAfter(tasks.test)
 }

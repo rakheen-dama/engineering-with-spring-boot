@@ -19,7 +19,10 @@ const few = (ids: string[]) => (ids.length ? `${ids.length}: ${ids.slice(0, 5).j
 const follows: Follows = {};
 const popular = new Set<string>();
 for (const who of everybody) {
-  const { items } = await new Person(who).json<{ items: { id: Who; followedByMe: boolean; popular: boolean }[] }>("GET", "/api/people").catch(() => ({ items: [] }));
+  const { items } = await new Person(who).json<{ items: { id: Who; followedByMe: boolean; popular: boolean }[] }>("GET", "/api/people").catch((e) => {
+    console.error(`setup: whom ${who} follows isn't known: ${(e as Error).message}`); // without it main() would take every follow away
+    process.exit(2);
+  });
   follows[who] = items.filter((i) => i.followedByMe).map((i) => i.id);
   for (const i of items) if (i.popular) popular.add(i.id);
 }
@@ -56,9 +59,10 @@ await main(follows, async (scene) => {
     const of = (authors: string[]) => posts.filter((p) => authors.includes(p.author)).map((p) => p.id);
     const copied = follows[reader]!.filter((a) => !popular.has(a));
     const [stored, feed] = [(await storedFeed(reader)).map((e) => e.post), (await wholeFeed(scene.people[reader])).map((p) => p.id)];
-    const missing = of(copied).filter((id) => !stored.includes(id));
-    // A feed is filled up with an author's newest 200, so below that rows may be missing and the page is built.
-    check(of(copied).length > 200 || !missing.length, `${reader} follows ${follows[reader]!.join(", ") || "nobody"}: every post is stored`, `${stored.length} rows, missing ${few(missing)}`);
+    // A feed is filled up with the newest 200 of the author who was followed, so below those rows may be missing, and the page is built: for each author by themselves.
+    // (A feed that was first opened with over 200 posts in all to show has fewer, rightly: then this is a false alarm.)
+    const missing = copied.flatMap((a) => of([a]).slice(0, 200)).filter((id) => !stored.includes(id));
+    check(!missing.length, `${reader} follows ${follows[reader]!.join(", ") || "nobody"}: every post is stored`, `${stored.length} rows, missing ${few(missing)}`);
     check(stored.every((id) => of(copied).includes(id)), `${reader}: and no other's`, few(stored.filter((id) => !of(copied).includes(id))));
     check(same(feed, of(follows[reader]!)), `${reader}: the feed has each of them once, newest first`, `${feed.length} of ${of(follows[reader]!).length}`);
   }

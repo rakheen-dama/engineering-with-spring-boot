@@ -8,6 +8,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.core.env.StandardEnvironment;
 
 /** A caller token that isn't there must stop the start: Spring would pass on the words "${GATEWAY_TO_...}" instead. */
 class TokensTest {
@@ -23,7 +24,11 @@ class TokensTest {
             settings.add("--GATEWAY_TO_PROCESSING_TOKEN=" + token);
         }
 
-        assertThatThrownBy(() -> new SpringApplicationBuilder(GatewayApplication.class).properties("spring.config.name=gateway")
+        var withoutTheShells = new StandardEnvironment();                  // which may have one
+        withoutTheShells.getPropertySources().remove(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME);
+
+        assertThatThrownBy(() -> new SpringApplicationBuilder(GatewayApplication.class).environment(withoutTheShells)
+                .properties("spring.config.name=gateway")
                 .run(settings.toArray(String[]::new)).close())
                 .rootCause().hasMessageContaining("processing-service needs a caller token");
     }

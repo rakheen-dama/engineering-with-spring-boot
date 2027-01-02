@@ -8,7 +8,6 @@ import static com.engineeringwithspringboot.showcase.instagram.contracts.Contrac
 import static com.engineeringwithspringboot.showcase.instagram.contracts.Contracts.section;
 import static com.engineeringwithspringboot.showcase.instagram.contracts.Contracts.yaml;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -29,11 +28,11 @@ class SkeletonTest {
     private static final List<String> CONTAINERS =
             List.of("gateway", "post-service", "follow-service", "feed-api", "feed-worker", "processing-service");
 
-    /** Once the gateway has its routes: each public path is in them, and nothing else is. */
+    /** Each public path is in the gateway's routes, and nothing else is. */
     @Test
     void everyPublicPathIsRouted() throws IOException {
         var routes = Files.readString(Path.of("../gateway/src/main/java/com/engineeringwithspringboot/showcase/instagram/gateway/Routes.java"));
-        assumeTrue(routes.contains("\"/api/feed\""), "the gateway has no routes yet");
+        assertThat(routes).as("the gateway's routes").contains("\"/api/feed\"");
         var own = Set.of("/api/meta", "/api/system/health");
         var published = paths("public-api").keySet();
         assertThat(published).filteredOn(path -> !own.contains(path)).allSatisfy(path -> assertThat(routes).contains("\"" + path + "\""));
@@ -63,7 +62,7 @@ class SkeletonTest {
                 }
             }
         }
-        assumeTrue(!seen.isEmpty(), "the services have no codes yet");
+        assertThat(seen).as("the codes in the services' sources").isNotEmpty();
         assertThat(seen).as("codes nobody can answer").isEqualTo(rows.keySet());
     }
 

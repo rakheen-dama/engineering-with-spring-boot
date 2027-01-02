@@ -69,6 +69,9 @@ Each has a test. PLAN.md numbers them the same way; [`contracts/README.md`](cont
 - **Photos and videos have a queue and a slot each,** so a photo never waits behind a video.
 - **A worker makes the feed fit how things stand when a message comes a second time,** whatever the message says: the try before may have died half-way through (found in review).
 - **Six ways to keep the photo slot busy with a small file are closed,** among them a JPEG of 75,000 scans: limits on scans, on unpacked bytes and on time, and no second try for a photo that ran out of it (found in review).
+- **A refusal is recorded before any file is removed,** not after, as in youtube. The other way round, a run that gave up could take the files of a post that another one had just made (found in the pull request's review).
+- **A failure we take for our own counts against the file, if others get through meanwhile.** Waiting a day is right for a full disk, and wrong for the one photo that always fails: one of 44 megapixels kept coming back to the only slot (found in the pull request's review).
+- **An upload address is signed for the exact length of its part.** Real S3 would otherwise take up to 5 GiB at each.
 - **Posted drafts are kept for good.** With its draft gone, the same person and key would make the same id again, and write over the old post's files.
 - **"Forbidden" from storage means "not there"** when a service asks for one file: real S3 says so to whoever may not list. RustFS doesn't, so this was found by reading, not by running.
 - **An outage is over after ten seconds without a failure.** A store that is only slow fails and answers in turns, and filled the log.

@@ -12,7 +12,11 @@ await main({ ana: ["ben"] }, async (scene) => {
   const [before] = await scene.has("ben", await photo("down-up", { seed: 111 }), ["before"]);
   await within(20, "Ana has it", async () => (await wholeFeed(ana)).some((p) => p.id === before));
   const { draft } = await scene.sends("ben", await video("down-up", 60, 112), "a film with a night in it");
-  await within(120, "5 pieces are done", async () => (await ben.call("GET", `/api/drafts/${draft}/steps`)).body?.pieces?.done >= 5, 200);
+  const pieces = await within(120, "5 pieces are done", async () => {
+    const now = (await ben.call("GET", `/api/drafts/${draft}/steps`)).body?.pieces;
+    return now?.done >= 5 && now;
+  }, 200);
+  check(pieces.done < pieces.total, "setup: pieces are still being made when it goes down", `${pieces.done} of ${pieces.total}`);
   const down = Date.now();
   try {
     await runSh("down");

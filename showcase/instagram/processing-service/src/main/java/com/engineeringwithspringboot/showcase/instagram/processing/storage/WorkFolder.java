@@ -15,6 +15,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
@@ -29,14 +30,23 @@ public class WorkFolder implements AutoCloseable {
     private static final String INSTANCE = "instance-";
     private static final String TASK = "task-";
     private static final String LOCK = "lock";
+    /** Bytes: with less, the disk counts as full. What met its end frees its own files right after that. */
+    private static final long ENOUGH = 16L << 20;
 
     /** Of this process: merely opening and closing their lock files would give the locks up. */
     private static final Set<Path> OURS = ConcurrentHashMap.newKeySet();
 
     private final Path mine;
     private final FileLock lock;
+    private final long enough;
 
+    @Autowired
     WorkFolder(ProcessingProperties properties) throws IOException {
+        this(properties, ENOUGH);
+    }
+
+    WorkFolder(ProcessingProperties properties, long enough) throws IOException {
+        this.enough = enough;
         var root = Files.createDirectories(properties.media().workDir().toAbsolutePath()).toRealPath();
         synchronized (WorkFolder.class) {
             // One at a time, or a folder could be taken for a dead one's before its lock is held.
@@ -78,7 +88,7 @@ public class WorkFolder implements AutoCloseable {
     }
 
     /** One task's files; gone when it is closed. */
-    public record Space(Path path) implements AutoCloseable {
+    public record Space(Path path, long enough, Runnable full) implements AutoCloseable {
 
         public Path file(String name) {
             return path.resolve(name);
@@ -86,13 +96,25 @@ public class WorkFolder implements AutoCloseable {
 
         @Override
         public void close() {
+            if (isFull()) {
+                full.run();
+            }
             delete(path);
+        }
+
+        private boolean isFull() {
+            try {
+                return Files.getFileStore(path).getUsableSpace() < enough;
+            } catch (IOException e) {
+                return true;
+            }
         }
     }
 
-    public Space open() {
+    /** @param full told at the end if there is hardly any room left on the disk then */
+    public Space open(Runnable full) {
         try {
-            return new Space(Files.createTempDirectory(mine, TASK));
+            return new Space(Files.createTempDirectory(mine, TASK), enough, full);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

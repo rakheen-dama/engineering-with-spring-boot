@@ -51,7 +51,7 @@ class Runs {
                 case REFUSED -> Optional.of(new MayStart(null, "already-refused"));
                 case DISCARDED -> Optional.of(new MayStart(null, "unknown-draft"));
                 case OPENING, UPLOADING -> throw no(draft);
-                case PROCESSING -> run.equals(draft.lastRun()) ? Optional.of(new MayStart(draft, null)) : Optional.empty();
+                case PROCESSING -> draft.runIds().contains(run) ? Optional.of(new MayStart(draft, null)) : Optional.empty();
                 case FINISHING, UPLOADED -> Optional.empty();           // it has moved between the two looks: again
             };
         });

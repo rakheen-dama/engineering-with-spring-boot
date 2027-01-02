@@ -26,7 +26,7 @@ import org.testcontainers.images.builder.ImageFromDockerfile;
 /**
  * The service in its own image, as compose.yaml runs it: its user, its limits, a read-only system. Two things differ:
  * post-service is this JVM's, and in ffmpeg's place is a script that writes down each start before it starts the real one,
- * and that waits while there is a file called hold. So a test knows what ran, also across a kill.
+ * and that waits while there is a file called hold, once it was started as often as that says. So a test knows what ran, also across a kill.
  */
 final class ServiceContainer {
 
@@ -48,8 +48,11 @@ final class ServiceContainer {
                 echo "$*" >> /work/pieces.log
                 cat /proc/$$/limits /proc/$$/oom_score_adj > /work/limits
                 echo "environment: $(tr '\\0' ' ' < /proc/$$/environ)" >> /work/limits
-                [ -e /work/hold ] && echo held >> /work/held.log
-                while [ -e /work/hold ]; do /usr/bin/sleep 0.1; done
+                # As many starts as the file says are let through, so that something is made already when the others wait.
+                if [ -e /work/hold ] && [ "$(/usr/bin/wc -l < /work/pieces.log)" -gt "$(cat /work/hold)" ]; then
+                    echo held >> /work/held.log
+                    while [ -e /work/hold ]; do /usr/bin/sleep 0.1; done
+                fi
                 # What isn't the file's fault, each for a film of its own size. 1: the disk is full, as ffmpeg's HLS writer
                 # takes it: the file ends early, and it says nothing and exits with 0.
                 if [ -e /work/trouble ]; then

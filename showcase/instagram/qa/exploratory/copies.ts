@@ -5,7 +5,7 @@
 // the second one couldn't listen there. They are removed at the end.
 import { photo } from "../support/files.ts";
 import { container, docker, kill, start } from "../support/infra.ts";
-import { wholeFeed } from "../support/posting.ts";
+import { draftNow, wholeFeed } from "../support/posting.ts";
 import { within } from "../support/wait.ts";
 import { attempt, check, compose, main, same, type Scene } from "./lib.ts";
 
@@ -16,9 +16,13 @@ const file = await photo("copies", { seed: 121, width: 900, height: 700 });
 const isReady = (service: string, copy: number, port: number) => async () => (await docker(["exec", container("redis-1"), "wget", "-q", "-T", "5", "-O", "-", `http://${container(service, copy)}:${port}/actuator/health/readiness`]).catch(() => "")).includes('"UP"');
 
 /** So many posts of Ben's at once; something happens while they are on their way. */
-async function round(scene: Scene, name: string, meanwhile: () => Promise<unknown> = async () => {}) {
+async function round(scene: Scene, name: string, meanwhile?: () => Promise<unknown>) {
   const sent = await Promise.all(Array.from({ length: count }, (_, i) => scene.sends("ben", file, `${name} ${i + 1}`)));
-  await meanwhile();
+  if (meanwhile) {
+    const open = (await Promise.all(sent.map(({ draft }) => draftNow(scene.people.ben, draft)))).filter((d) => d.status !== "posted").length;
+    check(open > 0, `setup: ${name} while posts are on their way`, `${open} of ${count}`);
+    await meanwhile();
+  }
   // A killed relay's shard is taken over after 10 s, a killed worker's message comes back after 30 s.
   for (const { draft } of sent) await scene.reaches(draft, ["ana", "cleo"], 120, name);
 }

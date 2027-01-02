@@ -175,21 +175,36 @@ class AnnouncingTest extends PostTest {
         assertThat(ben.announce(newKey(), file("photo", "x", 1)).status()).isEqualTo(201);
     }
 
-    /** The newest hundred reach back further than uploads are looked for: there is nothing more to ask, and DynamoDB refuses such a question. */
+    @Test
+    void theNewestFiftyAreFoundHoweverManyWereDiscardedSince() {
+        var refused = IntStream.range(0, 53).mapToObj(i -> closed(Status.REFUSED)).toList();
+        for (int i = 0; i < 130; i++) {
+            closed(Status.DISCARDED);
+        }
+        var listed = api.get(ben.id(), "/api/drafts").body().required("items");
+        assertThat(listed.valueStream().map(item -> item.required("id").asString())).containsExactlyElementsOf(refused.subList(3, 53).reversed());
+    }
+
+    /** What was refused is kept for a month, and the upload before it may have taken another. */
     @Test
     void afterAMonthAwayTheListIsStillThere() {
         for (int i = 0; i < 101; i++) {
-            closed(Status.POSTED);
+            closed(Status.REFUSED);
         }
-        var inAMonth = InstantSource.fixed(Instant.now().plus(Duration.ofDays(31)));
-        assertThat(new DraftTable(dynamoDb, inAMonth).newestOf(ben.id())).hasSize(DraftTable.LIST);
+        var now = Instant.now();
+        var inAMonth = new DraftTable(dynamoDb, InstantSource.fixed(now.plus(Duration.ofDays(31))));
+        assertThat(inAMonth.shown(ben.id(), now)).hasSize(101);
     }
 
-    /** A draft of Ben's that has been through everything. */
-    private void closed(Status as) {
+    /** A draft of Ben's that has been through everything. Its id. */
+    private String closed(Status as) {
         var id = DraftId.of(ben.id(), newKey());
         drafts.announce(id, ben.id(), Kind.PHOTO, "x", 1, Person.FINGERPRINT);
         drafts.opened(id, "none");
+        if (as == Status.DISCARDED) {
+            drafts.discard(id);
+            return id;
+        }
         drafts.finishing(id);
         drafts.start(id, "run");
         if (as == Status.REFUSED) {
@@ -197,6 +212,7 @@ class AnnouncingTest extends PostTest {
         } else {
             dynamoDb.transactWriteItems(b -> b.transactItems(List.of(TransactWriteItem.builder().update(drafts.posted(id, "none")).build())));
         }
+        return id;
     }
 
     /** Gap 6 for storage: 503 within 8 s and not a 500, nothing is shown, and the same key goes on. */

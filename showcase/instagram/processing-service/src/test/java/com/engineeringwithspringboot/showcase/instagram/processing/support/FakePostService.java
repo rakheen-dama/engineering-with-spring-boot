@@ -131,7 +131,7 @@ public final class FakePostService {
                 .replaceFirst("}$", ",\"next\":" + (waiting.size() > from + 2 ? "\"+ & next " + (from + 2) + "\"" : "null") + "}"));
     }
 
-    private static Answer start(Draft draft, String body) {
+    private static synchronized Answer start(Draft draft, String body) {
         var run = body.isEmpty() ? "" : JSON.readTree(body).path("run").asString("");
         if (run.isEmpty() || run.length() > 100) {
             return problem(400, "invalid-request", null);

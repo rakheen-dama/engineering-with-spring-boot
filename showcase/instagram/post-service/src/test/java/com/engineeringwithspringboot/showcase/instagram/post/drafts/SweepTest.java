@@ -10,6 +10,7 @@ import com.engineeringwithspringboot.showcase.instagram.post.support.Together;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -141,6 +142,32 @@ class SweepTest extends LaterTest {
         sweep.sweep();
         assertThat(StorageServer.openUploads(quiet)).isZero();
         assertThat(row(quiet)).doesNotContainKey("open_status").containsKey("expires_at");
+    }
+
+    /** Nobody looks back further than that, in the list or when uploads are counted: one that lived on would be hidden. */
+    @Test
+    void oneAnnouncedOverAMonthAgoIsAbandonedWhateverItsSignsOfLife() {
+        var old = ben.sent();
+        for (int day = 0; day < 31; day++) {
+            assertThat(ben.addresses(old, Person.FINGERPRINT, 1).status()).as("day %d", day).isEqualTo(200);
+            later(Duration.ofHours(23));
+        }
+        assertThat(ben.addresses(old, Person.FINGERPRINT, 1).status()).as("29.7 days").isEqualTo(200);
+        later(Duration.ofHours(8));
+        assertThat(status(old)).isEqualTo("uploading");
+        assertThat(api.get(ben.id(), "/api/drafts").body().at("/items/0/id").asString()).as("not hidden as long as it lives").isEqualTo(old);
+        isProblem(ben.addresses(old, Person.FINGERPRINT, 1), 404, "not-found");
+        assertThat(status(old)).isEqualTo("discarded");
+        assertThat(api.get(ben.id(), "/api/drafts").body().required("items")).isEmpty();
+        sweep.sweep();
+        assertThat(StorageServer.openUploads(old)).isZero();
+
+        var reported = ben.sent();
+        var resumed = ben.sent();
+        clock.move(Duration.ofDays(30).plusMinutes(1));
+        isProblem(ben.report(reported, 1, "x"), 404, "not-found");
+        isProblem(ben.upload(resumed), 404, "not-found");
+        assertThat(List.of(status(reported), status(resumed))).containsOnly("discarded");
     }
 
     @Test

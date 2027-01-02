@@ -33,6 +33,18 @@ class RunsTest extends LaterTest {
         assertThat(ben.start(draft, "run-6").text("uploadedAt")).isEqualTo(uploadedAt);
     }
 
+    /** An earlier run may still be at it when the next one begins, and ask again: a count too high would refuse the file too early. */
+    @Test
+    void alsoWhenItAsksAgainAfterAnotherOne() {
+        var draft = ben.uploaded();
+        for (var run : List.of("run-1", "run-2", "run-1", "run-2", "run-1")) {
+            var answer = ben.start(draft, run);
+            assertThat(answer.body().required("start").asBoolean()).isTrue();
+            assertThat(answer.body().required("runs").asInt()).as(run).isLessThanOrEqualTo(2);
+        }
+        assertThat(ben.start(draft, "run-3").body().required("runs").asInt()).isEqualTo(3);
+    }
+
     @Test
     void noIsAnAnswerToo() {
         var draft = ben.processing();

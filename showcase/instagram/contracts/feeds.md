@@ -77,7 +77,7 @@ A `follow-changed` message says `followed` or `unfollowed`. It is only a hint th
 6. Merge, newest first, the same post once, `limit` of them.
 7. **5 failed:** the answer is what 6 gave, `source` `stored`, `partial`. 8 isn't tried, it needs follow-service too. Otherwise, full and the last one at or above the floor: that is the answer, `source` **`stored`**.
 8. Otherwise the stored feed has ended and the feed may go on: everybody they follow (consistent), and the newest posts of all of them together, from post-service: `source` **`built`**. That fails: what 6 gave, `stored` and `partial`.
-9. The posts themselves, from post-service. One that isn't there is left out.
+9. The posts themselves, from post-service. One that isn't there is left out. That doesn't end the feed: whether there is more, and the next cursor, come from the entries of 6 and 8, a left-out one included.
 
 The floor is never below "30 days ago": older entries have expired. `last_seen` is written at most once a day.
 

@@ -25,6 +25,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.Consumer;
 
 /**
  * Ask, make, report, tidy up. Temporal writes down every finished task, so when a worker dies only what was running is done again.
@@ -89,11 +90,7 @@ public class PrepareMediaRun implements PrepareMedia {
             return closed(id, told);
         }
         stage = Stage.FINISHED;
-        try {
-            steps(TIDY).removeWork(id);
-        } catch (ActivityFailure e) {
-            Workflow.getLogger(PrepareMediaRun.class).warn("the work files of draft {} are still there", id);
-        }
+        removeWork(id);
         return Outcome.posted(told.postId());
     }
 
@@ -212,17 +209,18 @@ public class PrepareMediaRun implements PrepareMedia {
         }
     }
 
-    /** Takes back what was published before it says so, and what was uploaded only then. */
+    /** Says so first: post-service may know that the draft is posted, and then what was made is the post's. */
     private Outcome refuse(String id, boolean photo, Reason reason) {
         stage = Stage.PUBLISHING;
-        steps(TIDY).removeMade(id);
         var told = steps(TALK).refused(id, photo, reason);
-        if (told.no() != null) {
-            return closed(id, told);
-        }
         stage = Stage.FINISHED;
-        removeUpload(id);
-        return Outcome.refused(reason);
+        if (told.unwanted()) {
+            tidy("files made from", id, steps(TIDY)::removeMade);
+            removeUpload(id);
+        } else {
+            removeWork(id);
+        }
+        return told.no() == null ? Outcome.refused(reason) : Outcome.nothingToDo(told.no());
     }
 
     /** Somebody else has settled it. */
@@ -234,11 +232,20 @@ public class PrepareMediaRun implements PrepareMedia {
         return Outcome.nothingToDo(told.no());
     }
 
+    private void removeWork(String id) {
+        tidy("work files of", id, steps(TIDY)::removeWork);
+    }
+
     private void removeUpload(String id) {
+        tidy("uploaded file of", id, steps(TIDY)::removeUpload);
+    }
+
+    /** Tried for a day. What becomes of it changes nothing. */
+    private static void tidy(String what, String id, Consumer<String> remove) {
         try {
-            steps(TIDY).removeUpload(id);
+            remove.accept(id);
         } catch (ActivityFailure e) {
-            Workflow.getLogger(PrepareMediaRun.class).warn("the uploaded file of draft {}, which won't be a post, is still there", id);
+            Workflow.getLogger(PrepareMediaRun.class).warn("the {} draft {} couldn't be removed", what, id);
         }
     }
 

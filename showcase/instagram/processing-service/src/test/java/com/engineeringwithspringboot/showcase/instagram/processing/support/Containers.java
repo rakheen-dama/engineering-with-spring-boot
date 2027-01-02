@@ -48,10 +48,10 @@ public final class Containers {
         docker().startContainerCmd(container.getContainerId()).exec();
     }
 
-    /** Below the range that the system gives out by itself: from there, somebody else may get it before the container does. */
+    /** Below the range that the system gives out by itself (from 32,768 on Linux, later on a Mac): from there, somebody else may get it before the container does. */
     public static int freePort() {
         while (true) {
-            int port = ThreadLocalRandom.current().nextInt(33_000, 48_000);
+            int port = ThreadLocalRandom.current().nextInt(20_000, 31_000);
             try (var socket = new ServerSocket(port, 1, InetAddress.getLoopbackAddress())) {
                 return socket.getLocalPort();
             } catch (IOException e) {

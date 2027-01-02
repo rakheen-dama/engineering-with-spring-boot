@@ -184,11 +184,26 @@ class ImageTest {
         try {
             var id = upload(Films.film("320x180", 3));
             assertThat(refusal(id)).isEqualTo("too-demanding");
-            assertThat(admin.listObjectsV2(b -> b.bucket("halfstop").prefix("media/" + id + "/")).contents()).isEmpty();
+            until().until(() -> published(id) == 0);                  // it is said first, and removed then
             assertThat(service.piecesStarted().stream().filter(p -> p.equals("320:180 0"))).as("three tries").hasSize(3);
         } finally {
             service.run("mv /work/write-too-much /work/enough");
         }
+    }
+
+    /**
+     * These decode, and then there is no memory left for the threads that write the files: ffmpeg can't start one, which sounds as if the
+     * machine were short of them. Each is tried once, in the one slot that all photos share.
+     */
+    @Test
+    void aPhotoThatLeavesNoMemoryForThreadsIsTooDemanding() {
+        int startedBefore = photosStarted();
+        for (int height : List.of(5744, 5776, 5808)) {
+            assertThat(refusal(upload("photo", Photos.fineProgressive(7616, height)))).as("7616 x %s", height).isEqualTo("too-demanding");
+        }
+        assertThat(photosStarted()).isEqualTo(startedBefore + 3);
+        assertThat(service.log()).as("else this test is about something else").contains("pthread_create() failed");
+        posted(upload("photo", PHOTO));
     }
 
     /** As above, but ffmpeg is in the middle of something and only stops at the fourth signal, with another number. */
@@ -237,12 +252,10 @@ class ImageTest {
     @Test
     void aKilledWorkerCostsWhatWasRunningAndNoMore() throws Exception {
         int startedBefore = service.piecesStarted().size();
+        service.run("echo " + (startedBefore + 2) + " > /work/hold");
         var id = upload(Films.film("1280x720", 16));
-        Awaitility.await().atMost(Duration.ofSeconds(60)).pollInterval(Duration.ofMillis(50)).ignoreExceptions()
-                .until(() -> steps(id).path("pieces").path("done").asInt() >= 1);
-        service.run("touch /work/hold");
         try {
-            until().until(() -> service.run("wc -l < /work/held.log").equals("1"));
+            until().until(() -> service.run("wc -l < /work/held.log").equals("1") && steps(id).path("pieces").path("done").asInt() == 2);
             var before = steps(id).path("pieces");
             int done = before.path("done").asInt();
             assertThat(before.path("tries").asInt()).isEqualTo(done + 1);
@@ -303,8 +316,8 @@ class ImageTest {
         assertThat(refusal(bomb)).isEqualTo("picture-too-large");
         posted(good);
         assertThat(photosStarted()).as("ffmpeg saw only the good one").isEqualTo(startedBefore + 1);
-        assertThat(published(text)).isZero();
-        assertThat(published(bomb)).isZero();
+        until().until(() -> published(text) == 0);
+        until().until(() -> published(bomb) == 0);
     }
 
     private static int published(UUID id) {
@@ -350,8 +363,8 @@ class ImageTest {
         ids.forEach((id, reason) -> {
             assertThat(refusal(id)).isEqualTo(reason);
             assertThat(post.drafts.get(id.toString()).report.toString()).doesNotContain("/work", "Invalid", "ffmpeg");
-            assertThat(admin.listObjectsV2(b -> b.bucket("halfstop").prefix("media/" + id + "/")).contents()).isEmpty();
-            assertThat(admin.listObjectsV2(b -> b.bucket("halfstop").prefix("work/" + id + "/")).contents()).isEmpty();
+            until().until(() -> published(id) == 0);                  // it is said first, and removed then
+            until().until(() -> admin.listObjectsV2(b -> b.bucket("halfstop").prefix("work/" + id + "/")).contents().isEmpty());
         });
 
         assertThat(post.strangers).as("nobody asked for the addresses in them").isEmpty();

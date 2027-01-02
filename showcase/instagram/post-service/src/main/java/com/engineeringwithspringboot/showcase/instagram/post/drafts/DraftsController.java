@@ -112,9 +112,7 @@ class DraftsController {
             description = "The newest 50 and every unfinished upload, from an index that may be a moment behind: of two answers that differ, the higher version is right")
     @GetMapping
     Drafts drafts(@Caller String person) {
-        var posted = clock.instant().minus(POSTED_SHOWN);
-        var shown = drafts.newestOf(person).stream()
-                .filter(draft -> draft.status().isShown() && (draft.status() != Status.POSTED || draft.closedAt().isAfter(posted))).toList();
+        var shown = drafts.shown(person, clock.instant().minus(POSTED_SHOWN));
         return new Drafts(limits, IntStream.range(0, shown.size()).filter(i -> i < LIST || shown.get(i).status() == Status.UPLOADING)
                 .mapToObj(i -> DraftView.of(shown.get(i))).toList());
     }

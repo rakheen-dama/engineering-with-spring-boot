@@ -52,7 +52,8 @@ await main({ ana: ["ben"] }, async (scene) => {
       const s = connect(Number(to.port || 80), "127.0.0.1", () => s.write(`GET ${path} HTTP/1.1\r\nHost: ${host}\r\nX-Acting-As: ben\r\nConnection: close\r\n\r\n`));
       s.once("data", (d) => (ok(Number(String(d).split(" ")[1])), s.destroy())).on("error", no);
     });
-    check(status === 400 || status === 404, `${path}: refused`, status);
+    if (path.includes("//")) check(status === 400 || status === 404, `${path}: refused`, status);
+    else check(status === 400, `${path}: 400 before any routing`, status);
   }
 
   // ── The original, and the door ──

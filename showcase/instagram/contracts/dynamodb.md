@@ -6,7 +6,7 @@ Each service has its own access key, and DynamoDB Local (without `-sharedDb`) it
 
 **Calls:** 1 s to connect, 1 s a try, 3 s in all, then 503 `database-unavailable`; never a 500. Reads are consistent where this page says so; indexes can't be.
 
-**The TTL is switched on** for `expires_at` by whoever makes the table, also on a table that is there already; without that the tables, and every clearing out, grow for ever. **It only tidies up.** DynamoDB may take days, so nobody relies on a row being gone.
+**The TTL is switched on** for `expires_at` by whoever makes the table, also on a table that is there already; without that the tables, and every clearing out, grow for ever. Refused, or still being switched off: looked at again every 2 s. **It only tidies up.** DynamoDB may take days, so nobody relies on a row being gone.
 
 ## post-service, key `postservice`
 
@@ -26,8 +26,8 @@ Each service has its own access key, and DynamoDB Local (without `-sharedDb`) it
 | | |
 |---|---|
 | Key | `draft_id` (S) |
-| Attributes | `owner_id`, `draft_status`, `open_status`, `kind`, `caption`, `size_bytes`, `fingerprint`, `upload_id`, `parts_reported` (NS), `created_at`, `changed_at`, `uploaded_at`, `closed_at`, `version`, `runs`, `last_run`, `reason`, `refusal_text`, `post_id`, `expires_at` |
-| Index `by-owner` | `owner_id`, `created_at`; all attributes. The list: the newest 100, and of the older ones of the last 30 days those in `opening` or `uploading`; then filtered |
+| Attributes | `owner_id`, `draft_status`, `open_status`, `kind`, `caption`, `size_bytes`, `fingerprint`, `upload_id`, `parts_reported` (NS), `created_at`, `changed_at`, `uploaded_at`, `closed_at`, `version`, `runs`, `run_ids` (SS), `reason`, `refusal_text`, `post_id`, `expires_at` |
+| Index `by-owner` | `owner_id`, `created_at`; all attributes. The list: of the last 60 days, those that are shown; the newest 50 and every `uploading` one |
 | Index `by-open` | `open_status`, `changed_at`; all attributes. Sparse |
 
 `open_status` is there only while somebody has to look after the draft: it equals `draft_status` from `opening` to `processing`, and `discarded` until the parts are gone from storage. Closing a draft removes it, and sets `expires_at` if it was refused or discarded; a posted draft stays for good (`drafts.md`). Every move writes `draft_status`, `open_status`, `changed_at` and `version + 1` together.
@@ -39,7 +39,7 @@ Each service has its own access key, and DynamoDB Local (without `-sharedDb`) it
 | a sign of life | `SET changed_at`; a report also `ADD parts_reported`, `version + 1` | `draft_status = uploading` |
 | finish | | `draft_status = uploading` |
 | stored | `SET uploaded_at` | `draft_status = finishing` |
-| start | `SET last_run`, `uploaded_at` if there is none; `ADD runs 1` | `draft_status IN (finishing, uploaded, processing) AND (attribute_not_exists(last_run) OR last_run <> :run)`. Failed: a consistent read tells "the same run again" from "no" |
+| start | `SET uploaded_at` if there is none; `ADD runs 1, run_ids {:run}` | `draft_status IN (finishing, uploaded, processing) AND NOT contains(run_ids, :run)`. Failed: a consistent read tells "the same run again" from "no" |
 | **ready** | the transaction below | |
 | refuse | `SET reason, refusal_text, closed_at, expires_at REMOVE open_status` | `draft_status = processing` |
 | give up | the same | `draft_status = finishing AND changed_at = :asRead` |

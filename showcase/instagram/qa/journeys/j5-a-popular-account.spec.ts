@@ -35,7 +35,7 @@ test("J5 a popular account", async ({ journey }) => {
       const now = await readers[0].person.json("GET", `/api/posts/${id}/copies`);
       return now.parts > 0 && now;
     });
-    expect((await copiesOf(newer)).map((c) => c.reader), "setup: the same look finds the copies of Dan's post").toEqual(["ana", "ben", "cleo"]);
+    await expect.poll(async () => (await copiesOf(newer)).map((c) => c.reader), { message: "setup: the same look finds the copies of Dan's post", timeout: 20_000 }).toEqual(["ana", "ben", "cleo"]);
     expect(await copiesOf(id), "no row in feed-entries has The Gallery's post").toEqual([]);
     expect(copies).toMatchObject({ popular: true, copies: 0 });
   });

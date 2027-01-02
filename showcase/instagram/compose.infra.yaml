@@ -8,4 +8,6 @@ services:
   storage-events:
     environment:
       PROCESSING_ADDRESS: host.docker.internal:31104
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # Docker Desktop knows the name; Docker on Linux doesn't
     networks: [media, ports]

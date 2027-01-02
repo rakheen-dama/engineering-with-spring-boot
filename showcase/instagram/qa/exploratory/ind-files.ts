@@ -50,8 +50,10 @@ await main({ ana: ["ben"] }, async (scene) => {
         return ["posted", "refused"].includes(d.status) && d;
       }, 300).catch((e) => ({ status: "stuck", refusal: { reason: e.message } } as any));
       const is = end.status === "posted" ? "posted" : end.refusal?.reason;
-      check(expected === "?" || is === expected, `${name}: ${expected}`, `${is}${end.refusal?.text ? ` (${end.refusal.text})` : ""}, ${((Date.now() - at) / 1000).toFixed(0)} s at most, draft ${draft}`);
-      const names = await stored(`media/${draft}/`);
+      check(["posted", "refused"].includes(end.status) && (expected === "?" || is === expected), `${name}: ${expected}`, `${is}${end.refusal?.text ? ` (${end.refusal.text})` : ""}, ${((Date.now() - at) / 1000).toFixed(0)} s at most, draft ${draft}`);
+      // What was made for a refused draft goes after the refusal, not before it (contracts/drafts.md).
+      const names = is === "posted" ? await stored(`media/${draft}/`)
+        : await within(20, `${name}: what was made is removed`, async () => !(await stored(`media/${draft}/`)).length, 300).then(() => [] as string[], () => stored(`media/${draft}/`));
       if (is !== "posted") { check(!names.length, `${name}: nothing of it is published`, names.length || ""); continue; }
       const post = await ben.json("GET", `/api/posts/${end.postId}`);
       console.log(`      ${post.width}×${post.height}${post.video ? `, ${post.video.seconds} s` : ""}; ${post.pictures.map((p: any) => `${p.width}×${p.height}`).join(" ")}; ${names.length} files`);

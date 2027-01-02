@@ -31,6 +31,9 @@ public final class ImageTools {
             .withCommand("sleep", "infinity")
             .withCreateContainerCmdModifier(c -> c.getHostConfig().withMemory(900L << 20).withNanoCPUs(2_000_000_000L)
                     .withNetworkMode("none").withBinds(new Bind(BUILD.toString(), new Volume(BUILD.toString()))));
+    /** While it is there, ffmpeg doesn't begin with the pieces of the number in it. */
+    private static final Path HOLD = BUILD.resolve("tools").resolve("hold-" + ProcessHandle.current().pid());
+    private static final Path HELD = HOLD.resolveSibling(HOLD.getFileName() + "-held");
     private static final String SCRIPT;
 
     static {
@@ -50,10 +53,34 @@ public final class ImageTools {
                     environment.append(' ').append(name).append("='").append(System.getenv(name)).append('\'');
                 }
             }
-            Files.writeString(file, "#!/bin/sh\nexec /usr/bin/env" + environment + " '" + Films.tool("docker") + "' exec "
+            Files.writeString(file, ("#!/bin/sh\nif [ -e '%1$s' ]; then case \"$*\" in *\"-start_number $(/bin/cat '%1$s') \"*)"
+                    + " : > '%2$s'; while [ -e '%1$s' ]; do /bin/sleep 0.05; done ;; esac; fi\n").formatted(HOLD, HELD) + "exec /usr/bin/env" + environment + " '" + Films.tool("docker") + "' exec "
                     + CONTAINER.getContainerId() + " /usr/bin/choom \"$@\"\n");
             Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rwx------"));
             return file.toString();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /** So a video that is being made still has work left when something else goes wrong. {@link #letGo} ends it. */
+    public static void holdPiece(int number) {
+        try {
+            Files.writeString(HOLD, Integer.toString(number));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /** One of them has got there. */
+    public static boolean holds() {
+        return Files.exists(HELD);
+    }
+
+    public static void letGo() {
+        try {
+            Files.deleteIfExists(HOLD);
+            Files.deleteIfExists(HELD);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

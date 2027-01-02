@@ -24,6 +24,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
@@ -53,7 +54,12 @@ public class Tools {
     private static final Set<Integer> NOT_STARTED = Set.of(126, 127);
     /** How a line begins when one of those two says why, whatever it is. ffmpeg hasn't said anything then. */
     private static final List<String> NOT_FFMPEG = List.of("prlimit: ", "choom: ");
+    /**
+     * What ffmpeg says when its own memory has no room for another thread's stack, and also when the container may not have another thread.
+     * The container counts those it refused, so the two can be told apart.
+     */
     private static final String NO_THREAD = "pthread_create() failed";
+    private static final Path REFUSED_THREADS = Path.of("/sys/fs/cgroup/pids.events");
     /**
      * How a line ends that is about our disk or our files. Only words that ffmpeg has from the system and not from what is in a
      * file: decoders say -1 of what they can't read, which is "Operation not permitted" to the system, and others use more of
@@ -103,8 +109,15 @@ public class Tools {
 
     private final ProcessingProperties.Media settings;
     private final MeterRegistry meters;
+    private final Path refusedThreads;
 
+    @Autowired
     Tools(ProcessingProperties properties, MeterRegistry meters) {
+        this(properties, meters, REFUSED_THREADS);
+    }
+
+    Tools(ProcessingProperties properties, MeterRegistry meters, Path refusedThreads) {
+        this.refusedThreads = refusedThreads;
         this.settings = properties.media();
         this.meters = meters;
         if (settings.prlimit().isBlank() || settings.choom().isBlank()) {
@@ -178,6 +191,7 @@ public class Tools {
                 .redirectInput(Redirect.from(Path.of("/dev/null").toFile()))
                 .redirectOutput(reader == null ? Redirect.DISCARD : Redirect.PIPE);
         builder.environment().clear();
+        long refusedBefore = refusedThreads();
         long started = System.nanoTime();
         var outcome = "failed";
         Process process;
@@ -202,14 +216,15 @@ public class Tools {
                         throw tooMuch;
                     }
                 }
-                boolean limit = !ended || ENDED_BY_A_LIMIT.contains(process.exitValue())
-                        || words.contains(NO_MEMORY);
+                boolean noThread = words.contains(NO_THREAD);
+                boolean crowded = noThread && (settings.prlimit().isBlank() || refusedThreads() > refusedBefore);
+                boolean limit = !ended || ENDED_BY_A_LIMIT.contains(process.exitValue()) || words.contains(NO_MEMORY) || noThread;
                 log.warn("{} {}: {}", what, ended ? "ended with " + process.exitValue() : "took longer than " + limits.time(),
                         words.strip());
                 if (ended && process.exitValue() == KILLED) {
                     throw new Killed(what + " was killed");
                 }
-                if (ended && ours(process.exitValue(), words, command)) {
+                if (ended && (crowded || ours(process.exitValue(), words, command))) {
                     throw new OurFault(what + " failed on our side");
                 }
                 throw new Failed(limit, words);
@@ -232,8 +247,18 @@ public class Tools {
             return true;
         }
         var lines = words.lines().map(String::strip).filter(l -> DECODING.stream().noneMatch(l::contains)).toList();
-        return lines.stream().anyMatch(l -> l.contains(NO_THREAD) || OUR_WORDS.stream().anyMatch(l::endsWith))
+        return lines.stream().anyMatch(l -> OUR_WORDS.stream().anyMatch(l::endsWith))
                 || lines.stream().anyMatch(l -> l.endsWith(CANT_READ)) && !readable(input(command));
+    }
+
+    /** By the whole container, so far; 0 where nobody counts them. */
+    private long refusedThreads() {
+        try {
+            return Files.readAllLines(refusedThreads).stream().filter(l -> l.startsWith("max ")).mapToLong(l -> Long.parseLong(l.substring(4).strip()))
+                    .findFirst().orElse(0);
+        } catch (IOException e) {
+            return 0;
+        }
     }
 
     /** After {@code -i}; ffprobe has it at the end. */

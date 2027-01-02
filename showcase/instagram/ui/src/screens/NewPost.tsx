@@ -11,7 +11,7 @@ import { STORAGE_AWAY } from "../logic/draftWords";
 import { bytes, clock, several, whole } from "../logic/format";
 import { sizeOf, type Size } from "../logic/pictureSize";
 import { FileGone } from "../logic/uploadJob";
-import { ACCEPTED, kindOf, whatsWrong, type Wrong } from "../logic/uploadPlan";
+import { ACCEPTED, kindOf, lengthOf, whatsWrong, type Wrong } from "../logic/uploadPlan";
 
 /** contracts/media.md, "Limits". */
 const MOST_PIXELS = 51_200_000;
@@ -28,7 +28,7 @@ export function NewPost() {
   const { file, caption, busy, error } = useSyncExternalStore(composing.subscribe, composing.snapshot);
   const [wrong, setWrong] = useState<Wrong>({});
   const id = useId();
-  const length = caption.trim().length;
+  const length = lengthOf(caption);
   const room = limits?.captionCharacters ?? 2000;
 
   const choose = (chosen: File) => {

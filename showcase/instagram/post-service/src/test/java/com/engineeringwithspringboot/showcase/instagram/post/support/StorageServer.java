@@ -113,25 +113,37 @@ public final class StorageServer {
 
     /** How many uploads storage has for this draft that are neither finished nor aborted. */
     public static int openUploads(String draft) {
-        return asAdmin("-X", "GET", "/halfstop?uploads=&prefix=uploads%2F" + draft).split("<UploadId>", -1).length - 1;
+        return asAdmin("--fail", "-X", "GET", "/halfstop?uploads=&prefix=uploads%2F" + draft).split("<UploadId>", -1).length - 1;
+    }
+
+    /** A part of another length than was announced, which the door doesn't let in. Its ETag. */
+    public static String cutPart(String draft, String uploadId, int part, int bytes) {
+        return asAdmin("--fail", "-i", "-X", "PUT", "--data-binary", "x".repeat(bytes),
+                "/halfstop/uploads/" + draft + "?partNumber=" + part + "&uploadId=" + uploadId).lines()
+                .filter(line -> line.toLowerCase().startsWith("etag:")).map(line -> line.substring(5).trim()).findFirst().orElseThrow();
     }
 
     /** As processing-service does when it publishes. */
     public static void publish(String draft, String file, String content) {
-        curl("processing-service:" + PROCESSING, "-X", "PUT", "--data-binary", content, "/halfstop/media/" + draft + "/" + file);
+        curl("processing-service:" + PROCESSING, "--fail", "-X", "PUT", "--data-binary", content, "/halfstop/media/" + draft + "/" + file);
     }
 
     private static String asAdmin(String... arguments) {
         return curl("storage-admin:" + ADMIN, arguments);
     }
 
+    /** With {@code --fail} anything but a 2xx is a failure, too. */
     private static String curl(String user, String... arguments) {
-        var command = new ArrayList<>(List.of("curl", "-s", "--max-time", "10", "--aws-sigv4",
+        var command = new ArrayList<>(List.of("curl", "-sS", "--max-time", "10", "--aws-sigv4",
                 "aws:amz:us-east-1:s3", "--user", user));
         command.addAll(List.of(arguments).subList(0, arguments.length - 1));
         command.add("http://localhost:9000" + arguments[arguments.length - 1]);
         try {
-            return STORAGE.execInContainer(command.toArray(String[]::new)).getStdout();
+            var result = STORAGE.execInContainer(command.toArray(String[]::new));
+            if (result.getExitCode() != 0) {
+                throw new IllegalStateException("curl " + arguments[arguments.length - 1] + ": " + result.getExitCode() + " " + result.getStderr());
+            }
+            return result.getStdout();
         } catch (IOException | InterruptedException e) {
             throw new IllegalStateException(e);
         }
